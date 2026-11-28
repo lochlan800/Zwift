@@ -56,12 +56,17 @@ export function makeSplatTextures(hf, lc) {
     const k = (j * cols + i) * 4;
     for (let c = 0; c < 4; c++) { A[k + c] = acc[c] / cnt; B[k + c] = acc[c + 4] / cnt; }
   }
-  const mk = (d) => {
-    const t = new THREE.DataTexture(d, cols, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
-    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-    t.needsUpdate = true; return t;
-  };
-  return { splatA: mk(A), splatB: mk(B) };
+  // one side-by-side atlas (A | B) so the terrain fragment shader needs a single landcover sampler
+  const W = cols * 2, AB = new Uint8Array(W * rows * 4);
+  for (let j = 0; j < rows; j++) {
+    AB.set(A.subarray(j * cols * 4, (j + 1) * cols * 4), j * W * 4);
+    AB.set(B.subarray(j * cols * 4, (j + 1) * cols * 4), (j * W + cols) * 4);
+  }
+  const t = new THREE.DataTexture(AB, W, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.needsUpdate = true;
+  return { splatA: t, splatB: t };
 }
 
 // ---- chunk geometry -----------------------------------------------------------
@@ -119,8 +124,7 @@ float tH; vec3 tN; vec2 tLocal;
 const TERRAIN_FRAG_PARS = /* glsl */`
 ${GRID_GLSL}
 uniform sampler2D uNormalTex;
-uniform sampler2D uSplatA;
-uniform sampler2D uSplatB;
+uniform sampler2D uSplatA; // atlas: left half = weights A, right half = weights B
 uniform sampler2D uNoise;
 vec3 tAlb; float tRough; vec3 tNw; float tAO; float hbSun;
 vec3 lin(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
@@ -150,8 +154,11 @@ void terrainSurface(vec3 w) {
   vec4 nt = texture2D(uNormalTex, uv);
   vec3 N = normalize(nt.xyz * 2.0 - 1.0);
   tAO = nt.a;
-  vec4 sa = texture2D(uSplatA, uv);
-  vec4 sb = texture2D(uSplatB, uv);
+  // keep half a texel away from the seam between the two halves
+  float hx = 0.5 / (uGridSize.x * 2.0);
+  float ux = clamp(uv.x, hx * 2.0, 1.0 - hx * 2.0) * 0.5;
+  vec4 sa = texture2D(uSplatA, vec2(ux, uv.y));
+  vec4 sb = texture2D(uSplatA, vec2(ux + 0.5, uv.y));
   vec4 n1 = texture2D(uNoise, w.xz / 260.0);
   vec4 n2 = texture2D(uNoise, w.xz / 41.0);
   vec4 n3 = texture2D(uNoise, w.xz / 7.3);
@@ -244,7 +251,7 @@ export function createTerrain(hf, textures) {
   U.uGridRes.value = hf.res;
   const uniforms = {
     uHeight: { value: heightTex }, uNormalTex: { value: normalTex },
-    uSplatA: { value: splatA }, uSplatB: { value: splatB }, uSkirt: { value: 6 },
+    uSplatA: { value: splatA }, uSkirt: { value: 6 },
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.9 });
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
