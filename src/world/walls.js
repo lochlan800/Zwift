@@ -32,8 +32,9 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
   let v = 0;
   // leaf cards on hedge surfaces (medium/high): ragged leafy silhouette like the scrub
   const cpos = [], cnor = [], cuv = [], ccol = [], cidx = [];
-  let cv = 0, ringN = 0;
-  const cardsPerRing = tier === 'low' ? 0 : tier === 'medium' ? 2 : 4;
+  const dpos = [], dnor = [], duv = [], dcol = [], didx = []; // set B: extra density for the nearest ~60 m
+  let cv = 0, dv = 0, ringN = 0, cardN = 0;
+  const cardsPerRing = tier === 'low' ? 0 : tier === 'medium' ? 3 : 4;
   const cardRnd = (() => { let a = 12345; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();
   const addCard = (cx, cy, cz, nx, ny, nz, tx, tz, hs, shade) => {
     // card plane: spanned by the hedge direction and the (outward-ish) surface tangent, randomly rolled
@@ -47,14 +48,17 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     const cell = cardRnd() < 0.75 ? 2 : 1;
     const u0 = (cell % 2) * 0.5 + 0.002, v1 = 1 - Math.floor(cell / 2) * 512 / 1152 - 0.002, v0 = v1 - 512 / 1152 + 0.004, u1 = u0 + 0.5 - 0.004;
     const ci = [-1, 1, 1, -1], cj = [-1, -1, 1, 1];
+    const Bset = (cardN++ & 1) === 1;
+    const P = Bset ? dpos : cpos, N = Bset ? dnor : cnor, UV = Bset ? duv : cuv, C = Bset ? dcol : ccol, I = Bset ? didx : cidx, base = Bset ? dv : cv;
     for (let q = 0; q < 4; q++) {
       const i = ci[q], j = cj[q];
-      cpos.push(cx + (ax * i + bx2 * j) * hs, cy + (ay * i + by2 * j) * hs, cz + (az * i + bz2 * j) * hs);
-      cnor.push(nx, ny, nz);
-      cuv.push(u0 + (i * 0.5 + 0.5) * (u1 - u0), v0 + (j * 0.5 + 0.5) * (v1 - v0));
-      ccol.push(0.5 * shade, 0.56 * shade, 0.36 * shade);
+      P.push(cx + (ax * i + bx2 * j) * hs, cy + (ay * i + by2 * j) * hs, cz + (az * i + bz2 * j) * hs);
+      N.push(nx, ny, nz);
+      UV.push(u0 + (i * 0.5 + 0.5) * (u1 - u0), v0 + (j * 0.5 + 0.5) * (v1 - v0));
+      C.push(0.5 * shade, 0.56 * shade, 0.36 * shade);
     }
-    cidx.push(cv, cv + 1, cv + 2, cv, cv + 2, cv + 3); cv += 4;
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (Bset) dv += 4; else cv += 4;
   };
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const vert = (x, y, z, u, hh, t, run) => { pos.push(x, y, z); at.push(u, hh, t, run); return v++; };
@@ -141,7 +145,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
           vec3 tint = mix(vec3(0.80, 0.84, 0.70), vec3(1.15, 1.08, 0.82), mix(l3, vWl.w, 0.5));
           vec4 fs = foliageSurface(w, vec2(0.0, 0.1111), 0.55, tint * vec3(0.6, 0.62, 0.55));
           float cav = fs.a;
-          if (fs.a < 0.1) discard; // ragged, leafy silhouette: gaps show the inside of the hedge
+          if (fs.a < mix(0.12, 0.6, smoothstep(0.4, 0.95, vWl.y))) discard; // ragged, leafy top/side silhouette: gaps show the inside of the hedge
           c = fs.rgb * mix(0.35, 1.05, smoothstep(0.0, 0.75, vWl.y)) * mix(0.8, 1.15, smoothstep(0.3, 0.7, vWl.y * l3 + vWl.y * 0.3));
           wBump = cav;
         }
@@ -175,29 +179,32 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     mesh.add(m);
   }
   g.dispose();
-  // leaf-card chunks (distance culled via update())
-  if (cv) {
+  // leaf-card chunks: set A (half the cards) out to ~150 m, set B (the other half) only inside ~60 m
+  const lm = (cv || dv) ? leafMaterial('wleaf') : null;
+  const mkCards = (pp, nn, uu, cc, ii, vn, tag) => {
+    if (!vn) return;
     const cg = new THREE.BufferGeometry();
-    cg.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3));
-    cg.setAttribute('normal', new THREE.Float32BufferAttribute(cnor, 3));
-    cg.setAttribute('uv', new THREE.Float32BufferAttribute(cuv, 2));
-    cg.setAttribute('color', new THREE.Float32BufferAttribute(ccol, 3));
-    cg.setIndex(cv > 65535 ? new THREE.Uint32BufferAttribute(cidx, 1) : new THREE.Uint16BufferAttribute(cidx, 1));
-    const lm = leafMaterial('wleaf');
+    cg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+    cg.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3));
+    cg.setAttribute('uv', new THREE.Float32BufferAttribute(uu, 2));
+    cg.setAttribute('color', new THREE.Float32BufferAttribute(cc, 3));
+    cg.setIndex(vn > 65535 ? new THREE.Uint32BufferAttribute(ii, 1) : new THREE.Uint16BufferAttribute(ii, 1));
     for (const sg of splitByCell(cg, 200)) {
       const m = new THREE.Mesh(sg, lm);
-      m.castShadow = false; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.card = true;
+      m.castShadow = false; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.card = tag;
       mesh.add(m);
     }
     cg.dispose();
-    console.info('hedge leaf cards', cv / 4, 'rings', ringN);
-  }
-  const cardMax = tier === 'high' ? 160 : 110;
+  };
+  mkCards(cpos, cnor, cuv, ccol, cidx, cv, 'A');
+  mkCards(dpos, dnor, duv, dcol, didx, dv, 'B');
+  if (cv) console.info('hedge leaf cards', (cv + dv) / 4, 'rings', ringN);
+  const distA = tier === 'high' ? 150 : 130, distB = 60;
   return { mesh, update(cam) {
     for (const m of mesh.children) {
       if (!m.userData.card) continue;
       const sph = m.geometry.boundingSphere;
-      m.visible = Math.hypot(sph.center.x - cam.x, sph.center.z - cam.z) - sph.radius < cardMax;
+      m.visible = Math.hypot(sph.center.x - cam.x, sph.center.z - cam.z) - sph.radius < (m.userData.card === 'A' ? distA : distB);
     }
   } };
 }

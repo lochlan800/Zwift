@@ -773,7 +773,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   };
   const lowF = cfg.tier === 'low' ? 0.5 : 1;
   mk(unitBox, boundaryMat, walls, 3000 * lowF, R * 0.7, true);
-  mk(clippedHedgeGeometry(), leafMaterial('gleafH'), hedges, 2000 * lowF, R * 0.7, true);
+  mk(clippedHedgeGeometry(cfg.tier), leafMaterial('gleafH'), hedges, 2000 * lowF, R * 0.7, true);
   mk(lampGeometry(), propMat, lamps, 600 * lowF, R, true);
   mk(carGeometry(), carMat, cars, 900 * lowF, R * 0.8, true);
   mk(signGeometry(), propMat, signs, 200, R * 0.6, false);
@@ -795,7 +795,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     mk(planterGeometry(), propMat, planters, 20, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
   }
   mk(tallLampGeometry(), propMat, lampsTall, 400 * lowF, R * 1.1, true);
-  mk(scrubGeometry(), leafMaterial('gleafS'), scrub, 1600 * lowF, R * 0.8, true);
+  mk(scrubGeometry(cfg.tier), leafMaterial('gleafS'), scrub, 1600 * lowF, R * 0.8, true);
   mk(pylonGeometry(), propMat, pylons, 12, 2500, true);
   if (pylonWire.length) {
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pylonWire, 3));

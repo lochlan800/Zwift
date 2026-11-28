@@ -131,14 +131,14 @@ function needleCell(g, ox, oy, rnd) {
   for (let i = 0; i < 2600; i++) {
     const a = rnd() * Math.PI * 2;
     const lim = R * (0.80 + 0.18 * Math.sin(a * 4 + 0.7) * Math.sin(a * 7 + 2.0) + 0.06 * Math.sin(a * 13));
-    const rd = Math.pow(rnd(), 0.6);
+    const rd = Math.pow(rnd(), 0.8) * 0.88;
     pts.push({ x: Math.cos(a) * rd * lim, y: Math.sin(a) * rd * lim, rd, r: rnd() });
   }
   for (const p of pts) p.k = (-p.y / R) * 0.5 + 0.5 + (p.r - 0.5) * 0.6;
   pts.sort((p, q) => p.k - q.k);
   // solid dark under-clump (irregular edge) so the card stays a soft clump at distance instead of sparkling needles
   g.fillStyle = '#17240f'; g.beginPath();
-  for (let i = 0; i <= 48; i++) { const an = i / 48 * Math.PI * 2; const rr = R * 0.7 * (0.85 + 0.15 * Math.sin(an * 5 + 1.0) * Math.sin(an * 8 + 0.4)); g.lineTo(cx + Math.cos(an) * rr, cy + Math.sin(an) * rr); }
+  for (let i = 0; i <= 48; i++) { const an = i / 48 * Math.PI * 2; const rr = R * 0.8 * (0.88 + 0.12 * Math.sin(an * 5 + 1.0) * Math.sin(an * 8 + 0.4)); g.lineTo(cx + Math.cos(an) * rr, cy + Math.sin(an) * rr); }
   g.fill();
   for (let t = 0; t < 10; t++) {
     const a = rnd() * Math.PI * 2, len = R * (0.6 + rnd() * 0.35);

@@ -66,7 +66,7 @@ function icoCore(B, cx, cy, cz, rx, ry, rz, rnd, col) {
 }
 
 // ragged leafy bush with a couple of taller stems poking out (elder / hawthorn / bramble)
-export function scrubGeometry() {
+export function scrubGeometry(tier = 'high') {
   const rnd = mulberry32(7771);
   const B = new Builder();
   const lumps = [[0, 0.42, 0, 0.48, 0.4], [0.46, 0.34, 0.2, 0.36, 0.3], [-0.4, 0.36, -0.22, 0.38, 0.34], [0.05, 0.3, -0.5, 0.3, 0.26], [-0.12, 0.28, 0.5, 0.32, 0.27], [0.2, 0.95, -0.1, 0.3, 0.32]];
@@ -83,13 +83,13 @@ export function scrubGeometry() {
     }
   }
   // leaf cards on the surface of every lump: ragged silhouette
-  const nCards = 190;
+  const nCards = tier === 'high' ? 130 : tier === 'medium' ? 90 : 60;
   for (let k = 0; k < nCards; k++) {
     const L = lumps[Math.floor(rnd() * lumps.length)];
     let d;
     do { d = [rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1]; } while (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 1 || d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 0.05);
     d = norm(d);
-    const inner = k < 70;                       // interior leaves: fill the volume with dark foliage instead of a solid core
+    const inner = k < nCards * 0.36;                       // interior leaves: fill the volume with dark foliage instead of a solid core
     const f = inner ? 0.3 + rnd() * 0.45 : 0.78 + rnd() * 0.4;
     const c = [L[0] + d[0] * L[3] * f, Math.max(0.03, L[1] + (d[1] < 0 ? d[1] * 0.6 : d[1]) * L[4] * f), L[2] + d[2] * L[3] * f];
     const nrm = norm([d[0], d[1] + 0.25, d[2]]);
@@ -103,7 +103,7 @@ export function scrubGeometry() {
 }
 
 // clipped garden hedge: flat top and sides, small dense leaves.  Instance scale is (0.65, ~1.1, 2.08).
-export function clippedHedgeGeometry() {
+export function clippedHedgeGeometry(tier = 'high') {
   const rnd = mulberry32(991);
   const B = new Builder();
   const SX = 0.65, SY = 1.1, SZ = 2.08;
@@ -131,9 +131,10 @@ export function clippedHedgeGeometry() {
     void h;
   };
   // top
-  for (let i = 0; i < 7; i++) for (let j = 0; j < 9; j++) add([(-0.5 + (i + rnd()) / 7) * 0.96, 1.0 + rnd() * 0.02, (-0.5 + (j + rnd()) / 9) * 1.0], [0, 1, 0.0], [1, 0, 0], [0, 0, 1]);
+  const tn = tier === 'high' ? 1 : 0.7, nI = Math.round(6 * tn), nJ = Math.round(8 * tn);
+  for (let i = 0; i < nI; i++) for (let j = 0; j < nJ; j++) add([(-0.5 + (i + rnd()) / nI) * 0.96, 1.0 + rnd() * 0.02, (-0.5 + (j + rnd()) / nJ) * 1.0], [0, 1, 0.0], [1, 0, 0], [0, 0, 1]);
   // sides
-  for (const s of [-1, 1]) for (let j = 0; j < 10; j++) for (let k = 0; k < 4; k++) add([s * (0.49 + rnd() * 0.02), (k + rnd()) / 4 * 0.98 + 0.04, (-0.5 + (j + rnd()) / 10)], norm([s, 0.3, 0]), [0, 0, 1], [0, 1, 0]);
+  for (const s of [-1, 1]) for (let j = 0; j < nJ; j++) for (let k = 0; k < 3; k++) add([s * (0.49 + rnd() * 0.02), (k + rnd()) / 3 * 0.98 + 0.04, (-0.5 + (j + rnd()) / nJ)], norm([s, 0.3, 0]), [0, 0, 1], [0, 1, 0]);
   return B.geometry();
 }
 
