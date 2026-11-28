@@ -178,7 +178,7 @@ void terrainSurface(vec3 w) {
     float r = rows(w.xz, ang, 0.7);
     vec3 c;
     float rb = 0.0;
-    if (h < 0.32) { c = mix(lin(0.33, 0.265, 0.14), lin(0.27, 0.215, 0.12), n2.b); c = mix(c, lin(0.21, 0.19, 0.10), smoothstep(0.6, 0.85, n3.b) * 0.5); // harvested stubble: straw-brown, patchy c *= 0.9 + 0.16 * r; rb = r * 0.4; }
+    if (h < 0.32) { c = mix(lin(0.33, 0.265, 0.14), lin(0.27, 0.215, 0.12), n2.b); c = mix(c, lin(0.21, 0.19, 0.10), smoothstep(0.6, 0.85, n3.b) * 0.5); /* harvested stubble: straw-brown, patchy */ c *= 0.9 + 0.16 * r; rb = r * 0.4; }
     else if (h < 0.58) { c = mix(lin(0.25, 0.33, 0.10), lin(0.31, 0.38, 0.12), n2.b); c *= 0.86 + 0.22 * r; rb = r * 0.35; }
     else if (h < 0.80) { c = mix(lin(0.27, 0.21, 0.15), lin(0.23, 0.18, 0.13), n3.g); c *= 0.88 + 0.2 * r; rb = r * 0.5; }
     else { c = mix(grass, lin(0.42, 0.48, 0.20), 0.4); rb = grassB; }
