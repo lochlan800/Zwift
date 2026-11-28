@@ -239,8 +239,9 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       for (let n = 0; n < N && k < M.cap; n++) {
         const v = veh[n];
         if (!v.on || groupOf[v.type] !== t) continue;
-        setPose(arr, k * 16, v.x, v.y, v.z, v.yaw, v.pitch);
         const dx = v.x - camP.x, dz = v.z - camP.z;
+        if (dx * dx + dz * dz < 3.5 * 3.5) continue;   // never draw a vehicle around the camera: near-plane clipping would show its inside faces
+        setPose(arr, k * 16, v.x, v.y, v.z, v.yaw, v.pitch);
         ai[k * 4] = v.type; ai[k * 4 + 1] = v.spin; ai[k * 4 + 2] = dx * dx + dz * dz > 120 * 120 ? 1 : 0; ai[k * 4 + 3] = 0;
         ab[k * 3] = v.cr; ab[k * 3 + 1] = v.cg; ab[k * 3 + 2] = v.cb;
         aa[k * 3] = BUS_ACC[0]; aa[k * 3 + 1] = BUS_ACC[1]; aa[k * 3 + 2] = BUS_ACC[2];
