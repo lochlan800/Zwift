@@ -731,6 +731,7 @@ export function createTrees(features, hf, opts) {
                 float tr_ = dot(cv, dr);
                 if (dc < 3.0 + 0.3 * vCR + 3.5 * hh) discard;
                 if (tr_ > 0.0 && tr_ < Lr - 1.0 && length(cv - dr * tr_) < 3.4 + 0.6 * vCR + 1.6 * hh) discard;
+                { vec3 pv = vAerialWorld - cameraPosition; float tp = dot(pv, dr); if (tp > 0.0 && tp < Lr - 0.5 && length(pv - dr * tp) < 2.6) discard; }
               } else {
                 vec3 fv = vAerialWorld - cameraPosition;
                 float tf = dot(fv, dr);
