@@ -27,13 +27,16 @@ import { Route, Physics } from './ride/route.js';
 import { ChaseCamera } from './ride/camera.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createPost } from './render/post.js';
-import { detectTier, DynamicResolution } from './render/quality.js';
+import { detectTier, AdaptiveQuality } from './render/quality.js';
+import { initGfxSettings } from './ui/gfxsettings.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
 import { initWeatherUI } from './ui/weatherui.js'; // WEATHER
 
 const $ = (id) => document.getElementById(id);
 const cfg = detectTier();
 const NODYN = new URLSearchParams(location.search).has('nodyn');
+const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
+const CFG0 = { treeNear: cfg.treeNear, lod: cfg.lod };
 const ui = {
   title: $('title'), hud: $('hud'), pause: $('pause'), ride: $('rideBtn'), fill: $('loadFill'), text: $('loadText'),
   loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'),
@@ -249,7 +252,19 @@ async function build() {
   ui.routeInfo.textContent = `${features.route.name || 'Horbury Loop'} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
 
   post = createPost(renderer, scene, camera, cfg);
-  dynres = new DynamicResolution(renderer, resize, cfg);
+  dynres = new AdaptiveQuality(renderer, resize, cfg, {
+    rebuildPost() { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg); post.composer.setSize(window.innerWidth, window.innerHeight); },
+    setShadow(size, far) {
+      const sh = world.sun && world.sun.shadow; if (!sh) return;
+      if (sh.mapSize.x !== size) { sh.mapSize.set(size, size); if (sh.map) { sh.map.dispose(); sh.map = null; } }
+      cfg.shadowFar = far; setCamMode(world.chase && world.chase.mode ? 1 : 0);
+    },
+    setDetail(lod, terr) { cfg.treeNear = CFG0.treeNear * lod; cfg.lod = CFG0.lod * terr; setCamMode(world.chase && world.chase.mode ? 1 : 0); },
+  });
+  initGfxSettings({
+    onResolution: (full) => dynres.setFullRes(full),
+    getInfo: () => `${cfg.gpu ? cfg.gpu.replace(/ANGLE \((.*)\)/, '$1').slice(0, 60) + ' · ' : ''}starting on ${cfg.tier}${cfg.autoQuality ? ' (auto-adjusts)' : ''}. Quality changes restart the game.`,
+  });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
   world.audio?.bindWeather({ onWeatherEvent }); // [audio hook] thunder from lightning events
@@ -404,6 +419,7 @@ function frame(now) {
   if (world.grass) world.grass.update(camera, rider.root.position);
   world.sky.update(U.uTime.value, camera.position);
   U.uRiderPos.value.copy(rider.root.position);
+  if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();
   post.composer.render(dt);
   if (dynres && state.mode !== 'title' && !NODYN) dynres.frame(dtMs);
@@ -424,7 +440,7 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }
-  return out; }, getPost: () => post, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
+  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
 initWeatherUI(); // WEATHER: HUD button + title-screen chooser
 requestAnimationFrame(frame);
