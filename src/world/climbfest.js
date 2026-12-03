@@ -187,7 +187,7 @@ function makeSignAtlas(rnd) {
 
 // ------------------------------------------------------------------------------ spectator shader
 const SPEC_PARS = /* glsl */`
-attribute vec3 aSk; attribute float aMat; attribute vec2 aUv;
+attribute vec3 aSk; attribute float aMat; attribute vec2 aUv; attribute vec4 aPose;   // aPose: x,y,z,yaw (own instancing: the stock instanceMatrix path did not draw these meshes)
 attribute vec4 aMisc;       // phase, tempo, scale, flags: skin(0-3) 4 sleeve 8 umbrella 32 long coat 64*mode(0-3) 256*prop(0-3) 1024*sign(0-3)
 attribute vec3 aShirt; attribute vec3 aTrou; attribute vec3 aHair;
 uniform float uT; uniform vec3 uRiderPos;
@@ -200,9 +200,10 @@ vec3 pv(int b) {
   if (b == 7) return vec3(0.235, 1.12, 0.0); if (b == 8) return vec3(-0.235, 1.12, 0.0);
   return vec3(0.0, 1.0, 0.0);
 }
+vec3 yawV(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
 vec3 rX(vec3 p, vec3 c, float th) { float cs = cos(th), sn = sin(th); vec3 d = p - c; return c + vec3(d.x, d.y * cs - d.z * sn, d.y * sn + d.z * cs); }
 float cheerT() {
-  vec3 org = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vec3 org = aPose.xyz;
   float d = distance(org.xz, uRiderPos.xz);
   return smoothstep(0.05, 0.6, 1.0 - smoothstep(12.0, 62.0, d));
 }
@@ -247,6 +248,7 @@ const SPEC_NORMAL = `
 vec3 objectNormal = vec3( normal );
 vec3 pDummy = position;
 skinPN(pDummy, objectNormal);
+objectNormal = yawV(objectNormal, aPose.w);
 `;
 const SPEC_BEGIN = /* glsl */`
 vec3 transformed = position;
@@ -285,6 +287,7 @@ skinPN(transformed, nDummy);
   vSU = vec2((mod(sg, 2.0) + aUv.x) * 0.5, 1.0 - (floor(sg / 2.0) + 1.0 - aUv.y) * 0.5);
   vRough = (m > 21.5 && m < 23.5) ? 0.6 : (m < 0.5 || (m > 7.5 && m < 8.5)) ? 0.9 : m < 1.5 ? 0.85 : m < 2.5 ? 0.5 : 0.7;
   transformed *= aMisc.z;
+  transformed = yawV(transformed, aPose.w) + aPose.xyz;
 }
 `;
 
@@ -481,9 +484,14 @@ export function createClimbFest(ctx) {
     B.plane([-0.02, 2.14, 0.1], 0.56, 0.36, 23);
   };
   function makeSpec(lod, cap) {   // lod: 0 full, 1 mid, 2 low-poly (far: also single-bone shader, no shadows)
-    const geo = personGeometry(addProps, lod);
-    geo.setAttribute('aMisc', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
-    for (const k of ['aShirt', 'aTrou', 'aHair']) geo.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const src = personGeometry(addProps, lod);
+    const geo = new THREE.InstancedBufferGeometry();
+    for (const k of Object.keys(src.attributes)) geo.setAttribute(k, src.attributes[k]);
+    geo.setIndex(src.index);
+    const dyn = (n, c) => new THREE.InstancedBufferAttribute(new Float32Array(cap * c), c);
+    geo.setAttribute('aPose', dyn(cap, 4)); geo.setAttribute('aMisc', dyn(cap, 4));
+    for (const k of ['aShirt', 'aTrou', 'aHair']) geo.setAttribute(k, dyn(cap, 3));
+    geo.instanceCount = 0;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.9 });
     if (lod === 2) mat.defines = { ...mat.defines, SPEC_LOD: 1 };
     patchMaterial(mat, {
@@ -495,13 +503,13 @@ export function createClimbFest(ctx) {
         roughnessmap_fragment: 'float roughnessFactor = vRough;',
       },
     });
-    const mesh = new THREE.InstancedMesh(geo, mat, cap);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.castShadow = lod < 2 && tier !== 'low'; mesh.receiveShadow = true; mesh.count = 0; mesh.name = lod === 2 ? 'spectatorsFar' : 'spectators';
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false; mesh.castShadow = lod < 2 && tier !== 'low'; mesh.receiveShadow = true; mesh.name = lod === 2 ? 'spectatorsFar' : 'spectators';
     if (lod < 2) mesh.customDepthMaterial = depthMaterialFor(SPEC_PARS, SPEC_BEGIN, SPEC_NORMAL, { uT, uRiderPos: U.uRiderPos });
     scene.add(mesh);
-    return { mesh, geo, M: mesh.instanceMatrix.array, mA: geo.attributes.aMisc.array, shA: geo.attributes.aShirt.array, trA: geo.attributes.aTrou.array, hrA: geo.attributes.aHair.array, cap };
+    return { mesh, geo, n: 0, P: geo.attributes.aPose.array, mA: geo.attributes.aMisc.array, shA: geo.attributes.aShirt.array, trA: geo.attributes.aTrou.array, hrA: geo.attributes.aHair.array, cap };
   }
-  let specN = null, specF = null;   // created lazily on first approach (meshes built before the first draw of the scene never showed up)
+  const specN = makeSpec(tier === 'high' ? 0 : 1, CAP.specN), specF = makeSpec(2, CAP.specF);
 
   // ---- 5. confetti: cannon bursts from the crowd + paper "showers" over the road ahead of the rider, plus streamers
   const NBUR = 8;
@@ -560,7 +568,7 @@ export function createClimbFest(ctx) {
   // ---- selection of the nearby barriers / spectators (rebuilt only when the camera has moved)
   const act = new Int32Array(CAP.bar + 8), actN = new Int32Array(CAP.specN + 8), actF = new Int32Array(CAP.specF + 8), NEAR_R = CAP.near;
   const lastCam = new THREE.Vector3(1e9, 0, 1e9);
-  let remakeIn = 0, lastRain = -1, clock = 0, cClock = 0, slot = 0, prevS = -1, lastBurstEnd = 0, frame = 0;
+  let lastRain = -1, clock = 0, cClock = 0, slot = 0, prevS = -1, lastBurstEnd = 0, frame = 0;
   const bArr = barMesh.instanceMatrix.array;
   const banA = barGeo.attributes.aBan.array;
   function rebuild(cam, rain) {
@@ -601,13 +609,13 @@ export function createClimbFest(ctx) {
     const fill = (sp, list, n) => {
       for (let k = 0; k < n; k++) {
         const i = list[k];
-        setPose(sp.M, k * 16, SP.x[i], SP.y[i], SP.z[i], SP.yaw[i], 0);
+        sp.P[k * 4] = SP.x[i]; sp.P[k * 4 + 1] = SP.y[i]; sp.P[k * 4 + 2] = SP.z[i]; sp.P[k * 4 + 3] = SP.yaw[i];
         sp.mA[k * 4] = SP.phase[i]; sp.mA[k * 4 + 1] = SP.tempo[i]; sp.mA[k * 4 + 2] = SP.scale[i];
         const fl = SP.flags[i]; sp.mA[k * 4 + 3] = (umb && SP.hash[i] < 0.9 ? (fl | 8) : fl);
         for (let q = 0; q < 3; q++) { sp.shA[k * 3 + q] = SP.col[i * 9 + q]; sp.trA[k * 3 + q] = SP.col[i * 9 + 3 + q]; sp.hrA[k * 3 + q] = SP.col[i * 9 + 6 + q]; }
       }
-      sp.mesh.count = n; sp.mesh.instanceMatrix.needsUpdate = true;
-      for (const k of ['aMisc', 'aShirt', 'aTrou', 'aHair']) sp.geo.attributes[k].needsUpdate = true;
+      sp.n = n; sp.geo.instanceCount = n;
+      for (const k of ['aPose', 'aMisc', 'aShirt', 'aTrou', 'aHair']) sp.geo.attributes[k].needsUpdate = true;
     };
     fill(specN, actN, nN); fill(specF, actF, nF);
   }
@@ -627,19 +635,10 @@ export function createClimbFest(ctx) {
     if (!paused) { clock += dt; cClock += dt; }
     uT.value = clock; cT.value = cClock;
     const near = nearClimb(camera.position);
-    chalkMesh.visible = near; barMesh.visible = near; if (specN) { specN.mesh.visible = near && NS > 0; specF.mesh.visible = near && NS > 0; }
+    chalkMesh.visible = near; barMesh.visible = near; specN.mesh.visible = near && NS > 0; specF.mesh.visible = near && NS > 0;
     confMesh.visible = near && cClock < lastBurstEnd;
     if (!near) { lastCam.set(1e9, 0, 1e9); prevS = s; return; }
     const rain = U.uRain.value;
-    if (!specN) { specN = makeSpec(tier === 'high' ? 0 : 1, CAP.specN); specF = makeSpec(2, CAP.specF); lastCam.set(1e9, 0, 1e9); remakeIn = 3; }
-    else if (remakeIn > 0 && --remakeIn === 0) {   // swap in fresh mesh objects once (a mesh that has already been drawn with count 0 never showed its instances)
-      for (const sp of [specN, specF]) {
-        const o = sp.mesh, m2 = new THREE.InstancedMesh(o.geometry, o.material, sp.cap);
-        m2.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m2.frustumCulled = false; m2.castShadow = o.castShadow; m2.receiveShadow = true; m2.name = o.name; m2.customDepthMaterial = o.customDepthMaterial;
-        scene.remove(o); scene.add(m2); sp.mesh = m2; sp.M = m2.instanceMatrix.array;
-      }
-      lastCam.set(1e9, 0, 1e9);
-    }
     if (lastCam.distanceToSquared(camera.position) > 144 || Math.abs(rain - lastRain) > 0.08) {
       lastCam.copy(camera.position); lastRain = rain; rebuild(camera.position, rain);
     }
@@ -651,7 +650,7 @@ export function createClimbFest(ctx) {
     // crowd loudness for the audio layer: nearby spectators (distance-weighted), louder around summits
     if (ctx.crowdHandle) {
       let acc = 0; const px = riderPos.x, pz = riderPos.z;
-      for (const sp of [specN, specF]) for (let k = 0, m = sp.mesh.count; k < m; k++) { const dx = sp.M[k * 16 + 12] - px, dz = sp.M[k * 16 + 14] - pz, d2 = dx * dx + dz * dz; if (d2 < 6400) acc += Math.exp(-Math.sqrt(d2) / 16); }
+      for (const sp of [specN, specF]) for (let k = 0, m = sp.n; k < m; k++) { const dx = sp.P[k * 4] - px, dz = sp.P[k * 4 + 2] - pz, d2 = dx * dx + dz * dz; if (d2 < 6400) acc += Math.exp(-Math.sqrt(d2) / 16); }
       let lv = 1 - Math.exp(-acc / 2.4);
       for (const pp of partyPts) if (pp.summit && Math.abs(pp.s - s) < 140) { lv = Math.min(1, lv * 1.35 + 0.1); break; }
       ctx.crowdHandle.level = paused ? 0 : lv;
@@ -659,7 +658,7 @@ export function createClimbFest(ctx) {
   };
   api.burstHere = (x, y, z) => fireBurst(x, y, z);
   api.debugAge = (sec) => { cClock += sec; clock += sec; };   // test hook: advance the confetti / cheer clock
-  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP; api.counts = () => ({ near: specN ? specN.mesh.count : 0, far: specF ? specF.mesh.count : 0, bars: barMesh.count });
+  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP; api.counts = () => ({ near: specN.n, far: specF.n, bars: barMesh.count });
   api.partyPts = partyPts;
   return api;
 }
