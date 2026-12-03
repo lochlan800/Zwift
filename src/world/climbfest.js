@@ -294,7 +294,7 @@ export function createClimbFest(ctx) {
   const crossings = ctx.crossings || [];
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
-  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 190, near: 0 }, medium: { bar: 380, specN: 50, specF: 350, conf: 900, R: 210, Rf: 262, near: 34 }, high: { bar: 700, specN: 120, specF: 680, conf: 1800, R: 260, Rf: 300, near: 46 } }[tier];
+  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 190, near: 0 }, medium: { bar: 380, specN: 30, specF: 370, conf: 900, R: 210, Rf: 262, near: 30 }, high: { bar: 700, specN: 70, specF: 680, conf: 1800, R: 260, Rf: 300, near: 40 } }[tier];
 
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
@@ -485,7 +485,7 @@ export function createClimbFest(ctx) {
     geo.setAttribute('aMisc', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
     for (const k of ['aShirt', 'aTrou', 'aHair']) geo.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.9 });
-    if (lod === 2) mat.defines = { SPEC_LOD: 1 };
+    if (lod === 2) mat.defines = { ...mat.defines, SPEC_LOD: 1 };
     patchMaterial(mat, {
       key: lod === 2 ? 'spectatorsLod' : 'spectators', uniforms: { uT, uSign: { value: signTex } },
       vertexPars: SPEC_PARS, vertex: { beginnormal_vertex: SPEC_NORMAL, begin_vertex: SPEC_BEGIN },
@@ -501,7 +501,7 @@ export function createClimbFest(ctx) {
     scene.add(mesh);
     return { mesh, geo, M: mesh.instanceMatrix.array, mA: geo.attributes.aMisc.array, shA: geo.attributes.aShirt.array, trA: geo.attributes.aTrou.array, hrA: geo.attributes.aHair.array, cap };
   }
-  const specN = makeSpec(tier === 'high' ? 0 : 1, CAP.specN), specF = makeSpec(2, CAP.specF);
+  const specN = makeSpec(0, CAP.specN), specF = makeSpec(0, CAP.specF);
 
   // ---- 5. confetti: cannon bursts from the crowd + paper "showers" over the road ahead of the rider, plus streamers
   const NBUR = 8;
