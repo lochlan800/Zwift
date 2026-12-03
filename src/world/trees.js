@@ -576,7 +576,8 @@ const WIND_VERT = /* glsl */`
     vec2 ab = rp.xz - cp.xz; float L2 = max(dot(ab, ab), 1e-3);
     float tq = clamp(dot(ip.xz - cp.xz, ab) / L2, 0.0, 1.0);
     float ld = length(ip.xz - (cp.xz + ab * tq));
-    if (hd < 2.5 + 0.85 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.6 + 0.4 * sx)) hideTree = true;
+    // whole crown plus a 3 m margin: a broad conifer whose branches spread past the camera would otherwise fill the view
+    if (hd < 3.0 + 1.3 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.6 + 0.6 * sx)) hideTree = true;
   }
   float ph = ip.x * 0.13 + ip.z * 0.17;
   {
@@ -716,21 +717,23 @@ export function createTrees(features, hf, opts) {
     const mat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1.0, metalness: 0, envMapIntensity: 0.5, color: 0xffffff, vertexColors: true });
     patchMaterial(mat, {
       key: 'treesL' + lod, uniforms: { uNear, uD0 },
-      vertexPars: `attribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; uniform vec3 uRiderPos; uniform float uTime; uniform float uNear; uniform vec2 uWind;`,
+      vertexPars: `attribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; varying float vIH; uniform vec3 uRiderPos; uniform float uTime; uniform float uNear; uniform vec2 uWind;`,
       vertex: {
         begin_vertex: `$
           vT = aT; vTint = aTint.rgb;
           ${WIND_VERT}
           vCW = (modelMatrix * instanceMatrix * vec4(aC.x, ym, aC.z, 1.0)).xyz; vCR = sx;
-          vIDist = distance(ip, cameraPosition);`,
+          vIDist = distance(ip, cameraPosition);
+          // per-tree switch threshold (same hash as the impostors) so each tree swaps LOD as a whole — no per-pixel dot pattern
+          vIH = fract(sin(dot(floor(ip.xz * 10.0) * 0.1, vec2(12.9898, 78.233))) * 43758.5453);`,
       },
-      fragmentPars: `${GRID_GLSL} ${OCC_GLSL} varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; uniform float uNear; uniform float uD0; uniform vec3 uSkyAmb; float hbSun;`,
+      fragmentPars: `${GRID_GLSL} ${OCC_GLSL} varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; varying float vIH; uniform float uNear; uniform float uD0; uniform vec3 uSkyAmb; float hbSun;`,
       fragment: {
         map_fragment: `$
           {
             float fFar = smoothstep(uNear - ${fadeBand.toFixed(1)}, uNear, vIDist);
             float f0 = smoothstep(uD0 - 6.0, uD0 + 6.0, vIDist);
-            float dn = ign(gl_FragCoord.xy);
+            float dn = vIH;
             ${lod === 0 ? 'if (dn < f0) discard;' : 'if (dn >= f0 || dn < fFar) discard;'}
             {
               // near-camera / camera-to-rider clearing: whole leaf cards are hidden by a per-card hash
@@ -842,9 +845,10 @@ export function createTrees(features, hf, opts) {
       attribute vec4 aA; attribute vec4 aB; attribute vec3 aD;
       uniform float uNear; uniform vec3 uSunDir; uniform float uTime; uniform vec2 uWind;
       ${GRID_GLSL}
-      varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev;
+      varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; varying float vIH;
       void main() {
         vec3 base = aA.xyz; float h = aA.w; float r = aB.x;
+        vIH = fract(sin(dot(floor(base.xz * 10.0) * 0.1, vec2(12.9898, 78.233))) * 43758.5453);
         vec3 cc = base + vec3(0.0, h * 0.55, 0.0);
         vec3 dir = normalize(cameraPosition - cc);
         float elevF = smoothstep(0.5, 0.95, dir.y);
@@ -873,16 +877,14 @@ export function createTrees(features, hf, opts) {
       uniform sampler2D uImp; uniform float uSunI; uniform vec3 uSkyAmb;
       ${AERIAL_GLSL}
       ${DITHER}
-      varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev;
+      varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; varying float vIH;
       void main() {
-        float dn = ign(gl_FragCoord.xy);
-        if (dn > vFade) discard;
-        float nz = fract(dn * 7.37 + 0.31);
-        // pick one of the 8 baked side views (stochastic blend of the two nearest) or the top view
+        // whole-tree fade threshold (matches the LOD1 trees' hash) — no per-pixel dot pattern
+        if (vIH > vFade) discard;
+        // pick the nearest of the 8 baked side views, or the top view, per tree (no per-pixel noise)
         float f = vAz / 6.2831853 * ${VIEWS.toFixed(1)}; f = f - floor(f / ${VIEWS.toFixed(1)}) * ${VIEWS.toFixed(1)};
-        float i0 = floor(f), fr = f - i0;
-        float view = mod(i0 + (nz < fr ? 1.0 : 0.0), ${VIEWS.toFixed(1)});
-        bool top = fract(nz * 3.77 + 0.5) < vElev;
+        float view = mod(floor(f + 0.5), ${VIEWS.toFixed(1)});
+        bool top = vElev > 0.5;
         if (top) view = ${VIEWS.toFixed(1)};
         vec2 uv = vec2((view + clamp(vUv.x, 0.006, 0.994)) / ${(VIEWS + 1).toFixed(1)}, 1.0 - (vSp + 1.0 - clamp(vUv.y, 0.003, 0.997)) / ${SP_COUNT.toFixed(1)});
         vec4 t = texture2D(uImp, uv);
