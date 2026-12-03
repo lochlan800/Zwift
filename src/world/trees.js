@@ -732,9 +732,13 @@ export function createTrees(features, hf, opts) {
         map_fragment: `$
           {
             float fFar = smoothstep(uNear - ${fadeBand.toFixed(1)}, uNear, vIDist);
-            float f0 = smoothstep(uD0 - 6.0, uD0 + 6.0, vIDist);
-            float dn = vIH;
-            ${lod === 0 ? 'if (dn < f0) discard;' : 'if (dn >= f0 || dn < fFar) discard;'}
+            // gradual near<->mid swap over ~30 m: individual leaf clusters swap one by one (per-cluster hash,
+            // staggered per tree), with a small overlap so the crown never thins — no screen-space dots, no pop
+            float f0 = smoothstep(uD0 - 15.0, uD0 + 15.0, vIDist + (vIH - 0.5) * 10.0);
+            float hc = fract(sin(dot(floor(vCW * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            float ov = 0.48 * f0 * (1.0 - f0);   // overlap only inside the band (0 at both ends)
+            float ovF = 0.48 * fFar * (1.0 - fFar);
+            ${lod === 0 ? 'if (hc < f0 - ov) discard;' : 'if (hc >= f0 + ov || hc < fFar - ovF) discard;'}
             {
               // near-camera / camera-to-rider clearing: whole leaf cards are hidden by a per-card hash
               // (no screen-door veil); trunk and core pieces just get a hard cut-out
@@ -831,7 +835,9 @@ export function createTrees(features, hf, opts) {
     return m;
   };
   const meshes0 = geo0.map((g) => { const m = mkMesh(g, mat0); m.castShadow = false; m.receiveShadow = false; /* LOD1 is the caster: LOD0 receiving it self-shadows to black */ return m; });
-  const meshes1 = geo1.map((g) => mkMesh(g, mat1));
+  // LOD1 still casts shadows but no longer receives real-time ones, so it is lit exactly like LOD0
+  // (baked sun term only) and the LOD swap doesn't change the tree's brightness/style
+  const meshes1 = geo1.map((g) => { const m = mkMesh(g, mat1); m.receiveShadow = false; return m; });
 
   // --- far impostors (all trees)
   const farGeo = new THREE.InstancedBufferGeometry();
@@ -889,8 +895,13 @@ export function createTrees(features, hf, opts) {
       ${DITHER}
       varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; varying float vIH;
       void main() {
-        // whole-tree fade threshold (matches the LOD1 trees' hash) — no per-pixel dot pattern
-        if (vIH > vFade) discard;
+        // gradual mid->far swap: the impostor appears in leaf-cluster-sized blobs (object space, not screen
+        // dots) while the 3D tree's clusters drop out, with a little overlap so the crown never thins
+        {
+          float blob = fract(sin(dot(floor(vUv * vec2(5.0, 7.0)) + vIH * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+          float ovI = 0.48 * vFade * (1.0 - vFade);
+          if (blob > vFade + ovI) discard;
+        }
         // pick the nearest of the 8 baked side views, or the top view, per tree (no per-pixel noise)
         float f = vAz / 6.2831853 * ${VIEWS.toFixed(1)}; f = f - floor(f / ${VIEWS.toFixed(1)}) * ${VIEWS.toFixed(1)};
         float view = mod(floor(f + 0.5), ${VIEWS.toFixed(1)});
@@ -972,7 +983,7 @@ export function createTrees(features, hf, opts) {
     cnt0.fill(0); cnt1.fill(0);
     let gn = 0;
     const R = uNear.value + 5, R2 = R * R;
-    const d0 = uD0.value, in0 = (d0 + 12) * (d0 + 12), in1 = 0; // LOD1 also holds the near trees: it is the shadow caster for all of them (LOD0 casts none -> fewer draw calls)
+    const d0 = uD0.value, in0 = (d0 + 30) * (d0 + 30), in1 = 0; // covers the ±15 m swap band + per-tree stagger + rebuild slack // LOD1 also holds the near trees: it is the shadow caster for all of them (LOD0 casts none -> fewer draw calls)
     const cx0 = Math.max(0, Math.floor((cam.x - R - hf.x0) / CELLW)), cx1 = Math.min(gx - 1, Math.floor((cam.x + R - hf.x0) / CELLW));
     const cz0 = Math.max(0, Math.floor((cam.z - R - hf.z0) / CELLW)), cz1 = Math.min(gz - 1, Math.floor((cam.z + R - hf.z0) / CELLW));
     for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
