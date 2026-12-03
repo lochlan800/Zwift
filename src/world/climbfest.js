@@ -34,8 +34,8 @@ export function detectClimbs(route) {
   const runs = [];
   let a = -1, gap = 0;
   for (let k = 0; k <= n; k++) {
-    if (g[k] > 0.03) { if (a < 0) a = k; gap = 0; }
-    else if (a >= 0) { gap++; if (gap > 5) { runs.push([a, k - gap]); a = -1; gap = 0; } }
+    if (g[k] > 0.025) { if (a < 0) a = k; gap = 0; }
+    else if (a >= 0) { gap++; if (gap > 8) { runs.push([a, k - gap]); a = -1; gap = 0; } }
   }
   if (a >= 0) runs.push([a, n]);
   const out = [];
@@ -118,12 +118,12 @@ const CHALK = [
   ['t', 'COME ON!', '#e8ffe6'], ['t', 'PEDAL!', '#ffe9f0'], ['t', 'SUMMIT NEAR', '#e6f4ff'],
 ];
 function makeChalkAtlas(rnd) {
-  const c = canvas(2048, 1024), ctx = c.getContext('2d');
+  const c = canvas(2048, 1024), ctx = c.getContext('2d', { willReadFrequently: true });
   const CW = 512, CH = 128;
   CHALK.forEach(([kind, txt, col], i) => {
     const x0 = (i % 4) * CW, y0 = Math.floor(i / 4) * CH;
     if (kind === 't') chalkText(ctx, txt, x0, y0, CW, CH, col, rnd); else chalkShape(ctx, txt, x0, y0, CW, CH, col, rnd);
-    grain(ctx, x0, y0, CW, CH, rnd, 0.82);
+    grain(ctx, x0, y0, CW, CH, rnd, 0.97);
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
@@ -278,7 +278,7 @@ skinPN(transformed, nDummy);
   vShirt = aShirt; vTrou = aTrou; vCoatF = coat;
   vIsBoard = (m > 19.5 && m < 20.5) ? 1.0 : 0.0;
   float sg = mod(floor(wd / 1024.0), 4.0);
-  vSU = (vec2(mod(sg, 2.0), floor(sg / 2.0)) + aUv) * 0.5;
+  vSU = vec2((mod(sg, 2.0) + aUv.x) * 0.5, 1.0 - (floor(sg / 2.0) + 1.0 - aUv.y) * 0.5);
   vRough = (m > 21.5 && m < 23.5) ? 0.6 : (m < 0.5 || (m > 7.5 && m < 8.5)) ? 0.9 : m < 1.5 ? 0.85 : m < 2.5 ? 0.5 : 0.7;
   transformed *= aMisc.z;
 }
@@ -290,16 +290,16 @@ export function createClimbFest(ctx) {
   const crossings = ctx.crossings || [];
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
-  const CAP = { low: { bar: 200, spec: 60, conf: 140, R: 150 }, medium: { bar: 420, spec: 120, conf: 360, R: 210 }, high: { bar: 700, spec: 220, conf: 800, R: 260 } }[tier];
+  const CAP = { low: { bar: 200, spec: 60, conf: 160, R: 150 }, medium: { bar: 420, spec: 120, conf: 420, R: 210 }, high: { bar: 700, spec: 220, conf: 900, R: 260 } }[tier];
 
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
   for (const c of climbs) { c.name = nameAt((c.s0 + c.s1) / 2); console.info(`climb: ${c.name} ${Math.round(c.s0)}-${Math.round(c.s1)} m, ${Math.round(c.len)} m @ ${(c.avg * 100).toFixed(1)}%`); }
-  const api = { climbs, update() {}, info: { chalk: 0, barriers: 0, spectators: 0 } };
+  const api = { climbs, update() {}, info: { chalk: 0, barriers: 0, spectators: 0 }, chalkS: [] };
   if (!climbs.length) return api;
 
   // ---- road sampling helper (same idea as roads.js / placeRider)
-  const q0 = { seg: null, d: 0, t: 0, y: 0 };
+  const q0 = { seg: null, d: 0, t: 0, y: 0 }, qB = { seg: null, d: 0, t: 0, y: 0 };
   const R = { ok: false, cx: 0, cz: 0, cy: 0, tx: 0, tz: 1, nx: 1, nz: 0, hw: 3, pave: 0, verge: 0, side: 0, lift: 0.06, ref: null, br: false };
   function roadAt(x, z, y) {
     const q = roadIdx.query(x, z, 0.3, (s) => DRIVE.has(s.ref.k) && Math.abs((s.ay + s.by) * 0.5 - y) < 2.5, q0);
@@ -332,7 +332,7 @@ export function createClimbFest(ctx) {
         roadAt(cx, cz, tmpV.y);
         if (!R.ok) continue;
         if (centre) { cx = R.cx; cz = R.cz; }
-        const W = symbol ? 2.6 : 3.1, H = symbol ? 0.9 : 1.15;
+        const W = symbol ? 3.2 : 4.4, H = symbol ? 2.0 : 2.5;
         const col = m % 4, row = Math.floor(m / 4), o = pos.length / 3;
         for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
           const u = i / NX, v = j / NY;
@@ -343,14 +343,14 @@ export function createClimbFest(ctx) {
           uv.push((col + u) * 0.25, 1 - (row + 1 - v) * 0.125);
         }
         for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = o + j * (NX + 1) + i, b = a + 1, c2 = a + NX + 1, d = c2 + 1; idx.push(a, b, c2, b, d, c2); }
-        api.info.chalk++;
+        api.info.chalk++; api.chalkS.push(s);
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    const cm = new THREE.MeshStandardMaterial({ map: chalkTex, color: 0xdddddd, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, envMapIntensity: 0.7 });
+    const cm = new THREE.MeshStandardMaterial({ map: chalkTex, color: 0xf2f2f2, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, envMapIntensity: 0.7 });
     patchMaterial(cm, { key: 'chalk', fragmentPars: 'uniform float uWet;', fragment: { map_fragment: '$\n diffuseColor.a *= 1.0 - 0.65 * uWet;' } });
     var chalkMesh = new THREE.Mesh(g, cm);
     chalkMesh.frustumCulled = false; chalkMesh.receiveShadow = true; chalkMesh.renderOrder = 4; chalkMesh.name = 'chalk';
@@ -380,7 +380,7 @@ export function createClimbFest(ctx) {
         const x = R.cx + R.nx * side * off, z = R.cz + R.nz * side * off;
         const sy = R.pave > 0 ? R.cy + R.lift + (R.verge ? 0.1 : 0.12) : Math.max(R.cy, hf.sample(x, z));
         if (bIdx && bIdx.find(x, z)) continue;
-        const o = roadIdx.query(x, z, 2.0, (sg) => sg.ref !== rr, null);
+        const o = roadIdx.query(x, z, 2.0, (sg) => sg.ref !== rr, qB);
         if (o) continue;
         let nearX = false;
         for (const cr of crossings) if (Math.hypot(cr.x - x, cr.z - z) < 9) { nearX = true; break; }
@@ -394,7 +394,7 @@ export function createClimbFest(ctx) {
           const back = 0.85 + rnd() * 0.9, sl = (rnd() - 0.5) * 2.2;
           const sx = x + R.nx * side * back + R.tx * sl, sz = z + R.nz * side * back + R.tz * sl;
           if (bIdx && bIdx.find(sx, sz)) continue;
-          const o2 = roadIdx.query(sx, sz, 0.3, (sg) => sg.ref !== rr, null); if (o2) continue;
+          const o2 = roadIdx.query(sx, sz, 0.3, (sg) => sg.ref !== rr, qB); if (o2) continue;
           const toRx = -R.nx * side, toRz = -R.nz * side;                       // towards the road
           const lx = toRx - fwx * 0.55, lz = toRz - fwz * 0.55;          // and a little down the hill, at the oncoming riders
           SP.x.push(sx); SP.z.push(sz); SP.y.push(R.pave > 0 ? sy : hf.sample(sx, sz));
@@ -440,7 +440,7 @@ export function createClimbFest(ctx) {
   patchMaterial(barMat, {
     key: 'barriers', uniforms: { uBan: { value: banTex } },
     vertexPars: 'attribute float aKind; attribute vec2 aUv; attribute float aBan; varying float vKind; varying vec2 vBU;',
-    vertex: { begin_vertex: '$\n vKind = aKind; vec2 cell = vec2(mod(aBan, 4.0), floor(aBan / 4.0)); vBU = (cell * vec2(512.0, 256.0) + aUv * vec2(512.0, 188.0)) / vec2(2048.0, 512.0);' },
+    vertex: { begin_vertex: '$\n vKind = aKind; vec2 cell = vec2(mod(aBan, 4.0), floor(aBan / 4.0)); vBU = vec2((cell.x * 512.0 + aUv.x * 512.0) / 2048.0, 1.0 - (cell.y * 256.0 + (1.0 - aUv.y) * 188.0) / 512.0);' },
     fragmentPars: 'uniform sampler2D uBan; varying float vKind; varying vec2 vBU;',
     fragment: { map_fragment: 'vec3 bc = vKind < 0.5 ? vec3(0.42, 0.44, 0.47) : vKind < 1.5 ? texture2D(uBan, vBU).rgb : vec3(0.82);\n diffuseColor.rgb = bc;' },
   });
@@ -503,7 +503,7 @@ export function createClimbFest(ctx) {
         vec3 p = B.xyz + vec3(cos(ang) * sp * f, (5.0 + aS.z * 6.0) * f - 1.1 * age, sin(ang) * sp * f);
         p.xz += vec2(sin(age * 3.1 + aS.x * 30.0), cos(age * 2.7 + aS.y * 30.0)) * 0.28 * min(age, 2.0) + uWind * 0.35 * age;
         p.y = max(p.y, B.y - 2.2 + 0.03);
-        float s = (0.06 + aS.z * 0.06) * (1.0 - smoothstep(6.5, 7.5, age));
+        float s = (0.2 + aS.z * 0.2) * (1.0 - smoothstep(6.5, 7.5, age));
         float a1 = age * (5.0 + aS.y * 7.0) + aS.x * 20.0, a2 = age * (3.0 + aS.z * 6.0) + aS.y * 20.0;
         vec3 q = vec3(position.xy * s, 0.0);
         q = vec3(q.x * cos(a1) - q.z * sin(a1), q.y, q.x * sin(a1) + q.z * cos(a1));
@@ -568,6 +568,7 @@ export function createClimbFest(ctx) {
     const off = R.hw + R.verge + (R.pave > 0 ? 1.3 : 1.6);
     fireBurst(R.cx + R.nx * off, R.cy + R.lift + 0.1, R.cz + R.nz * off);
     fireBurst(R.cx - R.nx * off, R.cy + R.lift + 0.1, R.cz - R.nz * off);
+    route.at(pp.s + 14, tmpV); fireBurst(tmpV.x, tmpV.y + 0.4, tmpV.z);       // popper just ahead of the rider
   }
 
   api.update = function update(dt, paused, riderPos, s) {
@@ -584,11 +585,13 @@ export function createClimbFest(ctx) {
     }
     // confetti when the rider passes a party spot (only forward motion, not teleports)
     if (!paused && prevS >= 0 && s > prevS && s - prevS < 40) {
-      for (const pp of partyPts) if (pp.s > prevS && pp.s <= s) burstAt(pp);
+      for (const pp of partyPts) if (pp.s > prevS && pp.s <= s) { burstAt(pp); }
     }
     prevS = s;
   };
   api.burstHere = (x, y, z) => fireBurst(x, y, z);
+  api.debugAge = (sec) => { cClock += sec; clock += sec; };   // test hook: advance the confetti / cheer clock
+  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP;
   api.partyPts = partyPts;
   return api;
 }
