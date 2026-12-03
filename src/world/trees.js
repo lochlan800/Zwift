@@ -759,6 +759,16 @@ export function createTrees(features, hf, opts) {
           diffuseColor.rgb *= mix(vec3(1.0), vTint, vT.x);
           // painterly value structure: deep blue-green interior, rich mid greens outside
           diffuseColor.rgb *= mix(vec3(0.46, 0.60, 0.46), vec3(1.0), smoothstep(0.12, 0.85, vT.y));`,
+        // mip-aware alpha test: mipmapping averages leaf alpha down at distance, which made crown edges
+        // break up into speckle; boosting alpha with mip level keeps far foliage solid and clean-edged
+        alphatest_fragment: `
+          {
+            vec2 tsz = vec2(textureSize(map, 0));
+            vec2 ddx = dFdx(vMapUv * tsz), ddy = dFdy(vMapUv * tsz);
+            float mipL = max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy))));
+            diffuseColor.a *= 1.0 + 0.32 * mipL;
+          }
+          if (diffuseColor.a < alphaTest) discard;`,
         lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;'),
         // double-sided leaf cards keep their (spherical) normal on both faces for soft crown shading
         normal_fragment_begin: `
