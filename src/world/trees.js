@@ -803,7 +803,7 @@ export function createTrees(features, hf, opts) {
     group.add(m);
     return m;
   };
-  const meshes0 = geo0.map((g) => { const m = mkMesh(g, mat0); m.castShadow = false; return m; });
+  const meshes0 = geo0.map((g) => { const m = mkMesh(g, mat0); m.castShadow = false; m.receiveShadow = false; /* LOD1 is the caster: LOD0 receiving it self-shadows to black */ return m; });
   const meshes1 = geo1.map((g) => mkMesh(g, mat1));
 
   // --- far impostors (all trees)

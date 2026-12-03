@@ -285,9 +285,10 @@ void roadSurface(vec3 w) {
   {
     float cn = texture2D(uNoise, w.xz / 4.7).g;
     float cw = fwidth(cn) * 1.2 + 1e-4;
-    float crack = (1.0 - smoothstep(0.0, cw, abs(cn - 0.5))) * smoothstep(0.62, 0.8, n2.r) * fa * 0.6;
+    float frag = smoothstep(0.55, 0.75, texture2D(uNoise, w.xz / 1.3).r);   // break long contours into short cracks
+    float crack = (1.0 - smoothstep(0.0, cw * 0.7, abs(cn - 0.5))) * smoothstep(0.66, 0.82, n2.r) * fa * 0.45 * frag;
     float seal = (1.0 - smoothstep(0.0, 0.025 + fwidth(u), abs(fract(u / 47.0) - 0.5) * 47.0)) * 0.5 * fa;
-    asph *= 1.0 - 0.4 * max(crack, seal);
+    asph *= 1.0 - 0.25 * max(crack, seal);
   }
   // small rectangular patch repairs (low contrast)
   vec2 pc = floor(vec2(u / 3.5, (v + hw) / 2.2));
@@ -351,7 +352,7 @@ void roadSurface(vec3 w) {
   }
   if (t <= 3) {
     float paint = 0.0;
-    float m = vMark;
+    float m = step(0.75, vMark);
     if (t <= 1 && abs(gxc) > 14.0) {
       float dash = step(fract(u / 9.0), t == 0 ? 0.5 : 0.33);
       paint = max(paint, lineAA(v, 0.06) * dash * m);
@@ -409,7 +410,7 @@ void roadSurface(vec3 w) {
     }
   } else if (t == ${RT.TRACK}) {
     float rq = (abs(v) - 0.8) / 0.35; float ruts = exp(-rq * rq);
-    vec3 grav = lin3(vec3(0.50, 0.45, 0.37)) * (0.75 + 0.4 * n4.a);
+    vec3 grav = lin3(vec3(0.40, 0.38, 0.33)) * (0.75 + 0.35 * n4.a);
     vec3 grassy = lin3(vec3(0.30, 0.36, 0.15)) * (0.8 + 0.3 * n3.g);
     float gm = clamp(1.0 - ruts * 1.6 + (n3.r - 0.5), 0.0, 1.0) * smoothstep(0.2, 0.6, abs(v) / hw + 0.3 * (1.0 - ruts));
     rAlb = mix(grav, grassy, gm * 0.8); rRough = 0.95; rBump = n4.a;
@@ -536,16 +537,18 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
       if (g1 >= 0) addSign(p.length - 1 - Math.round((g1 + 1.5) / Math.max(0.5, L / (p.length - 1))), g1, 1);
     } else B.gw = null;
     B.cross = r._cross != null ? r._cross : null;
-    strip(B, p, F, -hw, hw, lift, ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && tt <= 3 ? 20 : 0), hw, markFn, null);
+    // footways / paths / cycleways that run inside a wider carriageway are not drawn there (they showed as pale strips)
+    const onCarriage = K.t >= RT.FOOT && K.t !== RT.TRACK ? (i) => !roadIdx.query(p[i][0], p[i][2], -0.4, (q) => q.ref !== r && q.ref._w >= 4 && (KIND[q.ref.k] || {}).t <= 3, tmp) : null;
+    strip(B, p, F, -hw, hw, lift, ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && tt <= 3 ? 20 : 0), hw, markFn, onCarriage);
     B.gw = null;
     // round caps at both ends: fill junction corners / dead ends seamlessly
     for (const e of [0, p.length - 1]) {
       const c = p[e], seg = 14, y = c[1] + lift - 0.004;
-      const ci = B.vert(c[0], y, c[2], 0, 1, 0, F.L[e], 0, hw, K.t, 0);
+      const ci = B.vert(c[0], y, c[2], 0, 1, 0, F.L[e], 0, hw, K.t, 0.5);
       const ring = [];
       for (let k = 0; k <= seg; k++) {
         const a = (k / seg) * Math.PI * 2;
-        ring.push(B.vert(c[0] + Math.cos(a) * hw, y, c[2] + Math.sin(a) * hw, 0, 1, 0, F.L[e], hw, hw, K.t, 0));
+        ring.push(B.vert(c[0] + Math.cos(a) * hw, y, c[2] + Math.sin(a) * hw, 0, 1, 0, F.L[e], hw, hw, K.t, 0.5));
       }
       // cos/sin in (x,z): increasing angle is clockwise seen from above -> (ci, k+1, k) faces up
       for (let k = 0; k < seg; k++) B.idx.push(ci, ring[k + 1], ring[k]);

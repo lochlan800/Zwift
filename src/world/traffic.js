@@ -324,19 +324,23 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
         const dx = o.x - v.x, dz = o.z - v.z, al = dx * fx + dz * fz;
         if (al > -10 && al < 90 && Math.abs(dx * fz - dz * fx) < 9 && (o.tx * fx + o.tz * fz) < 0.3) { clear = false; break; }
       }
-      if (clear) { v.overtaking = true; v.offT = -(lane + 0.55); }
+      if (clear) { v.overtaking = true; v.offT = -Math.max(lane + 0.55, v.hw + 1.15); }   // >= ~2 m clear of rider and chase camera
     }
     if (v.overtaking) {
       const dx = rider.x - v.x, dz = rider.z - v.z, al = dx * fx + dz * fz;
-      if (al < -12 || Math.hypot(dx, dz) > 60) { v.overtaking = false; v.offT = lane; }
+      if (al < -8 || Math.hypot(dx, dz) > 60) { v.overtaking = false; v.offT = lane; }
     } else v.offT = v.closing ? Math.max(lane, Math.min(lane + 0.9, e.w * 0.5 - v.hw - 0.05)) : lane;   // hug the kerb for a closing cyclist
     const dOff = v.offT - v.off;
-    v.off += Math.max(-1.1 * dt, Math.min(1.1 * dt, dOff));
+    const latV = v.overtaking ? 2.2 : 1.1;           // pull out quickly when overtaking
+    v.off += Math.max(-latV * dt, Math.min(latV * dt, dOff));
     // --- car following
     if (gap < 1e8) {
       const allow = Math.max(0, bv * 0.9 + (gap - (2.2 + v.v * 0.45)) * 1.1);
       vt = Math.min(vt, allow);
       if (v.overtaking) vt = Math.min(vt, Math.max(allow, 0) + 4); // keep rolling past
+    }
+    if (v.overtaking) {                                           // finish the pass promptly, never dawdle alongside
+      vt = Math.max(vt, Math.min(e.lim * 1.25, rider.v + 5));
     }
     const a = vt > v.v ? (v.bus ? 1.2 : 2.0) : 6.5;
     v.v += Math.max(-a * dt, Math.min((vt > v.v ? 1 : 1) * 2.4 * dt, vt - v.v));

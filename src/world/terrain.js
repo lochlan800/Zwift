@@ -164,7 +164,7 @@ void terrainSurface(vec3 w) {
   vec4 n3 = texture2D(uNoise, w.xz / 7.3);
   vec4 n4 = texture2D(uNoise, w.xz / 1.7);
   // organic edges: push blended weights with noise
-  float en = (n3.g - 0.5) * 0.9 + (n2.r - 0.5) * 0.5;
+  float en = (n3.g - 0.5) * 0.35 + (n2.r - 0.5) * 0.2;
   sa = clamp((sa - 0.5) * 1.6 + 0.5 + en * sa * (1.0 - sa) * 2.0, 0.0, 1.0) * step(0.004, sa);
   sb = clamp((sb - 0.5) * 1.6 + 0.5 + en * sb * (1.0 - sb) * 2.0, 0.0, 1.0) * step(0.004, sb);
 
@@ -172,7 +172,7 @@ void terrainSurface(vec3 w) {
   vec3 grass = mix(lin(0.19, 0.26, 0.085), lin(0.27, 0.33, 0.115), n2.g);
   grass = mix(grass, lin(0.38, 0.36, 0.18), smoothstep(0.55, 0.9, n1.r) * 0.5);
   grass = mix(grass, lin(0.15, 0.22, 0.07), smoothstep(0.6, 0.9, n3.b) * 0.5);
-  grass = mix(grass, lin(0.33, 0.29, 0.16), smoothstep(0.66, 0.9, n3.r * 0.55 + n4.g * 0.5) * 0.55); // dry / worn patches
+  grass = mix(grass, lin(0.33, 0.29, 0.16), smoothstep(0.66, 0.9, n3.r * 0.55 + n4.g * 0.5) * 0.35); // dry / worn patches
   grass *= 0.9 + 0.2 * n4.b;
   float grassB = 0.35 * n4.a + 0.25 * n3.b;
 
