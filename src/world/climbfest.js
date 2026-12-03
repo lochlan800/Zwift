@@ -55,7 +55,7 @@ function grain(ctx, x0, y0, w, h, rnd, fade) {
     if (!d[i]) continue;
     const n = rnd(), smudge = 0.78 + 0.22 * Math.sin(x * 0.045 + Math.sin(y * 0.11) * 2.0);
     let a = d[i] * (0.52 + 0.48 * Math.pow(n, 0.55)) * smudge * fade;
-    if (n < 0.14) a *= 0.12;           // dusty pinholes
+    if (n < 0.07) a *= 0.15;           // dusty pinholes
     d[i] = a;
   }
   ctx.putImageData(im, x0, y0);
@@ -74,8 +74,8 @@ function chalkText(ctx, text, x0, y0, w, h, col, rnd) {
     ctx.rotate((rnd() - 0.5) * 0.16); ctx.scale(1 + (rnd() - 0.5) * 0.1, 1 + (rnd() - 0.5) * 0.16);
     for (let p = 0; p < 3; p++) {
       const jx = (rnd() - 0.5) * 3.5, jy = (rnd() - 0.5) * 3.5;
-      ctx.globalAlpha = p === 0 ? 0.9 : 0.4; ctx.lineWidth = 4 + rnd() * 3.5;
-      ctx.strokeText(ch, jx, jy); ctx.globalAlpha = 0.3; ctx.fillText(ch, jx, jy);
+      ctx.globalAlpha = p === 0 ? 1.0 : 0.55; ctx.lineWidth = 11 + rnd() * 5;
+      ctx.strokeText(ch, jx, jy); ctx.globalAlpha = 0.9; ctx.fillText(ch, jx, jy);
     }
     ctx.globalAlpha = 0.18; ctx.fillText(ch, 5 + rnd() * 3, 1);   // smear
     ctx.restore();
@@ -86,8 +86,8 @@ function chalkText(ctx, text, x0, y0, w, h, col, rnd) {
 function chalkShape(ctx, kind, x0, y0, w, h, col, rnd) {
   const cx = x0 + w / 2, cy = y0 + h / 2;
   ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const wob = (v) => v + (rnd() - 0.5) * 4;
-  const line = (pts, lw) => { for (let p = 0; p < 3; p++) { ctx.globalAlpha = p ? 0.4 : 0.9; ctx.lineWidth = lw + rnd() * 3; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(wob(x), wob(y)) : ctx.moveTo(wob(x), wob(y)))); ctx.stroke(); } };
+  const wob = (v) => v + (rnd() - 0.5) * 5;
+  const line = (pts, lw) => { for (let p = 0; p < 3; p++) { ctx.globalAlpha = p ? 0.55 : 1.0; ctx.lineWidth = lw * 1.5 + rnd() * 4; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(wob(x), wob(y)) : ctx.moveTo(wob(x), wob(y)))); ctx.stroke(); } };
   if (kind === 'arrow') {
     line([[cx - 150, cy], [cx + 140, cy]], 9); line([[cx + 140, cy], [cx + 85, cy - 38]], 9); line([[cx + 140, cy], [cx + 85, cy + 38]], 9);
     ctx.globalAlpha = 1; chalkText(ctx, 'UP', x0, y0, 140, h, col, rnd);
@@ -123,7 +123,7 @@ function makeChalkAtlas(rnd) {
   CHALK.forEach(([kind, txt, col], i) => {
     const x0 = (i % 4) * CW, y0 = Math.floor(i / 4) * CH;
     if (kind === 't') chalkText(ctx, txt, x0, y0, CW, CH, col, rnd); else chalkShape(ctx, txt, x0, y0, CW, CH, col, rnd);
-    grain(ctx, x0, y0, CW, CH, rnd, 0.97);
+    grain(ctx, x0, y0, CW, CH, rnd, 1.12);
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
@@ -295,6 +295,14 @@ export function createClimbFest(ctx) {
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
   for (const c of climbs) { c.name = nameAt((c.s0 + c.s1) / 2); console.info(`climb: ${c.name} ${Math.round(c.s0)}-${Math.round(c.s1)} m, ${Math.round(c.len)} m @ ${(c.avg * 100).toFixed(1)}%`); }
+  // festival zone: concentrate the party on the steep finish (grade to the summit >= 7 %), at most 560 m
+  { const v = new THREE.Vector3(); const yAt = (q) => { route.at(q, v); return v.y; };
+    for (const c of climbs) {
+      const yE = yAt(c.s1); let z = c.s1 - 150;
+      for (let q = c.s1 - 150; q >= c.s0; q -= 10) { const g = (yE - yAt(q)) / (c.s1 - q); if (g >= 0.07) z = q; else if (g < 0.055) break; }
+      c.sz = Math.max(c.s0, z, c.s1 - 560);
+      console.info(`climb zone: ${c.name} festival from ${Math.round(c.sz)} m`);
+    } }
   const api = { climbs, update() {}, info: { chalk: 0, barriers: 0, spectators: 0 }, chalkS: [] };
   if (!climbs.length) return api;
 
@@ -322,7 +330,9 @@ export function createClimbFest(ctx) {
     shuffle();
     const NX = 12, NY = 3;
     for (const c of climbs) {
-      for (let s = c.s0 + 25 + rnd() * 20; s < c.s1 - 8; s += 40 + rnd() * 30) {
+      for (let s = c.sz + 20 + rnd() * 20; s < c.s1 - 8; ) {
+        route.at(s - 10, tmpV); const yA = tmpV.y; route.at(s + 10, tmpV); const gl = (tmpV.y - yA) / 20;
+        const stepNext = (40 + rnd() * 30) * (gl > 0.09 ? 0.55 : 1);
         const m = order[oi++ % order.length]; if (oi % order.length === 0) shuffle();
         route.at(s, tmpV); route.at(s + 2, tmpV2);
         const fx = tmpV2.x - tmpV.x, fz = tmpV2.z - tmpV.z, fl = Math.hypot(fx, fz) || 1, fwdx = fx / fl, fwdz = fz / fl;
@@ -332,7 +342,7 @@ export function createClimbFest(ctx) {
         roadAt(cx, cz, tmpV.y);
         if (!R.ok) continue;
         if (centre) { cx = R.cx; cz = R.cz; }
-        const W = symbol ? 3.2 : 4.4, H = symbol ? 2.0 : 2.5;
+        const W = symbol ? 4.4 : 6.2, H = symbol ? 2.8 : 3.5;
         const col = m % 4, row = Math.floor(m / 4), o = pos.length / 3;
         for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
           const u = i / NX, v = j / NY;
@@ -344,13 +354,14 @@ export function createClimbFest(ctx) {
         }
         for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = o + j * (NX + 1) + i, b = a + 1, c2 = a + NX + 1, d = c2 + 1; idx.push(a, b, c2, b, d, c2); }
         api.info.chalk++; api.chalkS.push(s);
+        s += stepNext; continue;
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    const cm = new THREE.MeshStandardMaterial({ map: chalkTex, color: 0xf2f2f2, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, envMapIntensity: 0.7 });
+    const cm = new THREE.MeshStandardMaterial({ map: chalkTex, color: 0xffffff, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, envMapIntensity: 0.7 });
     patchMaterial(cm, { key: 'chalk', fragmentPars: 'uniform float uWet;', fragment: { map_fragment: '$\n diffuseColor.a *= 1.0 - 0.65 * uWet;' } });
     var chalkMesh = new THREE.Mesh(g, cm);
     chalkMesh.frustumCulled = false; chalkMesh.receiveShadow = true; chalkMesh.renderOrder = 4; chalkMesh.name = 'chalk';

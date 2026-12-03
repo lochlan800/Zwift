@@ -13,6 +13,8 @@ function writeMuted(m) { try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } 
 export function createAudio() {
   let muted = readMuted();
   let ctx = null, sc = null, active = false;
+  const layers = [], queued = [];   // external procedural layers (e.g. the climb crowd): factory(ctx, masterBus, handle) -> { update(dt) }
+  function addLayer(factory, handle) { if (sc) layers.push(factory(ctx, sc.master, handle)); else queued.push([factory, handle]); }
   const inp = { speed: 0, grade: 0, rain: 0, storm: 0, wind: 0, cloud: 0, x: 0, z: 0 };
 
   // mute button: same look as the other HUD icon buttons, placed above the camera button (thumb reach)
@@ -48,6 +50,8 @@ export function createAudio() {
         ctx = new AC();
         sc = new Soundscape(ctx, ctx.destination);
         sc.setMaster(muted ? 0 : 1);
+        for (const [f, h] of queued) layers.push(f(ctx, sc.master, h));
+        queued.length = 0;
       }
       active = true;
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -70,6 +74,7 @@ export function createAudio() {
     inp.cloud = U.uCloudCover ? U.uCloudCover.value : 0;
     inp.wind = U.uWind ? U.uWind.value.length() : 0;
     sc.update(dt, inp);
+    for (const l of layers) l.update(dt);
   }
 
   function lightning(distance) { if (sc) sc.lightning(distance); }
@@ -84,7 +89,7 @@ export function createAudio() {
   }
 
   // test hooks (used by the headless checks; harmless in the game)
-  const api = { start, pause, resume, update, lightning, bindWeather, setMuted, isMuted: () => muted,
+  const api = { start, pause, resume, update, lightning, bindWeather, addLayer, setMuted, isMuted: () => muted,
     debug: () => ({ state: ctx ? ctx.state : 'none', nodes: sc ? sc.levels() : null, muted, active }),
     getContext: () => ctx, renderOffline };
   window.__audio = api;
