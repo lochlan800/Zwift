@@ -14,7 +14,7 @@ import * as THREE from 'three';
 const UPV = new THREE.Vector3(0, 1, 0);
 
 export class Body {
-  constructor() { this.P = []; this.SK = []; this.M = []; this.I = []; this.UV = []; }
+  constructor(lod = 0) { this.P = []; this.SK = []; this.M = []; this.I = []; this.UV = []; this.lod = lod; }   // lod: roughly 1/6 of the triangles
   // generic grid -> indexed surface. rings[k] = array of [x,y,z]; per-vertex bone / material callbacks
   _grid(rings, seg, skFn, matFn, flip = false) {
     const o = this.P.length / 3, R = rings.length;
@@ -32,7 +32,9 @@ export class Body {
     }
   }
   // tapered tube from a to b; r(u) radius; rounded caps optional
-  tube(a, b, r, { seg = 10, rings = 8, capA = false, capB = false, sk, mat }) {
+  tube(a, b, r, { seg: seg0 = 10, rings: rg0 = 8, capA = false, capB = false, sk, mat }) {
+    const seg = this.lod === 2 ? Math.max(5, Math.round(seg0 * 0.45)) : this.lod === 1 ? Math.max(6, Math.round(seg0 * 0.7)) : seg0;
+    const rings = this.lod === 2 ? Math.max(2, Math.ceil(rg0 / 3)) : this.lod === 1 ? Math.max(3, Math.round(rg0 * 0.7)) : rg0;
     a = new THREE.Vector3(...a); b = new THREE.Vector3(...b);
     const dir = new THREE.Vector3().subVectors(b, a), len = dir.length(); dir.normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(UPV, dir);
@@ -49,7 +51,9 @@ export class Body {
     this._grid(rg, seg, sk, mat);
   }
   // loft of elliptical sections along 'y' or 'z'. sec = {t, rx, r2, c1, c2}
-  loft(axis, secs, { seg = 14, sk, mat }) {
+  loft(axis, secs, { seg: seg0 = 14, sk, mat }) {
+    const seg = this.lod === 2 ? Math.max(6, seg0 >> 1) : this.lod === 1 ? Math.max(8, Math.round(seg0 * 0.7)) : seg0;
+    if (this.lod === 2 && secs.length > 6) secs = secs.filter((_, i) => i % 2 === 0 || i === secs.length - 1);
     const rg = secs.map((s, i) => {
       const ring = [];
       for (let j = 0; j < seg; j++) {
@@ -61,7 +65,9 @@ export class Body {
     this._grid(rg, seg, sk, mat, axis === 'z');
   }
   // closed ellipsoid
-  ell(c, r, { seg = 10, rings = 7, sk, mat, rot = null }) {
+  ell(c, r, { seg: seg0 = 10, rings: rg0 = 7, sk, mat, rot = null }) {
+    const seg = this.lod === 2 ? Math.max(5, seg0 >> 1) : this.lod === 1 ? Math.max(6, Math.round(seg0 * 0.7)) : seg0;
+    const rings = this.lod === 2 ? Math.max(3, Math.ceil(rg0 / 2.2)) : this.lod === 1 ? Math.max(3, Math.round(rg0 * 0.7)) : rg0;
     const rg = [];
     for (let k = 0; k <= rings; k++) {
       const ph = (k / rings) * Math.PI, ring = [];
@@ -99,8 +105,9 @@ const gauss = (u, c, w) => Math.exp(-(((u - c) / w) ** 2));
 // ================================================================== PERSON
 // bones: 0 torso/head, 1/2 thigh L/R, 3/4 shin L/R, 5/6 upper arm L/R, 7/8 forearm L/R
 // materials: 0 top, 1 trousers, 2 skin, 3 hair, 4 shoe, 5 forearm (sleeve/skin), 7 sole, 8 coat hem, 10 lead, 11 umbrella pole, 12 canopy
-export function personGeometry(extra) {
-  const B = new Body();
+export function personGeometry(extra, lod = 0) {   // lod 0 full, 1 mid (~half the triangles), 2 low-poly crowd
+  lod = lod === true ? 2 : lod || 0;
+  const B = new Body(lod);
   const T = (m) => () => m;
   const torsoSk = () => [0, 0, 0];
   // ---- torso + neck: one loft (pelvis -> waist -> chest -> shoulders -> neck)
@@ -126,38 +133,38 @@ export function personGeometry(extra) {
     });
     // shoe: toe box, heel counter, sole (move with the shin)
     const shk = () => [shin, shin, 0];
-    B.ell([x, 0.075, 0.02], [0.048, 0.05, 0.075], { seg: 10, rings: 6, sk: shk, mat: T(4) });          // ankle/heel
+    if (lod !== 2) B.ell([x, 0.075, 0.02], [0.048, 0.05, 0.075], { seg: 10, rings: 6, sk: shk, mat: T(4) });          // ankle/heel
     B.ell([x, 0.045, 0.1], [0.05, 0.036, 0.1], { seg: 10, rings: 6, sk: shk, mat: T(4) });              // forefoot
-    B.ell([x, 0.016, 0.06], [0.052, 0.016, 0.15], { seg: 10, rings: 5, sk: shk, mat: T(7) });           // sole
+    if (lod !== 2) B.ell([x, 0.016, 0.06], [0.052, 0.016, 0.15], { seg: 10, rings: 5, sk: shk, mat: T(7) });           // sole
   }
   // ---- arms
   for (const [s, up, fo] of [[1, 5, 7], [-1, 6, 8]]) {
     const sx = s * 0.215, ex = s * 0.235, wx = s * 0.25;
-    B.ell([sx, 1.385, 0], [0.062, 0.07, 0.062], { seg: 10, rings: 6, sk: () => [up, 0, 0.35], mat: T(0) });    // deltoid
+    if (lod !== 2) B.ell([sx, 1.385, 0], [0.062, 0.07, 0.062], { seg: 10, rings: 6, sk: () => [up, 0, 0.35], mat: T(0) });    // deltoid
     B.tube([sx, 1.40, 0], [ex, 1.12, 0], (u) => 0.052 - 0.011 * u + 0.004 * gauss(u, 0.3, 0.2), {
       seg: 10, rings: 6, sk: (u) => (u < 0.4 ? [up, 0, 0.4 * (1 - sm(0, 0.3, u))] : [up, fo, 0.5 * sm(0.72, 1, u)]), mat: T(0),
     });
     B.tube([ex, 1.12, 0], [wx, 0.90, 0], (u) => 0.041 - 0.011 * u + 0.004 * gauss(u, 0.25, 0.25), {
       seg: 10, rings: 5, sk: (u) => [fo, up, 0.5 * (1 - sm(0, 0.25, u))], mat: (u) => (u > 0.88 ? 2 : 5),
     });
-    B.ell([wx, 0.845, 0.004], [0.034, 0.07, 0.026], { seg: 10, rings: 6, sk: () => [fo, fo, 0], mat: T(2) });  // hand
-    B.ell([wx + s * -0.004, 0.865, 0.03], [0.012, 0.03, 0.012], { seg: 6, rings: 4, sk: () => [fo, fo, 0], mat: T(2) }); // thumb
+    if (lod !== 2) B.ell([wx, 0.845, 0.004], [0.034, 0.07, 0.026], { seg: 10, rings: 6, sk: () => [fo, fo, 0], mat: T(2) });  // hand
+    if (lod !== 2) B.ell([wx + s * -0.004, 0.865, 0.03], [0.012, 0.03, 0.012], { seg: 6, rings: 4, sk: () => [fo, fo, 0], mat: T(2) }); // thumb
   }
   // ---- head: skull + jaw, hair cap + back volume, ears, face features
   const hs = () => [0, 0, 0];
   B.ell([0, 1.70, 0.012], [0.079, 0.108, 0.094], { seg: 14, rings: 10, sk: hs, mat: T(2) });
-  B.ell([0, 1.62, 0.025], [0.062, 0.05, 0.075], { seg: 10, rings: 6, sk: hs, mat: T(2) });                       // jaw / chin
+  if (lod !== 2) B.ell([0, 1.62, 0.025], [0.062, 0.05, 0.075], { seg: 10, rings: 6, sk: hs, mat: T(2) });                       // jaw / chin
   B.ell([0, 1.725, -0.012], [0.088, 0.108, 0.1], { seg: 14, rings: 8, sk: hs, mat: T(3), rot: new THREE.Euler(-0.28, 0, 0) });  // hair mass
-  B.ell([0, 1.69, -0.062], [0.082, 0.085, 0.06], { seg: 10, rings: 6, sk: hs, mat: T(3) });                      // hair volume at the back
-  for (const s of [-1, 1]) {
+  if (lod !== 2) B.ell([0, 1.69, -0.062], [0.082, 0.085, 0.06], { seg: 10, rings: 6, sk: hs, mat: T(3) });                      // hair volume at the back
+  if (lod !== 2) for (const s of [-1, 1]) {
     B.ell([s * 0.08, 1.685, 0.0], [0.011, 0.028, 0.018], { seg: 6, rings: 4, sk: hs, mat: T(2) });               // ears
     B.ell([s * 0.032, 1.705, 0.092], [0.011, 0.0085, 0.008], { seg: 6, rings: 4, sk: hs, mat: T(4) });          // eyes
     B.ell([s * 0.033, 1.724, 0.088], [0.021, 0.005, 0.01], { seg: 6, rings: 4, sk: hs, mat: T(3) });            // brows
   }
-  B.ell([0, 1.678, 0.102], [0.011, 0.022, 0.015], { seg: 6, rings: 4, sk: hs, mat: T(2) });                       // nose
-  B.ell([0, 1.642, 0.09], [0.027, 0.005, 0.01], { seg: 6, rings: 4, sk: hs, mat: T(4) });                         // mouth
+  if (lod !== 2) B.ell([0, 1.678, 0.102], [0.011, 0.022, 0.015], { seg: 6, rings: 4, sk: hs, mat: T(2) });                       // nose
+  if (lod !== 2) B.ell([0, 1.642, 0.09], [0.027, 0.005, 0.01], { seg: 6, rings: 4, sk: hs, mat: T(4) });                         // mouth
   // ---- dog lead (hand -> collar, 1.5 m ahead) shown only for dog walkers; umbrella only in rain
-  B.tube([0.25, 0.86, 0.05], [0.0, 0.5, 1.5], () => 0.0045, { seg: 4, rings: 6, sk: () => [0, 0, 0], mat: T(10) });
+  if (lod !== 2) B.tube([0.25, 0.86, 0.05], [0.0, 0.5, 1.5], () => 0.0045, { seg: 4, rings: 6, sk: () => [0, 0, 0], mat: T(10) });
   B.tube([0.25, 0.86, 0.27], [0.25, 2.04, 0.27], () => 0.009, { seg: 5, rings: 3, sk: () => [0, 0, 0], mat: T(11) });
   B.ell([0.25, 2.0, 0.27], [0.56, 0.2, 0.56], { seg: 16, rings: 6, sk: () => [0, 0, 0], mat: T(12) });
   if (extra) extra(B);

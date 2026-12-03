@@ -31,6 +31,7 @@ import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
 import { initWeatherUI } from './ui/weatherui.js'; // WEATHER
+import { createCrowdLayer } from './audio/crowd.js'; // CLIMBFEST crowd audio
 import { createClimbFest } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 
 const $ = (id) => document.getElementById(id);
@@ -263,7 +264,8 @@ async function build() {
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
   world.audio?.bindWeather({ onWeatherEvent });
-  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
+  const crowdHandle = { level: 0 }; if (world.audio && world.audio.addLayer) world.audio.addLayer(createCrowdLayer, crowdHandle);
+  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   resize();
   placeRider(0, 0);
 

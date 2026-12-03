@@ -231,8 +231,12 @@ void skinPN(inout vec3 p, inout vec3 n) {
   float t = cheerT();
   vec3 p0 = p, n0 = n, p1 = p, n1 = n;
   bone(int(aSk.x + 0.5), t, p0, n0);
+#ifdef SPEC_LOD
+  p = p0; n = n0;                       // far LOD: single bone, no joint blending
+#else
   if (aSk.z > 0.001) { bone(int(aSk.y + 0.5), t, p1, n1); p = mix(p0, p1, aSk.z); n = normalize(mix(n0, n1, aSk.z)); }
   else { p = p0; n = n0; }
+#endif
 }
 vec3 pal(float h) {
   h = fract(h) * 6.0;
@@ -290,7 +294,7 @@ export function createClimbFest(ctx) {
   const crossings = ctx.crossings || [];
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
-  const CAP = { low: { bar: 200, spec: 60, conf: 160, R: 150 }, medium: { bar: 420, spec: 120, conf: 420, R: 210 }, high: { bar: 700, spec: 220, conf: 900, R: 260 } }[tier];
+  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 190, near: 0 }, medium: { bar: 380, specN: 50, specF: 350, conf: 900, R: 210, Rf: 262, near: 34 }, high: { bar: 700, specN: 120, specF: 680, conf: 1800, R: 260, Rf: 300, near: 46 } }[tier];
 
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
@@ -330,9 +334,9 @@ export function createClimbFest(ctx) {
     shuffle();
     const NX = 12, NY = 3;
     for (const c of climbs) {
-      for (let s = c.sz + 20 + rnd() * 20; s < c.s1 - 8; ) {
+      for (let s = c.sz + 20 + rnd() * 20, step = 50; s < c.s1 - 8; s += step) {
         route.at(s - 10, tmpV); const yA = tmpV.y; route.at(s + 10, tmpV); const gl = (tmpV.y - yA) / 20;
-        const stepNext = (40 + rnd() * 30) * (gl > 0.09 ? 0.55 : 1);
+        step = (40 + rnd() * 30) * (gl > 0.09 ? 0.55 : 1);
         const m = order[oi++ % order.length]; if (oi % order.length === 0) shuffle();
         route.at(s, tmpV); route.at(s + 2, tmpV2);
         const fx = tmpV2.x - tmpV.x, fz = tmpV2.z - tmpV.z, fl = Math.hypot(fx, fz) || 1, fwdx = fx / fl, fwdz = fz / fl;
@@ -354,7 +358,6 @@ export function createClimbFest(ctx) {
         }
         for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = o + j * (NX + 1) + i, b = a + 1, c2 = a + NX + 1, d = c2 + 1; idx.push(a, b, c2, b, d, c2); }
         api.info.chalk++; api.chalkS.push(s);
-        s += stepNext; continue;
       }
     }
     const g = new THREE.BufferGeometry();
@@ -377,8 +380,8 @@ export function createClimbFest(ctx) {
   const cc = new THREE.Color();
   const partyPts = [];
   for (const c of climbs) {
-    const L = c.s1 - c.s0;
-    for (let s = c.s0 + 6; s < c.s1 + 40; s += 2.5) {
+    const L = c.s1 - c.sz;
+    for (let s = c.sz + 6; s < c.s1 + 40; s += 2.5) {
       route.at(s, tmpV); route.at(s + 2, tmpV2); const ty = tmpV.y;
       let fwx = tmpV2.x - tmpV.x, fwz = tmpV2.z - tmpV.z; const fwl = Math.hypot(fwx, fwz) || 1; fwx /= fwl; fwz /= fwl;
       roadAt(tmpV.x, tmpV.z, ty);
@@ -398,31 +401,35 @@ export function createClimbFest(ctx) {
         if (nearX) continue;
         const yaw = Math.atan2(-R.nx * side, -R.nz * side);
         bx.push(x); by.push(sy); bz.push(z); byaw.push(yaw); bban.push(((bx.length + (c.s0 | 0)) % SPONSORS.length)); bs.push(s);
-        // spectators behind the barrier, denser toward the summit
-        const dens = 0.10 + 0.8 * sm01(c.s1 - Math.min(450, L), c.s1 + 10, s);
-        const nSp = rnd() < dens ? (rnd() < dens * 0.7 ? 2 : 1) : 0;
-        for (let k = 0; k < nSp && SP.x.length < 2600; k++) {
-          const back = 0.85 + rnd() * 0.9, sl = (rnd() - 0.5) * 2.2;
-          const sx = x + R.nx * side * back + R.tx * sl, sz = z + R.nz * side * back + R.tz * sl;
-          if (bIdx && bIdx.find(sx, sz)) continue;
-          const o2 = roadIdx.query(sx, sz, 0.3, (sg) => sg.ref !== rr, qB); if (o2) continue;
-          const toRx = -R.nx * side, toRz = -R.nz * side;                       // towards the road
-          const lx = toRx - fwx * 0.55, lz = toRz - fwz * 0.55;          // and a little down the hill, at the oncoming riders
-          SP.x.push(sx); SP.z.push(sz); SP.y.push(R.pave > 0 ? sy : hf.sample(sx, sz));
-          SP.yaw.push(Math.atan2(lx, lz)); SP.scale.push(0.93 + rnd() * 0.13);
-          SP.phase.push(rnd() * 6.283); SP.tempo.push(rnd());
-          const mode = (rnd() * 4) | 0, r2 = rnd();
-          const prop = r2 < 0.3 ? 1 : r2 < 0.45 ? 2 : r2 < 0.57 ? 3 : 0;
-          const skin = rnd() < 0.8 ? 0 : (rnd() * 4) | 0;
-          SP.flags.push(skin + 4 * (rnd() < 0.5 ? 1 : 0) + 32 * (rnd() < 0.45 ? 1 : 0) + 64 * (prop === 2 || prop === 3 ? (prop === 2 ? 3 : 1) : mode) + 256 * prop + 1024 * ((rnd() * 4) | 0));
-          const A = [SHIRTS, TROUS, HAIR];
-          for (const pal of A) { cc.set(pal[(rnd() * pal.length) | 0]); SP.col.push(cc.r, cc.g, cc.b); }
-          SP.hash.push(rnd());
+        // spectators behind the barrier: 2-3 rows on the steep parts, 3-4 near the summit, shoulder to shoulder
+        const rowsF = 1.6 + 2.4 * sm01(c.s1 - 420, c.s1, s), rows = Math.floor(rowsF + rnd());
+        const toRx = -R.nx * side, toRz = -R.nz * side;                       // towards the road
+        for (let r = 0; r < rows && SP.x.length < 9000; r++) {
+          const nP = r === 0 ? 5 : 4;
+          for (let k = 0; k < nP; k++) {
+            if (rnd() < 0.1) continue;                                          // the odd gap
+            const sl = ((k + 0.5) / nP - 0.5) * 2.5 + (rnd() - 0.5) * 0.18, back = 0.5 + r * 0.56 + (rnd() - 0.5) * 0.14;
+            const sx = x + R.nx * side * back + R.tx * sl, sz = z + R.nz * side * back + R.tz * sl;
+            if (bIdx && bIdx.find(sx, sz)) continue;
+            if (roadIdx.query(sx, sz, 0.3, (sg) => sg.ref !== rr, qB)) continue;
+            const kid = r === 0 && rnd() < 0.22;
+            const lx = toRx - fwx * (0.35 + rnd() * 0.4) + (rnd() - 0.5) * 0.4, lz = toRz - fwz * (0.35 + rnd() * 0.4) + (rnd() - 0.5) * 0.4;   // at the oncoming riders
+            const gy = hf.sample(sx, sz);
+            SP.x.push(sx); SP.z.push(sz); SP.y.push(r === 0 ? sy : Math.max(sy, gy));   // back rows climb the verge / bank for height
+            SP.yaw.push(Math.atan2(lx, lz)); SP.scale.push(kid ? 0.62 + rnd() * 0.14 : 0.94 + rnd() * 0.14);
+            SP.phase.push(rnd() * 6.283); SP.tempo.push(rnd());
+            const mode = kid ? ((rnd() * 2) | 0) : (rnd() * 4) | 0, r2 = rnd();
+            const prop = kid ? 0 : r2 < 0.22 ? 1 : r2 < 0.34 ? 2 : r2 < 0.44 ? 3 : 0;
+            const skin = rnd() < 0.8 ? 0 : (rnd() * 4) | 0;
+            SP.flags.push(skin + 4 * (rnd() < 0.5 ? 1 : 0) + 32 * (rnd() < 0.45 ? 1 : 0) + 64 * (prop === 2 || prop === 3 ? (prop === 2 ? 3 : 1) : mode) + 256 * prop + 1024 * ((rnd() * 4) | 0));
+            for (const pal of [SHIRTS, TROUS, HAIR]) { cc.set(pal[(rnd() * pal.length) | 0]); SP.col.push(cc.r, cc.g, cc.b); }
+            SP.hash.push(rnd());
+          }
         }
       }
     }
     // confetti party points: each summit and every ~330 m of the climb
-    for (let s = c.s1 - 10; s > c.s0 + 120; s -= 330) { route.at(s, tmpV); partyPts.push({ s, x: tmpV.x, y: tmpV.y, z: tmpV.z, summit: s > c.s1 - 20 }); }
+    for (let s = c.s1 - 10; s > c.sz + 100; s -= 300) { route.at(s, tmpV); partyPts.push({ s, x: tmpV.x, y: tmpV.y, z: tmpV.z, summit: s > c.s1 - 20 }); }
   }
   partyPts.sort((a, b) => a.s - b.s);
   const NB = bx.length, NS = SP.x.length;
@@ -430,7 +437,7 @@ export function createClimbFest(ctx) {
   console.info(`climbfest: ${api.info.chalk} chalk messages, ${NB} barrier panels, ${NS} spectators, ${partyPts.length} confetti spots`);
 
   // climb proximity boxes (visibility gating)
-  const boxes = climbs.map((c) => { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (let s = c.s0 - 40; s <= c.s1 + 60; s += 20) { route.at(s, tmpV); b.x0 = Math.min(b.x0, tmpV.x); b.x1 = Math.max(b.x1, tmpV.x); b.z0 = Math.min(b.z0, tmpV.z); b.z1 = Math.max(b.z1, tmpV.z); } return b; });
+  const boxes = climbs.map((c) => { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (let s = c.sz - 40; s <= c.s1 + 60; s += 20) { route.at(s, tmpV); b.x0 = Math.min(b.x0, tmpV.x); b.x1 = Math.max(b.x1, tmpV.x); b.z0 = Math.min(b.z0, tmpV.z); b.z1 = Math.max(b.z1, tmpV.z); } return b; });
   const PAD = 420;
   const nearClimb = (p) => { for (const b of boxes) if (p.x > b.x0 - PAD && p.x < b.x1 + PAD && p.z > b.z0 - PAD && p.z < b.z1 + PAD) return true; return false; };
 
@@ -459,41 +466,47 @@ export function createClimbFest(ctx) {
   barMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); barMesh.frustumCulled = false; barMesh.castShadow = tier !== 'low'; barMesh.receiveShadow = true; barMesh.count = 0; barMesh.name = 'barriers';
   scene.add(barMesh);
 
-  // ---- spectators (instanced, smooth bodies + props)
-  const specGeo = personGeometry((B) => {
+  // ---- spectators: near (full detail, animated) + far (low-poly, single-bone) instanced meshes; 2 draw calls
+  const uT = { value: 0 };
+  const signTex = makeSignAtlas(rnd);
+  const addProps = (B) => {
     // held sign (above the head), foam finger on the right hand, flag on a pole
     B.plane([0, 2.13, 0.12], 0.82, 0.42, 20);
     B.tube([0, 1.55, 0.1], [0, 1.95, 0.1], () => 0.012, { seg: 5, rings: 2, sk: () => [0, 0, 0], mat: () => 21 });
     const sk8 = () => [8, 8, 0], m22 = () => 22;
     B.ell([-0.25, 0.70, 0.01], [0.075, 0.1, 0.04], { seg: 9, rings: 6, sk: sk8, mat: m22 });
     B.tube([-0.25, 0.62, 0.012], [-0.25, 0.34, 0.012], (u) => 0.032 - 0.008 * u, { seg: 8, rings: 3, capB: true, sk: sk8, mat: m22 });
-    B.ell([-0.165, 0.73, 0.02], [0.028, 0.06, 0.03], { seg: 7, rings: 5, sk: sk8, mat: m22 });
-    for (const x of [-0.31, -0.25, -0.2]) B.ell([x, 0.66, 0.05], [0.028, 0.04, 0.03], { seg: 7, rings: 5, sk: sk8, mat: m22 });
+    if (B.lod !== 2) { B.ell([-0.165, 0.73, 0.02], [0.028, 0.06, 0.03], { seg: 7, rings: 5, sk: sk8, mat: m22 }); for (const x of [-0.31, -0.25, -0.2]) B.ell([x, 0.66, 0.05], [0.028, 0.04, 0.03], { seg: 7, rings: 5, sk: sk8, mat: m22 }); }
     B.tube([-0.3, 1.0, 0.1], [-0.3, 2.32, 0.1], () => 0.011, { seg: 5, rings: 3, sk: () => [0, 0, 0], mat: () => 24 });
     B.plane([-0.02, 2.14, 0.1], 0.56, 0.36, 23);
-  });
-  specGeo.setAttribute('aMisc', new THREE.InstancedBufferAttribute(new Float32Array(CAP.spec * 4), 4).setUsage(THREE.DynamicDrawUsage));
-  for (const k of ['aShirt', 'aTrou', 'aHair']) specGeo.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(CAP.spec * 3), 3).setUsage(THREE.DynamicDrawUsage));
-  const uT = { value: 0 };
-  const signTex = makeSignAtlas(rnd);
-  const specMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.9 });
-  patchMaterial(specMat, {
-    key: 'spectators', uniforms: { uT, uSign: { value: signTex } },
-    vertexPars: SPEC_PARS, vertex: { beginnormal_vertex: SPEC_NORMAL, begin_vertex: SPEC_BEGIN },
-    fragmentPars: 'uniform sampler2D uSign; flat varying vec3 vMatCol; flat varying float vRough; varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; varying vec2 vSU; varying float vIsBoard;',
-    fragment: {
-      color_fragment: 'vec3 mc = vMatCol; if (vCloth > 0.5) mc = (vObjY > 0.96 || (vCoatF > 0.5 && vObjY > 0.77)) ? vShirt : vTrou; if (vIsBoard > 0.5) mc = texture2D(uSign, vSU).rgb; diffuseColor.rgb *= mc;',
-      roughnessmap_fragment: 'float roughnessFactor = vRough;',
-    },
-  });
-  const specMesh = new THREE.InstancedMesh(specGeo, specMat, CAP.spec);
-  specMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); specMesh.frustumCulled = false; specMesh.castShadow = tier !== 'low'; specMesh.receiveShadow = true; specMesh.count = 0; specMesh.name = 'spectators';
-  specMesh.customDepthMaterial = depthMaterialFor(SPEC_PARS, SPEC_BEGIN, SPEC_NORMAL, { uT, uRiderPos: U.uRiderPos });
-  scene.add(specMesh);
-  void PERSON_BEGIN;
+  };
+  function makeSpec(lod, cap) {   // lod: 0 full, 1 mid, 2 low-poly (far: also single-bone shader, no shadows)
+    const geo = personGeometry(addProps, lod);
+    geo.setAttribute('aMisc', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    for (const k of ['aShirt', 'aTrou', 'aHair']) geo.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.9 });
+    if (lod === 2) mat.defines = { SPEC_LOD: 1 };
+    patchMaterial(mat, {
+      key: lod === 2 ? 'spectatorsLod' : 'spectators', uniforms: { uT, uSign: { value: signTex } },
+      vertexPars: SPEC_PARS, vertex: { beginnormal_vertex: SPEC_NORMAL, begin_vertex: SPEC_BEGIN },
+      fragmentPars: 'uniform sampler2D uSign; flat varying vec3 vMatCol; flat varying float vRough; varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; varying vec2 vSU; varying float vIsBoard;',
+      fragment: {
+        color_fragment: 'vec3 mc = vMatCol; if (vCloth > 0.5) mc = (vObjY > 0.96 || (vCoatF > 0.5 && vObjY > 0.77)) ? vShirt : vTrou; if (vIsBoard > 0.5) mc = texture2D(uSign, vSU).rgb; diffuseColor.rgb *= mc;',
+        roughnessmap_fragment: 'float roughnessFactor = vRough;',
+      },
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, cap);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.castShadow = lod < 2 && tier !== 'low'; mesh.receiveShadow = true; mesh.count = 0; mesh.name = lod === 2 ? 'spectatorsFar' : 'spectators';
+    if (lod < 2) mesh.customDepthMaterial = depthMaterialFor(SPEC_PARS, SPEC_BEGIN, SPEC_NORMAL, { uT, uRiderPos: U.uRiderPos });
+    scene.add(mesh);
+    return { mesh, geo, M: mesh.instanceMatrix.array, mA: geo.attributes.aMisc.array, shA: geo.attributes.aShirt.array, trA: geo.attributes.aTrou.array, hrA: geo.attributes.aHair.array, cap };
+  }
+  const specN = makeSpec(tier === 'high' ? 0 : 1, CAP.specN), specF = makeSpec(2, CAP.specF);
 
-  // ---- 5. confetti
-  const bursts = Array.from({ length: 4 }, () => new THREE.Vector4(0, -9999, 0, -100));
+  // ---- 5. confetti: cannon bursts from the crowd + paper "showers" over the road ahead of the rider, plus streamers
+  const NBUR = 8;
+  const bursts = Array.from({ length: NBUR }, () => new THREE.Vector4(0, -9999, 0, -100));
+  const bkind = new Array(NBUR).fill(0);
   const cT = { value: 0 };
   const confGeo = new THREE.InstancedBufferGeometry();
   { const p = new THREE.PlaneGeometry(1, 1); confGeo.setIndex(p.index); confGeo.setAttribute('position', p.attributes.position);
@@ -501,41 +514,55 @@ export function createClimbFest(ctx) {
     confGeo.setAttribute('aS', new THREE.InstancedBufferAttribute(a, 4)); confGeo.instanceCount = CAP.conf; }
   const confMat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, toneMapped: false,
-    uniforms: { uCT: cT, uBursts: { value: bursts }, uWind: U.uWind, uSunI: U.uSunI },
+    uniforms: { uCT: cT, uBursts: { value: bursts }, uBK: { value: bkind }, uWind: U.uWind, uSunDir: U.uSunDir },
     vertexShader: `
-      attribute vec4 aS; uniform float uCT; uniform vec4 uBursts[4]; uniform vec2 uWind; varying vec3 vC; varying vec2 vQ;
-      vec3 pal(float h) { h = fract(h) * 7.0; return h < 1.0 ? vec3(1.0,0.15,0.12) : h < 2.0 ? vec3(1.0,0.78,0.05) : h < 3.0 ? vec3(0.1,0.5,1.0) : h < 4.0 ? vec3(0.12,0.85,0.25) : h < 5.0 ? vec3(1.0,0.35,0.75) : h < 6.0 ? vec3(0.95,0.95,0.95) : vec3(0.7,0.3,1.0); }
+      attribute vec4 aS; uniform float uCT; uniform vec4 uBursts[${NBUR}]; uniform float uBK[${NBUR}]; uniform vec2 uWind; uniform vec3 uSunDir;
+      varying vec3 vC;
+      vec3 pal(float h) { h = fract(h) * 8.0; return h < 1.0 ? vec3(1.0,0.12,0.1) : h < 2.0 ? vec3(1.0,0.8,0.02) : h < 3.0 ? vec3(0.05,0.45,1.0) : h < 4.0 ? vec3(0.08,0.9,0.22) : h < 5.0 ? vec3(1.0,0.25,0.75) : h < 6.0 ? vec3(1.0,1.0,1.0) : h < 7.0 ? vec3(0.65,0.25,1.0) : vec3(1.0,0.5,0.0); }
       void main() {
-        vec4 B = uBursts[int(aS.w * 3.999)];
-        float age = uCT - B.w;
+        int bi = int(aS.w * ${NBUR}.0 * 0.9999);
+        vec4 B = uBursts[bi];
+        float kind = uBK[bi];
+        float h = fract(aS.x * 91.7 + aS.y * 13.3);
+        bool streamer = h < 0.2;
+        float age = uCT - B.w - (kind > 0.5 ? aS.y * 0.9 : 0.0);
         if (age < 0.0 || age > 7.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-        float ang = aS.x * 6.2831, sp = 1.5 + aS.y * 5.5, k = 1.15;
-        float f = (1.0 - exp(-k * age)) / k;
-        vec3 p = B.xyz + vec3(cos(ang) * sp * f, (5.0 + aS.z * 6.0) * f - 1.1 * age, sin(ang) * sp * f);
-        p.xz += vec2(sin(age * 3.1 + aS.x * 30.0), cos(age * 2.7 + aS.y * 30.0)) * 0.28 * min(age, 2.0) + uWind * 0.35 * age;
+        vec3 p;
+        float ang = aS.x * 6.2831;
+        if (kind < 0.5) {
+          float sp = 1.5 + aS.y * 6.0, k = 1.1, f = (1.0 - exp(-k * age)) / k;
+          p = B.xyz + vec3(cos(ang) * sp * f, (5.5 + aS.z * 7.0) * f - 1.1 * age, sin(ang) * sp * f);
+        } else {
+          float r = sqrt(aS.z) * 5.5;
+          p = B.xyz + vec3(cos(ang) * r, 3.5 + aS.x * 3.0 - 1.15 * age, sin(ang) * r);
+        }
+        p.xz += vec2(sin(age * 3.1 + aS.x * 30.0), cos(age * 2.7 + aS.y * 30.0)) * 0.3 * min(age, 2.5) + uWind * 0.35 * age;
         p.y = max(p.y, B.y - 2.2 + 0.03);
-        float s = (0.2 + aS.z * 0.2) * (1.0 - smoothstep(6.5, 7.5, age));
-        float a1 = age * (5.0 + aS.y * 7.0) + aS.x * 20.0, a2 = age * (3.0 + aS.z * 6.0) + aS.y * 20.0;
-        vec3 q = vec3(position.xy * s, 0.0);
+        float fade = 1.0 - smoothstep(6.6, 7.5, age);
+        float a1 = age * (5.0 + aS.y * 8.0) + aS.x * 20.0, a2 = age * (3.0 + aS.z * 7.0) + aS.y * 20.0;
+        vec2 sz = streamer ? vec2(0.05, 0.85 + aS.z * 0.6) : vec2(0.22 + aS.z * 0.2);
+        vec3 q = vec3(position.xy * sz * fade, 0.0);
+        if (streamer) q.x += sin(position.y * 6.0 + age * 9.0 + aS.x * 10.0) * 0.07 * fade;   // wavy ribbon
         q = vec3(q.x * cos(a1) - q.z * sin(a1), q.y, q.x * sin(a1) + q.z * cos(a1));
         q = vec3(q.x, q.y * cos(a2) - q.z * sin(a2), q.y * sin(a2) + q.z * cos(a2));
-        vC = pal(aS.y * 7.77 + aS.z * 3.1) * (0.75 + 0.25 * abs(cos(a1 + a2)));
-        vQ = position.xy;
+        // paper catches the light: brightness follows how squarely the sheet faces the sun, plus a glint
+        vec3 nrm = normalize(vec3(sin(a2) * sin(a1), cos(a2), sin(a2) * cos(a1)));
+        float lit = abs(dot(nrm, uSunDir));
+        vC = pal(aS.y * 7.77 + aS.z * 3.1) * (0.7 + 0.55 * lit) + vec3(1.0) * pow(lit, 24.0) * 0.9;
         gl_Position = projectionMatrix * viewMatrix * vec4(p + q, 1.0);
       }`,
-    fragmentShader: `varying vec3 vC; varying vec2 vQ; void main() { gl_FragColor = vec4(vC * 0.9, 1.0); }`,
+    fragmentShader: 'varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }',
   });
   const confMesh = new THREE.Mesh(confGeo, confMat);
   confMesh.frustumCulled = false; confMesh.visible = false; confMesh.name = 'confetti';
   scene.add(confMesh);
 
   // ---- selection of the nearby barriers / spectators (rebuilt only when the camera has moved)
-  const act = new Int32Array(Math.max(CAP.bar, CAP.spec) + 8);
+  const act = new Int32Array(CAP.bar + 8), actN = new Int32Array(CAP.specN + 8), actF = new Int32Array(CAP.specF + 8), NEAR_R = CAP.near;
   const lastCam = new THREE.Vector3(1e9, 0, 1e9);
   let lastRain = -1, clock = 0, cClock = 0, slot = 0, prevS = -1, lastBurstEnd = 0, frame = 0;
-  const bArr = barMesh.instanceMatrix.array, sArr = specMesh.instanceMatrix.array;
+  const bArr = barMesh.instanceMatrix.array;
   const banA = barGeo.attributes.aBan.array;
-  const mA = specGeo.attributes.aMisc.array, shA = specGeo.attributes.aShirt.array, trA = specGeo.attributes.aTrou.array, hrA = specGeo.attributes.aHair.array;
   function rebuild(cam, rain) {
     // barriers
     let r2 = CAP.R * CAP.R, n = 0;
@@ -549,37 +576,50 @@ export function createClimbFest(ctx) {
     barMesh.count = n; barMesh.instanceMatrix.needsUpdate = true; barGeo.attributes.aBan.needsUpdate = true;
     // spectators (fewer in rain: deterministic thinning by per-person hash; umbrellas come from the flag bit)
     const keep = 1 - 0.7 * Math.min(1, rain * 1.2), umb = rain > 0.3 ? 8 : 0;
-    r2 = (CAP.R * 0.9) * (CAP.R * 0.9);
-    for (let pass = 0; pass < 7; pass++) {
-      n = 0;
+    let nr2 = NEAR_R * NEAR_R, nN = 0, nF = 0;
+    for (let pass = 0; pass < 5; pass++) {
+      nN = 0;
       for (let i = 0; i < NS; i++) {
         if (SP.hash[i] > keep) continue;
         const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z;
-        if (dx * dx + dz * dz < r2) { if (n >= CAP.spec) { n = CAP.spec + 1; break; } act[n++] = i; }
+        if (dx * dx + dz * dz < nr2) { if (nN >= CAP.specN) { nN = CAP.specN + 1; break; } actN[nN++] = i; }
       }
-      if (n <= CAP.spec) break; r2 *= 0.75;
+      if (nN <= CAP.specN) break; nr2 *= 0.8;
     }
-    n = Math.min(n, CAP.spec);
-    for (let k = 0; k < n; k++) {
-      const i = act[k];
-      setPose(sArr, k * 16, SP.x[i], SP.y[i], SP.z[i], SP.yaw[i], 0);
-      mA[k * 4] = SP.phase[i]; mA[k * 4 + 1] = SP.tempo[i]; mA[k * 4 + 2] = SP.scale[i];
-      const fl = SP.flags[i]; mA[k * 4 + 3] = (umb && SP.hash[i] < 0.9 ? (fl | 8) : fl);
-      shA[k * 3] = SP.col[i * 9]; shA[k * 3 + 1] = SP.col[i * 9 + 1]; shA[k * 3 + 2] = SP.col[i * 9 + 2];
-      trA[k * 3] = SP.col[i * 9 + 3]; trA[k * 3 + 1] = SP.col[i * 9 + 4]; trA[k * 3 + 2] = SP.col[i * 9 + 5];
-      hrA[k * 3] = SP.col[i * 9 + 6]; hrA[k * 3 + 1] = SP.col[i * 9 + 7]; hrA[k * 3 + 2] = SP.col[i * 9 + 8];
+    nN = Math.min(nN, CAP.specN);
+    let fr2 = CAP.Rf * CAP.Rf;
+    for (let pass = 0; pass < 6; pass++) {
+      nF = 0;
+      for (let i = 0; i < NS; i++) {
+        if (SP.hash[i] > keep) continue;
+        const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z, d2 = dx * dx + dz * dz;
+        if (d2 >= nr2 && d2 < fr2) { if (nF >= CAP.specF) { nF = CAP.specF + 1; break; } actF[nF++] = i; }
+      }
+      if (nF <= CAP.specF) break; fr2 *= 0.8;
     }
-    specMesh.count = n; specMesh.instanceMatrix.needsUpdate = true;
-    for (const k of ['aMisc', 'aShirt', 'aTrou', 'aHair']) specGeo.attributes[k].needsUpdate = true;
+    nF = Math.min(nF, CAP.specF);
+    const fill = (sp, list, n) => {
+      for (let k = 0; k < n; k++) {
+        const i = list[k];
+        setPose(sp.M, k * 16, SP.x[i], SP.y[i], SP.z[i], SP.yaw[i], 0);
+        sp.mA[k * 4] = SP.phase[i]; sp.mA[k * 4 + 1] = SP.tempo[i]; sp.mA[k * 4 + 2] = SP.scale[i];
+        const fl = SP.flags[i]; sp.mA[k * 4 + 3] = (umb && SP.hash[i] < 0.9 ? (fl | 8) : fl);
+        for (let q = 0; q < 3; q++) { sp.shA[k * 3 + q] = SP.col[i * 9 + q]; sp.trA[k * 3 + q] = SP.col[i * 9 + 3 + q]; sp.hrA[k * 3 + q] = SP.col[i * 9 + 6 + q]; }
+      }
+      sp.mesh.count = n; sp.mesh.instanceMatrix.needsUpdate = true;
+      for (const k of ['aMisc', 'aShirt', 'aTrou', 'aHair']) sp.geo.attributes[k].needsUpdate = true;
+    };
+    fill(specN, actN, nN); fill(specF, actF, nF);
   }
-  function fireBurst(x, y, z) { const b = bursts[slot]; slot = (slot + 1) & 3; b.set(x, y + 2.4, z, cClock); lastBurstEnd = cClock + 7.6; }
+  function fireBurst(x, y, z, kind = 0) { const b = bursts[slot]; bkind[slot] = kind; slot = (slot + 1) % NBUR; b.set(x, y + 2.4, z, cClock); lastBurstEnd = cClock + 8.4; }
   function burstAt(pp) {
     roadAt(pp.x, pp.z, pp.y);
     if (!R.ok) { fireBurst(pp.x, pp.y, pp.z); return; }
     const off = R.hw + R.verge + (R.pave > 0 ? 1.3 : 1.6);
     fireBurst(R.cx + R.nx * off, R.cy + R.lift + 0.1, R.cz + R.nz * off);
     fireBurst(R.cx - R.nx * off, R.cy + R.lift + 0.1, R.cz - R.nz * off);
-    route.at(pp.s + 14, tmpV); fireBurst(tmpV.x, tmpV.y + 0.4, tmpV.z);       // popper just ahead of the rider
+    for (const d of [4, 14, 26]) { route.at(pp.s + d, tmpV); fireBurst(tmpV.x, tmpV.y + 0.2, tmpV.z, 1); }   // paper showers over the road ahead
+    route.at(pp.s + 9, tmpV); fireBurst(tmpV.x, tmpV.y + 0.3, tmpV.z, 0);                                   // popper
   }
 
   api.update = function update(dt, paused, riderPos, s) {
@@ -587,7 +627,7 @@ export function createClimbFest(ctx) {
     if (!paused) { clock += dt; cClock += dt; }
     uT.value = clock; cT.value = cClock;
     const near = nearClimb(camera.position);
-    chalkMesh.visible = near; barMesh.visible = near; specMesh.visible = near && NS > 0;
+    chalkMesh.visible = near; barMesh.visible = near; specN.mesh.visible = near && NS > 0; specF.mesh.visible = near && NS > 0;
     confMesh.visible = near && cClock < lastBurstEnd;
     if (!near) { lastCam.set(1e9, 0, 1e9); prevS = s; return; }
     const rain = U.uRain.value;
@@ -599,10 +639,18 @@ export function createClimbFest(ctx) {
       for (const pp of partyPts) if (pp.s > prevS && pp.s <= s) { burstAt(pp); }
     }
     prevS = s;
+    // crowd loudness for the audio layer: nearby spectators (distance-weighted), louder around summits
+    if (ctx.crowdHandle) {
+      let acc = 0; const px = riderPos.x, pz = riderPos.z;
+      for (const sp of [specN, specF]) for (let k = 0, m = sp.mesh.count; k < m; k++) { const dx = sp.M[k * 16 + 12] - px, dz = sp.M[k * 16 + 14] - pz, d2 = dx * dx + dz * dz; if (d2 < 6400) acc += Math.exp(-Math.sqrt(d2) / 16); }
+      let lv = 1 - Math.exp(-acc / 2.4);
+      for (const pp of partyPts) if (pp.summit && Math.abs(pp.s - s) < 140) { lv = Math.min(1, lv * 1.35 + 0.1); break; }
+      ctx.crowdHandle.level = paused ? 0 : lv;
+    }
   };
   api.burstHere = (x, y, z) => fireBurst(x, y, z);
   api.debugAge = (sec) => { cClock += sec; clock += sec; };   // test hook: advance the confetti / cheer clock
-  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP;
+  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP; api.counts = () => ({ near: specN.mesh.count, far: specF.mesh.count, bars: barMesh.count });
   api.partyPts = partyPts;
   return api;
 }
