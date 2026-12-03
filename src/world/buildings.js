@@ -1024,10 +1024,11 @@ void buildingSurface(vec3 w, vec3 Nw) {
     // flat roof: felt / gravel / metal
     // bitumen felt / grey membrane / weathered profiled sheet, ponding stains, rooflight strips
     float rt = hb(seed * 2.3);
-    vec3 col = industrial ? (rt < 0.5 ? lin3(vec3(0.30, 0.31, 0.31)) : lin3(vec3(0.24, 0.25, 0.25))) : (rt < 0.6 ? lin3(vec3(0.14, 0.14, 0.145)) : lin3(vec3(0.26, 0.26, 0.27)));
+    vec3 col = industrial ? (rt < 0.5 ? lin3(vec3(0.50, 0.51, 0.51)) : lin3(vec3(0.44, 0.45, 0.45))) : (rt < 0.6 ? lin3(vec3(0.32, 0.32, 0.33)) : lin3(vec3(0.44, 0.44, 0.45)));
     col *= 0.85 + 0.25 * n4.r;
     vec4 rs = texture2D(uNoise, w.xz / 23.0);
-    col = mix(col, col * 0.55, smoothstep(0.55, 0.8, rs.r) * 0.6);                 // ponding / dirt
+    col = mix(col, col * 0.7, smoothstep(0.55, 0.8, rs.r) * 0.6);                  // ponding / dirt
+    { float rl2 = step(0.88, fract(w.z / 6.0)) * step(0.35, fract(w.x / 7.5)) * step(0.85, hb(floor(w.x / 7.5) + floor(w.z / 6.0) * 3.1 + seed)) * step(0.5, hb(seed * 5.3)); col = mix(col, lin3(vec3(0.5, 0.53, 0.55)), rl2 * 0.6); } // occasional rooflights
     col = mix(col, col * vec3(0.8, 0.9, 0.75), smoothstep(0.65, 0.85, rs.g) * 0.4);   // algae
     bRough = 0.85; bMetal = 0.0;
     if (industrial) {

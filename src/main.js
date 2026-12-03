@@ -15,7 +15,7 @@ import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
 import { loadPhotoTextures } from './world/phototex.js';
 import { generateHedgerows, createStreetLife } from './world/streetlife.js';
-import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges } from './world/towncentre.js';
+import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
@@ -117,6 +117,7 @@ async function build() {
   }
   annotateRoads(features, hf, data.landcover);
   const tc = markTownCentre(features, hf, data.landcover);
+  console.info('school grounds nodes', schoolGrounds(features, hf, data.landcover));
   const qh = markQuarryHill(features);
   const st = markStorrs(features);
   console.info('storrs hill segments', st.roads.length, 'verge nodes', storrsVerge(st, hf, data.landcover));

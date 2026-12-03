@@ -328,7 +328,7 @@ function buildConifer(sp, lod, tier) {
     const rad = Math.pow(1 - f, 0.9) * 0.95 + 0.05;
     const dy = 0.075 + 0.02 * (1 - f);
     // opaque drooping skirt (dark core of the tier)
-    skirts.push({ y: y + dy * 0.5, h: dy * 1.5, rad: rad * 0.82, sides: hi ? 10 : 8 });
+    skirts.push({ y: y + dy * 0.4, h: dy * 1.1, rad: rad * 0.58, sides: hi ? 10 : 8 });
     // drooping sprays hanging off the rim
     const n = Math.max(4, Math.round(tier.ring * (1 - f))) + 3;
     for (let k = 0; k < n; k++) {
@@ -566,6 +566,7 @@ const WIND_VERT = /* glsl */`
   float ym = yc < 0.25 ? yc * (0.25 + Ls) / 0.25 : 0.25 + Ls + (yc - 0.25) * (0.75 - Ls) / 0.75;
   transformed = vec3(aC.x, ym, aC.z) + off * vec3(1.0, sx / sy, 1.0);
   vec3 ip = instanceMatrix[3].xyz;
+  bool hideTree = false;
   {
     // collapse the WHOLE tree instance (trunk, cores, skirts, cards) when the camera is inside/under its crown
     // or it stands on the camera->rider line, so no big solid piece ever fills the view
@@ -575,7 +576,7 @@ const WIND_VERT = /* glsl */`
     vec2 ab = rp.xz - cp.xz; float L2 = max(dot(ab, ab), 1e-3);
     float tq = clamp(dot(ip.xz - cp.xz, ab) / L2, 0.0, 1.0);
     float ld = length(ip.xz - (cp.xz + ab * tq));
-    if (hd < 2.5 + 0.85 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.6 + 0.4 * sx)) transformed *= 0.0;
+    if (hd < 2.5 + 0.85 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.6 + 0.4 * sx)) hideTree = true;
   }
   float ph = ip.x * 0.13 + ip.z * 0.17;
   {
@@ -588,6 +589,7 @@ const WIND_VERT = /* glsl */`
     float amp = 0.010 * (0.5 + length(uWind)) * aT.x;
     transformed += vec3(sin(uTime * 4.7 + phc), sin(uTime * 6.1 + phc * 1.3) * 0.5 * sx / sy, cos(uTime * 5.3 + phc * 0.7)) * amp;
   }
+  if (hideTree) transformed = vec3(0.0);
 `;
 
 // ------------------------------------------------------------------ main
@@ -786,8 +788,8 @@ export function createTrees(features, hf, opts) {
   depthMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uTime: U.uTime, uWind: U.uWind, uMainCam, uRiderPos: U.uRiderPos });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; uniform float uTime; uniform vec2 uWind; varying vec3 vCW; varying float vCR;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND_VERT + '\n vCW = (modelMatrix * instanceMatrix * vec4(aC.x, ym, aC.z, 1.0)).xyz; vCR = sx;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; uniform vec3 uRiderPos; uniform vec3 uMainCam; uniform float uTime; uniform vec2 uWind; varying vec3 vCW; varying float vCR;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND_VERT.replace('cameraPosition', 'uMainCam') + '\n vCW = (modelMatrix * instanceMatrix * vec4(aC.x, ym, aC.z, 1.0)).xyz; vCR = sx;');
     // no shadows from foliage right next to the camera or on the camera-to-rider line (they would speckle the rider / road)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCW; varying float vCR; uniform vec3 uMainCam; uniform vec3 uRiderPos;')

@@ -292,3 +292,27 @@ export function classifyAges(features, bIdx) {
   if (best && bd < 120) { best._spire = true; best.c = 9; stats.stPeters = true; }
   return stats;
 }
+
+// School / institutional sites: Overture often tags their whole plot as industrial/commercial.
+// Turn it into mown playing fields with tarmac playgrounds / car parks next to the buildings.
+export function schoolGrounds(features, hf, lc) {
+  const { cols, rows, res } = hf;
+  let n = 0;
+  for (const b of features.buildings) {
+    if (b.k !== 'school' || !b.p || b.p.length < 3) continue;
+    let cx = 0, cz = 0, rad = 0;
+    for (const q of b.p) { cx += q[0] / b.p.length; cz += q[1] / b.p.length; }
+    for (const q of b.p) rad = Math.max(rad, Math.hypot(q[0] - cx, q[1] - cz));
+    const R = rad + 140;
+    const i0 = Math.max(0, Math.floor((cx - R - hf.x0) / res)), i1 = Math.min(cols - 1, Math.ceil((cx + R - hf.x0) / res));
+    const j0 = Math.max(0, Math.floor((cz - R - hf.z0) / res)), j1 = Math.min(rows - 1, Math.ceil((cz + R - hf.z0) / res));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * cols + i;
+      if (lc[k] !== 5 && lc[k] !== 10) continue;
+      const d = Math.hypot(hf.x0 + i * res - cx, hf.z0 + j * res - cz);
+      if (d > R) continue;
+      lc[k] = d < rad + 22 ? 10 : 6; n++;
+    }
+  }
+  return n;
+}
