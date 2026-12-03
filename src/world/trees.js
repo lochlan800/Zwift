@@ -385,7 +385,7 @@ function modelGeometry(model) {
   const coreU = 0.25, coreV = bv0;
   const pushV = (x, y, z, nx, ny, nz, ao, k) => {
     pos.push(x, y, z); nor.push(nx, ny, nz); uv.push(coreU, coreV);
-    col.push(0.34 * k * 2, 0.46 * k * 2, 0.20 * k * 2); aT.push(0.4, ao); aC.push(x, y, z);
+    col.push(0.2 * k * 2, 0.3 * k * 2, 0.12 * k * 2); aT.push(0.4, ao); aC.push(x, y, z);
   };
   for (const b of model.blobs || []) {
     const ico = new THREE.IcosahedronGeometry(1, b.detail);
@@ -566,6 +566,17 @@ const WIND_VERT = /* glsl */`
   float ym = yc < 0.25 ? yc * (0.25 + Ls) / 0.25 : 0.25 + Ls + (yc - 0.25) * (0.75 - Ls) / 0.75;
   transformed = vec3(aC.x, ym, aC.z) + off * vec3(1.0, sx / sy, 1.0);
   vec3 ip = instanceMatrix[3].xyz;
+  {
+    // collapse the WHOLE tree instance (trunk, cores, skirts, cards) when the camera is inside/under its crown
+    // or it stands on the camera->rider line, so no big solid piece ever fills the view
+    vec3 cp = cameraPosition;
+    float hd = length(ip.xz - cp.xz);
+    vec3 rp = uRiderPos + vec3(0.0, 1.0, 0.0);
+    vec2 ab = rp.xz - cp.xz; float L2 = max(dot(ab, ab), 1e-3);
+    float tq = clamp(dot(ip.xz - cp.xz, ab) / L2, 0.0, 1.0);
+    float ld = length(ip.xz - (cp.xz + ab * tq));
+    if (hd < 2.5 + 0.85 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.6 + 0.4 * sx)) transformed *= 0.0;
+  }
   float ph = ip.x * 0.13 + ip.z * 0.17;
   {
     float hh = clamp(position.y, 0.0, 1.2);
@@ -703,7 +714,7 @@ export function createTrees(features, hf, opts) {
     const mat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1.0, metalness: 0, envMapIntensity: 0.5, color: 0xffffff, vertexColors: true });
     patchMaterial(mat, {
       key: 'treesL' + lod, uniforms: { uNear, uD0 },
-      vertexPars: `attribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; uniform float uTime; uniform float uNear; uniform vec2 uWind;`,
+      vertexPars: `attribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; uniform vec3 uRiderPos; uniform float uTime; uniform float uNear; uniform vec2 uWind;`,
       vertex: {
         begin_vertex: `$
           vT = aT; vTint = aTint.rgb;
