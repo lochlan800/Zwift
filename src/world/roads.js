@@ -295,7 +295,7 @@ void roadSurface(vec3 w) {
   float ph = fract(sin(dot(pc, vec2(12.9898, 78.233)) + floor(w.x * 0.003)) * 43758.5453);
   asph *= mix(1.0, ph > 0.5 ? 0.9 : 1.06, step(0.955, ph) * vMark);
   float tq = (abs(v) - hw * 0.5) / (hw * 0.16); float track = exp(-tq * tq);
-  track *= vMark;
+  track *= smoothstep(0.0, 0.5, vMark) * 0.5 + 0.5; // keep wheel paths through junction overlaps (avoid tone-shifted boxes)
   // wheel paths: binder worn off -> lighter, slightly polished
   asph *= 1.0 + 0.07 * track;
   // macro mottling at 2-10 m
@@ -324,7 +324,7 @@ void roadSurface(vec3 w) {
   }
   asph *= mix(1.0, 0.9 + 0.1 * n3.b, smoothstep(hw - 0.5, hw, abs(v)) * vMark); // edge grime
   // oil drips / tar bleed along the lane centres
-  float lq = (abs(v) - hw * 0.5) / 0.45; float lane = exp(-lq * lq) * vMark;
+  float lq = (abs(v) - hw * 0.5) / 0.45; float lane = exp(-lq * lq) * (0.5 + 0.5 * vMark);
   float oil = smoothstep(0.72, 0.9, n3.r) * lane;
   asph *= 1.0 - 0.22 * oil;
   rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.15 * track - 0.25 * oil; rBump = n5.a * 0.5 + n4.a * 0.3;

@@ -385,7 +385,7 @@ function modelGeometry(model) {
   const coreU = 0.25, coreV = bv0;
   const pushV = (x, y, z, nx, ny, nz, ao, k) => {
     pos.push(x, y, z); nor.push(nx, ny, nz); uv.push(coreU, coreV);
-    col.push(0.12 * k * 2, 0.20 * k * 2, 0.06 * k * 2); aT.push(0.4, ao); aC.push(x, y, z);
+    col.push(0.20 * k * 2, 0.32 * k * 2, 0.11 * k * 2); aT.push(0.4, ao); aC.push(x, y, z);
   };
   for (const b of model.blobs || []) {
     const ico = new THREE.IcosahedronGeometry(1, b.detail);
@@ -711,7 +711,7 @@ export function createTrees(features, hf, opts) {
           vCW = (modelMatrix * instanceMatrix * vec4(aC.x, ym, aC.z, 1.0)).xyz; vCR = sx;
           vIDist = distance(ip, cameraPosition);`,
       },
-      fragmentPars: `${GRID_GLSL} ${OCC_GLSL} varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; uniform float uNear; uniform float uD0; float hbSun;`,
+      fragmentPars: `${GRID_GLSL} ${OCC_GLSL} varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; uniform float uNear; uniform float uD0; uniform vec3 uSkyAmb; float hbSun;`,
       fragment: {
         map_fragment: `$
           {
@@ -752,6 +752,7 @@ export function createTrees(features, hf, opts) {
           hbSun = texture2D(uShadowBake, gridUV(vAerialWorld.xz)).r;`,
         aomap_fragment: `float tao = mix(1.0, vT.y, 0.8);
           reflectedLight.indirectDiffuse *= tao; reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.06, 1.02, 0.84), smoothstep(0.55, 1.0, vT.y)) * mix(1.0, vT.y, 0.7); reflectedLight.indirectSpecular *= tao;
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uSkyAmb * 0.22; /* min ambient: shaded canopy never goes pure black */
           {
             vec3 vd = normalize(vAerialWorld - cameraPosition);
             float back = pow(max(dot(vd, uSunDir), 0.0), 4.0) * vT.x * hbSun;

@@ -122,6 +122,29 @@ class GradeEffect extends Effect {
   get exposure() { return this.uniforms.get('uExposure').value; }
 }
 
+// ---------------------------------------------------------------------------------------------
+// CAS: contrast-adaptive sharpening (AMD FidelityFX CAS style, 5 taps). Only added to the chain while the render
+// resolution is reduced, to counter the softness of upscaling; it sharpens low-contrast detail more than edges
+// that are already crisp, so it does not ring. ~5 texture fetches per pixel.
+// ---------------------------------------------------------------------------------------------
+class CASEffect extends Effect {
+  constructor(strength = 0.8) {
+    super('CASEffect', /* glsl */`
+      uniform float uSharp;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec3 c = inputColor.rgb;
+        vec3 n = texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb;
+        vec3 s = texture2D(inputBuffer, uv - vec2(0.0, texelSize.y)).rgb;
+        vec3 e = texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb;
+        vec3 w = texture2D(inputBuffer, uv - vec2(texelSize.x, 0.0)).rgb;
+        vec3 mn = min(min(min(n, s), min(e, w)), c), mx = max(max(max(n, s), max(e, w)), c);
+        vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-3)), 0.0, 1.0));
+        vec3 wgt = -amp * mix(0.125, 0.2, uSharp);
+        outputColor = vec4(clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0), inputColor.a);
+      }`, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['uSharp', new THREE.Uniform(strength)]]) });
+  }
+}
+
 export function createPost(renderer, scene, camera, cfg) {
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: cfg.msaa || 0 });
   composer.addPass(new RenderPass(scene, camera));
@@ -166,6 +189,7 @@ export function createPost(renderer, scene, camera, cfg) {
   // AA: SMAA on medium/high; FXAA (single cheap pass) on low.
   if (cfg.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: cfg.mobile ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
   else if (cfg.fxaa) composer.addPass(new EffectPass(camera, new FXAAEffect()));
+  if (cfg.sharpen) composer.addPass(new EffectPass(camera, new CASEffect(0.8)));   // only while the resolution is reduced
 
   if (sunMesh) {
     const sd = sunDirection().multiplyScalar(4200);
