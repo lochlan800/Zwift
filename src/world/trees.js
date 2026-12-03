@@ -577,7 +577,8 @@ const WIND_VERT = /* glsl */`
     float tq = clamp(dot(ip.xz - cp.xz, ab) / L2, 0.0, 1.0);
     float ld = length(ip.xz - (cp.xz + ab * tq));
     // whole crown plus a 3 m margin: a broad conifer whose branches spread past the camera would otherwise fill the view
-    if (hd < 3.0 + 1.3 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.6 + 0.6 * sx)) hideTree = true;
+    // (the camera->rider check uses the crown's spread, so a roadside tree overhanging the sightline is hidden too)
+    if (hd < 3.0 + 1.3 * sx || (tq < 1.0 && tq > 0.0 && ld < 1.2 + 1.05 * sx)) hideTree = true;
   }
   float ph = ip.x * 0.13 + ip.z * 0.17;
   {
