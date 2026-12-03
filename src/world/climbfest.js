@@ -501,7 +501,7 @@ export function createClimbFest(ctx) {
     scene.add(mesh);
     return { mesh, geo, M: mesh.instanceMatrix.array, mA: geo.attributes.aMisc.array, shA: geo.attributes.aShirt.array, trA: geo.attributes.aTrou.array, hrA: geo.attributes.aHair.array, cap };
   }
-  const specN = makeSpec(0, CAP.specN), specF = makeSpec(0, CAP.specF);
+  let specN = null, specF = null;   // created lazily on first approach (meshes built before the first draw of the scene never showed up)
 
   // ---- 5. confetti: cannon bursts from the crowd + paper "showers" over the road ahead of the rider, plus streamers
   const NBUR = 8;
@@ -560,7 +560,7 @@ export function createClimbFest(ctx) {
   // ---- selection of the nearby barriers / spectators (rebuilt only when the camera has moved)
   const act = new Int32Array(CAP.bar + 8), actN = new Int32Array(CAP.specN + 8), actF = new Int32Array(CAP.specF + 8), NEAR_R = CAP.near;
   const lastCam = new THREE.Vector3(1e9, 0, 1e9);
-  let lastRain = -1, clock = 0, cClock = 0, slot = 0, prevS = -1, lastBurstEnd = 0, frame = 0;
+  let remakeIn = 0, lastRain = -1, clock = 0, cClock = 0, slot = 0, prevS = -1, lastBurstEnd = 0, frame = 0;
   const bArr = barMesh.instanceMatrix.array;
   const banA = barGeo.attributes.aBan.array;
   function rebuild(cam, rain) {
@@ -627,10 +627,19 @@ export function createClimbFest(ctx) {
     if (!paused) { clock += dt; cClock += dt; }
     uT.value = clock; cT.value = cClock;
     const near = nearClimb(camera.position);
-    chalkMesh.visible = near; barMesh.visible = near; specN.mesh.visible = near && NS > 0; specF.mesh.visible = near && NS > 0;
+    chalkMesh.visible = near; barMesh.visible = near; if (specN) { specN.mesh.visible = near && NS > 0; specF.mesh.visible = near && NS > 0; }
     confMesh.visible = near && cClock < lastBurstEnd;
     if (!near) { lastCam.set(1e9, 0, 1e9); prevS = s; return; }
     const rain = U.uRain.value;
+    if (!specN) { specN = makeSpec(tier === 'high' ? 0 : 1, CAP.specN); specF = makeSpec(2, CAP.specF); lastCam.set(1e9, 0, 1e9); remakeIn = 3; }
+    else if (remakeIn > 0 && --remakeIn === 0) {   // swap in fresh mesh objects once (a mesh that has already been drawn with count 0 never showed its instances)
+      for (const sp of [specN, specF]) {
+        const o = sp.mesh, m2 = new THREE.InstancedMesh(o.geometry, o.material, sp.cap);
+        m2.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m2.frustumCulled = false; m2.castShadow = o.castShadow; m2.receiveShadow = true; m2.name = o.name; m2.customDepthMaterial = o.customDepthMaterial;
+        scene.remove(o); scene.add(m2); sp.mesh = m2; sp.M = m2.instanceMatrix.array;
+      }
+      lastCam.set(1e9, 0, 1e9);
+    }
     if (lastCam.distanceToSquared(camera.position) > 144 || Math.abs(rain - lastRain) > 0.08) {
       lastCam.copy(camera.position); lastRain = rain; rebuild(camera.position, rain);
     }
@@ -650,7 +659,7 @@ export function createClimbFest(ctx) {
   };
   api.burstHere = (x, y, z) => fireBurst(x, y, z);
   api.debugAge = (sec) => { cClock += sec; clock += sec; };   // test hook: advance the confetti / cheer clock
-  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP; api.counts = () => ({ near: specN.mesh.count, far: specF.mesh.count, bars: barMesh.count });
+  api.bar = { x: bx, y: by, z: bz, yaw: byaw }; api.spec = SP; api.counts = () => ({ near: specN ? specN.mesh.count : 0, far: specF ? specF.mesh.count : 0, bars: barMesh.count });
   api.partyPts = partyPts;
   return api;
 }
