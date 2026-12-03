@@ -9,14 +9,8 @@
 // and only then lowers render resolution (never below native on 1x displays, never below 0.85 on others).
 // It steps back up, resolution first, when there is sustained headroom.
 
-const GFX_KEY = 'hb.gfx';
-export function loadGfx() {
-  try {
-    const j = JSON.parse(localStorage.getItem(GFX_KEY) || '{}');
-    return { q: ['auto', 'low', 'medium', 'high'].includes(j.q) ? j.q : 'auto', r: j.r === 'full' ? 'full' : 'auto' };
-  } catch (e) { return { q: 'auto', r: 'auto' }; }
-}
-export function saveGfx(g) { try { localStorage.setItem(GFX_KEY, JSON.stringify(g)); } catch (e) { /* storage blocked */ } }
+// Old versions stored a Graphics choice; the game is fully automatic now, so drop it and never read it.
+try { localStorage.removeItem('hb.gfx'); } catch (e) { /* storage blocked */ }
 
 function gpuString() {
   try {
@@ -37,7 +31,6 @@ export function detectTier() {
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (touch && small);
   const params = new URLSearchParams(location.search);
   const q = params.get('q');
-  const gfx = loadGfx();
   let tier = mobile ? 'medium' : 'high';
   const cores = navigator.hardwareConcurrency || 4;
   const gpu = mobile ? '' : gpuString();
@@ -49,7 +42,6 @@ export function detectTier() {
     if (soft) tier = 'low'; else if (igpu) tier = 'medium';
   }
   let fixed = false;
-  if (gfx.q !== 'auto') { tier = gfx.q; fixed = true; }
   if (q === 'low' || q === 'medium' || q === 'high') { tier = q; fixed = true; }
   const T = {
     low: { tier: 'low', mobile, dprCap: 1.0, shadowMap: 1536, shadowFar: 130, treeNear: 90, maxNear: 900, grass: 0.45, lod: 0.7, smaa: false, fxaa: true, bloom: false, ao: 0, godrays: false, msaa: 0, grassRadius: 18, propRadius: 200 },
@@ -57,52 +49,87 @@ export function detectTier() {
     high: { tier: 'high', mobile, dprCap: 2.0, shadowMap: 2048, shadowFar: 260, treeNear: 220, maxNear: 4000, grass: 1.0, lod: 1.25, smaa: true, fxaa: false, bloom: true, ao: 10, godrays: true, msaa: 0, grassRadius: 36, propRadius: 450 },
   };
   const cfg = T[tier];
-  cfg.gpu = gpu; cfg.gfx = gfx;
+  cfg.gpu = gpu;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
-  cfg.fullRes = gfx.r === 'full';
+  cfg.fullRes = false;
   cfg.sharpen = false;
   return cfg;
 }
 
-// quality ladder: level n applies steps 1..n on top of the starting configuration
-export const MAX_QUALITY_LEVEL = 8;
-export function applyQualityLevel(level, base, cfg, hooks) {
-  cfg.godrays = level >= 1 ? false : base.godrays;
-  cfg.ao = level >= 3 ? 0 : level >= 2 ? Math.min(base.ao, 6) : base.ao;
-  cfg.bloom = level >= 4 ? false : base.bloom;
-  cfg.smaa = level >= 7 ? false : base.smaa;
-  cfg.fxaa = level >= 7 ? true : base.fxaa;
-  hooks.rebuildPost();
-  hooks.setShadow(level >= 5 ? Math.min(base.shadowMap, 1024) : base.shadowMap, base.shadowFar * (level >= 8 ? 0.6 : level >= 5 ? 0.8 : 1));
-  const lod = level >= 8 ? 0.5 : level >= 6 ? 0.7 : 1;
-  hooks.setDetail(lod, level >= 6 ? 0.8 : 1);
-}
+// ---------------------------------------------------------------------------------------------------------
+// Quality ladder (automatic, hidden). Levels only change smooth *targets*; AdaptiveQuality.update() eases the live values
+// toward them (effects fade over ~1 s, ranges over ~3 s) so nothing ever pops. Render resolution is the last resort.
+//   level:        0   1   2    3   4   5    6    7
+const L_GOD = [1, 0, 0, 0, 0, 0, 0, 0];
+const L_AO = [1, 1, 0.6, 0, 0, 0, 0, 0];
+const L_BLOOM = [1, 1, 1, 1, 0, 0, 0, 0];
+const L_SHADOW = [1, 1, 1, 1, 1, 0.85, 0.7, 0.6];   // shadow range
+const L_DETAIL = [1, 1, 1, 1, 1, 0.85, 0.7, 0.55];  // tree distance + terrain LOD
+export const MAX_QUALITY_LEVEL = 7;
+const approach = (cur, tgt, step) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
 
 export class AdaptiveQuality {
   constructor(renderer, resize, cfg, hooks) {
     this.r = renderer; this.resize = resize; this.cfg = cfg; this.hooks = hooks;
-    this.base = { godrays: cfg.godrays, ao: cfg.ao, bloom: cfg.bloom, smaa: cfg.smaa, fxaa: cfg.fxaa, shadowMap: cfg.shadowMap, shadowFar: cfg.shadowFar };
+    this.base = { godrays: !!cfg.godrays, ao: cfg.ao || 0, bloom: !!cfg.bloom, shadowFar: cfg.shadowFar, treeNear: cfg.treeNear, lod: cfg.lod };
     this.level = 0; this.scale = 1;
-    this.ft = 16.7; this.cool = 3000; this.bad = 0; this.good = 0; this.upWait = 10000;
+    this.ft = 16.7; this.cool = 3000; this.bad = 0; this.good = 0; this.upWait = 12000;
     this.target = 1000 / 58;
-    this.fullRes = !!cfg.fullRes;
     this.auto = !!cfg.autoQuality;
     this._active = false;
+    this.cur = { g: 1, ao: 1, bl: 1, sh: 1, dt: 1 };          // live eased values
+    this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
+    this.pc = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };     // eased location bias
+    this.viewK = 1; this.haze = 1;
+    this._applied = { sh: 1, dt: 1 };
   }
   baseDpr() { return Math.min(window.devicePixelRatio || 1, this.cfg.dprCap); }
   floorScale() {
     const dpr = window.devicePixelRatio || 1;
-    if (this.fullRes || (!this.cfg.mobile && dpr <= 1.25)) return 1;            // sharp displays: never reduce resolution
+    if (!this.cfg.mobile && dpr <= 1.25) return 1;                         // 1x desktop screens are always rendered at native resolution
     const b = this.baseDpr();
-    return this.cfg.mobile ? Math.max(0.7, 1 / b) : Math.max(0.85, 1 / b);       // never below 1 device pixel per CSS pixel when avoidable
+    return this.cfg.mobile ? Math.max(0.7, 1 / b) : Math.max(0.85, 1 / b);
   }
   current() { return this.baseDpr() * Math.max(this.scale, this.floorScale()); }
   resolutionActive() { return this.scale < 0.995 && this.floorScale() < 0.995; }
-  setFullRes(v) { this.fullRes = !!v; if (v) this.scale = 1; this._sync(true); }
-  _sync(force) {
+  setPlace(p) { Object.assign(this.place, p); }
+  _muls() { return [this.cur.ao * this.pc.ao, this.cur.bl, this.cur.g]; }
+  _sync() {
     const act = this.resolutionActive();
     this.resize();
-    if (act !== this._active || force) { this._active = act; this.cfg.sharpen = act; this.hooks.rebuildPost(); this.resize(); }
+    if (act !== this._active) { this._active = act; this.cfg.sharpen = act; this.hooks.rebuildPost(this._muls()); this.resize(); }
+  }
+  // called every frame with the frame delta (seconds): eases everything toward the current targets
+  update(dt) {
+    dt = Math.min(dt, 0.1);
+    const L = this.level, B = this.base, c = this.cur;
+    c.g = approach(c.g, B.godrays ? L_GOD[L] : 0, dt * 1.0);
+    c.ao = approach(c.ao, B.ao ? L_AO[L] : 0, dt * 1.0);
+    c.bl = approach(c.bl, B.bloom ? L_BLOOM[L] : 0, dt * 1.0);
+    c.sh = approach(c.sh, L_SHADOW[L], dt * 0.15);
+    c.dt = approach(c.dt, L_DETAIL[L], dt * 0.15);
+    // location bias eases too (the route profile is already smoothed over ~150 m); gains above 1 need ladder headroom
+    const cap = L >= 2 ? 1 : 10;
+    for (const k of ['shadow', 'ao', 'tree', 'view', 'haze']) {
+      const t = k === 'ao' || k === 'haze' ? this.place[k] : Math.min(this.place[k], cap);
+      this.pc[k] = approach(this.pc[k], t, dt * 0.5);
+    }
+    // effects present in the chain only while they contribute (add/remove happens when the contribution is zero)
+    const want = { ao: B.ao > 0 && (c.ao * this.pc.ao > 0.004 || (B.ao && L_AO[L] > 0)), bloom: B.bloom && (c.bl > 0.004 || L_BLOOM[L] > 0), godrays: B.godrays && (c.g > 0.004 || L_GOD[L] > 0) };
+    const cfg = this.cfg;
+    if ((cfg.ao > 0) !== want.ao || !!cfg.bloom !== want.bloom || !!cfg.godrays !== want.godrays) {
+      cfg.ao = want.ao ? B.ao : 0; cfg.bloom = want.bloom; cfg.godrays = want.godrays;
+      this.hooks.rebuildPost(this._muls());
+    }
+    this.hooks.setMul(...this._muls());
+    // ranges: quantised to 5% steps so we only touch the (slightly costly) range hooks a handful of times per transition
+    const sh = Math.round(c.sh * this.pc.shadow * 20) / 20, dtl = Math.round(c.dt * this.pc.tree * 20) / 20;
+    if (sh !== this._applied.sh || dtl !== this._applied.dt) {
+      this._applied.sh = sh; this._applied.dt = dtl;
+      this.hooks.setRanges(B.shadowFar * sh, B.treeNear * dtl, B.lod * c.dt);
+    }
+    this.viewK = this.pc.view * (0.5 + 0.5 * c.dt);
+    this.haze = this.pc.haze;
   }
   frame(dtMs) {
     if (dtMs > 250) return;                      // tab switch, loading hitch
@@ -112,19 +139,19 @@ export class AdaptiveQuality {
     this.bad = slow ? this.bad + dtMs : 0;
     this.good = fast ? this.good + dtMs : 0;
     if (this.cool > 0) return;
-    if (this.bad > 1500) {                       // sustained slowness: step down (quality first, resolution last)
+    if (this.bad > 1500) {                       // sustained slowness: one step down (effects first, resolution last)
       this.bad = 0; this.good = 0;
-      if (this.auto && this.level < MAX_QUALITY_LEVEL) { this.level++; applyQualityLevel(this.level, this.base, this.cfg, this.hooks); this.resize(); }
-      else if (!this.fullRes && this.scale > this.floorScale() + 1e-3) { this.scale = Math.max(this.floorScale(), this.scale - 0.05); this._sync(false); }
+      if (this.auto && this.level < MAX_QUALITY_LEVEL) this.level++;
+      else if (this.scale > this.floorScale() + 1e-3) { this.scale = Math.max(this.floorScale(), this.scale - 0.05); this._sync(); }
       else return;
       this.upWait = Math.min(40000, this.upWait * 1.5);
-      this.cool = 2500;
-    } else if (this.good > this.upWait) {        // sustained headroom: step back up (resolution first)
+      this.cool = 3500;
+    } else if (this.good > this.upWait) {        // sustained headroom: one step back up (resolution first)
       this.good = 0;
-      if (this.scale < 1) { this.scale = Math.min(1, this.scale + 0.05); this._sync(false); }
-      else if (this.auto && this.level > 0) { this.level--; applyQualityLevel(this.level, this.base, this.cfg, this.hooks); this.resize(); }
+      if (this.scale < 1) { this.scale = Math.min(1, this.scale + 0.05); this._sync(); }
+      else if (this.auto && this.level > 0) this.level--;
       else return;
-      this.cool = 4000;
+      this.cool = 6000;
     }
   }
 }

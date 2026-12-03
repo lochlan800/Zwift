@@ -196,5 +196,12 @@ export function createPost(renderer, scene, camera, cfg) {
     const render = composer.render.bind(composer);
     composer.render = (dt) => { sunMesh.position.copy(camera.position).add(sd); sunMesh.updateMatrixWorld(true); render(dt); };
   }
-  return { composer, bloom, tone, ao, godrays };
+  // smooth fades: the adaptive-quality controller eases these multipliers instead of toggling effects
+  const bloomBase = bloom ? bloom.intensity : 0;
+  const setMul = (aoM, bloomM, godM) => {
+    if (ao) ao.uniforms.get('uStrength').value = 0.6 * aoM;
+    if (bloom) bloom.intensity = bloomBase * bloomM;
+    if (godrays) godrays.blendMode.opacity.value = godM;
+  };
+  return { composer, bloom, tone, ao, godrays, setMul };
 }

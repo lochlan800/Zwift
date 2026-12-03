@@ -28,7 +28,7 @@ import { ChaseCamera } from './ride/camera.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
-import { initGfxSettings } from './ui/gfxsettings.js';
+import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
 import { initWeatherUI } from './ui/weatherui.js'; // WEATHER
 
@@ -36,7 +36,6 @@ const $ = (id) => document.getElementById(id);
 const cfg = detectTier();
 const NODYN = new URLSearchParams(location.search).has('nodyn');
 const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
-const CFG0 = { treeNear: cfg.treeNear, lod: cfg.lod };
 const ui = {
   title: $('title'), hud: $('hud'), pause: $('pause'), ride: $('rideBtn'), fill: $('loadFill'), text: $('loadText'),
   loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'),
@@ -253,18 +252,12 @@ async function build() {
   ui.routeInfo.textContent = `${features.route.name || 'Horbury Loop'} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
 
   post = createPost(renderer, scene, camera, cfg);
+  // automatic quality: eased effect fades, gradual range changes, location-aware biases (see render/quality.js, placetune.js)
+  world.place = buildPlaceProfile(route, features, hf, data.landcover);
   dynres = new AdaptiveQuality(renderer, resize, cfg, {
-    rebuildPost() { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg); post.composer.setSize(window.innerWidth, window.innerHeight); },
-    setShadow(size, far) {
-      const sh = world.sun && world.sun.shadow; if (!sh) return;
-      if (sh.mapSize.x !== size) { sh.mapSize.set(size, size); if (sh.map) { sh.map.dispose(); sh.map = null; } }
-      cfg.shadowFar = far; setCamMode(world.chase && world.chase.mode ? 1 : 0);
-    },
-    setDetail(lod, terr) { cfg.treeNear = CFG0.treeNear * lod; cfg.lod = CFG0.lod * terr; setCamMode(world.chase && world.chase.mode ? 1 : 0); },
-  });
-  initGfxSettings({
-    onResolution: (full) => dynres.setFullRes(full),
-    getInfo: () => `${cfg.gpu ? cfg.gpu.replace(/ANGLE \((.*)\)/, '$1').slice(0, 60) + ' · ' : ''}starting on ${cfg.tier}${cfg.autoQuality ? ' (auto-adjusts)' : ''}. Quality changes restart the game.`,
+    rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
+    setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
+    setRanges(shadowFar, treeNear, lod) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; setCamMode(world.chase && world.chase.mode ? 1 : 0); },
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
@@ -412,14 +405,21 @@ function frame(now) {
   world.street.update(camera.position);
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.mode ? 1.6 : 1;
-    distanceCull(world.roads.mesh, camera.position, 2600 * cfg.lod * k);
-    distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k));
-    if (world.walls) distanceCull(world.walls.mesh, camera.position, (cfg.tier === 'low' ? 700 : cfg.tier === 'medium' ? 1100 : 1700) * k);
+    const vk = dynres ? dynres.viewK : 1;
+    distanceCull(world.roads.mesh, camera.position, 2600 * cfg.lod * k * vk);
+    distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k) * vk);
+    if (world.walls) distanceCull(world.walls.mesh, camera.position, (cfg.tier === 'low' ? 700 : cfg.tier === 'medium' ? 1100 : 1700) * k * vk);
     if (world.walls && world.walls.update) world.walls.update(camera.position); // veg: distance-cull hedge leaf cards
   }
   if (world.grass) world.grass.update(camera, rider.root.position);
   world.sky.update(U.uTime.value, camera.position);
   U.uRiderPos.value.copy(rider.root.position);
+  if (dynres && world.place) {
+    const pb = placeBias(world.place.at(state.s));
+    dynres.setPlace(pb);
+    dynres.update(dt);
+    U.uPlaceHaze.value = dynres.haze;
+  }
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();
   post.composer.render(dt);

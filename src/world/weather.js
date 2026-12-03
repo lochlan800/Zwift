@@ -639,7 +639,7 @@ export function createWeather(ctx) {
     const post = getPost();
     if (post && post.tone) post.tone.exposure = base.exposure * cur.expMul;
     if (post && post.godrays) post.godrays.blendMode.opacity.value = clamp01(cur.sunVis) * (1 - cur.grey);
-    U.uFogDensity.value = base.fog * cur.fogMul;
+    U.uFogDensity.value = base.fog * cur.fogMul * U.uPlaceHaze.value;
     const gk = clamp01(cur.grey);
     U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7);
     U.uSkyAmb.value.r += U.uLightning.value * 0.8; U.uSkyAmb.value.g += U.uLightning.value * 0.95; U.uSkyAmb.value.b += U.uLightning.value * 1.5;

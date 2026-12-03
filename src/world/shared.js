@@ -7,6 +7,7 @@ export const U = {
   uSunColor: { value: new THREE.Color(1, 1, 1) },
   uSkyLUT: { value: null },
   uFogDensity: { value: 0.00013 },
+  uPlaceHaze: { value: 1 },   // location-aware haze multiplier (render/placetune.js via AdaptiveQuality); weather applies it
   uFogFalloff: { value: 0.0045 },
   uFogBase: { value: 20 },
   uNoise: { value: null },
