@@ -197,8 +197,8 @@ void terrainSurface(vec3 w) {
   vec3 wood = mix(lin(0.17, 0.18, 0.08), lin(0.25, 0.18, 0.10), n3.g) * (0.8 + 0.4 * n4.b);
   float gardenM = 1.0;
   vec3 lawn = mix(lin(0.20, 0.285, 0.085), lin(0.26, 0.345, 0.105), n2.g) * (0.95 + 0.08 * n4.b);
-  lawn = mix(lawn, lin(0.15, 0.23, 0.07), smoothstep(0.55, 0.8, n3.r) * 0.35);
-  lawn = mix(lawn, lin(0.31, 0.29, 0.15), smoothstep(0.7, 0.92, n3.b * 0.5 + n2.r * 0.55) * 0.5);
+  lawn = mix(lawn, lin(0.17, 0.25, 0.08), smoothstep(0.55, 0.8, n3.r) * 0.15);
+  lawn = mix(lawn, lin(0.26, 0.28, 0.13), smoothstep(0.7, 0.92, n3.b * 0.5 + n2.r * 0.55) * 0.18);
   lawn *= 0.88;
   vec3 resid = lawn;
   // tarmac / concrete hardstanding: smooth, low-contrast

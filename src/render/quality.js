@@ -58,7 +58,7 @@ export function detectTier() {
   };
   const cfg = T[tier];
   cfg.gpu = gpu; cfg.gfx = gfx;
-  cfg.autoQuality = !fixed && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
+  cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = gfx.r === 'full';
   cfg.sharpen = false;
   return cfg;
