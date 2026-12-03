@@ -297,7 +297,7 @@ export function createClimbFest(ctx) {
   const crossings = ctx.crossings || [];
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
-  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 190, near: 0 }, medium: { bar: 380, specN: 30, specF: 370, conf: 900, R: 210, Rf: 262, near: 30 }, high: { bar: 700, specN: 70, specF: 680, conf: 1800, R: 260, Rf: 300, near: 40 } }[tier];
+  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 150, near: 0.5 }, medium: { bar: 340, specN: 34, specF: 300, conf: 900, R: 190, Rf: 180, near: 18 }, high: { bar: 700, specN: 90, specF: 680, conf: 1800, R: 260, Rf: 260, near: 32 } }[tier];
 
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
@@ -584,28 +584,21 @@ export function createClimbFest(ctx) {
     barMesh.count = n; barMesh.instanceMatrix.needsUpdate = true; barGeo.attributes.aBan.needsUpdate = true;
     // spectators (fewer in rain: deterministic thinning by per-person hash; umbrellas come from the flag bit)
     const keep = 1 - 0.7 * Math.min(1, rain * 1.2), umb = rain > 0.3 ? 8 : 0;
-    let nr2 = NEAR_R * NEAR_R, nN = 0, nF = 0;
-    for (let pass = 0; pass < 5; pass++) {
-      nN = 0;
-      for (let i = 0; i < NS; i++) {
-        if (SP.hash[i] > keep) continue;
-        const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z;
-        if (dx * dx + dz * dz < nr2) { if (nN >= CAP.specN) { nN = CAP.specN + 1; break; } actN[nN++] = i; }
-      }
-      if (nN <= CAP.specN) break; nr2 *= 0.8;
-    }
-    nN = Math.min(nN, CAP.specN);
-    let fr2 = CAP.Rf * CAP.Rf;
-    for (let pass = 0; pass < 6; pass++) {
-      nF = 0;
-      for (let i = 0; i < NS; i++) {
-        if (SP.hash[i] > keep) continue;
+    // pick spectators in a distance band; when more qualify than fit, thin them uniformly (hash) so the crowd stays
+    // spread around the rider instead of filling up with whichever come first along the route
+    const pick = (list, cap, r0sq, r1sq) => {
+      let cnt = 0;
+      for (let i = 0; i < NS; i++) { if (SP.hash[i] > keep) continue; const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z, d2 = dx * dx + dz * dz; if (d2 >= r0sq && d2 < r1sq) cnt++; }
+      const ratio = cnt <= cap ? 1 : cap / cnt * 0.97;
+      let n = 0;
+      for (let i = 0; i < NS && n < cap; i++) {
+        if (SP.hash[i] > keep || SP.phase[i] * 0.159155 > ratio) continue;
         const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z, d2 = dx * dx + dz * dz;
-        if (d2 >= nr2 && d2 < fr2) { if (nF >= CAP.specF) { nF = CAP.specF + 1; break; } actF[nF++] = i; }
+        if (d2 >= r0sq && d2 < r1sq) list[n++] = i;
       }
-      if (nF <= CAP.specF) break; fr2 *= 0.8;
-    }
-    nF = Math.min(nF, CAP.specF);
+      return n;
+    };
+    const nN = pick(actN, CAP.specN, 0, NEAR_R * NEAR_R), nF = pick(actF, CAP.specF, NEAR_R * NEAR_R, CAP.Rf * CAP.Rf);
     const fill = (sp, list, n) => {
       for (let k = 0; k < n; k++) {
         const i = list[k];
