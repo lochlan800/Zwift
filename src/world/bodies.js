@@ -13,8 +13,8 @@ import * as THREE from 'three';
 
 const UPV = new THREE.Vector3(0, 1, 0);
 
-class Body {
-  constructor() { this.P = []; this.SK = []; this.M = []; this.I = []; }
+export class Body {
+  constructor() { this.P = []; this.SK = []; this.M = []; this.I = []; this.UV = []; }
   // generic grid -> indexed surface. rings[k] = array of [x,y,z]; per-vertex bone / material callbacks
   _grid(rings, seg, skFn, matFn, flip = false) {
     const o = this.P.length / 3, R = rings.length;
@@ -23,6 +23,7 @@ class Body {
       this.P.push(p[0], p[1], p[2]);
       const s = skFn(u, th, p); this.SK.push(s[0], s[1], s[2]);
       this.M.push(matFn(u, th, p));
+      this.UV.push(0, 0);
     }
     for (let k = 0; k < R - 1; k++) for (let j = 0; j < seg; j++) {
       const j1 = (j + 1) % seg;
@@ -74,8 +75,16 @@ class Body {
     }
     this._grid(rg, seg, sk, mat, true);
   }
+  // flat quad facing +z (for signs / flag cloth); aUv spans 0..1
+  plane(c, w, h, mat, sk = [0, 0, 0]) {
+    const o = this.P.length / 3;
+    const xs = [-1, 1, 1, -1], ys = [-1, -1, 1, 1], us = [0, 1, 1, 0], vs = [0, 0, 1, 1];
+    for (let i = 0; i < 4; i++) { this.P.push(c[0] + xs[i] * w / 2, c[1] + ys[i] * h / 2, c[2]); this.SK.push(sk[0], sk[1], sk[2]); this.M.push(mat); this.UV.push(us[i], vs[i]); }
+    this.I.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
   build() {
     const g = new THREE.BufferGeometry();
+    g.setAttribute('aUv', new THREE.Float32BufferAttribute(this.UV, 2));
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3));
     g.setAttribute('aSk', new THREE.Float32BufferAttribute(this.SK, 3));
     g.setAttribute('aMat', new THREE.Float32BufferAttribute(this.M, 1));
@@ -90,7 +99,7 @@ const gauss = (u, c, w) => Math.exp(-(((u - c) / w) ** 2));
 // ================================================================== PERSON
 // bones: 0 torso/head, 1/2 thigh L/R, 3/4 shin L/R, 5/6 upper arm L/R, 7/8 forearm L/R
 // materials: 0 top, 1 trousers, 2 skin, 3 hair, 4 shoe, 5 forearm (sleeve/skin), 7 sole, 8 coat hem, 10 lead, 11 umbrella pole, 12 canopy
-export function personGeometry() {
+export function personGeometry(extra) {
   const B = new Body();
   const T = (m) => () => m;
   const torsoSk = () => [0, 0, 0];
@@ -151,6 +160,7 @@ export function personGeometry() {
   B.tube([0.25, 0.86, 0.05], [0.0, 0.5, 1.5], () => 0.0045, { seg: 4, rings: 6, sk: () => [0, 0, 0], mat: T(10) });
   B.tube([0.25, 0.86, 0.27], [0.25, 2.04, 0.27], () => 0.009, { seg: 5, rings: 3, sk: () => [0, 0, 0], mat: T(11) });
   B.ell([0.25, 2.0, 0.27], [0.56, 0.2, 0.56], { seg: 16, rings: 6, sk: () => [0, 0, 0], mat: T(12) });
+  if (extra) extra(B);
   return B.build();
 }
 

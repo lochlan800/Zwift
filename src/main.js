@@ -31,6 +31,7 @@ import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
 import { initWeatherUI } from './ui/weatherui.js'; // WEATHER
+import { createClimbFest } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 
 const $ = (id) => document.getElementById(id);
 const cfg = detectTier();
@@ -261,7 +262,8 @@ async function build() {
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
-  world.audio?.bindWeather({ onWeatherEvent }); // [audio hook] thunder from lightning events
+  world.audio?.bindWeather({ onWeatherEvent });
+  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   resize();
   placeRider(0, 0);
 
@@ -396,6 +398,7 @@ function frame(now) {
   }
   camera.updateMatrixWorld();
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.mode)); // WEATHER
+  if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, state.s); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;
     if (world.traffic) world.traffic.update(dt, camera.position, rp, state.heading, state.speed, ps);
     if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps);
