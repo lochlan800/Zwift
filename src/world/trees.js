@@ -712,7 +712,7 @@ export function createTrees(features, hf, opts) {
 
   const fadeBand = 30;
   const uNear = { value: opts.nearRadius };
-  const uD0 = { value: Math.max(40, opts.nearRadius * 0.5) };
+  const uD0 = { value: Math.max(60, opts.nearRadius * 0.6) };
 
   function makeMat(lod) {
     const mat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1.0, metalness: 0, envMapIntensity: 0.5, color: 0xffffff, vertexColors: true });
@@ -735,7 +735,7 @@ export function createTrees(features, hf, opts) {
             float fFar = smoothstep(uNear - ${fadeBand.toFixed(1)}, uNear, vIDist);
             // gradual near<->mid swap over ~30 m: individual leaf clusters swap one by one (per-cluster hash,
             // staggered per tree), with a small overlap so the crown never thins — no screen-space dots, no pop
-            float f0 = smoothstep(uD0 - 15.0, uD0 + 15.0, vIDist + (vIH - 0.5) * 10.0);
+            float f0 = smoothstep(uD0 - 20.0, uD0 + 20.0, vIDist + (vIH - 0.5) * 12.0);
             float hc = fract(sin(dot(floor(vCW * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
             float ov = 0.48 * f0 * (1.0 - f0);   // overlap only inside the band (0 at both ends)
             float ovF = 0.48 * fFar * (1.0 - fFar);
@@ -984,7 +984,7 @@ export function createTrees(features, hf, opts) {
     cnt0.fill(0); cnt1.fill(0);
     let gn = 0;
     const R = uNear.value + 5, R2 = R * R;
-    const d0 = uD0.value, in0 = (d0 + 30) * (d0 + 30), in1 = 0; // covers the ±15 m swap band + per-tree stagger + rebuild slack // LOD1 also holds the near trees: it is the shadow caster for all of them (LOD0 casts none -> fewer draw calls)
+    const d0 = uD0.value, in0 = (d0 + 40) * (d0 + 40), in1 = 0; // covers the ±15 m swap band + per-tree stagger + rebuild slack // LOD1 also holds the near trees: it is the shadow caster for all of them (LOD0 casts none -> fewer draw calls)
     const cx0 = Math.max(0, Math.floor((cam.x - R - hf.x0) / CELLW)), cx1 = Math.min(gx - 1, Math.floor((cam.x + R - hf.x0) / CELLW));
     const cz0 = Math.max(0, Math.floor((cam.z - R - hf.z0) / CELLW)), cz1 = Math.min(gz - 1, Math.floor((cam.z + R - hf.z0) / CELLW));
     for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -1012,7 +1012,7 @@ export function createTrees(features, hf, opts) {
   }
   return {
     group, count: N, farMaterial: farMat,
-    setNearRadius(r) { uNear.value = r; uD0.value = Math.max(40, r * 0.5); last.set(1e9, 0, 0); },
+    setNearRadius(r) { uNear.value = r; uD0.value = Math.max(60, r * 0.6); last.set(1e9, 0, 0); },
     update(cam) {
       uMainCam.value.copy(cam);
       const dx = cam.x - last.x, dz = cam.z - last.z;
