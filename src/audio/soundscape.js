@@ -1,6 +1,6 @@
 // Web Audio graph for the ride: rain, thunder, wind, tyres, freewheel ratchet and birdsong.
 // Works with any BaseAudioContext (live or OfflineAudioContext for tests).
-import { white, pink, brown, seamless, normalise, patter, rumble, crackle, ratchet } from './dsp.js';
+import { white, pink, brown, seamless, normalise, patter, rumble, crackle } from './dsp.js';
 
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const rand = (a, b) => a + (b - a) * Math.random();
@@ -28,7 +28,6 @@ export class Soundscape {
       white: stereo(ctx, () => normalise(white(sr * 2), 0.6)),
       patterLight: makeBuffer(ctx, [patter(sr, SEC, 34, false), patter(sr, SEC, 34, false)]),
       patterHeavy: makeBuffer(ctx, [patter(sr, SEC, 46, true), patter(sr, SEC, 46, true)]),
-      ratchet: makeBuffer(ctx, [ratchet(sr), ratchet(sr)]),
       crackle: [0, 1].map(() => makeBuffer(ctx, [crackle(sr, 0.7), crackle(sr, 0.7)])),
       rumble: [0, 1, 2].map(() => makeBuffer(ctx, [rumble(sr, 8), rumble(sr, 8)])),
     };
@@ -73,8 +72,7 @@ export class Soundscape {
     const spray = biq('bandpass', 1800, 0.9);
     src(this.buf.white, spray); spray.connect(this.gSpray = gain(0, this.bikeBus));
 
-    // freehub ratchet while coasting
-    this.ratchetSrc = src(this.buf.ratchet, this.gFree = gain(0, this.bikeBus), 1);
+    // (freehub ratchet removed: at speed it turned into a constant buzz)
 
     this.gBirds = this.birdBus;
     this.update(0, { speed: 0, grade: 0, rain: 0, storm: 0, wind: 0, cloud: 0, x: 0, z: 0 });
@@ -118,10 +116,6 @@ export class Soundscape {
     this.ramp(this.bpTyre.frequency, 300 + speed * 12, 0.5);
     this.ramp(this.gSpray.gain, 0.08 * wet * roll);
 
-    // freewheel: when the rider is coasting downhill the ratchet buzzes, scaled to wheel speed
-    const free = clamp((-grade - 0.025) / 0.03) * clamp(speed / 9);
-    this.ramp(this.gFree.gain, 0.16 * free);
-    this.ramp(this.ratchetSrc.playbackRate, Math.max(0.05, speed * 8.5 / 16), 0.2);
 
     // birdsong in the sun, more out in the countryside
     const birds = sunny * (0.2 + 0.8 * rural);
@@ -198,7 +192,7 @@ export class Soundscape {
     const read = (k, p) => { out[k] = +(p.value).toFixed(4); };
     read('rainBed', this.gRainBed.gain); read('rainLight', this.gLight.gain); read('rainHeavy', this.gHeavy.gain);
     read('storm', this.gStorm.gain); read('wind', this.gWind.gain); read('tyre', this.gTyre.gain);
-    read('spray', this.gSpray.gain); read('freewheel', this.gFree.gain); read('birds', this.birdBus.gain);
+    read('spray', this.gSpray.gain); read('birds', this.birdBus.gain);
     read('master', this.master.gain);
     return out;
   }

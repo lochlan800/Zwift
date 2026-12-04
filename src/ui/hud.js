@@ -12,6 +12,7 @@ export class Hud {
     this.bg = null;
     this.acc = 0;
     this.last = {};
+    this.map = new MiniMap(route);
     this._resize = () => this.resize();
     window.addEventListener('resize', this._resize);
   }
@@ -38,6 +39,7 @@ export class Hud {
     g.fillText(`${Math.round(r.maxY)} m`, W - pad, top - 4 * dpr);
     this.dpr = dpr;
     this.drawMarker(this._lastS || 0);
+    this.map.resize();
   }
   drawMarker(s) {
     this._lastS = s;
@@ -63,6 +65,87 @@ export class Hud {
     this._set('elev', String(Math.round(st.elev)));
     this._set('time', fmtTime(st.time));
     this.drawMarker(st.s);
+    this.map.draw(st.s);
+  }
+}
+
+// Corner map of the loop (north up). Route coloured by gradient, the part already ridden brighter, start/finish flag,
+// and the rider as a dot with a heading arrow. The route is pre-rendered once per resize; only the marker redraws.
+class MiniMap {
+  constructor(route) {
+    this.route = route;
+    this.canvas = document.getElementById('minimap');
+    this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
+    const p = { set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
+    this._p = p;
+    // sample the loop every ~12 m
+    const N = Math.max(200, Math.round(route.length / 12));
+    this.pts = [];
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = 0; k <= N; k++) {
+      const s = (k / N) * route.length; route.at(s, p);
+      this.pts.push([p.x, p.z, s]);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+    }
+    this.bounds = [x0, x1, z0, z1];
+  }
+  resize() {
+    const c = this.canvas; if (!c) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(10, c.clientWidth), h = Math.max(10, c.clientHeight);
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const W = c.width, H = c.height, pad = 12 * dpr;
+    const [x0, x1, z0, z1] = this.bounds;
+    const sc = Math.min((W - 2 * pad) / (x1 - x0), (H - 2 * pad) / (z1 - z0));
+    const ox = (W - (x1 - x0) * sc) / 2, oz = (H - (z1 - z0) * sc) / 2;
+    this._m = (x, z) => [ox + (x - x0) * sc, oz + (z - z0) * sc];
+    this.dpr = dpr;
+    // route layer: dark casing, then gradient-coloured line
+    const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+    const g = bg.getContext('2d'); g.lineJoin = 'round'; g.lineCap = 'round';
+    const path = (ctx) => { ctx.beginPath(); this.pts.forEach(([x, z], i) => { const [u, v] = this._m(x, z); i ? ctx.lineTo(u, v) : ctx.moveTo(u, v); }); };
+    path(g); g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 6 * dpr; g.stroke();
+    for (let i = 1; i < this.pts.length; i++) {
+      const [xa, za, sa] = this.pts[i - 1], [xb, zb] = this.pts[i];
+      const gr = this.route.gradient(sa) * 100;
+      g.strokeStyle = gr > 6 ? '#ff5a3c' : gr > 3 ? '#ffae3a' : gr < -3 ? '#7fd4ff' : '#e9f1ff';
+      g.lineWidth = 3 * dpr; g.beginPath();
+      const [ua, va] = this._m(xa, za), [ub, vb] = this._m(xb, zb); g.moveTo(ua, va); g.lineTo(ub, vb); g.stroke();
+    }
+    // start / finish chequered flag
+    const [fx, fz] = this.pts[0]; const [fu, fv] = this._m(fx, fz); const q = 3 * dpr;
+    for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { g.fillStyle = (a + b) % 2 ? '#111' : '#fff'; g.fillRect(fu - q + a * q, fv - q + b * q, q, q); }
+    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr; g.strokeRect(fu - q, fv - q, 2 * q, 2 * q);
+    // north arrow
+    g.fillStyle = 'rgba(220,230,245,0.75)'; g.font = `700 ${9 * dpr}px system-ui, sans-serif`; g.textAlign = 'center';
+    g.fillText('N', W - 10 * dpr, 13 * dpr);
+    g.beginPath(); g.moveTo(W - 10 * dpr, 15 * dpr); g.lineTo(W - 13 * dpr, 21 * dpr); g.lineTo(W - 7 * dpr, 21 * dpr); g.closePath(); g.fill();
+    this.bg = bg;
+    this.draw(this._lastS || 0, true);
+  }
+  draw(s, force) {
+    if (!this.ctx || !this.bg) return;
+    if (!force && Math.abs(s - (this._lastS ?? -1e9)) < 2) return;
+    this._lastS = s;
+    const g = this.ctx, c = this.canvas, dpr = this.dpr, L = this.route.length;
+    g.clearRect(0, 0, c.width, c.height);
+    g.drawImage(this.bg, 0, 0);
+    // ridden part, brighter overlay
+    const sw = ((s % L) + L) % L;
+    g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath();
+    let started = false;
+    for (const [x, z, ps] of this.pts) { if (ps > sw) break; const [u, v] = this._m(x, z); started ? g.lineTo(u, v) : (g.moveTo(u, v), started = true); }
+    const p = this._p; this.route.at(sw, p); const [ru, rv] = this._m(p.x, p.z);
+    if (started) { g.lineTo(ru, rv); g.strokeStyle = 'rgba(255,143,46,0.9)'; g.lineWidth = 3.4 * dpr; g.stroke(); }
+    // heading
+    this.route.at(sw + 15, p); const [hu, hv] = this._m(p.x, p.z);
+    const a = Math.atan2(hv - rv, hu - ru);
+    g.save(); g.translate(ru, rv); g.rotate(a);
+    g.beginPath(); g.moveTo(11 * dpr, 0); g.lineTo(3 * dpr, -4.5 * dpr); g.lineTo(3 * dpr, 4.5 * dpr); g.closePath();
+    g.fillStyle = '#fff'; g.fill();
+    g.restore();
+    g.beginPath(); g.arc(ru, rv, 5.5 * dpr, 0, Math.PI * 2); g.fillStyle = '#ff8f2e'; g.fill();
+    g.lineWidth = 2 * dpr; g.strokeStyle = '#fff'; g.stroke();
   }
 }
 

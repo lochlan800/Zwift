@@ -60,6 +60,9 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 .profile { position: absolute; left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); bottom: calc(10px + var(--sab)); height: 76px;
   border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-b); overflow: hidden; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .profile canvas { width: 100%; height: 100%; display: block; }
+.minimap { position: absolute; top: calc(68px + var(--sat)); right: calc(10px + var(--sar)); width: 190px; height: 118px; border-radius: 14px;
+  background: rgba(10, 16, 26, 0.42); border: 1px solid var(--glass-b); overflow: hidden; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.minimap canvas { width: 100%; height: 100%; display: block; }
 .routename { position: absolute; left: 12px; top: 6px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 #pause { background: rgba(6, 10, 18, 0.45); }
 .pause-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; text-align: left; }
@@ -69,6 +72,7 @@ h2 { margin: 0 0 12px; font-size: 28px; }
   .metric { min-width: 0; flex: 1 1 28%; padding: 5px 8px; border-radius: 12px; }
   .metric .v { font-size: 17px; } .metric.big .v { font-size: 24px; } .metric .u { font-size: 9px; letter-spacing: .1em; }
   .profile { height: 60px; }
+  .minimap { top: calc(118px + var(--sat)); width: 140px; height: 88px; }
   .title-card { padding: 22px 16px 18px; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
@@ -76,6 +80,7 @@ h2 { margin: 0 0 12px; font-size: 28px; }
   .ride-btn { height: 52px; font-size: 20px; } .kicker { font-size: 10px; }
   .hud-top { right: calc(66px + var(--sar)); flex-wrap: nowrap; } .metric { flex: 1 1 auto; } .metric .v { font-size: 16px; } .metric.big .v { font-size: 22px; }
   .profile { height: 48px; left: 25%; right: 25%; }
+  .minimap { top: calc(64px + var(--sat)); width: 130px; height: 80px; }
   .attrib { font-size: 9px; padding-bottom: calc(4px + var(--sab)); }
 }
 
