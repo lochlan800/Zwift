@@ -70,7 +70,7 @@ export function buildRiderBody(ctx) {
   // ---- pelvis (in a pelvis frame tilted ~27 deg from vertical, flatter than the lumbar spine)
   const PF = F(B.SPINE).clone().multiply(new THREE.Matrix4().makeRotationX(-0.5));
   const sp = B.SPINE, ch = B.CHEST;
-  S.ell(PF, [0, 0.03, 0.0], [0.152, 0.104, 0.098], { k: 0.04, bone: sp });
+  S.ell(PF, [0, 0.03, 0.0], [0.146, 0.102, 0.097], { k: 0.04, bone: sp });
   for (const s of [-1, 1]) S.ell(PF, [s * 0.058, -0.012, -0.05], [0.066, 0.078, 0.062], { k: 0.034, bone: sp });   // glutes
   S.cone(PF, [0, 0.05, -0.115], [0, -0.06, -0.1], 0.006, 0.006, { sub: true, k: 0.02, bone: sp });                 // cleft (soft, under the bibs)
   S.ell(PF, [0, 0.055, 0.055], [0.118, 0.075, 0.05], { k: 0.04, bone: sp });                                   // lower belly
@@ -109,8 +109,8 @@ export function buildRiderBody(ctx) {
     S.cone(H, [0, 0.02, 0.0], [0, L_SH - 0.03, -0.002], 0.047, 0.025, { k: 0.03, bone: sh });
     S.cone(H, [0, -0.005, 0.035], [0, 0.06, 0.031], 0.014, 0.011, { k: 0.02, bone: sh });                       // patellar tendon
     // gastrocnemius: medial head bigger and lower, lateral head higher -> the diamond seen from behind
-    S.ell(H, [-lat * 0.024, 0.145, -0.041], [0.034, 0.112, 0.041], { k: 0.022, bone: sh, rot: [0, 0, -lat * 0.06], flex: k, alt: { c: [-lat * 0.026, 0.133, -0.049], r: [0.037, 0.1, 0.047], k: 0.004 } });
-    S.ell(H, [lat * 0.025, 0.122, -0.035], [0.03, 0.09, 0.035], { k: 0.022, bone: sh, rot: [0, 0, lat * 0.06], flex: k, alt: { c: [lat * 0.028, 0.112, -0.042], r: [0.033, 0.082, 0.04], k: 0.004 } });
+    S.ell(H, [-lat * 0.024, 0.145, -0.041], [0.034, 0.112, 0.041], { k: 0.016, bone: sh, rot: [0, 0, -lat * 0.06], flex: k, alt: { c: [-lat * 0.026, 0.133, -0.049], r: [0.037, 0.1, 0.047], k: 0.004 } });
+    S.ell(H, [lat * 0.025, 0.122, -0.035], [0.03, 0.09, 0.035], { k: 0.016, bone: sh, rot: [0, 0, lat * 0.06], flex: k, alt: { c: [lat * 0.028, 0.112, -0.042], r: [0.033, 0.082, 0.04], k: 0.004 } });
     S.ell(H, [0, 0.24, -0.021], [0.048, 0.12, 0.031], { k: 0.026, bone: sh, flex: k, alt: { c: [0, 0.236, -0.024], r: [0.051, 0.11, 0.034], k: 0.006 } });     // soleus (shows either side below)
     S.cone(H, [0, 0.3, -0.027], [0, L_SH - 0.01, -0.032], 0.015, 0.011, { k: 0.026, bone: sh });                                                                // Achilles
     S.ell(H, [lat * 0.02, 0.17, 0.023], [0.021, 0.12, 0.021], { k: 0.02, bone: sh });                                                                         // tibialis anterior
@@ -118,12 +118,10 @@ export function buildRiderBody(ctx) {
     S.ell(H, [0, L_SH - 0.005, 0.0], [0.032, 0.028, 0.03], { k: 0.02, bone: sh });
     for (const m of [-1, 1]) S.ell(H, [m * 0.026, L_SH - 0.008, m * lat * 0.004], [0.012, 0.016, 0.014], { k: 0.012, bone: sh });   // malleoli
     // separation lines that appear when the muscle contracts (inside-out capsules = no effect at rest)
-    grooves.push([sh, k, [0, 0.06, -0.09], [0, 0.205, -0.08], 0.0075]);                       // between the gastrocnemius heads
-    grooves.push([sh, -1, [0, 0.075, -0.09], [0, 0.19, -0.08], 0.0042]);                       // ... visible even when relaxed
-    grooves.push([sh, -1, [-lat * 0.04, 0.218, -0.04], [-lat * 0.006, 0.258, -0.068], 0.0034]);
-    grooves.push([sh, -1, [lat * 0.042, 0.185, -0.03], [lat * 0.006, 0.236, -0.068], 0.0034]);
-    grooves.push([sh, k, [-lat * 0.045, 0.215, -0.035], [-lat * 0.006, 0.262, -0.07], 0.0068]); // medial head lower border
-    grooves.push([sh, k, [lat * 0.047, 0.18, -0.025], [lat * 0.006, 0.238, -0.07], 0.0068]);    // lateral head lower border
+    grooves.push([sh, k, [0, 0.07, -0.09], [0, 0.2, -0.08], 0.0075]);                         // between the gastrocnemius heads (deepens when flexed)
+    grooves.push([sh, -1, [0, 0.085, -0.09], [0, 0.185, -0.08], 0.0045]);                      // ... and visible even when relaxed
+    grooves.push([sh, k, [-lat * 0.046, 0.21, -0.035], [-lat * 0.014, 0.252, -0.066], 0.0055]); // medial head lower border
+    grooves.push([sh, k, [lat * 0.048, 0.178, -0.025], [lat * 0.014, 0.23, -0.066], 0.0055]);   // lateral head lower border
     grooves.push([sh, k, [lat * 0.055, 0.07, -0.01], [lat * 0.052, 0.2, -0.016], 0.0049]);      // lateral head / peroneals
     grooves.push([sh, k, [-lat * 0.055, 0.08, -0.02], [-lat * 0.05, 0.22, -0.012], 0.0046]);    // medial head / soleus
     grooves.push([th, 2 + k, [-lat * 0.012, 0.29, 0.07], [-lat * 0.026, 0.38, 0.055], 0.0049]); // vastus medialis / rectus
@@ -131,7 +129,7 @@ export function buildRiderBody(ctx) {
     grooves.push([th, 4 + k, [lat * 0.004, 0.1, -0.08], [-lat * 0.004, 0.31, -0.066], 0.0045]);  // biceps femoris / semitendinosus (through the bibs)
   }
   // jersey: soft horizontal folds across the lower back where the fabric bunches in the riding position
-  for (const [y, x0, x1, tilt, r] of [[0.115, -0.1, 0.1, 0.012, 0.0045], [0.155, -0.11, 0.09, -0.01, 0.004], [0.195, -0.09, 0.11, 0.008, 0.0035]]) {
+  for (const [y, x0, x1, tilt, r] of [[0.12, -0.09, 0.08, 0.014, 0.0022], [0.17, -0.07, 0.1, -0.012, 0.0018]]) {
     grooves.push([sp, -1, [x0, y + tilt, -0.1], [0, y, -0.105], r]);
     grooves.push([sp, -1, [0, y, -0.105], [x1, y - tilt, -0.1], r]);
   }
@@ -142,7 +140,7 @@ export function buildRiderBody(ctx) {
       const M = F(bone), Mi = Binv[bone];
       const put = (v, p) => { v.set(p[0], p[1], p[2]).applyMatrix4(M); Fx.project(v.x, v.y, v.z, o, 6, 0.03); return v.set(o[0], o[1], o[2]).applyMatrix4(Mi).toArray(); };
       const a = put(A, a0), b = put(Bv, b0);
-      if (fx < 0) S.cone(M, a, b, r, r, { sub: true, k: 0.012, bone });
+      if (fx < 0) S.cone(M, a, b, r, r * 0.7, { sub: true, k: 0.014, bone });
       else S.cone(M, a, b, -0.01, -0.01, { sub: true, k: 0.009, bone, flex: fx, alt: { ra: r, rb: r * 0.75, k: 0.009 } });
     }
   }
@@ -404,7 +402,25 @@ export function buildRiderBody(ctx) {
     }
     return 1;
   };
-  const bodyRes = emitSDF(S, { name: 'body', ao: true, h: Q.body, target: Q.n.body, imp: impBody, joints, cuts, paintTri: paintBody, morph: true });
+  // calf definition in the vertex colour: darker split / lower V border and slightly lighter heads (bind-pose shin space)
+  const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy))); return Math.hypot(px - ax - vx * t, py - ay - vy * t); };
+  const tintBody = (p, pid) => {
+    if (pid !== P_.skin) return null;
+    for (const k of [0, 1]) {
+      const lat = k ? -1 : 1, q = toL(B.SH[k], p[0], p[1], p[2], qv);
+      if (q.y < 0.02 || q.y > 0.3 || q.z > -0.005 || q.x * q.x + q.z * q.z > 0.01) continue;
+      const back = smooth(-0.005, -0.04, q.z);
+      const split = Math.exp(-((q.x / 0.0065) ** 2)) * smooth(0.06, 0.09, q.y) * (1 - smooth(0.19, 0.22, q.y));
+      const lx = q.x * lat;   // + lateral
+      const vEdge = Math.min(segD(lx, q.y, -0.046, 0.21, -0.012, 0.252), segD(lx, q.y, 0.048, 0.178, 0.012, 0.23));
+      const edge = Math.exp(-((vEdge / 0.0075) ** 2));
+      const head = Math.exp(-(((lx + 0.026) / 0.022) ** 2 + ((q.y - 0.135) / 0.055) ** 2)) + Math.exp(-(((lx - 0.028) / 0.02) ** 2 + ((q.y - 0.115) / 0.045) ** 2));
+      const c = pal.skin.clone();
+      return c.multiplyScalar((1 - 0.3 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
+    }
+    return null;
+  };
+  const bodyRes = emitSDF(S, { name: 'body', tint: tintBody, ao: true, h: Q.body, target: Q.n.body, imp: impBody, joints, cuts, paintTri: paintBody, morph: true });
 
   // ============================================================= HEAD + NECK SDF
   const HS = new SDF();
