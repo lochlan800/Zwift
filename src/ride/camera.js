@@ -9,7 +9,7 @@ export class ChaseCamera {
     this.look = new THREE.Vector3(); this.lookVel = new THREE.Vector3();
     this.desired = new THREE.Vector3(); this.target = new THREE.Vector3();
     this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3(); this.fwd = new THREE.Vector3();
-    this.dist = 4.5; this.height = 1.85; this.curDist = 4.5;   // close, low chase so the rider is big on screen
+    this.dist = 3.4; this.height = 1.6; this.curDist = 3.4;   // close, low chase so the rider is big on screen
     this.initialized = false;
     this.orbit = 0;
     // drone mode
@@ -45,7 +45,7 @@ export class ChaseCamera {
     route.at(s + 4, this.tmp); route.at(s - 4, this.tmp2);
     this.fwd.subVectors(this.tmp, this.tmp2); this.fwd.y = 0; this.fwd.normalize();
     // camera sits behind along the route path (follows the road around corners)
-    this.dist = this.cam.aspect < 1 ? 3.9 : 4.5;   // portrait phones sit a little closer
+    this.dist = this.cam.aspect < 1 ? 3.0 : 3.4;   // portrait phones sit a little closer
     route.at(s - this.dist, this.desired);
     const back = this.tmp.subVectors(this.desired, riderPos); back.y = 0;
     const bl = back.length() || 1; back.multiplyScalar(1 / bl);
@@ -76,6 +76,13 @@ export class ChaseCamera {
       this.dPos.copy(this.dDesired); this.dLook.copy(this.dTarget); this.dVel.set(0, 0, 0); this.dLookVel.set(0, 0, 0);
       this.blend = this.mode; this.initialized = true;
     }
+    // carry the camera along with the rider first, so the spring only smooths turns and bumps and the
+    // camera doesn't trail further back the faster you ride
+    if (this.prevRider && dt > 0) {
+      this.tmp2.subVectors(riderPos, this.prevRider);
+      if (this.tmp2.lengthSq() < 400) { this.pos.add(this.tmp2); this.look.add(this.tmp2); }
+    }
+    (this.prevRider || (this.prevRider = new THREE.Vector3())).copy(riderPos);
     this._spring(this.pos, this.vel, this.desired, 3.2, dt);
     this._spring(this.look, this.lookVel, this.target, 4.5 - 1.8 * (this.turn || 0), dt);
     this._spring(this.dPos, this.dVel, this.dDesired, 1.2, dt);
