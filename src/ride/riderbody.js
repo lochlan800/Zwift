@@ -77,7 +77,7 @@ export function buildRiderBody(ctx) {
   S.ell(PF, [0, -0.06, 0.012], [0.07, 0.045, 0.07], { k: 0.04, bone: sp });                                     // seat / perineum
   // ---- lumbar & abdomen
   S.ell(F(sp), [0, 0.15, 0.0], [0.143, 0.14, 0.092], { k: 0.05, bone: sp });
-  for (const s of [-1, 1]) S.ell(F(sp), [s * 0.098, 0.2, -0.018], [0.058, 0.13, 0.072], { k: 0.05, bone: sp });   // obliques / lower lats into the hips
+  for (const s of [-1, 1]) S.ell(F(sp), [s * 0.09, 0.21, -0.02], [0.054, 0.13, 0.07], { k: 0.05, bone: sp });   // obliques / lower lats into the hips
   for (const s of [-1, 1]) S.ell(F(sp), [s * 0.034, 0.15, -0.062], [0.037, 0.13, 0.034], { k: 0.03, bone: sp });   // erector spinae
   S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
   // ---- chest / upper back
@@ -127,11 +127,6 @@ export function buildRiderBody(ctx) {
     grooves.push([th, 2 + k, [-lat * 0.012, 0.29, 0.07], [-lat * 0.026, 0.38, 0.055], 0.0049]); // vastus medialis / rectus
     grooves.push([th, 2 + k, [lat * 0.03, 0.3, 0.065], [lat * 0.036, 0.4, 0.045], 0.0041]);       // vastus lateralis / rectus
     grooves.push([th, 4 + k, [lat * 0.004, 0.1, -0.08], [-lat * 0.004, 0.31, -0.066], 0.0045]);  // biceps femoris / semitendinosus (through the bibs)
-  }
-  // jersey: soft horizontal folds across the lower back where the fabric bunches in the riding position
-  for (const [y, x0, x1, tilt, r] of [[0.12, -0.09, 0.08, 0.014, 0.0022], [0.17, -0.07, 0.1, -0.012, 0.0018]]) {
-    grooves.push([sp, -1, [x0, y + tilt, -0.1], [0, y, -0.105], r]);
-    grooves.push([sp, -1, [0, y, -0.105], [x1, y - tilt, -0.1], r]);
   }
   {
     const FF = {}, o = [0, 0, 0], A = new THREE.Vector3(), Bv = new THREE.Vector3();
@@ -405,18 +400,25 @@ export function buildRiderBody(ctx) {
   // calf definition in the vertex colour: darker split / lower V border and slightly lighter heads (bind-pose shin space)
   const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy))); return Math.hypot(px - ax - vx * t, py - ay - vy * t); };
   const tintBody = (p, pid) => {
+    if (pid === P_.jersey) {
+      // soft fabric folds bunching across the lower back (shading only)
+      const q = toL(sp, p[0], p[1], p[2], qv);
+      if (q.z > -0.04 || q.y < 0.08 || q.y > 0.24) return null;
+      const w = Math.sin((q.y + 0.03 * Math.sin(q.x * 30)) * 2 * Math.PI / 0.045);
+      return pal.jersey.clone().multiplyScalar(1 - 0.07 * Math.max(0, w) ** 3 * smooth(0.08, 0.11, q.y) * (1 - smooth(0.2, 0.24, q.y)) * (1 - smooth(0.06, 0.11, Math.abs(q.x))));
+    }
     if (pid !== P_.skin) return null;
     for (const k of [0, 1]) {
       const lat = k ? -1 : 1, q = toL(B.SH[k], p[0], p[1], p[2], qv);
       if (q.y < 0.02 || q.y > 0.3 || q.z > -0.005 || q.x * q.x + q.z * q.z > 0.01) continue;
       const back = smooth(-0.005, -0.04, q.z);
-      const split = Math.exp(-((q.x / 0.0065) ** 2)) * smooth(0.06, 0.09, q.y) * (1 - smooth(0.19, 0.22, q.y));
+      const split = Math.exp(-((q.x / 0.0055) ** 2)) * smooth(0.06, 0.09, q.y) * (1 - smooth(0.19, 0.22, q.y));
       const lx = q.x * lat;   // + lateral
       const vEdge = Math.min(segD(lx, q.y, -0.046, 0.21, -0.012, 0.252), segD(lx, q.y, 0.048, 0.178, 0.012, 0.23));
-      const edge = Math.exp(-((vEdge / 0.0075) ** 2));
+      const edge = Math.exp(-((vEdge / 0.0065) ** 2));
       const head = Math.exp(-(((lx + 0.026) / 0.022) ** 2 + ((q.y - 0.135) / 0.055) ** 2)) + Math.exp(-(((lx - 0.028) / 0.02) ** 2 + ((q.y - 0.115) / 0.045) ** 2));
       const c = pal.skin.clone();
-      return c.multiplyScalar((1 - 0.3 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
+      return c.multiplyScalar((1 - 0.24 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
     }
     return null;
   };
