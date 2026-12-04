@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { patchMaterial } from '../world/shared.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { tubeGeo, revolve } from './bodykit.js';   // shared helpers (also used by pedestrians)
+import { tubeGeo } from './bodykit.js';   // shared helper (also used by pedestrians)
+import { buildRiderBody, NMORPH } from './riderbody.js';
 
 // Procedural road bike and rider (original design). Local frame: +z forward, +y up, +x = rider's left.
-// Draw calls for the rider: bike (1), wheels (2), body (1). The body is one linear-blend-skinned mesh
-// driven by a small skeleton (spine, upper back, head, arms, legs, cranks, pedals), so joints bend
-// smoothly instead of showing ball joints. Nothing is allocated per frame.
+// Draw calls for the rider: bike (1), wheels (2), body (1). The body is one GPU-skinned mesh built from
+// smooth anatomical SDF surfaces (see riderbody.js) driven by a small skeleton (spine, upper back, head,
+// arms, legs, shoes, cranks, pedals) with muscle-flex morph targets. Nothing is allocated per frame.
 
 const R_WHEEL = 0.336;                    // 700c, 0.67 m diameter
 const CRANK = 0.1725;
@@ -19,12 +20,12 @@ const CRANK_ARM = Math.hypot(0.05, CRANK);
 
 // original team kit palette
 const PAL = {
-  jersey: 0xe84f26, navy: 0x1c2140, rimDark: 0x0e1020, accent: 0xffd23f, white: 0xf4f6fa,
-  bibs: 0x1c2140, chamois: 0x8ea6c4, skin: 0xc8977c, sock: 0xf4f6fa, glove: 0x1a1c22,
-  helmet: 0x1c2140, hair: 0x2b1f16, lip: 0x9b5a50, vent: 0x07080d, visor: 0x14171e, lens: 0x0c0e13,
-  frame: 0x2d6fe0, frameDark: 0x17191f, stripe: 0xffd23f, bartape: 0xf1f3f6,
-  tyre: 0x161616, rim: 0x23262d, alu: 0xc9ced6, chain: 0x8e959f, saddle: 0x101216,
-  shoe: 0xf4f6fa, sole: 0x1a1c22, pedal: 0x1a1c22, bottle: 0x2aa3ff, cage: 0xc9ced6,
+  jersey: 0xe84f26, navy: 0x1c2140, rimDark: 0x0e1020, accent: 0xffc93a, white: 0xf4f6fa, seam: 0x8a2a14,
+  bibs: 0x1a1e38, gripper: 0x2a3050, skin: 0xc8977c, blush: 0xc0705e, stubble: 0x8a6656, sock: 0xf2f3f6, glove: 0x1a1c22, palm: 0x4a4d55,
+  helmet: 0x1c2140, hair: 0x2b1f16, lip: 0xa0605a, lens: 0x30407a,
+  frame: 0x2d6fe0, frameDark: 0x17191f, stripe: 0xffc93a, bartape: 0xf1f3f6,
+  tyre: 0x161616, rim: 0x1b1d22, alu: 0xc9ced6, chain: 0x8e959f, saddle: 0x101216,
+  shoe: 0xf4f6fa, sole: 0x15161a, pedal: 0x15161a, cleat: 0x2a2c33, crank: 0x2b2e35, bottle: 0x2aa3ff, cage: 0xc9ced6,
 };
 const K = {};
 for (const k in PAL) K[k] = new THREE.Color(PAL[k]);
@@ -35,7 +36,6 @@ const V = (a) => (a instanceof THREE.Vector3 ? a : new THREE.Vector3(a[0], a[1],
 
 // ---------------------------------------------------------------- geometry helpers
 // Result is non-indexed with position, normal and colour only (so everything merges together).
-// paint(x, y, z) may return a palette Color to override the base colour for that vertex.
 function finish(g, col, paint) {
   if (g.index) g = g.toNonIndexed();
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
@@ -52,10 +52,6 @@ function finish(g, col, paint) {
 
 const xf = (g, p = [0, 0, 0], q = IDQ, s = ONE) => g.applyMatrix4(new THREE.Matrix4().compose(V(p), q, V(s)));
 
-function ell(c, r, col, paint, seg = 14) {
-  return finish(xf(new THREE.SphereGeometry(1, seg, seg >> 1), c, IDQ, r), col, paint);
-}
-
 // toothed ring (chainring / cassette sprocket) in the plane normal to x, centred at (ax..ax+depth, cy, cz)
 function gear(R, teeth, depth, holes, ax, cy, cz) {
   const s = new THREE.Shape(), n = teeth * 2;
@@ -68,7 +64,109 @@ function gear(R, teeth, depth, holes, ax, cy, cz) {
   return g.rotateY(Math.PI / 2).translate(ax, cy, cz);
 }
 
+// ---------------------------------------------------------------- rider skeleton
+const PHI_REST = 0.98;                     // lower-back lean from vertical at rest (rad)
+const CHEST_Y = 0.24;                      // spine height where the upper-back bone starts
+const ROUND = 0.16;                        // upper back rounded forward (rad)
+const SHOULDER_X = 0.158, SHOULDER_Y = 0.23;  // chest-local shoulder joint
+const HEAD_LOCAL = [0, 0.53, 0.02];         // chest-local head centre
+const HEAD_PITCH = -0.12;                  // head pitch in the world: looking slightly up the road
+const L_THIGH = 0.445, L_SHIN = 0.445, L_UP = 0.29, L_FORE = 0.28;
+const WRIST_X = 0.195, WRIST_Y = 0.955, WRIST_Z = 0.5;   // wrists just behind the brake hoods
+const ANKLE = new THREE.Vector3(0, 0.078, -0.115);       // ankle joint in shoe space (shoe origin = cleat)
+const CLEAT = 0.014;                                     // shoe origin above the pedal spindle
+
+// bone indices (lean frame); arm/leg entries are [right, left] i.e. [s<0, s>0]
+const B = { SPINE: 0, CHEST: 1, HEAD: 2, UA: [3, 4], FA: [5, 6], HAND: [7, 8], TH: [9, 10], SH: [11, 12], SHOE: [13, 14], PEDAL: [15, 16], CRANK: [17, 18] };
+const NB = 19;
+const W = Array.from({ length: NB }, () => new THREE.Matrix4());   // current bone matrices
+const Bm = Array.from({ length: NB }, () => new THREE.Matrix4());  // bind (rest) matrices
+
+const _m = new THREE.Matrix4(), _qx = new THREE.Quaternion(), _qz = new THREE.Quaternion(), _sq = new THREE.Quaternion();
+const _cq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+const _sp = new THREE.Vector3(), _c0 = new THREE.Vector3(), _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3();
+const _t = new THREE.Vector3(), _b = new THREE.Vector3(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3();
+const _hip = new THREE.Vector3(), _pedal = new THREE.Vector3(), _ankle = new THREE.Vector3(), _knee = new THREE.Vector3();
+const _axle = new THREE.Vector3(), _shJ = new THREE.Vector3(), _elbow = new THREE.Vector3(), _shoe = new THREE.Vector3();
+const NEG_X = new THREE.Vector3(-1, 0, 0);
+const KNEE_BEND = new THREE.Vector3(0, 0.3, 1).normalize();
+const ARM_BEND = [new THREE.Vector3(-0.7, -0.3, -0.8).normalize(), new THREE.Vector3(0.7, -0.3, -0.8).normalize()];
+const WRIST = [new THREE.Vector3(-WRIST_X, WRIST_Y, WRIST_Z), new THREE.Vector3(WRIST_X, WRIST_Y, WRIST_Z)];
+// hands on the hoods: fingers forward and slightly down/in, backs of the hands rolled outward
+const GRIP_Q = [0, 1].map((k) => { const s = k ? 1 : -1; return new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, -s * 0.12, -s * 0.35, 'YXZ')); });
+
+// limb frame: +y along the bone, +x towards the rider's right, +z anterior
+function aimM(m, from, to) {
+  _ay.subVectors(to, from).normalize();
+  _ax.copy(NEG_X).addScaledVector(_ay, -NEG_X.dot(_ay)).normalize();
+  _az.crossVectors(_ax, _ay);
+  return m.makeBasis(_ax, _ay, _az).setPosition(from);
+}
+// two-bone IK: a->c with bone lengths l1, l2; the bend hint picks the side of the plane
+function ik(a, c, l1, l2, bend, out) {
+  _t.subVectors(c, a);
+  const d = _t.length();
+  const dd = Math.min(d, l1 + l2 - 1e-3);
+  _t.multiplyScalar(1 / d);
+  const x = (l1 * l1 - l2 * l2 + dd * dd) / (2 * dd);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  _b.copy(bend).addScaledVector(_t, -bend.dot(_t)).normalize();
+  out.copy(a).addScaledVector(_t, x).addScaledVector(_b, h);
+}
+// ankling through the stroke (toe-down positive): heel drops over the top, toes point through the bottom and back
+const ankling = (a) => 0.22 - 0.1 * Math.cos(a) - 0.13 * Math.sin(a);
+
+// pose all bones. crankA: crank angle (0 = right pedal at the top), stand 0..1, roll (rad).
+// legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
+function solvePose(crankA, stand, roll, opt) {
+  const bind = !!opt;
+  const phi = PHI_REST - stand * 0.35;
+  _qz.setFromAxisAngle(Z, roll);
+  _qx.setFromAxisAngle(X, phi);
+  _sp.set(0, HIP[1] + stand * 0.03, HIP[2] + stand * 0.12);
+  _sq.multiplyQuaternions(_qz, _qx);
+  W[B.SPINE].compose(_sp, _sq, ONE);
+  const breath = bind ? 0 : (opt === undefined ? 0 : 0);
+  _cq.setFromAxisAngle(X, ROUND + breath + (bind ? 0 : 0.006 * Math.sin(2 * crankA)));          // slight torso bob twice per revolution
+  _q2.setFromAxisAngle(UP, bind ? 0 : 0.022 * Math.sin(crankA) * (1 - stand * 0.3));             // shoulders counter-rotate against the hips
+  _cq.multiply(_q2);
+  W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, CHEST_Y, 0), _cq, ONE));
+  // head: steady, looking up the road (counter the shoulder twist), small slow scanning motion
+  const look = bind ? 0 : HEAD_YAW;
+  _hq.setFromAxisAngle(X, HEAD_PITCH + (bind ? 0 : HEAD_NOD) - (phi + ROUND));
+  _q2.setFromAxisAngle(UP, look - (bind ? 0 : 0.022 * Math.sin(crankA)));
+  _hq.premultiply(_q2);
+  W[B.HEAD].multiplyMatrices(W[B.CHEST], _m.compose(_c1.set(HEAD_LOCAL[0], HEAD_LOCAL[1], HEAD_LOCAL[2]), _hq, ONE));
+
+  for (const s of [-1, 1]) {
+    const k = s > 0 ? 1 : 0;
+    const a = bind ? opt.legPhase : crankA + (s > 0 ? Math.PI : 0);
+    _hip.set(s * 0.1, 0, 0).applyMatrix4(W[B.SPINE]);
+    _pedal.set(s * 0.095, BB[1] + Math.cos(a) * CRANK, BB[2] + Math.sin(a) * CRANK);
+    _q3.setFromAxisAngle(X, ankling(a));
+    _shoe.set(0, CLEAT, 0).applyQuaternion(_q3).add(_pedal);
+    _ankle.copy(ANKLE).applyQuaternion(_q3).add(_shoe);
+    ik(_hip, _ankle, L_THIGH, L_SHIN, KNEE_BEND, _knee);
+    aimM(W[B.TH[k]], _hip, _knee);
+    aimM(W[B.SH[k]], _knee, _ankle);
+    W[B.SHOE[k]].compose(_shoe, _q3, ONE);
+    W[B.PEDAL[k]].compose(_pedal, _q3, ONE);
+    _axle.set(s * 0.045, BB[1], BB[2]);
+    aimM(W[B.CRANK[k]], _axle, _pedal);
+  }
+  for (const s of [-1, 1]) {
+    const k = s > 0 ? 1 : 0;
+    _shJ.set(s * SHOULDER_X, SHOULDER_Y, 0).applyMatrix4(W[B.CHEST]);
+    ik(_shJ, WRIST[k], L_UP, L_FORE, ARM_BEND[k], _elbow);
+    aimM(W[B.UA[k]], _shJ, _elbow);
+    aimM(W[B.FA[k]], _elbow, WRIST[k]);
+    W[B.HAND[k]].compose(WRIST[k], GRIP_Q[k], ONE);
+  }
+}
+let HEAD_YAW = 0, HEAD_NOD = 0;
+
 // ---------------------------------------------------------------- bike
+// hands: hood + lever geometry is placed in the (static) hand frames so the grip always fits
 function bikeGeo() {
   const G = [];
   const add = (g) => G.push(g);
@@ -88,7 +186,6 @@ function bikeGeo() {
   T([-0.045, 0.74, 0.37], [0.045, 0.74, 0.37], 0.015, 0.015, fd);                // fork crown
   T([-0.06, BB[1], BB[2]], [0.06, BB[1], BB[2]], 0.02, 0.02, 'alu', 12);         // bottom bracket shell
 
-  // contrasting decal stripe on the down tube
   const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   const dtA = [0, 0.74, 0.37];
   T(lerp(BB, dtA, 0.3), lerp(BB, dtA, 0.72), 0.0255, 0.0225, 'stripe', 12);
@@ -98,19 +195,27 @@ function bikeGeo() {
   add(finish(xf(new THREE.SphereGeometry(1, 16, 8), [0, 0.99, -0.285], IDQ, [0.036, 0.02, 0.13]), 'saddle'));
   for (const s of [-1, 1]) T([s * 0.018, 0.975, -0.33], [s * 0.018, 0.975, -0.25], 0.0035, 0.0035, 'alu', 6);
 
-  // stem and drop handlebar with tape and hoods
-  T([0, 0.9, 0.36], [0, 0.935, 0.41], 0.02, 0.018, fd, 10);
-  T([0, 0.935, 0.41], [0, 0.935, 0.46], 0.016, 0.016, fd, 10);
-  const barR = [[0, 0.935, 0.46], [0.1, 0.935, 0.455], [0.19, 0.93, 0.43], [0.215, 0.905, 0.42],
-    [0.225, 0.86, 0.45], [0.215, 0.8, 0.515], [0.175, 0.775, 0.545], [0.15, 0.79, 0.53]];
+  // stem and drop handlebar with tape; hoods/levers in the hand frames
+  T([0, 0.9, 0.36], [0, 0.915, 0.41], 0.02, 0.018, fd, 10);
+  T([0, 0.915, 0.41], [0, 0.915, 0.465], 0.016, 0.016, fd, 10);
+  const barR = [[0, 0.915, 0.465], [0.08, 0.915, 0.466], [0.15, 0.912, 0.478], [0.183, 0.905, 0.5], [0.195, 0.893, 0.53],
+    [0.2, 0.872, 0.558], [0.205, 0.835, 0.566], [0.205, 0.792, 0.547], [0.2, 0.768, 0.505], [0.198, 0.765, 0.445]];
   const mir = (p) => [-p[0], p[1], p[2]];
   const curve = (p) => new THREE.CatmullRomCurve3(p.map(V), false, 'centripetal');
   const barPts = [...barR.slice(1).map(mir).reverse(), ...barR];
   add(finish(new THREE.TubeGeometry(curve(barPts), 120, 0.0115, 8, false), fd));
   const tapeR = barR.slice(2);
-  add(finish(new THREE.TubeGeometry(curve(tapeR), 40, 0.0135, 8, false), 'bartape'));
-  add(finish(new THREE.TubeGeometry(curve(tapeR.map(mir)), 40, 0.0135, 8, false), 'bartape'));
-  for (const s of [-1, 1]) add(finish(xf(new THREE.SphereGeometry(1, 12, 8), [s * 0.2, 0.93, 0.415], IDQ, [0.026, 0.022, 0.045]), fd));
+  add(finish(new THREE.TubeGeometry(curve(tapeR), 50, 0.0135, 8, false), 'bartape'));
+  add(finish(new THREE.TubeGeometry(curve(tapeR.map(mir)), 50, 0.0135, 8, false), 'bartape'));
+  for (const k of [0, 1]) {
+    const M = new THREE.Matrix4().compose(WRIST[k], GRIP_Q[k], ONE);
+    const hood = [
+      xf(new THREE.SphereGeometry(1, 16, 10), [0, -0.046, 0.056], IDQ, [0.017, 0.024, 0.062]),
+      xf(new THREE.SphereGeometry(1, 12, 8), [0, -0.031, 0.104], IDQ, [0.015, 0.017, 0.02]),
+      new THREE.TubeGeometry(curve([[0, -0.05, 0.112], [0, -0.09, 0.122], [0, -0.14, 0.112], [0, -0.18, 0.085]]), 16, 0.0065, 6, false),
+    ];
+    for (const g of hood) add(finish(g.applyMatrix4(M), fd));
+  }
 
   // chainring with spider holes, chain run, bottle and cage on the down tube
   const holes = [[0, 0, 0.03]];
@@ -135,15 +240,12 @@ function bikeGeo() {
 function wheelGeo(rear) {
   const G = [];
   const add = (g, col) => G.push(finish(g, col));
-  let t = new THREE.TorusGeometry(R_WHEEL - 0.0125, 0.0125, 10, 64).rotateY(Math.PI / 2);
-  add(t, 'tyre');
-  // deep-section carbon rim: a torus with an oval cross-section
+  add(new THREE.TorusGeometry(R_WHEEL - 0.0125, 0.0125, 10, 64).rotateY(Math.PI / 2), 'tyre');
   const rim = new THREE.TorusGeometry(R_WHEEL - 0.046, 0.021, 8, 64).scale(1, 1, 0.62).rotateY(Math.PI / 2);
   add(rim, 'rim');
   add(tubeGeo([-0.068, 0, 0], [0.068, 0, 0], 0.011, 0.011, 8), 'alu');
   for (const s of [-1, 1]) add(tubeGeo([s * 0.04, 0, 0], [s * 0.05, 0, 0], 0.02, 0.02, 10), 'alu');
   if (rear) add(gear(0.036, 11, 0.003, [[0, 0, 0.012]], -0.068, 0, 0), 'alu');
-  // 36 spokes, crossed lacing; positions are on the rim circle in the (y, z) plane
   const n = 36, rHub = 0.02, rRim = R_WHEEL - 0.06;
   for (let i = 0; i < n; i++) {
     const side = i & 1 ? 1 : -1;
@@ -155,291 +257,85 @@ function wheelGeo(rear) {
   return mergeGeometries(G);
 }
 
-// ---------------------------------------------------------------- rider skeleton
-const PHI_REST = 0.98;                     // lower-back lean from vertical at rest (rad)
-const CHEST_Y = 0.24;                      // spine height where the upper-back bone starts
-const ROUND = 0.16;                        // upper back rounded forward (rad)
-const SHOULDER_X = 0.158, SHOULDER_Y = 0.23;  // chest-local shoulder joint
-const HEAD_LOCAL = [0, 0.53, 0.02];         // chest-local head centre
-const HEAD_PITCH = -0.12;                  // head pitch in the world: looking slightly up the road
-const L_THIGH = 0.46, L_SHIN = 0.47, L_UP = 0.29, L_FORE = 0.28;
-const WRIST_Y = 0.93, WRIST_Z = 0.465;     // wrists on the front of the hoods
-
-// bone indices (lean frame); arm/leg entries are [right, left] i.e. [s<0, s>0]
-const B = { SPINE: 0, CHEST: 1, HEAD: 2, UA: [3, 4], FA: [5, 6], HAND: [7, 8], TH: [9, 10], SH: [11, 12], SHOE: [13, 14], PEDAL: [15, 16], CRANK: [17, 18] };
-const NB = 19;
-const W = Array.from({ length: NB }, () => new THREE.Matrix4());   // current bone matrices
-const Bm = Array.from({ length: NB }, () => new THREE.Matrix4());  // bind (rest) matrices
-const Binv = Array.from({ length: NB }, () => new THREE.Matrix4());
-const SM = new Float64Array(NB * 16);                              // per-frame skin matrices
-
-const _m = new THREE.Matrix4(), _qx = new THREE.Quaternion(), _qz = new THREE.Quaternion(), _sq = new THREE.Quaternion();
-const _cq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
-const _sp = new THREE.Vector3(), _c0 = new THREE.Vector3(), _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3();
-const _d = new THREE.Vector3(), _t = new THREE.Vector3(), _b = new THREE.Vector3();
-const _hip = new THREE.Vector3(), _pedal = new THREE.Vector3(), _ankle = new THREE.Vector3(), _knee = new THREE.Vector3();
-const _axle = new THREE.Vector3(), _shJ = new THREE.Vector3(), _elbow = new THREE.Vector3();
-const KNEE_BEND = new THREE.Vector3(0, 0.3, 1).normalize();
-const ARM_BEND = [new THREE.Vector3(-0.7, -0.3, -0.8).normalize(), new THREE.Vector3(0.7, -0.3, -0.8).normalize()];
-const WRIST = [new THREE.Vector3(-0.19, WRIST_Y, WRIST_Z), new THREE.Vector3(0.19, WRIST_Y, WRIST_Z)];
-const GRIP_Q = [new THREE.Quaternion(), new THREE.Quaternion()];
-{
-  const grip = new THREE.Vector3(0, 0, 0);
-  for (let k = 0; k < 2; k++) {
-    const s = k ? 1 : -1;
-    grip.set(s * 0.2, 0.93, 0.415).sub(WRIST[k]).normalize();
-    GRIP_Q[k].setFromUnitVectors(Z, grip);
-  }
-}
-
-const aimQ = (q, from, to) => { _d.subVectors(to, from).normalize(); return q.setFromUnitVectors(UP, _d); };
-// two-bone IK: a->c with bone lengths l1, l2; the bend hint picks the side of the plane
-function ik(a, c, l1, l2, bend, out) {
-  _t.subVectors(c, a);
-  const d = _t.length();
-  const dd = Math.min(d, l1 + l2 - 1e-3);
-  _t.multiplyScalar(1 / d);
-  const x = (l1 * l1 - l2 * l2 + dd * dd) / (2 * dd);
-  const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
-  _b.copy(bend).addScaledVector(_t, -bend.dot(_t)).normalize();
-  out.copy(a).addScaledVector(_t, x).addScaledVector(_b, h);
-}
-const pedalAt = (s, crankA, out) => {
-  const a = crankA + (s > 0 ? Math.PI : 0);
-  return out.set(s * 0.095, BB[1] + Math.cos(a) * CRANK, BB[2] + Math.sin(a) * CRANK);
-};
-
-// pose all bones for the given crank angle, standing amount (0..1) and roll (rad)
-function solvePose(crankA, stand, roll) {
-  const phi = PHI_REST - stand * 0.4;
-  _qz.setFromAxisAngle(Z, roll);
-  _qx.setFromAxisAngle(X, phi);
-  _sp.set(0, HIP[1], HIP[2] + stand * 0.1);
-  _sq.multiplyQuaternions(_qz, _qx);
-  W[B.SPINE].compose(_sp, _sq, ONE);
-  _cq.setFromAxisAngle(X, ROUND + 0.006 * Math.sin(2 * crankA));          // slight torso bob twice per revolution
-  _q2.setFromAxisAngle(UP, 0.022 * Math.sin(crankA) * (1 - stand * 0.3));   // shoulders counter-rotate against the pedalling hips
-  _cq.multiply(_q2);
-  W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, CHEST_Y, 0), _cq, ONE));
-  _hq.setFromAxisAngle(X, HEAD_PITCH - (phi + ROUND));
-  W[B.HEAD].multiplyMatrices(W[B.CHEST], _m.compose(_c1.set(HEAD_LOCAL[0], HEAD_LOCAL[1], HEAD_LOCAL[2]), _hq, ONE));
-
-  for (const s of [-1, 1]) {
-    const k = s > 0 ? 1 : 0;
-    _hip.set(s * 0.1, HIP[1], _sp.z);
-    pedalAt(s, crankA, _pedal);
-    _ankle.set(_pedal.x, _pedal.y + 0.075, _pedal.z - 0.035);
-    ik(_hip, _ankle, L_THIGH, L_SHIN, KNEE_BEND, _knee);
-    W[B.TH[k]].compose(_hip, aimQ(_q1, _hip, _knee), ONE);
-    W[B.SH[k]].compose(_knee, aimQ(_q2, _knee, _ankle), ONE);
-    // ankle: toes dip through the bottom of the stroke and rise at the top (about +-8 degrees)
-    _q3.setFromAxisAngle(X, 0.03 - 0.15 * Math.cos(crankA + (s > 0 ? Math.PI : 0)));
-    W[B.SHOE[k]].compose(_c2.set(_pedal.x, _pedal.y + 0.012, _pedal.z), _q3, ONE);
-    W[B.PEDAL[k]].compose(_pedal, IDQ, ONE);
-    _axle.set(s * 0.045, BB[1], BB[2]);
-    W[B.CRANK[k]].compose(_axle, aimQ(_q3, _axle, _pedal), ONE);
-  }
-  for (const s of [-1, 1]) {
-    const k = s > 0 ? 1 : 0;
-    _shJ.set(s * SHOULDER_X, SHOULDER_Y, 0).applyMatrix4(W[B.CHEST]);
-    ik(_shJ, WRIST[k], L_UP, L_FORE, ARM_BEND[k], _elbow);
-    W[B.UA[k]].compose(_shJ, aimQ(_q1, _shJ, _elbow), ONE);
-    W[B.FA[k]].compose(_elbow, aimQ(_q2, _elbow, WRIST[k]), ONE);
-    W[B.HAND[k]].compose(WRIST[k], GRIP_Q[k], ONE);
-  }
-}
-
-// ---------------------------------------------------------------- skinned body geometry
-// Vertices are stored in bind (rest) space with up to two bone influences: `bone` (owner) and `bone2`
-// with weight `w2`. Blends are 50/50 at a joint and ramp over `blend` metres either side.
-const SK = { P: [], N: [], C: [], A: [], B2: [], W: [], I: [], S: [], L: [], n: 0 };
-const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-function skinGeo(geo, bone, opts = {}) {
-  if (!geo.attributes.normal) geo.computeVertexNormals();
-  const pos = geo.attributes.position.array, nor = geo.attributes.normal.array;
-  const idx = geo.index ? geo.index.array : null;
-  const n = geo.attributes.position.count, e = Bm[bone].elements, base = K[opts.col || 'skin'];
-  const off = SK.n;
-  for (let i = 0; i < n; i++) {
-    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-    let b2 = bone, w = 0;
-    if (opts.high && y > opts.high.y0) { b2 = opts.high.bone; w = 0.5 * smooth(opts.high.y0, opts.high.y1, y); }
-    else if (opts.low && y < opts.low.y1) { b2 = opts.low.bone; w = 0.5 * (1 - smooth(0, opts.low.y1, y)); }
-    const c = (opts.paint && opts.paint(x, y, z)) || base;
-    SK.P.push(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
-    const nx = nor[i * 3], ny = nor[i * 3 + 1], nz = nor[i * 3 + 2];
-    SK.N.push(e[0] * nx + e[4] * ny + e[8] * nz, e[1] * nx + e[5] * ny + e[9] * nz, e[2] * nx + e[6] * ny + e[10] * nz);
-    SK.C.push(c.r, c.g, c.b);
-    SK.S.push(opts.mask !== undefined ? opts.mask : (c === K.skin ? 1 : 0)); SK.L.push(x, y, z);   // skin mask + bone-local position (for shader seams)
-    SK.A.push(bone); SK.B2.push(b2); SK.W.push(w);
-  }
-  if (idx) for (let k = 0; k < idx.length; k++) SK.I.push(idx[k] + off);
-  else for (let k = 0; k < n; k++) SK.I.push(off + k);
-  SK.n += n;
-}
-
-const E = (c, r, seg = 14) => new THREE.SphereGeometry(1, seg, seg >> 1).applyMatrix4(
-  new THREE.Matrix4().compose(V(c), IDQ, V(r)));
-
-// paints (local coordinates of the owning bone)
-const paintPelvis = (x, y) => (y < -0.06 ? K.chamois : null);
-const paintTorso = (x, y, z) => {
-  if (Math.abs(x) > 0.12) return K.navy;                                              // side panels
-  if (Math.abs(x) > 0.03 && Math.abs(x) < 0.058 && z > 0.05 && y < 0.25) return K.bibs; // bib straps
-  if (z > 0 && y > 0.1 && y < 0.135) return K.accent;                                 // chest band
-  return null;
-};
-const paintHelmet = (x, y) => {
-  if (y < 0.045) return K.rimDark;                                                    // darker edge band
-  if (Math.abs(x) < 0.013 && y > 0.05) return K.jersey;                               // vermilion centre stripe
-  return null;
-};
-const paintThigh = (x, y) => (y < 0.39 ? K.bibs : y < 0.41 ? K.glove : null);       // shorts end above the knee
-const paintShin = (x, y) => (y > 0.34 ? K.sock : y > 0.32 ? K.accent : null);
-const paintUpperArm = (x, y) => (y > 0.22 ? K.skin : y > 0.2 ? K.accent : null);     // short sleeve
-const paintFore = (x, y) => (y > L_FORE - 0.08 ? K.glove : null);
-
-// upper arm / thigh / calf radius profiles (muscle shapes, tapering to the joints)
-const rThigh = (u) => 0.09 - 0.03 * u + 0.006 * Math.exp(-(((u - 0.15) / 0.18) ** 2));
-const rShin = (u) => 0.06 - 0.024 * u + 0.01 * Math.exp(-(((u - 0.3) / 0.18) ** 2));
-const rUpper = (u) => 0.047 - 0.011 * u + 0.008 * Math.exp(-(((u - 0.3) / 0.2) ** 2)) + 0.004 * Math.exp(-(((u - 0.05) / 0.12) ** 2));   // deltoid insertion + biceps
-const rFore = (u) => 0.036 - 0.011 * u + 0.008 * Math.exp(-(((u - 0.22) / 0.2) ** 2));                  // brachioradialis bulge, slim wrist
-
-function buildBody() {
-  solvePose(0, 0, 0);
-  for (let b = 0; b < NB; b++) { Bm[b].copy(W[b]); Binv[b].copy(W[b]).invert(); }
-
-  // spine: pelvis and lower back
-  skinGeo(E([0, -0.03, 0.02], [0.115, 0.06, 0.09]), B.SPINE, { col: 'bibs', paint: paintPelvis });
-  // rounded glutes that sit on the saddle (placed so they land just above/behind the saddle in the lean frame)
-  for (const s of [-1, 1]) skinGeo(E([s * 0.06, -0.062, 0.014], [0.082, 0.078, 0.092], 16), B.SPINE, { col: 'bibs' });
-  const lower = revolve(CHEST_Y, (u) => 0.114 + 0.004 * u, 18, true, false).scale(1.2, 1, 0.92);
-  skinGeo(lower, B.SPINE, { col: 'bibs', high: { bone: B.CHEST, y0: CHEST_Y - 0.07, y1: CHEST_Y } });
-
-  // chest: upper back, shoulders, neck
-  const upper = revolve(0.33, (u) => 0.118 - 0.008 * u + 0.004 * Math.sin(u * Math.PI), 18, false, false).scale(1.2, 1, 0.92);
-  skinGeo(upper, B.CHEST, { col: 'jersey', paint: paintTorso, low: { bone: B.SPINE, y1: 0.07 } });
-  for (const s of [-1, 1]) skinGeo(E([s * SHOULDER_X, SHOULDER_Y - 0.004, 0], [0.058, 0.062, 0.056], 12), B.CHEST, { col: 'jersey' });
-  const neck = revolve(0.2, () => 0.05, 12, false, false).translate(0, 0.3, 0.01);
-  skinGeo(neck, B.CHEST, { col: 'skin', high: { bone: B.HEAD, y0: 0.42, y1: 0.5 } });
-  for (const s of [-1, 1]) skinGeo(tubeGeo([s * 0.045, 0.285, 0.0], [s * 0.025, 0.2, 0.035], 0.019, 0.016, 8), B.CHEST, { col: 'skin' });   // sternocleidomastoid
-
-  // head: skull, brow, cheekbones, nose, lips, jaw, chin, ears; short hair at the nape; neck muscles
-  const H = B.HEAD;
-  skinGeo(E([0, 0, 0], [0.082, 0.1, 0.092], 16), H, { col: 'skin' });                         // cranium
-  skinGeo(E([0, -0.045, 0.03], [0.07, 0.065, 0.075], 16), H, { col: 'skin' });                // face mass
-  skinGeo(E([0, 0.028, 0.082], [0.06, 0.016, 0.022], 10), H, { col: 'skin' });                // brow ridge
-  for (const s of [-1, 1]) skinGeo(E([s * 0.05, -0.03, 0.062], [0.028, 0.024, 0.03], 10), H, { col: 'skin' });   // cheekbones
-  for (const s of [-1, 1]) skinGeo(E([s * 0.056, -0.075, 0.0], [0.028, 0.038, 0.044], 10), H, { col: 'skin' });  // jaw angle
-  skinGeo(E([0, -0.1, 0.058], [0.03, 0.022, 0.03], 10), H, { col: 'skin' });                  // chin
-  skinGeo(E([0, -0.012, 0.096], [0.012, 0.03, 0.016], 8), H, { col: 'skin' });                // nose bridge
-  skinGeo(E([0, -0.04, 0.106], [0.016, 0.013, 0.015], 8), H, { col: 'skin' });                // nose tip
-  skinGeo(E([0, -0.075, 0.094], [0.026, 0.007, 0.012], 8), H, { col: 'lip' });                // lips
-  for (const s of [-1, 1]) {
-    skinGeo(E([s * 0.083, -0.01, -0.012], [0.012, 0.03, 0.02], 10), H, { col: 'skin' });      // ears
-    skinGeo(E([s * 0.08, -0.025, 0.0], [0.007, 0.03, 0.018], 6), H, { col: 'hair' });         // sideburns
-  }
-  skinGeo(E([0, -0.058, -0.082], [0.066, 0.036, 0.04], 12), H, { col: 'hair' });              // short hair below the helmet at the back
-  // modern road helmet: low-profile shell, long tapered tail, brow ridge, ventilation channels
-  skinGeo(new THREE.SphereGeometry(1, 30, 18, 0, TAU, 0, 1.3).scale(0.104, 0.106, 0.128).translate(0, 0.012, -0.012),
-    H, { col: 'helmet', paint: paintHelmet });
-  skinGeo(E([0, -0.004, -0.15], [0.064, 0.056, 0.105], 14), H, { col: 'helmet' });
-  skinGeo(E([0, 0.058, -0.02], [0.082, 0.04, 0.115], 14), H, { col: 'helmet' });
-  skinGeo(E([0, 0.033, 0.098], [0.098, 0.022, 0.03], 12), H, { col: 'rimDark' });
-  // flush vent slots on the shell (no protruding geometry)
-  for (const s of [-1, 1]) for (const z of [0.06, -0.01, -0.08]) skinGeo(E([s * 0.036, 0.094, z], [0.011, 0.005, 0.026], 8), H, { col: 'vent' });
-  // sunglasses: wrap-around reflective shield with a dark frame rim, temple arms to the ears
-  skinGeo(new THREE.SphereGeometry(1, 32, 8, Math.PI / 2 - 0.95, 1.9, 1.22, 0.44).scale(0.098, 0.098, 0.106).translate(0, -0.003, 0.004), H, { col: 'lens', mask: 2 });
-  skinGeo(new THREE.SphereGeometry(1, 32, 3, Math.PI / 2 - 0.96, 1.92, 1.18, 0.05).scale(0.1, 0.1, 0.108).translate(0, -0.003, 0.004), H, { col: 'frameDark' });
-  skinGeo(new THREE.SphereGeometry(1, 32, 3, Math.PI / 2 - 0.96, 1.92, 1.64, 0.04).scale(0.1, 0.1, 0.108).translate(0, -0.003, 0.004), H, { col: 'frameDark' });
-  for (const s of [-1, 1]) skinGeo(tubeGeo([s * 0.088, 0.012, 0.03], [s * 0.086, 0.0, -0.045], 0.004, 0.004, 6), H, { col: 'frameDark' });
-  // chin strap: two Y straps from the shell, buckle under the chin
-  for (const s of [-1, 1]) {
-    skinGeo(tubeGeo([s * 0.085, 0.02, 0.03], [s * 0.052, -0.095, 0.045], 0.0035, 0.0035, 6), H, { col: 'rimDark' });
-    skinGeo(tubeGeo([s * 0.052, -0.095, 0.045], [0, -0.112, 0.062], 0.0035, 0.0035, 6), H, { col: 'rimDark' });
-  }
-  skinGeo(E([0, -0.113, 0.063], [0.012, 0.006, 0.01], 6), H, { col: 'alu' });
-
-  // arms, legs and cycling kit
-  const geoUA = revolve(L_UP, rUpper, 14, true, false);
-  const geoFA = revolve(L_FORE, rFore, 12, false, false);
-  const geoTH = revolve(L_THIGH, rThigh, 16, true, false);
-  const geoSH = revolve(L_SHIN, rShin, 14, false, true);
-  const geoHand = E([0, 0, 0.03], [0.03, 0.02, 0.05], 10);
-  const geoShoeUp = E([0, 0.04, 0.02], [0.042, 0.03, 0.12], 12);
-  const geoSole = new THREE.BoxGeometry(0.085, 0.012, 0.25).translate(0, 0.006, 0.02);
-  const geoPedal = new THREE.BoxGeometry(0.1, 0.014, 0.1);
-  const geoCrank = tubeGeo([0, 0, 0], [0, CRANK_ARM, 0], 0.011, 0.008, 8);
-  for (const k of [0, 1]) {
-    skinGeo(geoUA, B.UA[k], { col: 'jersey', paint: paintUpperArm, high: { bone: B.FA[k], y0: L_UP - 0.06, y1: L_UP } });
-    skinGeo(geoFA, B.FA[k], { col: 'skin', paint: paintFore, low: { bone: B.UA[k], y1: 0.06 }, high: { bone: B.HAND[k], y0: L_FORE - 0.04, y1: L_FORE } });
-    skinGeo(geoHand, B.HAND[k], { col: 'glove' });
-    // gloved fingers curl over the hood top, down its front and back under it; thumb on the inner side
-    const hs = k ? 1 : -1;
-    for (const fx of [-0.024, -0.008, 0.008, 0.024]) {
-      const pts = [[fx, 0.004, 0.08], [fx, 0.0, 0.112], [fx, -0.024, 0.128], [fx, -0.05, 0.116], [fx, -0.058, 0.094]];
-      for (let i = 0; i + 1 < pts.length; i++) skinGeo(tubeGeo(pts[i], pts[i + 1], 0.0085 - i * 0.0004, 0.0083 - i * 0.0004, 6), B.HAND[k], { col: 'glove' });
-    }
-    skinGeo(tubeGeo([-hs * 0.03, -0.002, 0.03], [-hs * 0.04, -0.032, 0.066], 0.011, 0.009, 6), B.HAND[k], { col: 'glove' });
-    skinGeo(geoTH, B.TH[k], { col: 'skin', paint: paintThigh, high: { bone: B.SH[k], y0: L_THIGH - 0.07, y1: L_THIGH } });
-    skinGeo(geoSH, B.SH[k], { col: 'skin', paint: paintShin, low: { bone: B.TH[k], y1: 0.07 } });
-    skinGeo(geoShoeUp, B.SHOE[k], { col: 'shoe' });
-    skinGeo(geoSole, B.SHOE[k], { col: 'sole' });
-    // shoe detail: toe box, heel cup, two retention straps with a dial, carbon sole edge, cleat and ankle cuff
-    skinGeo(E([0, 0.034, 0.11], [0.04, 0.03, 0.065], 10), B.SHOE[k], { col: 'shoe' });
-    skinGeo(E([0, 0.046, -0.075], [0.04, 0.042, 0.05], 10), B.SHOE[k], { col: 'shoe' });
-    for (const z of [-0.005, 0.06]) skinGeo(new THREE.BoxGeometry(0.086, 0.006, 0.026).translate(0, 0.066 + (z < 0 ? 0.004 : -0.002), z), B.SHOE[k], { col: 'sole' });
-    skinGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.008, 10).translate(0.02, 0.076, 0.03), B.SHOE[k], { col: 'alu' });
-    skinGeo(new THREE.BoxGeometry(0.046, 0.01, 0.075).translate(0, -0.004, 0.012), B.SHOE[k], { col: 'chain' });
-    skinGeo(new THREE.CylinderGeometry(0.036, 0.04, 0.05, 12).translate(0, 0.095, -0.065), B.SHOE[k], { col: 'sock' });
-    skinGeo(geoPedal, B.PEDAL[k], { col: 'pedal' });
-    skinGeo(geoCrank, B.CRANK[k], { col: 'alu' });
-  }
+// ---------------------------------------------------------------- body material
+const hex3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+function bodyMaterial() {
+  return patchMaterial(new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.7, metalness: 0, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(1, 1, 1),
+  }), {
+    key: 'riderBody2',
+    vertexPars: 'attribute float aMat; attribute vec3 aLoc; varying float vMat; varying vec3 vLoc;',
+    vertex: { begin_vertex: '$\n vMat = aMat; vLoc = aLoc;' },
+    fragmentPars: `varying float vMat; varying vec3 vLoc;
+      int rbMat; float rbVent;
+      float rbHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float rbSlot(vec2 p, vec2 c, vec2 h) { vec2 q = abs(p - c) - (h - h.x); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - h.x; }`,
+    fragment: {
+      color_fragment: `$
+        {
+          rbMat = int(vMat + 0.5); rbVent = 0.0;
+          // knit / lycra micro texture: only while the cells are a few pixels wide (no shimmer far away)
+          if (rbMat >= 1 && rbMat <= 5) {
+            float sc = rbMat == 3 ? 900.0 : 1400.0;
+            vec3 cp = vLoc * sc;
+            float fw = length(fwidth(cp));
+            float n = rbHash(floor(cp)) - 0.5;
+            diffuseColor.rgb *= 1.0 + n * 0.07 * (1.0 - smoothstep(0.35, 0.9, fw));
+          }
+          if (rbMat == 9) {
+            // helmet: flush vent slots and twin pinstripes (helmet-local coordinates)
+            vec3 hq = vLoc - vec3(0.0, 0.016, -0.014);
+            vec2 p = vec2(abs(hq.x), hq.z);
+            float d = rbSlot(vec2(hq.x, hq.z), vec2(0.0, 0.052), vec2(0.0065, 0.046));
+            d = min(d, rbSlot(p, vec2(0.035, 0.036), vec2(0.0075, 0.056)));
+            d = min(d, rbSlot(p, vec2(0.066, 0.012), vec2(0.0065, 0.042)));
+            d = min(d, rbSlot(p, vec2(0.022, -0.094), vec2(0.0065, 0.036)));
+            d = min(d, rbSlot(p, vec2(0.054, -0.088), vec2(0.006, 0.026)));
+            float w = fwidth(d) * 0.8 + 1e-4;
+            rbVent = (1.0 - smoothstep(-w, w, d)) * smoothstep(0.012, 0.03, hq.y);
+            float st = abs(abs(hq.x) - 0.0185) - 0.0022;
+            float ws = fwidth(st) * 0.8 + 1e-4;
+            float stripe = (1.0 - smoothstep(-ws, ws, st)) * smoothstep(-0.02, 0.0, hq.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${hex3(K.jersey)}, stripe);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.013, 0.02), rbVent);
+          }
+        }`,
+      roughnessmap_fragment: `float roughnessFactor = rbMat == 0 ? 0.5 : rbMat == 1 ? 0.8 : rbMat == 2 ? 0.52 : rbMat == 3 ? 0.92 : rbMat == 4 ? 0.7
+        : rbMat == 5 ? 0.72 : rbMat == 6 ? 0.3 : rbMat == 7 ? 0.24 : rbMat == 8 ? 0.3 : rbMat == 9 ? mix(0.13, 0.75, rbVent) : 0.05;`,
+      metalnessmap_fragment: 'float metalnessFactor = rbMat == 8 ? 0.9 : rbMat == 10 ? 0.85 : 0.0;',
+      lights_physical_fragment: `$
+        #ifdef USE_SHEEN
+          {
+            float sh = rbMat == 1 ? 0.9 : rbMat == 2 ? 0.55 : rbMat == 3 ? 1.0 : rbMat == 5 ? 0.5 : rbMat == 4 ? 0.3 : 0.0;
+            material.sheenColor = (0.25 + 0.6 * diffuseColor.rgb) * sh;
+          }
+        #endif`,
+      lights_fragment_end: `$
+        #if NUM_DIR_LIGHTS > 0
+          if (rbMat == 0) {
+            // skin: light wraps past the terminator with a warm red scatter
+            float nl = dot(normal, directionalLights[0].direction);
+            float wrap = max(0.0, (nl + 0.5) / 1.5) - max(nl, 0.0);
+            reflectedLight.directDiffuse += wrap * directionalLights[0].color * RECIPROCAL_PI * material.diffuseColor * vec3(1.0, 0.42, 0.3) * 0.7;
+          }
+        #endif`,
+    },
+  });
 }
 
 // ---------------------------------------------------------------- public API
-export function createRider() {
+export function createRider(cfg) {
+  const tier = (cfg && cfg.tier) || 'high';
   const root = new THREE.Group(); root.name = 'rider';
   const lean = new THREE.Group(); root.add(lean); // rolls around the contact line
 
   const bikeMat = patchMaterial(new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.4, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08,
   }), { key: 'riderBike' });
-  // body: fabric sheen on the kit, softer warmer skin (cheap scattering lift), woven micro-texture and stitched seams
-  const bodyMat = patchMaterial(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.72, metalness: 0, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(0.5, 0.52, 0.58),
-  }), {
-    key: 'riderBody',
-    vertexPars: 'attribute float aSkin; attribute vec3 aLoc; attribute float aOwn; varying float vSkin; varying vec3 vLoc; varying float vOwn;',
-    vertex: { begin_vertex: '$\n vSkin = aSkin; vLoc = aLoc; vOwn = aOwn;' },
-    fragmentPars: `varying float vSkin; varying vec3 vLoc; varying float vOwn;
-      float rbHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float rbSeam;
-      #define SKINM (vSkin > 1.5 ? 0.0 : vSkin)`,
-    fragment: {
-      color_fragment: `$
-        {
-          float torso = (vOwn < 1.5) ? 1.0 : 0.0;
-          float nearF = 1.0 - smoothstep(1.5, 4.0, length(vViewPosition));
-          vec2 wp = vLoc.xy * 650.0 + vLoc.zz * 40.0;
-          float weave = (rbHash(floor(wp)) - 0.5) * (1.0 - SKINM) * nearF * (vSkin > 1.5 ? 0.0 : 1.0);
-          diffuseColor.rgb *= 1.0 + weave * 0.07;
-          // stitched seams on the jersey: side panel edges and the front zip
-          float side = 1.0 - smoothstep(0.0015, 0.004, abs(abs(vLoc.x) - 0.1195));
-          float zip = (1.0 - smoothstep(0.0012, 0.003, abs(vLoc.x))) * step(0.0, vLoc.z) * step(0.1, vLoc.y);
-          rbSeam = torso * max(side, zip) * (1.0 - SKINM);
-          diffuseColor.rgb *= 1.0 - 0.38 * rbSeam;
-        }`,
-      roughnessmap_fragment: 'float roughnessFactor = vSkin > 1.5 ? 0.07 : mix(0.74, 0.38, vSkin); /* skin carries a light sweat sheen */',
-      metalnessmap_fragment: 'float metalnessFactor = vSkin > 1.5 ? 0.75 : 0.0;',
-      lights_physical_fragment: `$
-        #ifdef USE_SHEEN
-          material.sheenColor *= (1.0 - min(vSkin, 1.0)) * (1.0 - 0.6 * rbSeam);
-        #endif`,
-      emissivemap_fragment: '$\n totalEmissiveRadiance += SKINM * diffuseColor.rgb * vec3(0.10, 0.035, 0.022) * 0.5;',
-    },
-  });
+
+  // bind pose: symmetric legs (both at the crank-forward phase), no twist
+  solvePose(0, 0, 0, { legPhase: Math.PI / 2 });
+  for (let b = 0; b < NB; b++) Bm[b].copy(W[b]);
 
   // static bike: one mesh; wheels: one mesh each
   const bike = new THREE.Group(); lean.add(bike);
@@ -450,49 +346,25 @@ export function createRider() {
     const m = new THREE.Mesh(wheelGeo(rear), bikeMat); m.castShadow = true; m.receiveShadow = true; w.add(m); bike.add(w);
   }
 
-  // rider body: one skinned mesh
-  buildBody();
-  const nv = SK.n;
-  const BP = Float32Array.from(SK.P), BN = Float32Array.from(SK.N);
-  const IA = Uint8Array.from(SK.A), IB = Uint8Array.from(SK.B2), WB = Float32Array.from(SK.W);
-  const OP = new Float32Array(nv * 3), ON = new Float32Array(nv * 3);
-  const bodyGeo = new THREE.BufferGeometry();
-  bodyGeo.setAttribute('position', new THREE.BufferAttribute(OP, 3).setUsage(THREE.DynamicDrawUsage));
-  bodyGeo.setAttribute('normal', new THREE.BufferAttribute(ON, 3).setUsage(THREE.DynamicDrawUsage));
-  bodyGeo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(SK.C), 3));
-  bodyGeo.setAttribute('aSkin', new THREE.BufferAttribute(Float32Array.from(SK.S), 1));
-  bodyGeo.setAttribute('aLoc', new THREE.BufferAttribute(Float32Array.from(SK.L), 3));
-  bodyGeo.setAttribute('aOwn', new THREE.BufferAttribute(Float32Array.from(SK.A), 1));
-  bodyGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(SK.I), 1));
-  bodyGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2);
-  const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+  // rider body: one GPU-skinned mesh with muscle-flex morph targets
+  const bodyGeo = buildRiderBody({
+    Bm, B, NB, tier, pal: K,
+    dims: { L_TH: L_THIGH, L_SH: L_SHIN, L_UA: L_UP, L_FA: L_FORE, CRANK_ARM },
+  });
+  const bones = Array.from({ length: NB }, () => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
+  const skeleton = new THREE.Skeleton(bones, Bm.map((m) => m.clone().invert()));
+  const bodyMesh = new THREE.SkinnedMesh(bodyGeo, bodyMaterial());
+  bodyMesh.bindMode = THREE.DetachedBindMode;
+  bodyMesh.bind(skeleton, new THREE.Matrix4());
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true; bodyMesh.frustumCulled = false;
+  bodyMesh.name = 'riderBody';
   lean.add(bodyMesh);
+  const infl = bodyMesh.morphTargetInfluences;
 
-  function skin() {
-    for (let b = 0; b < NB; b++) { _m.multiplyMatrices(W[b], Binv[b]); SM.set(_m.elements, b * 16); }
-    for (let i = 0; i < nv; i++) {
-      const v = i * 3, x = BP[v], y = BP[v + 1], z = BP[v + 2];
-      const a = IA[i] * 16, c = IB[i] * 16, w = WB[i], wa = 1 - w;
-      const ax = SM[a] * x + SM[a + 4] * y + SM[a + 8] * z + SM[a + 12];
-      const ay = SM[a + 1] * x + SM[a + 5] * y + SM[a + 9] * z + SM[a + 13];
-      const az = SM[a + 2] * x + SM[a + 6] * y + SM[a + 10] * z + SM[a + 14];
-      const bx = SM[c] * x + SM[c + 4] * y + SM[c + 8] * z + SM[c + 12];
-      const by = SM[c + 1] * x + SM[c + 5] * y + SM[c + 9] * z + SM[c + 13];
-      const bz = SM[c + 2] * x + SM[c + 6] * y + SM[c + 10] * z + SM[c + 14];
-      OP[v] = wa * ax + w * bx; OP[v + 1] = wa * ay + w * by; OP[v + 2] = wa * az + w * bz;
-      const nx = BN[v], ny = BN[v + 1], nz = BN[v + 2];
-      const anx = SM[a] * nx + SM[a + 4] * ny + SM[a + 8] * nz, any = SM[a + 1] * nx + SM[a + 5] * ny + SM[a + 9] * nz, anz = SM[a + 2] * nx + SM[a + 6] * ny + SM[a + 10] * nz;
-      const bnx = SM[c] * nx + SM[c + 4] * ny + SM[c + 8] * nz, bny = SM[c + 1] * nx + SM[c + 5] * ny + SM[c + 9] * nz, bnz = SM[c + 2] * nx + SM[c + 6] * ny + SM[c + 10] * nz;
-      const mx = wa * anx + w * bnx, my = wa * any + w * bny, mz = wa * anz + w * bnz;
-      const l = 1 / (Math.hypot(mx, my, mz) || 1);
-      ON[v] = mx * l; ON[v + 1] = my * l; ON[v + 2] = mz * l;
-    }
-    bodyGeo.attributes.position.needsUpdate = true;
-    bodyGeo.attributes.normal.needsUpdate = true;
-  }
+  // muscle activation through the stroke (phase 0 = that foot at the top)
+  const bump = (a, c, w) => { let d = ((a - c) % TAU + TAU) % TAU; if (d > Math.PI) d -= TAU; const x = Math.abs(d) / w; return x >= 1 ? 0 : Math.pow(Math.cos(x * Math.PI / 2), 1.5); };
 
-  let crankA = 0, wheelA = 0, leanA = 0, standA = 0, clock = 0;
+  let crankA = 0, wheelA = 0, leanA = 0, standA = 0, clock = 0, effort = 0.5;
   function update(dt, speed, leanTarget, cadenceRpm, grade = 0) {
     clock += dt;
     crankA += (cadenceRpm / 60) * TAU * dt;
@@ -505,11 +377,25 @@ export function createRider() {
     const climb = Math.min(1, Math.max(0, ((grade || 0) - 0.03) / 0.07));
     const standWant = (grade || 0) > 0.08 && clock % 30 < 9 ? 1 : 0;
     standA += (standWant - standA) * Math.min(1, dt * 2);
-    const roll = Math.sin(crankA) * (0.015 + 0.03 * climb) * Math.min(1, speed / 4);
+    const roll = Math.sin(crankA) * (0.015 + 0.03 * climb + 0.04 * standA) * Math.min(1, speed / 4);
+    const pedalling = cadenceRpm > 1 ? 1 : 0;
+    effort += ((pedalling ? 0.7 + 0.3 * climb + 0.2 * standA : 0.25) - effort) * Math.min(1, dt * 1.5);
 
+    HEAD_YAW = 0.05 * Math.sin(clock * 0.31) * Math.sin(clock * 0.13 + 1.0);
+    HEAD_NOD = 0.025 * Math.sin(clock * 0.23 + 2.0);
     solvePose(crankA, standA, roll);
-    skin();
+    for (let b = 0; b < NB; b++) bones[b].matrixWorld.copy(W[b]);
+
+    // morphs: calves (0/1), quads (2/3), hamstrings (4/5) per leg [right, left]; breathing (6)
+    for (let k = 0; k < 2; k++) {
+      const a = crankA + (k ? Math.PI : 0);
+      const act = pedalling ? effort : 0.3;
+      infl[k] = Math.min(1, 0.15 + act * bump(a, 2.3, 1.9));
+      infl[2 + k] = Math.min(1, 0.1 + act * bump(a, 0.45, 1.9));
+      infl[4 + k] = Math.min(1, 0.05 + act * bump(a, 3.4, 1.6));
+    }
+    infl[6] = 0.5 + 0.5 * Math.sin(clock * TAU * (0.28 + 0.25 * effort));
   }
   update(0, 0, 0, 0);
-  return { root, update };
+  return { root, update, body: bodyMesh, stats: bodyGeo.userData, _nm: NMORPH };
 }

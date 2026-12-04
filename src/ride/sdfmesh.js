@@ -162,26 +162,30 @@ class Field {
     }
     return d;
   }
-  grad(x, y, z, out) {
-    const e = 2e-4;
-    out[0] = this.eval(x + e, y, z) - this.eval(x - e, y, z);
-    out[1] = this.eval(x, y + e, z) - this.eval(x, y - e, z);
-    out[2] = this.eval(x, y, z + e) - this.eval(x, y, z - e);
+  grad(x, y, z, out, d0) {
+    // forward differences (d0 = value at the point, if known)
+    const e = 1.5e-4;
+    if (d0 === undefined) d0 = this.eval(x, y, z);
+    out[0] = this.eval(x + e, y, z) - d0;
+    out[1] = this.eval(x, y + e, z) - d0;
+    out[2] = this.eval(x, y, z + e) - d0;
     const l = Math.hypot(out[0], out[1], out[2]) || 1;
     out[0] /= l; out[1] /= l; out[2] /= l;
     return out;
   }
-  // Newton-project a point onto the zero set; returns the projected point in out
-  project(x, y, z, out, iters = 4, maxStep = 0.02) {
+  // Newton-project a point onto the zero set; returns the projected point in out (and the normal in nOut)
+  project(x, y, z, out, iters = 3, maxStep = 0.02, nOut) {
     const g = [0, 0, 0];
+    let d = this.eval(x, y, z);
     for (let it = 0; it < iters; it++) {
-      const d = this.eval(x, y, z);
-      if (Math.abs(d) < 1e-6) break;
-      this.grad(x, y, z, g);
+      if (Math.abs(d) < 2e-6) break;
+      this.grad(x, y, z, g, d);
       const s = Math.max(-maxStep, Math.min(maxStep, d));
       x -= g[0] * s; y -= g[1] * s; z -= g[2] * s;
+      d = this.eval(x, y, z);
     }
     out[0] = x; out[1] = y; out[2] = z;
+    if (nOut) this.grad(x, y, z, nOut, d);
     return out;
   }
   // per-bone raw (unsmoothed) distances at a point: fills dist[bone]
@@ -241,7 +245,7 @@ export function surfaceNets(F, h, opt = {}) {
   // project onto the surface (smooth analytic positions)
   const o = [0, 0, 0];
   for (let q = 0; q < P.length; q += 3) {
-    F.project(P[q], P[q + 1], P[q + 2], o, 4, h);
+    F.project(P[q], P[q + 1], P[q + 2], o, 3, h);
     P[q] = o[0]; P[q + 1] = o[1]; P[q + 2] = o[2];
   }
   // quads across every sign-changing grid edge
@@ -281,7 +285,7 @@ export function surfaceNets(F, h, opt = {}) {
 export function cutMesh(M, F, fn) {
   const { P, I } = M;
   const nv = P.length / 3, f = new Float64Array(nv);
-  for (let i = 0; i < nv; i++) { let v = fn(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); if (Math.abs(v) < 1e-7) v = 1e-7; f[i] = v; }
+  for (let i = 0; i < nv; i++) { let v = fn(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], i); if (Math.abs(v) < 1e-7) v = 1e-7; f[i] = v; }
   const edge = new Map(), o = [0, 0, 0];
   const mid = (a, b) => {
     const key = a < b ? a * 4194304 + b : b * 4194304 + a;
@@ -309,3 +313,124 @@ export function cutMesh(M, F, fn) {
   M.I = out;
   return M;
 }
+
+// Quadric-error mesh simplification by half-edge collapse (kept vertices stay exactly on the
+// surface). imp(x, y, z) >= 1 scales the error so important regions keep their density.
+// Boundary vertices (open edges) are locked.
+export function simplify(M, target, imp) {
+  const P = M.P, I = M.I, nv = P.length / 3, nt = I.length / 3;
+  if (nv <= target) return M;
+  const tS = performance.now();
+  const T = Int32Array.from(I), alive = new Uint8Array(nt).fill(1);
+  const vt = Array.from({ length: nv }, () => []);
+  for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) vt[T[t * 3 + c]].push(t);
+  const Q = new Float64Array(nv * 10), W = new Float64Array(nv);
+  for (let v = 0; v < nv; v++) W[v] = imp ? imp(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) : 1;
+  for (let t = 0; t < nt; t++) {
+    const a = T[t * 3], b = T[t * 3 + 1], c = T[t * 3 + 2];
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz); if (l < 1e-14) continue;
+    const area = l * 0.5; nx /= l; ny /= l; nz /= l;
+    const d = -(nx * P[a * 3] + ny * P[a * 3 + 1] + nz * P[a * 3 + 2]);
+    const q = [nx * nx, nx * ny, nx * nz, nx * d, ny * ny, ny * nz, ny * d, nz * nz, nz * d, d * d];
+    for (const v of [a, b, c]) for (let k = 0; k < 10; k++) Q[v * 10 + k] += q[k] * area;
+  }
+  // lock open-boundary vertices
+  const lock = new Uint8Array(nv);
+  { const ec = new Map(); for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) { const a = T[t * 3 + c], b = T[t * 3 + (c + 1) % 3]; const k = a < b ? a * 4194304 + b : b * 4194304 + a; ec.set(k, (ec.get(k) || 0) + 1); }
+    for (const [k, n] of ec) if (n !== 2) { lock[Math.floor(k / 4194304)] = 1; lock[k % 4194304] = 1; } }
+  const qerr = (qa, qb, x, y, z) => {
+    const q = (k) => Q[qa * 10 + k] + Q[qb * 10 + k];
+    return q(0) * x * x + 2 * q(1) * x * y + 2 * q(2) * x * z + 2 * q(3) * x + q(4) * y * y + 2 * q(5) * y * z + 2 * q(6) * y + q(7) * z * z + 2 * q(8) * z + q(9);
+  };
+  const ver = new Int32Array(nv);
+  // binary heap
+  let hc = new Float64Array(1 << 16), hf = new Int32Array(1 << 16), ht = new Int32Array(1 << 16), hs = new Int32Array(1 << 16), hn = 0;
+  const grow = () => { const n = hc.length * 2; const a = new Float64Array(n); a.set(hc); hc = a; let b = new Int32Array(n); b.set(hf); hf = b; b = new Int32Array(n); b.set(ht); ht = b; b = new Int32Array(n); b.set(hs); hs = b; };
+  const swap = (i, j) => { let t = hc[i]; hc[i] = hc[j]; hc[j] = t; t = hf[i]; hf[i] = hf[j]; hf[j] = t; t = ht[i]; ht[i] = ht[j]; ht[j] = t; t = hs[i]; hs[i] = hs[j]; hs[j] = t; };
+  const push = (c, f, t, st) => {
+    if (hn >= hc.length) grow();
+    let i = hn++; hc[i] = c; hf[i] = f; ht[i] = t; hs[i] = st;
+    while (i > 0) { const p = (i - 1) >> 1; if (hc[p] <= hc[i]) break; swap(i, p); i = p; }
+  };
+  const pop = () => {
+    hn--; swap(0, hn);
+    let i = 0;
+    for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < hn && hc[l] < hc[m]) m = l; if (r < hn && hc[r] < hc[m]) m = r; if (m === i) break; swap(i, m); i = m; }
+    return hn;
+  };
+  const edgeCost = (a, b) => {
+    const w = Math.max(W[a], W[b]);
+    const len2 = (P[a * 3] - P[b * 3]) ** 2 + (P[a * 3 + 1] - P[b * 3 + 1]) ** 2 + (P[a * 3 + 2] - P[b * 3 + 2]) ** 2;
+    const cab = lock[a] ? 1e9 : (Math.max(0, qerr(a, b, P[b * 3], P[b * 3 + 1], P[b * 3 + 2])) + 0.002 * len2 * len2) * w;
+    const cba = lock[b] ? 1e9 : (Math.max(0, qerr(a, b, P[a * 3], P[a * 3 + 1], P[a * 3 + 2])) + 0.002 * len2 * len2) * w;
+    if (cab <= cba) push(cab, a, b, (ver[a] << 1) ^ ver[b] * 7919);
+    else push(cba, b, a, (ver[b] << 1) ^ ver[a] * 7919);
+  };
+  const stampOf = (f, t) => (ver[f] << 1) ^ ver[t] * 7919;
+  for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) { const a = T[t * 3 + c], b = T[t * 3 + (c + 1) % 3]; if (a < b) edgeCost(a, b); }
+  let live = 0; for (let v = 0; v < nv; v++) if (vt[v].length) live++;
+  const nb = (v, out) => { out.clear(); for (const t of vt[v]) if (alive[t]) for (let c = 0; c < 3; c++) out.add(T[t * 3 + c]); out.delete(v); return out; };
+  const NA = new Set(), NBs = new Set();
+  const dead = new Uint8Array(nv);
+  while (live > target && hn > 0) {
+    pop();
+    const c = hc[hn], f = hf[hn], to = ht[hn];
+    if (c >= 1e9) break;
+    if (dead[f] || dead[to] || hs[hn] !== stampOf(f, to)) continue;
+    // link condition: exactly two shared neighbours
+    nb(f, NA); nb(to, NBs);
+    if (!NA.has(to)) continue;
+    let common = 0; for (const v of NA) if (NBs.has(v)) common++;
+    if (common !== 2) continue;
+    // reject normal flips / slivers
+    let ok = true;
+    for (const t of vt[f]) {
+      if (!alive[t]) continue;
+      const a = T[t * 3], b = T[t * 3 + 1], cc = T[t * 3 + 2];
+      if (a === to || b === to || cc === to) continue;
+      const pa = a === f ? to : a, pb = b === f ? to : b, pc = cc === f ? to : cc;
+      const n0 = triN(P, a, b, cc), n1 = triN(P, pa, pb, pc);
+      const l0 = Math.hypot(n0[0], n0[1], n0[2]), l1 = Math.hypot(n1[0], n1[1], n1[2]);
+      if (l1 < 1e-14 || (n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2]) < 0.5 * l0 * l1) { ok = false; break; }
+      // aspect: avoid needles
+      const e1 = d2(P, pa, pb), e2 = d2(P, pb, pc), e3 = d2(P, pc, pa);
+      if (l1 * 0.5 < 0.08 * Math.max(e1, e2, e3)) { ok = false; break; }
+    }
+    if (!ok) continue;
+    for (const t of vt[f]) {
+      if (!alive[t]) continue;
+      const a = T[t * 3], b = T[t * 3 + 1], cc = T[t * 3 + 2];
+      if (a === to || b === to || cc === to) { alive[t] = 0; continue; }
+      for (let k = 0; k < 3; k++) if (T[t * 3 + k] === f) T[t * 3 + k] = to;
+      vt[to].push(t);
+    }
+    vt[f] = [];
+    for (let k = 0; k < 10; k++) Q[to * 10 + k] += Q[f * 10 + k];
+    W[to] = Math.max(W[to], W[f]);
+    dead[f] = 1; live--; ver[to]++;
+    vt[to] = vt[to].filter((t) => alive[t]);
+    nb(to, NBs);
+    for (const v of NBs) { edgeCost(to, v); }
+  }
+  // compact
+  const remap = new Int32Array(nv).fill(-1), P2 = [], I2 = [];
+  for (let t = 0; t < nt; t++) {
+    if (!alive[t]) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = T[t * 3 + k];
+      if (remap[v] < 0) { remap[v] = P2.length / 3; P2.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); }
+      I2.push(remap[v]);
+    }
+  }
+  M.P = P2; M.I = I2; M.simpMs = performance.now() - tS;
+  return M;
+}
+function triN(P, a, b, c) {
+  const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+  const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+  return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+}
+const d2 = (P, a, b) => (P[a * 3] - P[b * 3]) ** 2 + (P[a * 3 + 1] - P[b * 3 + 1]) ** 2 + (P[a * 3 + 2] - P[b * 3 + 2]) ** 2;

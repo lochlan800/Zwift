@@ -1,0 +1,603 @@
+// ---------------------------------------------------------------------------------------------
+// riderbody: builds the rider's skinned body geometry (one mesh) from anatomical SDF primitives.
+//   - body (torso, pelvis, legs to the ankles, arms to the wrists) is one seamless smooth surface;
+//     the head + neck is a second, finer surface that emerges from the jersey collar;
+//     gloved hands and shoes are smaller SDF surfaces; helmet / glasses / straps are parametric.
+//   - kit hems, panel edges and stripes are cut into the mesh so colours change crisply.
+//   - skin weights come from per-bone surface proximity plus axial blends across each joint.
+//   - morph targets hold muscle flex shapes (calf heads, quads, hamstrings per leg; breathing),
+//     computed by re-projecting the surface onto the flexed SDF, so normals change too and
+//     muscle separation lines appear when the rider pushes on the pedals.
+// The kit is an original design (palette from rider.js).
+// ---------------------------------------------------------------------------------------------
+import * as THREE from 'three';
+import { SDF, surfaceNets, cutMesh, simplify, evalPrim } from './sdfmesh.js';
+
+export const MAT = { SKIN: 0, JERSEY: 1, LYCRA: 2, KNIT: 3, HAIR: 4, GLOVE: 5, SHOE: 6, GLOSS: 7, METAL: 8, HELMET: 9, LENS: 10 };
+export const NMORPH = 7;   // 0/1 calf R/L, 2/3 quad R/L, 4/5 hamstring R/L, 6 breathe
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+export function buildRiderBody(ctx) {
+  const { Bm, B, NB, dims, pal, tier } = ctx;
+  const t0 = performance.now();
+  // h: surface-net grid spacing per part; n: vertex budgets after simplification
+  const Q = {
+    high: { body: 0.0072, head: 0.0036, hand: 0.004, shoe: 0.0045, hel: [72, 28], n: { body: 15000, head: 4200, hand: 1300, shoe: 1600 } },
+    medium: { body: 0.009, head: 0.0048, hand: 0.0055, shoe: 0.006, hel: [56, 22], n: { body: 8500, head: 2400, hand: 750, shoe: 900 } },
+    low: { body: 0.012, head: 0.0065, hand: 0.0075, shoe: 0.008, hel: [40, 16], n: { body: 4200, head: 1200, hand: 380, shoe: 450 } },
+  }[tier] || null;
+  const Binv = Bm.map((m) => m.clone().invert());
+
+  // ------------------------------------------------------------- paint table
+  const PT = [];
+  const paint = (col, mat) => { PT.push({ c: col, m: mat }); return PT.length - 1; };
+  const P_ = {
+    skin: paint(pal.skin, MAT.SKIN), jersey: paint(pal.jersey, MAT.JERSEY), jNavy: paint(pal.navy, MAT.JERSEY),
+    accent: paint(pal.accent, MAT.JERSEY), piping: paint(pal.white, MAT.JERSEY), seam: paint(pal.seam, MAT.JERSEY),
+    bibs: paint(pal.bibs, MAT.LYCRA), bibStripe: paint(pal.jersey, MAT.LYCRA), gripper: paint(pal.gripper, MAT.LYCRA),
+    sock: paint(pal.sock, MAT.KNIT), sockBand: paint(pal.navy, MAT.KNIT), sockLine: paint(pal.jersey, MAT.KNIT),
+    hair: paint(pal.hair, MAT.HAIR), lip: paint(pal.lip, MAT.SKIN),
+    glove: paint(pal.glove, MAT.GLOVE), palm: paint(pal.palm, MAT.GLOVE), gloveTab: paint(pal.jersey, MAT.GLOVE),
+    shoe: paint(pal.shoe, MAT.SHOE), strap: paint(pal.navy, MAT.SHOE), sole: paint(pal.sole, MAT.GLOSS), dial: paint(pal.alu, MAT.METAL),
+    cleat: paint(pal.cleat, MAT.GLOSS), helmet: paint(pal.helmet, MAT.HELMET), rim: paint(pal.rimDark, MAT.GLOSS),
+    lens: paint(pal.lens, MAT.LENS), frame: paint(pal.frameDark, MAT.GLOSS), hstrap: paint(pal.rimDark, MAT.GLOVE),
+    buckle: paint(pal.rimDark, MAT.GLOSS), metal: paint(pal.alu, MAT.METAL), pedal: paint(pal.pedal, MAT.GLOSS),
+    crank: paint(pal.crank, MAT.METAL),
+  };
+
+  // ------------------------------------------------------------- output accumulator
+  const O = { P: [], N: [], C: [], M: [], L: [], SI: [], SW: [], I: [], MP: [], MN: [], n: 0 };
+  for (let j = 0; j < NMORPH; j++) { O.MP.push([]); O.MN.push([]); }
+  const pushV = (p, n, pid, loc, si, sw, col) => {
+    O.P.push(p[0], p[1], p[2]); O.N.push(n[0], n[1], n[2]);
+    const c = col || PT[pid].c; O.C.push(c.r, c.g, c.b); O.M.push(PT[pid].m); O.L.push(loc[0], loc[1], loc[2]);
+    O.SI.push(si[0], si[1], si[2], si[3]); O.SW.push(sw[0], sw[1], sw[2], sw[3]);
+    for (let j = 0; j < NMORPH; j++) { O.MP[j].push(0, 0, 0); O.MN[j].push(0, 0, 0); }
+    return O.n++;
+  };
+
+  // ------------------------------------------------------------- frames & helpers
+  const F = (b) => Bm[b];
+  const ID = new THREE.Matrix4();
+  const toL = (b, x, y, z, out) => out.set(x, y, z).applyMatrix4(Binv[b]);
+  const origin = (b) => new THREE.Vector3().setFromMatrixPosition(Bm[b]);
+  const axisY = (b) => new THREE.Vector3().setFromMatrixColumn(Bm[b], 1).normalize();
+  const _l = new THREE.Vector3();
+  const { L_TH, L_SH, L_UA, L_FA } = dims;
+
+  // ============================================================= BODY SDF
+  const S = new SDF();
+  // ---- pelvis (in a pelvis frame tilted ~27 deg from vertical, flatter than the lumbar spine)
+  const PF = F(B.SPINE).clone().multiply(new THREE.Matrix4().makeRotationX(-0.5));
+  const sp = B.SPINE, ch = B.CHEST;
+  S.ell(PF, [0, 0.03, 0.0], [0.148, 0.1, 0.098], { k: 0.04, bone: sp });
+  for (const s of [-1, 1]) S.ell(PF, [s * 0.063, -0.02, -0.052], [0.074, 0.084, 0.07], { k: 0.035, bone: sp });   // glutes
+  S.ell(PF, [0, 0.055, 0.055], [0.118, 0.075, 0.05], { k: 0.04, bone: sp });                                   // lower belly
+  S.ell(PF, [0, -0.06, 0.012], [0.07, 0.045, 0.07], { k: 0.04, bone: sp });                                     // seat / perineum
+  // ---- lumbar & abdomen
+  S.ell(F(sp), [0, 0.15, 0.0], [0.128, 0.135, 0.088], { k: 0.05, bone: sp });
+  for (const s of [-1, 1]) S.ell(F(sp), [s * 0.032, 0.14, -0.058], [0.034, 0.12, 0.032], { k: 0.03, bone: sp });   // erector spinae
+  S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
+  // ---- chest / upper back
+  S.ell(F(ch), [0, 0.12, 0.005], [0.142, 0.165, 0.108], { k: 0.05, bone: ch, flex: 6, alt: { r: [0.145, 0.168, 0.113] } });
+  S.ell(F(ch), [0, 0.085, -0.028], [0.158, 0.12, 0.085], { k: 0.045, bone: ch, flex: 6, alt: { r: [0.16, 0.122, 0.088] } });   // lats
+  for (const s of [-1, 1]) {
+    S.ell(F(ch), [s * 0.064, 0.19, 0.066], [0.064, 0.056, 0.04], { k: 0.03, bone: ch, rot: [0, 0, s * 0.25] });                // pecs
+    S.ell(F(ch), [s * 0.074, 0.18, -0.08], [0.056, 0.075, 0.026], { k: 0.03, bone: ch, rot: [0, 0, -s * 0.2] });               // scapulae
+    S.cone(F(ch), [0, 0.32, -0.018], [s * 0.128, 0.258, -0.028], 0.046, 0.03, { k: 0.04, bone: ch });                          // trapezius
+    S.cone(F(ch), [s * 0.025, 0.29, 0.06], [s * 0.13, 0.27, 0.03], 0.016, 0.014, { k: 0.03, bone: ch });                        // collarbones
+  }
+  S.cone(F(ch), [0, 0.25, 0.0], [0, 0.335, 0.012], 0.06, 0.056, { k: 0.035, bone: ch, tag: 9 });                                // collar (jersey neck)
+
+  // ---- legs
+  for (const k of [0, 1]) {
+    const s = k ? 1 : -1, lat = -s;   // limb-local +x is the rider's right
+    const th = B.TH[k], sh = B.SH[k];
+    const T = F(th), H = F(sh);
+    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.068, 0.046, { k: 0.03, bone: th });
+    S.ell(T, [0, 0.2, 0.033], [0.042, 0.16, 0.036], { k: 0.03, bone: th, flex: 2 + k, alt: { c: [0, 0.205, 0.037], r: [0.045, 0.155, 0.041], k: 0.014 } });
+    S.ell(T, [lat * 0.041, 0.2, 0.007], [0.042, 0.17, 0.047], { k: 0.03, bone: th, flex: 2 + k, alt: { r: [0.046, 0.165, 0.05], k: 0.013 } });
+    S.ell(T, [-lat * 0.034, 0.33, 0.02], [0.034, 0.074, 0.034], { k: 0.03, bone: th, rot: [0.1, 0, lat * 0.2], flex: 2 + k, alt: { c: [-lat * 0.037, 0.332, 0.024], r: [0.038, 0.072, 0.038], k: 0.011 } });
+    S.ell(T, [0, 0.2, -0.031], [0.05, 0.17, 0.042], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.052, 0.16, 0.046], k: 0.016 } });
+    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.045, 0.13, 0.05], { k: 0.035, bone: th });
+    S.ell(T, [0, L_TH - 0.005, -0.002], [0.046, 0.044, 0.044], { k: 0.025, bone: th });
+    S.ell(T, [0, L_TH, 0.038], [0.023, 0.027, 0.013], { k: 0.016, bone: th });                                   // patella
+    // shin
+    S.cone(H, [0, 0.02, 0.0], [0, L_SH - 0.03, -0.002], 0.045, 0.025, { k: 0.03, bone: sh });
+    S.cone(H, [0, -0.005, 0.034], [0, 0.06, 0.03], 0.014, 0.011, { k: 0.02, bone: sh });                       // patellar tendon
+    S.ell(H, [-lat * 0.021, 0.14, -0.035], [0.03, 0.1, 0.036], { k: 0.026, bone: sh, flex: k, alt: { c: [-lat * 0.022, 0.13, -0.04], r: [0.033, 0.094, 0.04], k: 0.007 } });
+    S.ell(H, [lat * 0.022, 0.125, -0.03], [0.027, 0.088, 0.031], { k: 0.026, bone: sh, flex: k, alt: { c: [lat * 0.023, 0.117, -0.035], r: [0.03, 0.084, 0.034], k: 0.007 } });
+    S.ell(H, [0, 0.23, -0.018], [0.042, 0.12, 0.03], { k: 0.03, bone: sh, flex: k, alt: { r: [0.044, 0.114, 0.032], k: 0.011 } });   // soleus
+    S.cone(H, [0, 0.28, -0.022], [0, L_SH - 0.01, -0.03], 0.016, 0.0115, { k: 0.03, bone: sh });                                     // Achilles
+    S.ell(H, [lat * 0.019, 0.17, 0.022], [0.02, 0.12, 0.02], { k: 0.02, bone: sh });                                                 // tibialis anterior
+    S.ell(H, [0, L_SH - 0.005, 0.0], [0.032, 0.028, 0.03], { k: 0.02, bone: sh });
+    for (const m of [-1, 1]) S.ell(H, [m * 0.026, L_SH - 0.008, m * lat * 0.004], [0.012, 0.016, 0.014], { k: 0.012, bone: sh });   // malleoli
+    // muscle separation lines that only appear when flexed (inside-out capsule = no effect at rest)
+    S.cone(H, [0, 0.055, -0.072], [0, 0.2, -0.062], -0.01, -0.01, { sub: true, k: 0.006, bone: sh, flex: k, alt: { ra: 0.0035, rb: 0.0025, k: 0.006 } });
+    S.cone(T, [-lat * 0.012, 0.28, 0.058], [-lat * 0.024, 0.37, 0.05], -0.01, -0.01, { sub: true, k: 0.006, bone: th, flex: 2 + k, alt: { ra: 0.003, rb: 0.003, k: 0.006 } });
+  }
+  // ---- arms
+  for (const k of [0, 1]) {
+    const s = k ? 1 : -1, lat = -s;
+    const ua = B.UA[k], fa = B.FA[k], U = F(ua), A = F(fa);
+    S.cone(U, [0, 0.02, 0], [0, L_UA - 0.02, 0], 0.04, 0.03, { k: 0.03, bone: ua });
+    S.ell(U, [lat * 0.012, 0.045, 0.0], [0.052, 0.08, 0.052], { k: 0.035, bone: ua });                            // deltoid
+    S.ell(U, [0, 0.15, 0.02], [0.03, 0.085, 0.03], { k: 0.025, bone: ua });                                       // biceps
+    S.ell(U, [lat * 0.004, 0.13, -0.022], [0.032, 0.1, 0.031], { k: 0.025, bone: ua });                          // triceps
+    S.ell(U, [0, L_UA - 0.005, -0.006], [0.031, 0.03, 0.03], { k: 0.025, bone: ua });                             // elbow
+    S.cone(A, [0, 0.0, 0], [0, L_FA - 0.015, 0], 0.031, 0.02, { k: 0.03, bone: fa });
+    S.ell(A, [lat * 0.01, 0.075, 0.005], [0.035, 0.085, 0.03], { k: 0.03, bone: fa });
+    S.ell(A, [-lat * 0.008, 0.08, -0.005], [0.029, 0.08, 0.027], { k: 0.03, bone: fa });
+    S.ell(A, [0, L_FA - 0.01, 0], [0.024, 0.02, 0.018], { k: 0.02, bone: fa });
+  }
+
+  // ------------------------------------------------------------- joints (axial weight blends)
+  const joints = [];
+  const joint = (a, b, c, ax, hw, R) => joints.push({ a, b, c, ax: ax.clone().normalize(), hw, R });
+  joint(sp, ch, origin(ch), axisY(sp).add(axisY(ch)), 0.075, 0.4);
+  for (const k of [0, 1]) {
+    joint(B.TH[k], B.SH[k], origin(B.SH[k]), axisY(B.TH[k]).add(axisY(B.SH[k])), 0.055, 0.17);
+    joint(B.SH[k], B.SHOE[k], origin(B.SH[k]).addScaledVector(axisY(B.SH[k]), L_SH - 0.02), axisY(B.SH[k]), 0.025, 0.1);
+    joint(B.UA[k], B.FA[k], origin(B.FA[k]), axisY(B.UA[k]).add(axisY(B.FA[k])), 0.045, 0.15);
+    joint(B.FA[k], B.HAND[k], origin(B.FA[k]).addScaledVector(axisY(B.FA[k]), L_FA - 0.03), axisY(B.FA[k]), 0.025, 0.1);
+  }
+
+  const dist = new Float64Array(NB), wv = new Float64Array(NB);
+  function weightsAt(Fd, x, y, z, js, si, sw) {
+    Fd.boneDist(x, y, z, dist);
+    let dmin = 1e9;
+    for (let b = 0; b < NB; b++) if (dist[b] < dmin) dmin = dist[b];
+    for (let b = 0; b < NB; b++) { const e = dist[b] - dmin; wv[b] = e < 0.045 ? Math.exp(-e / 0.011) : 0; }
+    for (const j of js) {
+      const m = wv[j.a] + wv[j.b];
+      if (m <= 0) continue;
+      const dx = x - j.c.x, dy = y - j.c.y, dz = z - j.c.z;
+      if (dx * dx + dy * dy + dz * dz > j.R * j.R) continue;
+      const t = smooth(-j.hw, j.hw, dx * j.ax.x + dy * j.ax.y + dz * j.ax.z);
+      wv[j.a] = m * (1 - t); wv[j.b] = m * t;
+    }
+    // top four
+    for (let q = 0; q < 4; q++) { si[q] = 0; sw[q] = 0; }
+    for (let b = 0; b < NB; b++) {
+      const w = wv[b];
+      if (w <= 0.004) continue;
+      let q = 3;
+      if (w <= sw[3]) continue;
+      while (q > 0 && sw[q - 1] < w) { sw[q] = sw[q - 1]; si[q] = si[q - 1]; q--; }
+      sw[q] = w; si[q] = b;
+    }
+    const tot = sw[0] + sw[1] + sw[2] + sw[3] || 1;
+    for (let q = 0; q < 4; q++) sw[q] /= tot;
+  }
+
+  // generic: polygonise, cut, paint, then emit with weights + morphs
+  // opts: { h, keep, cuts: [fn(x,y,z,dom)], paintTri(cx,cy,cz,dom) -> pid, rigid: bone | null, joints, morph: bool, locBone, tint(p, pid) }
+  function emitSDF(Sd, opts) {
+    const tA = performance.now();
+    const Fd = Sd.field(opts.h);
+    const M = surfaceNets(Fd, opts.h, { keep: opts.keep });
+    const nv0 = M.P.length / 3;
+    if (opts.target) simplify(M, opts.target, opts.imp);
+    const tB = performance.now(), nq = M.I.length / 3;
+    const si = [0, 0, 0, 0], sw = [0, 0, 0, 0];
+    const domA = [];
+    const dom = (i) => {
+      let d = domA[i];
+      if (d === undefined) {
+        if (opts.rigid != null) d = opts.rigid;
+        else { weightsAt(Fd, M.P[i * 3], M.P[i * 3 + 1], M.P[i * 3 + 2], opts.joints, si, sw); d = si[0]; }
+        domA[i] = d;
+      }
+      return d;
+    };
+    for (const fn of opts.cuts || []) cutMesh(M, Fd, (x, y, z, i) => fn(x, y, z, dom(i), Fd));
+    const nv = M.P.length / 3;
+    // per-vertex skin weights + normals
+    const VI = new Uint8Array(nv * 4), VW = new Float32Array(nv * 4), VN = new Float32Array(nv * 3);
+    const g = [0, 0, 0];
+    for (let i = 0; i < nv; i++) {
+      const x = M.P[i * 3], y = M.P[i * 3 + 1], z = M.P[i * 3 + 2];
+      if (opts.rigid != null) { si[0] = opts.rigid; sw[0] = 1; si[1] = si[2] = si[3] = 0; sw[1] = sw[2] = sw[3] = 0; }
+      else weightsAt(Fd, x, y, z, opts.joints, si, sw);
+      for (let q = 0; q < 4; q++) { VI[i * 4 + q] = si[q]; VW[i * 4 + q] = sw[q]; }
+      Fd.grad(x, y, z, g); VN[i * 3] = g[0]; VN[i * 3 + 1] = g[1]; VN[i * 3 + 2] = g[2];
+    }
+    // morph deltas (per vertex, in bind space)
+    let MD = null;
+    if (opts.morph) {
+      MD = [];
+      for (let j = 0; j < NMORPH; j++) {
+        const fp = Sd.P.filter((p) => p.flex === j);
+        if (!fp.length) { MD.push(null); continue; }
+        const Fj = Sd.field(opts.h, j), D = new Float32Array(nv * 6), o = [0, 0, 0], gn = [0, 0, 0];
+        for (let i = 0; i < nv; i++) {
+          const x = M.P[i * 3], y = M.P[i * 3 + 1], z = M.P[i * 3 + 2];
+          let near = false;
+          for (const p of fp) {
+            if (Math.hypot(x - p.bcx, y - p.bcy, z - p.bcz) > p.br + 0.06) continue;
+            if (evalPrim(p, x, y, z) < 0.022 || (p.alt && evalPrim(p.alt, x, y, z) < 0.022)) { near = true; break; }
+          }
+          if (!near) continue;
+          Fj.project(x, y, z, o, 3, 0.02, gn);
+          D[i * 6] = o[0] - x; D[i * 6 + 1] = o[1] - y; D[i * 6 + 2] = o[2] - z;
+          D[i * 6 + 3] = gn[0] - VN[i * 3]; D[i * 6 + 4] = gn[1] - VN[i * 3 + 1]; D[i * 6 + 5] = gn[2] - VN[i * 3 + 2];
+        }
+        MD.push(D);
+      }
+    }
+    // paint per triangle, then split vertices per paint
+    const I = M.I, map = new Map(), loc = [0, 0, 0];
+    const base = O.n;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2];
+      const cx = (M.P[a * 3] + M.P[b * 3] + M.P[c * 3]) / 3, cy = (M.P[a * 3 + 1] + M.P[b * 3 + 1] + M.P[c * 3 + 1]) / 3, cz = (M.P[a * 3 + 2] + M.P[b * 3 + 2] + M.P[c * 3 + 2]) / 3;
+      // dominant bone of the triangle: largest summed weight
+      let db = 0, dw = -1;
+      const acc = {};
+      for (const v of [a, b, c]) for (let q = 0; q < 4; q++) { const bb = VI[v * 4 + q]; acc[bb] = (acc[bb] || 0) + VW[v * 4 + q]; }
+      for (const kk in acc) if (acc[kk] > dw) { dw = acc[kk]; db = +kk; }
+      const pid = opts.paintTri(cx, cy, cz, db, Fd);
+      // orientation check against the analytic normal
+      const ux = M.P[b * 3] - M.P[a * 3], uy = M.P[b * 3 + 1] - M.P[a * 3 + 1], uz = M.P[b * 3 + 2] - M.P[a * 3 + 2];
+      const vx = M.P[c * 3] - M.P[a * 3], vy = M.P[c * 3 + 1] - M.P[a * 3 + 1], vz = M.P[c * 3 + 2] - M.P[a * 3 + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nx * nx + ny * ny + nz * nz < 1e-16) continue;   // degenerate sliver
+      const sx = VN[a * 3] + VN[b * 3] + VN[c * 3], sy = VN[a * 3 + 1] + VN[b * 3 + 1] + VN[c * 3 + 1], sz = VN[a * 3 + 2] + VN[b * 3 + 2] + VN[c * 3 + 2];
+      const tri = nx * sx + ny * sy + nz * sz < 0 ? [a, c, b] : [a, b, c];
+      for (const v of tri) {
+        const key = v * 64 + pid;
+        let o = map.get(key);
+        if (o === undefined) {
+          const p = [M.P[v * 3], M.P[v * 3 + 1], M.P[v * 3 + 2]];
+          if (opts.locBone != null) { toL(opts.locBone, p[0], p[1], p[2], _l); loc[0] = _l.x; loc[1] = _l.y; loc[2] = _l.z; } else { loc[0] = p[0]; loc[1] = p[1]; loc[2] = p[2]; }
+          const col = opts.tint ? opts.tint(p, pid) : null;
+          o = pushV(p, [VN[v * 3], VN[v * 3 + 1], VN[v * 3 + 2]], pid, loc, VI.subarray(v * 4, v * 4 + 4), VW.subarray(v * 4, v * 4 + 4), col);
+          if (MD) for (let j = 0; j < NMORPH; j++) {
+            const D = MD[j]; if (!D) continue;
+            const r = (o) * 3;
+            O.MP[j][r] = D[v * 6]; O.MP[j][r + 1] = D[v * 6 + 1]; O.MP[j][r + 2] = D[v * 6 + 2];
+            O.MN[j][r] = D[v * 6 + 3]; O.MN[j][r + 1] = D[v * 6 + 4]; O.MN[j][r + 2] = D[v * 6 + 5];
+          }
+          map.set(key, o);
+        }
+        O.I.push(o);
+      }
+    }
+    (O.dbg = O.dbg || []).push([opts.name || '?', 'nets', nv0, nq, (tB - tA).toFixed(0), 'simp', (M.simpMs || 0).toFixed(0), 'tot', (performance.now() - tA).toFixed(0), 'out', O.n - base]);
+    return { F: Fd, verts: O.n - base };
+  }
+
+  // ------------------------------------------------------------- body kit fields
+  const HEM = 0.345, GRIP = 0.03, SOCK = 0.29, SLEEVE = 0.165;
+  const isLeg = (d, k) => d === B.TH[k] || d === B.SH[k];
+  const angLat = (q, lat) => Math.atan2(q.z, lat * q.x);       // 0 on the outer side of the limb
+  const sideW = (y) => 0.108 + 0.03 * smooth(1.02, 1.3, y);     // jersey side panel boundary |x|
+  const yoke = (q) => 0.262 - 0.085 * (q.x / 0.15) ** 2 + 0.02 * Math.max(0, q.z) / 0.1;   // chest-local: navy shoulder yoke above
+  const cuts = [];
+  const qv = new THREE.Vector3();
+  for (const k of [0, 1]) {
+    const lat = k ? -1 : 1;
+    const th = B.TH[k], sh = B.SH[k], ua = B.UA[k];
+    const onTh = (x, y, z, d) => (d === th || d === sh || d === B.SPINE ? toL(th, x, y, z, qv) : null);
+    cuts.push((x, y, z, d) => { const q = onTh(x, y, z, d); return q && q.y > 0.15 && q.y < 0.44 ? q.y - HEM : NaN; });
+    cuts.push((x, y, z, d) => { const q = onTh(x, y, z, d); return q && q.y > 0.15 && q.y < 0.44 ? q.y - (HEM - GRIP) : NaN; });
+    cuts.push((x, y, z, d) => { const q = d === th ? toL(th, x, y, z, qv) : null; return q && q.y > 0.02 && q.y < HEM - GRIP + 0.001 ? 0.2 - Math.abs(angLat(q, lat)) : NaN; });
+    for (const yy of [SOCK, SOCK + 0.02, SOCK + 0.027, SOCK + 0.032]) cuts.push((x, y, z, d) => (d === sh || d === B.SHOE[k] ? toL(sh, x, y, z, qv).y - yy : NaN));
+    for (const yy of [SLEEVE, SLEEVE - 0.012, SLEEVE - 0.02]) cuts.push((x, y, z, d) => (d === ua || d === B.CHEST ? (toL(ua, x, y, z, qv), qv.y > 0.05 ? qv.y - yy : NaN) : NaN));
+  }
+  const onTorso = (d) => d === B.SPINE || d === B.CHEST;
+  const jhem = (q) => 0.075 - 0.025 * smooth(-0.05, -0.1, q.z);   // spine-local jersey hem (lower at the back)
+  cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), qv.y - jhem(qv)) : NaN));
+  cuts.push((x, y, z, d) => (onTorso(d) ? Math.abs(x) - sideW(y) : NaN));
+  cuts.push((x, y, z, d) => (onTorso(d) ? Math.abs(x) - (sideW(y) - 0.006) : NaN));
+  cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - yoke(qv)) : NaN));
+  cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - (yoke(qv) - 0.008)) : NaN));
+  // front zip and back pocket seams
+  cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.CHEST, x, y, z, qv), qv.z > 0.02 ? Math.abs(x) - 0.0022 : NaN) : NaN));
+  cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), qv.z < -0.03 && Math.abs(x) < sideW(y) ? Math.abs(qv.y - 0.155) - 0.0018 : NaN) : NaN));
+  cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), qv.z < -0.03 && qv.y > jhem(qv) && qv.y < 0.155 ? Math.abs(Math.abs(x) - 0.042) - 0.0016 : NaN) : NaN));
+
+  function paintBody(x, y, z, d) {
+    for (const k of [0, 1]) {
+      const lat = k ? -1 : 1;
+      if (d === B.TH[k]) {
+        const q = toL(B.TH[k], x, y, z, qv);
+        if (q.y > HEM) return P_.skin;
+        if (q.y > HEM - GRIP) return P_.gripper;
+        return Math.abs(angLat(q, lat)) < 0.2 && q.y > 0.02 ? P_.bibStripe : P_.bibs;
+      }
+      if (d === B.SH[k] || d === B.SHOE[k]) {
+        const qy = toL(B.SH[k], x, y, z, qv).y;
+        if (qy < 0 && toL(B.TH[k], x, y, z, qv).y < HEM) return P_.bibs;
+        if (qy < SOCK) return P_.skin;
+        if (qy < SOCK + 0.02) return P_.sockBand;
+        if (qy > SOCK + 0.027 && qy < SOCK + 0.032) return P_.sockLine;
+        return P_.sock;
+      }
+      if (d === B.UA[k]) {
+        const q = toL(B.UA[k], x, y, z, qv);
+        if (q.y < 0.05) return P_.jNavy;
+        if (q.y > SLEEVE) return P_.skin;
+        if (q.y > SLEEVE - 0.012) return P_.jNavy;
+        if (q.y > SLEEVE - 0.02) return P_.accent;
+        return P_.jNavy;
+      }
+      if (d === B.FA[k] || d === B.HAND[k]) return P_.skin;
+    }
+    if (d === B.SPINE) {
+      const q = toL(B.SPINE, x, y, z, qv);
+      // thighs that are dominated by the pelvis near the hip stay bibs
+      if (q.y < jhem(q)) return P_.bibs;
+      const ax = Math.abs(x), w = sideW(y);
+      if (ax > w) return P_.jNavy;
+      if (ax > w - 0.006) return P_.piping;
+      if (q.z > 0.02 && ax < 0.0022) return P_.seam;
+      if (q.z < -0.03 && (Math.abs(q.y - 0.155) < 0.0018 || (q.y < 0.155 && Math.abs(ax - 0.042) < 0.0016))) return P_.seam;
+      return P_.jersey;
+    }
+    // chest
+    const q = toL(B.CHEST, x, y, z, qv);
+    const ax = Math.abs(x), w = sideW(y), yk = yoke(q);
+    if (q.y > yk) return P_.jNavy;
+    if (q.y > yk - 0.008) return P_.accent;
+    if (ax > w) return P_.jNavy;
+    if (ax > w - 0.006) return P_.piping;
+    if (q.z > 0.02 && ax < 0.0022) return P_.seam;
+    return P_.jersey;
+  }
+  const impBody = (x, y, z) => {
+    for (const k of [0, 1]) {
+      const q = toL(B.SH[k], x, y, z, qv);
+      if (q.y > -0.06 && q.y < L_SH && q.x * q.x + q.z * q.z < 0.012) return q.y < 0.33 ? 3.5 : 2;    // calves, knees
+      const t = toL(B.TH[k], x, y, z, qv);
+      if (t.y > 0.25 && t.y < L_TH + 0.05 && t.x * t.x + t.z * t.z < 0.015) return 2.5;                 // quads above the knee
+      const f = toL(B.FA[k], x, y, z, qv);
+      if (f.y > -0.04 && f.y < L_FA + 0.02 && f.x * f.x + f.z * f.z < 0.005) return 1.6;                // elbows, forearms
+    }
+    return 1;
+  };
+  const bodyRes = emitSDF(S, { name: 'body', h: Q.body, target: Q.n.body, imp: impBody, joints, cuts, paintTri: paintBody, morph: true });
+
+  // ============================================================= HEAD + NECK SDF
+  const HS = new SDF();
+  const hd = B.HEAD, HF = F(hd);
+  HS.ell(HF, [0, 0.012, -0.006], [0.077, 0.094, 0.096], { k: 0.03, bone: hd });                 // cranium
+  HS.ell(HF, [0, -0.045, 0.028], [0.064, 0.06, 0.074], { k: 0.035, bone: hd });                 // face mass
+  HS.ell(HF, [0, 0.024, 0.083], [0.056, 0.014, 0.014], { k: 0.02, bone: hd });                  // brow ridge
+  for (const s of [-1, 1]) {
+    HS.ell(HF, [s * 0.047, -0.026, 0.064], [0.024, 0.017, 0.02], { k: 0.022, bone: hd });       // cheekbones
+    HS.cone(HF, [s * 0.056, -0.066, -0.012], [s * 0.016, -0.104, 0.064], 0.022, 0.016, { k: 0.025, bone: hd });   // jaw
+    HS.ell(HF, [s * 0.078, -0.016, -0.008], [0.011, 0.029, 0.019], { k: 0.01, bone: hd, tag: 1, rot: [0, s * 0.25, 0] });   // ears
+    HS.ell(HF, [s * 0.012, -0.043, 0.1], [0.009, 0.007, 0.008], { k: 0.008, bone: hd });          // nostrils
+  }
+  HS.ell(HF, [0, -0.104, 0.067], [0.021, 0.017, 0.018], { k: 0.02, bone: hd });                  // chin
+  HS.cone(HF, [0, -0.002, 0.092], [0, -0.038, 0.11], 0.0075, 0.0105, { k: 0.016, bone: hd });    // nose
+  HS.ell(HF, [0, -0.063, 0.091], [0.021, 0.0065, 0.01], { k: 0.008, bone: hd, tag: 2 });         // upper lip
+  HS.ell(HF, [0, -0.074, 0.088], [0.018, 0.007, 0.0095], { k: 0.008, bone: hd, tag: 2 });        // lower lip
+  // neck from inside the collar to the skull base
+  const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.058, -0.022).applyMatrix4(HF);
+  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.051, 0.048, { k: 0.04, bone: ch });
+  for (const s of [-1, 1]) {   // sternocleidomastoid
+    const a = V3(s * 0.058, -0.04, -0.03).applyMatrix4(HF), b = V3(s * 0.018, 0.27, 0.05).applyMatrix4(F(ch));
+    HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.014, 0.012, { k: 0.025, bone: hd });
+  }
+  const headJ = [{ a: ch, b: hd, c: nb.clone().lerp(nt, 0.55), ax: nt.clone().sub(nb).normalize(), hw: 0.045, R: 0.2 }];
+  // helmet shell (head-local) for culling hidden skull and shaping the helmet
+  const HC = V3(0, 0.016, -0.014);
+  const rimEl = (az) => { const c = Math.cos(az); return c > 0 ? -0.07 + 0.42 * c * c : -0.07 - 0.15 * c * c; };
+  const helR = (dx, dy, dz) => {
+    let r = 1 / Math.sqrt((dx / 0.104) ** 2 + (dy / 0.098) ** 2 + (dz / 0.123) ** 2);
+    if (dz < 0) r *= 1 + 0.2 * dz * dz * (1 - 0.7 * Math.abs(dy));
+    return r;
+  };
+  const hl = new THREE.Vector3();
+  const underHelmet = (x, y, z) => {
+    toL(hd, x, y, z, hl); hl.sub(HC);
+    const L = hl.length(); if (L < 1e-6) return true;
+    const el = Math.asin(hl.y / L), az = Math.atan2(hl.x, hl.z);
+    return el > rimEl(az) + 0.12 && L < helR(hl.x / L, hl.y / L, hl.z / L) * 0.97;
+  };
+  const tagField = (Fd, x, y, z, tag) => {
+    const L = Fd.cand(x, y, z); let a = 1e3, b = 1e3;
+    for (const q of L) { const p = Fd.P[q]; if (p.op) continue; const d = evalPrim(p, x, y, z); if (p.tag === tag) a = Math.min(a, d); else b = Math.min(b, d); }
+    return b - a;   // > 0 where the tagged primitive is the surface
+  };
+  const hairF1 = (q) => q.y + 0.07 - 0.048 * smooth(-0.04, 0.05, q.z);
+  const hairF2 = (q) => 0.05 - q.z;
+  const headCuts = [
+    (x, y, z, d, Fd) => tagField(Fd, x, y, z, 1),
+    (x, y, z, d, Fd) => tagField(Fd, x, y, z, 2),
+    (x, y, z, d) => (toL(hd, x, y, z, qv), qv.y > -0.12 ? hairF1(qv) : NaN),
+    (x, y, z, d) => (toL(hd, x, y, z, qv), qv.y > -0.06 ? hairF2(qv) : NaN),
+  ];
+  const paintHead = (x, y, z, d, Fd) => {
+    if (tagField(Fd, x, y, z, 2) > 0) return P_.lip;
+    if (tagField(Fd, x, y, z, 1) > 0) return P_.skin;
+    toL(hd, x, y, z, qv);
+    if (d === hd && hairF1(qv) > 0 && hairF2(qv) > 0) return P_.hair;
+    return P_.skin;
+  };
+  // warmer cheeks, nose and ears; slightly darker stubble on the jaw
+  const tintHead = (p, pid) => {
+    if (pid !== P_.skin) return null;
+    toL(hd, p[0], p[1], p[2], qv);
+    const c = pal.skin.clone();
+    const red = Math.exp(-(((Math.abs(qv.x) - 0.045) / 0.025) ** 2 + ((qv.y + 0.035) / 0.025) ** 2 + ((qv.z - 0.07) / 0.03) ** 2))
+      + Math.exp(-((qv.x / 0.015) ** 2 + ((qv.y + 0.035) / 0.02) ** 2 + ((qv.z - 0.11) / 0.02) ** 2))
+      + 0.8 * Math.exp(-(((Math.abs(qv.x) - 0.08) / 0.015) ** 2 + ((qv.y + 0.015) / 0.03) ** 2));
+    c.lerp(pal.blush, Math.min(1, red) * 0.35);
+    const stub = smooth(-0.05, -0.085, qv.y) * smooth(-0.01, 0.03, qv.z) * (1 - smooth(-0.105, -0.13, qv.y));
+    c.lerp(pal.stubble, stub * 0.25);
+    return c;
+  };
+  const impHead = (x, y, z) => { toL(hd, x, y, z, qv); return qv.z > 0.03 && qv.y < 0.03 ? 3 : Math.abs(qv.x) > 0.06 && qv.z < 0.02 && qv.y > -0.05 ? 2.5 : 1; };
+  const headRes = emitSDF(HS, { name: 'head', target: Q.n.head, imp: impHead, h: Q.head, joints: headJ, cuts: headCuts, paintTri: paintHead, keep: (x, y, z) => !underHelmet(x, y, z), tint: tintHead });
+
+  // ============================================================= HANDS (gloves)
+  for (const k of [0, 1]) {
+    const s = k ? 1 : -1, hb = B.HAND[k], HFk = F(hb);
+    const GS = new SDF();
+    const med = -s;   // world-x sign of the thumb side (towards the stem); hand-local x is world-ish x
+    GS.ell(HFk, [0, -0.002, 0.045], [0.04, 0.021, 0.052], { k: 0.02, bone: hb });                    // palm / back of hand
+    GS.ell(HFk, [0, 0.008, 0.035], [0.034, 0.012, 0.04], { k: 0.02, bone: hb });                     // back of hand dome
+    GS.ell(HFk, [0, 0.0, -0.004], [0.03, 0.024, 0.026], { k: 0.025, bone: hb, tag: 3 });             // cuff
+    const fx = [0.025, 0.009, -0.008, -0.024].map((v) => v * med);   // index .. little finger
+    const flen = [1, 1.06, 1.0, 0.86];
+    for (let f = 0; f < 4; f++) {
+      const x = fx[f], L = flen[f];
+      const pts = [[x, 0.004, 0.088], [x * 1.04, 0.0, 0.088 + 0.027 * L], [x * 1.06, -0.026 * L, 0.115 + 0.018 * L], [x * 1.06, -0.052 * L, 0.112 + 0.006 * L]];
+      const r = [0.0098, 0.0092, 0.0085, 0.0078].map((v) => v * (f === 3 ? 0.88 : 1));
+      for (let i = 0; i + 1 < pts.length; i++) GS.cone(HFk, pts[i], pts[i + 1], r[i], r[i + 1], { k: 0.007, bone: hb, tag: i === 2 ? 4 : 0 });
+    }
+    GS.cone(HFk, [med * 0.03, -0.004, 0.03], [med * 0.04, -0.03, 0.066], 0.012, 0.0105, { k: 0.012, bone: hb });   // thumb
+    GS.cone(HFk, [med * 0.04, -0.03, 0.066], [med * 0.036, -0.044, 0.09], 0.0105, 0.0095, { k: 0.008, bone: hb, tag: 4 });
+    GS.box(HFk, [-med * 0.012, 0.022, -0.002], [0.016, 0.004, 0.012], 0.003, { k: 0.004, bone: hb, tag: 5 });         // cuff tab
+    const hcuts = [(x, y, z, d, Fd) => tagField(Fd, x, y, z, 4), (x, y, z, d, Fd) => tagField(Fd, x, y, z, 5),
+      (x, y, z) => (toL(hb, x, y, z, qv), qv.y + 0.012)];
+    emitSDF(GS, {
+      name: 'hand', h: Q.hand, target: Q.n.hand, rigid: hb, cuts: hcuts, locBone: hb,
+      paintTri: (x, y, z, d, Fd) => {
+        if (tagField(Fd, x, y, z, 4) > 0) return P_.skin;       // fingerless gloves: fingertips show
+        if (tagField(Fd, x, y, z, 5) > 0) return P_.gloveTab;
+        toL(hb, x, y, z, qv);
+        return qv.y < -0.012 ? P_.palm : P_.glove;
+      },
+    });
+  }
+
+  // ============================================================= SHOES
+  for (const k of [0, 1]) {
+    const s = k ? 1 : -1, sb = B.SHOE[k], SF = F(sb);
+    const SS = new SDF();
+    SS.box(SF, [0, 0.012, -0.05], [0.043, 0.0065, 0.142], 0.006, { k: 0.01, bone: sb, tag: 1 });            // carbon sole
+    SS.ell(SF, [0, 0.036, 0.02], [0.045, 0.033, 0.088], { k: 0.022, bone: sb });                              // forefoot
+    SS.ell(SF, [0, 0.031, 0.062], [0.041, 0.026, 0.05], { k: 0.02, bone: sb });                               // toe box
+    SS.ell(SF, [0, 0.052, -0.07], [0.041, 0.048, 0.082], { k: 0.025, bone: sb });                             // instep
+    SS.ell(SF, [0, 0.054, -0.152], [0.036, 0.05, 0.044], { k: 0.025, bone: sb });                             // heel cup
+    SS.cone(SF, [0, 0.07, -0.118], [0, 0.104, -0.122], 0.041, 0.039, { k: 0.03, bone: sb });                 // ankle collar
+    SS.box(SF, [0, 0.071, 0.01], [0.044, 0.004, 0.012], 0.003, { k: 0.004, bone: sb, tag: 2, rot: [0.42, 0, 0] });   // strap
+    SS.box(SF, [0, 0.091, -0.045], [0.043, 0.004, 0.013], 0.003, { k: 0.004, bone: sb, tag: 2, rot: [0.62, 0, 0] }); // strap 2
+    SS.cone(SF, [s * 0.026, 0.096, -0.078], [s * 0.034, 0.104, -0.078], 0.013, 0.012, { k: 0.003, bone: sb, tag: 3 }); // dial
+    SS.box(SF, [0, 0.0015, 0.0], [0.024, 0.0045, 0.038], 0.003, { k: 0.002, bone: sb, tag: 4 });              // cleat
+    const scuts = [(x, y, z, d, Fd) => tagField(Fd, x, y, z, 2), (x, y, z, d, Fd) => tagField(Fd, x, y, z, 3), (x, y, z) => (toL(sb, x, y, z, qv), qv.y - 0.019)];
+    emitSDF(SS, {
+      name: 'shoe', h: Q.shoe, target: Q.n.shoe, rigid: sb, cuts: scuts, locBone: sb,
+      paintTri: (x, y, z, d, Fd) => {
+        if (tagField(Fd, x, y, z, 3) > 0) return P_.dial;
+        if (tagField(Fd, x, y, z, 4) > 0) return P_.cleat;
+        if (tagField(Fd, x, y, z, 2) > 0) return P_.strap;
+        toL(sb, x, y, z, qv);
+        return qv.y < 0.019 ? P_.sole : P_.shoe;
+      },
+    });
+  }
+
+  // ============================================================= parametric pieces (rigid)
+  const nrm = new THREE.Matrix3();
+  function addGeo(geo, bone, pidOf) {
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const pos = geo.attributes.position, nor = geo.attributes.normal, n = pos.count, base = O.n;
+    nrm.getNormalMatrix(Bm[bone]);
+    const p = new THREE.Vector3(), q = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      p.fromBufferAttribute(pos, i); q.fromBufferAttribute(nor, i).applyMatrix3(nrm).normalize();
+      const pid = typeof pidOf === 'function' ? pidOf(p) : pidOf;
+      const loc = [p.x, p.y, p.z];
+      p.applyMatrix4(Bm[bone]);
+      pushV([p.x, p.y, p.z], [q.x, q.y, q.z], pid, loc, [bone, 0, 0, 0], [1, 0, 0, 0]);
+    }
+    if (geo.index) for (let i = 0; i < geo.index.count; i++) O.I.push(base + geo.index.getX(i));
+    else for (let i = 0; i < n; i++) O.I.push(base + i);
+  }
+  function grid(nu, nv, fn, wrap) {   // parametric surface; fn(u, v) -> Vector3; wraps in u if asked
+    const pos = [], idx = [], cols = wrap ? nu : nu + 1;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i < cols; i++) { const p = fn(i / nu, j / nv); pos.push(p.x, p.y, p.z); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = j * cols + i, b = j * cols + (wrap ? (i + 1) % nu : i + 1), c = a + cols, d = b + cols;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
+  // ---- helmet: shell with a long tapered tail, rim lip turned under, retention cradle at the back
+  const [nu, nvH] = Q.hel;
+  const helDir = (az, el) => V3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  const helPt = (az, el, scale) => { const d = helDir(az, el), r = helR(d.x, d.y, d.z) * scale; return d.multiplyScalar(r).add(HC); };
+  const shell = grid(nu, nvH, (u, v) => { const az = u * Math.PI * 2, el = Math.PI / 2 - 0.02 - v * (Math.PI / 2 - 0.02 - rimEl(az)); return helPt(az, el, 1.0); }, true);
+  // flip winding if needed (grid winding depends on parametrisation)
+  { const p = shell.attributes.position, n = shell.attributes.normal; const a = V3(p.getX(nu * 4), p.getY(nu * 4), p.getZ(nu * 4)).sub(HC); if (a.dot(V3(n.getX(nu * 4), n.getY(nu * 4), n.getZ(nu * 4))) < 0) { const I = shell.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } shell.computeVertexNormals(); } }
+  addGeo(shell, hd, P_.helmet);
+  // cap at the very top
+  addGeo(new THREE.SphereGeometry(1, nu, 2, 0, Math.PI * 2, 0, 0.03).scale(0.098, 0.098, 0.098).translate(HC.x, HC.y + 0.0, HC.z), hd, P_.helmet);
+  const lip = grid(nu, 3, (u, v) => {
+    const az = u * Math.PI * 2, el = rimEl(az), o = helPt(az, el, 1.0), d = helDir(az, el);
+    if (v < 0.34) return o.addScaledVector(V3(0, 1, 0), -0.004 * Math.sin(v * 3 * Math.PI));
+    const inward = (v - 0.34) / 0.66;
+    return o.addScaledVector(d, -0.016 * Math.min(1, inward * 1.6)).addScaledVector(V3(0, 1, 0), 0.012 * inward);
+  }, true);
+  { const p = lip.attributes.position, n = lip.attributes.normal; const a = V3(p.getX(0), p.getY(0), p.getZ(0)).sub(HC); if (a.dot(V3(n.getX(0), n.getY(0), n.getZ(0))) < 0) { const I = lip.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } lip.computeVertexNormals(); } }
+  addGeo(lip, hd, P_.rim);
+  // ---- sunglasses: wrap shield lens with nose notch, top frame bar, temple arms
+  const LC = V3(0, -0.006, 0.0), LR = [0.097, 0.097, 0.112];
+  const lensPt = (az, el, off = 0) => V3(Math.sin(az) * Math.cos(el) * (LR[0] + off), Math.sin(el) * (LR[1] + off), Math.cos(az) * Math.cos(el) * (LR[2] + off)).add(LC);
+  const AZ = 1.08, elTop = (az) => 0.2 - 0.05 * (az / AZ) ** 2, elBot = (az) => -0.29 + 0.25 * Math.exp(-((az / 0.2) ** 2)) + 0.08 * (az / AZ) ** 4;
+  const lens = grid(28, 6, (u, v) => { const az = (u - 0.5) * 2 * AZ; return lensPt(az, elBot(az) + (elTop(az) - elBot(az)) * v); }, false);
+  { const p = lens.attributes.position, n = lens.attributes.normal; const i0 = 3 * 29 + 14; if (V3(p.getX(i0), p.getY(i0), p.getZ(i0)).sub(LC).dot(V3(n.getX(i0), n.getY(i0), n.getZ(i0))) < 0) { const I = lens.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } lens.computeVertexNormals(); } }
+  addGeo(lens, hd, P_.lens);
+  const tubeAlong = (pts, r, seg, closed = false) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed, 'centripetal'), Math.max(8, pts.length * 4), r, seg, closed);
+  const topBar = []; for (let i = 0; i <= 16; i++) { const az = (i / 16 - 0.5) * 2 * AZ; topBar.push(lensPt(az, elTop(az) + 0.012, 0.002)); }
+  addGeo(tubeAlong(topBar, 0.0032, 6), hd, P_.frame);
+  for (const s of [-1, 1]) {
+    const a = lensPt(s * AZ, 0.12, 0.001);
+    addGeo(tubeAlong([a, V3(s * 0.086, 0.01, 0.02), V3(s * 0.087, 0.004, -0.02), V3(s * 0.082, -0.01, -0.045)], 0.0026, 5), hd, P_.frame);
+  }
+  // ---- helmet straps: projected onto the face surface, buckle under the chin
+  const headF = headRes.F, o3 = [0, 0, 0], g3 = [0, 0, 0];
+  const onSkin = (lp, off) => {
+    const w = lp.clone().applyMatrix4(HF);
+    headF.project(w.x, w.y, w.z, o3, 5, 0.03); headF.grad(o3[0], o3[1], o3[2], g3);
+    return V3(o3[0] + g3[0] * off, o3[1] + g3[1] * off, o3[2] + g3[2] * off).applyMatrix4(Binv[hd]);
+  };
+  for (const s of [-1, 1]) {
+    const join = onSkin(V3(s * 0.066, -0.066, 0.004), 0.004);
+    const front = [V3(s * 0.088, 0.012, 0.04), onSkin(V3(s * 0.08, -0.03, 0.03), 0.004), join];
+    const back = [V3(s * 0.084, -0.02, -0.06), onSkin(V3(s * 0.075, -0.045, -0.035), 0.004), join];
+    const chin = [join, onSkin(V3(s * 0.05, -0.1, 0.03), 0.004), onSkin(V3(s * 0.02, -0.122, 0.045), 0.004), V3(0, -0.126, 0.048)];
+    for (const pts of [front, back, chin]) addGeo(tubeAlong(pts, 0.0026, 5), hd, P_.hstrap);
+    addGeo(new THREE.SphereGeometry(1, 8, 6).scale(0.007, 0.005, 0.007).translate(join.x, join.y, join.z), hd, P_.buckle);
+  }
+  addGeo(new THREE.BoxGeometry(0.02, 0.008, 0.012).translate(0, -0.127, 0.048), hd, P_.buckle);
+
+  // ---- pedals and crank arms
+  for (const k of [0, 1]) {
+    const s = k ? 1 : -1;
+    const pg = new THREE.BoxGeometry(0.068, 0.014, 0.088, 1, 1, 1).translate(0, -0.002, 0.004);
+    addGeo(pg, B.PEDAL[k], P_.pedal);
+    addGeo(new THREE.CylinderGeometry(0.0065, 0.0065, 0.06, 8).rotateZ(Math.PI / 2).translate(-s * 0.03, 0, 0), B.PEDAL[k], P_.metal);
+    // crank: tapered arm with a rounded profile, flattened sideways
+    const cg = new THREE.CylinderGeometry(0.011, 0.016, dims.CRANK_ARM, 12, 4).translate(0, dims.CRANK_ARM / 2, 0).scale(0.62, 1, 1);
+    addGeo(cg, B.CRANK[k], P_.crank);
+    addGeo(new THREE.SphereGeometry(1, 12, 8).scale(0.012, 0.016, 0.016).translate(0, dims.CRANK_ARM, 0), B.CRANK[k], P_.crank);
+  }
+
+  // ------------------------------------------------------------- geometry
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(O.P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(O.N, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(O.C, 3));
+  g.setAttribute('aMat', new THREE.Float32BufferAttribute(O.M, 1));
+  g.setAttribute('aLoc', new THREE.Float32BufferAttribute(O.L, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(O.SI, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(O.SW, 4));
+  g.morphAttributes.position = O.MP.map((a) => new THREE.Float32BufferAttribute(a, 3));
+  g.morphAttributes.normal = O.MN.map((a) => new THREE.Float32BufferAttribute(a, 3));
+  g.morphTargetsRelative = true;
+  g.setIndex(O.n > 65535 ? new THREE.Uint32BufferAttribute(O.I, 1) : new THREE.Uint16BufferAttribute(O.I, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6);
+  g.userData.buildMs = performance.now() - t0;
+  g.userData.dbg = O.dbg; g.userData.verts = O.n; g.userData.tris = O.I.length / 3; g.userData.bodyVerts = bodyRes.verts; g.userData.headVerts = headRes.verts;
+  return g;
+}

@@ -242,7 +242,7 @@ async function build() {
   try { world.traffic = createTraffic(scene, features, hf, cfg, { tc }); } catch (e) { console.error('traffic failed', e); }
   try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
-  const rider = createRider();
+  const rider = createRider(cfg);
   scene.add(rider.root);
   world.rider = rider;
   world.audio = createAudio(); // [audio hook]
