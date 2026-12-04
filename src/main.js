@@ -30,7 +30,6 @@ import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
-import { initWeatherUI } from './ui/weatherui.js'; // WEATHER
 import { createCrowdLayer } from './audio/crowd.js'; // CLIMBFEST crowd audio
 import { createClimbFest } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 
@@ -448,6 +447,5 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }
   return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
-initWeatherUI(); // WEATHER: HUD button + title-screen chooser
 requestAnimationFrame(frame);
 build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });

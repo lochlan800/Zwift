@@ -33,14 +33,18 @@ const STATES = {
 };
 const KEYS = Object.keys(STATES.sunny);
 const RAIN_LIKE = new Set(['rain', 'storm']);
-// auto-cycle graph: sunny > cloudy > rain > storm > rain/cloudy > sunny ...
+// auto weather (always on). Weighted next-state choices; plain sunny is the normal state and lasts longest, rain and
+// storms are kept fairly rare and short so they stay a treat rather than the default. Roughly: sunny/windy ~65%,
+// cloudy ~20%, rain ~11%, storm ~4% of ride time.
 const NEXT = {
-  sunny: ['cloudy', 'cloudy', 'windy'],
-  windy: ['sunny', 'cloudy'],
-  cloudy: ['rain', 'rain', 'sunny'],
-  rain: ['storm', 'cloudy', 'cloudy'],
-  storm: ['rain', 'rain', 'cloudy'],
+  sunny: [['cloudy', 0.7], ['windy', 0.3]],
+  windy: [['sunny', 0.7], ['cloudy', 0.3]],
+  cloudy: [['sunny', 0.65], ['rain', 0.35]],
+  rain: [['cloudy', 0.75], ['storm', 0.25]],
+  storm: [['rain', 1]],
 };
+// how long each state holds once its transition has finished (seconds, min..max)
+const HOLD = { sunny: [240, 420], windy: [120, 180], cloudy: [150, 240], rain: [90, 150], storm: [50, 80] };
 
 // ----------------------------------------------------------------------- module level singleton
 const listeners = [];
@@ -552,7 +556,7 @@ export function createWeather(ctx) {
   // ---------------------------------------------------------------- state machine
   function set(n, seconds) {
     if (n === 'auto') {
-      auto = true; autoT = 60 + Math.random() * 60;
+      auto = true; autoT = HOLD[name] ? HOLD[name][0] + Math.random() * (HOLD[name][1] - HOLD[name][0]) : 200;
       info.auto = true; info.mode = 'auto';
       emit({ type: 'weather', name, auto: true, duration: 0 });
       return;
@@ -574,13 +578,15 @@ export function createWeather(ctx) {
     emit({ type: 'weather', name: n, auto, duration: dur });
   }
   function autoNext() {
-    const opts = NEXT[name] || ['sunny'];
-    const n = opts[Math.floor(Math.random() * opts.length)];
+    const opts = NEXT[name] || [['sunny', 1]];
+    let r = Math.random(), n = opts[opts.length - 1][0];
+    for (const [k, w] of opts) { if ((r -= w) <= 0) { n = k; break; } }
     set._fromAuto = true;
-    const d = 20 + Math.random() * 20;
+    const d = 30 + Math.random() * 15;              // gradual, realistic change-over
     set(n, d);
     set._fromAuto = false;
-    autoT = d + 100 + Math.random() * 110;
+    const h = HOLD[n] || [180, 240];
+    autoT = d + h[0] + Math.random() * (h[1] - h[0]);
   }
 
   // ---------------------------------------------------------------- per-frame
@@ -688,7 +694,7 @@ export function createWeather(ctx) {
 
     // screen drops
     lensState.time = clock;
-    lensState.amount = (tier === 'high' ? 0.07 : 0.05) * lensWet * clamp01(cur.rain * 1.3) * (1 - 0.55 * clamp01(speed / 14)) * (drone ? 0.35 : 1);
+    lensState.amount = (0.32 + 0.18 * cur.storm) * lensWet * clamp01(cur.rain * 1.3) * (1 - 0.3 * clamp01(speed / 14)) * (drone ? 0.35 : 1);
 
     // public info
     info.rain = cur.rain; info.wet = wet; info.storm = cur.storm; info.cloudCover = cur.cover; info.overcast = cur.over;

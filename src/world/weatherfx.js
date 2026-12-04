@@ -92,8 +92,8 @@ export class LensDropsEffect extends Effect {
         float inDrop = wxSS(0.05, 0.45, h0.x);
         wxDrop = max(h0.x, h0.y * 0.3); wxDropN = n * 0.004;
         // refraction: bend toward the drop centre; magnified inverted view inside the drop body
-        vec2 off = n * 0.0011;
-        float l = length(off); if (l > 0.012) off *= 0.012 / l;
+        vec2 off = n * 0.0032;
+        float l = length(off); if (l > 0.03) off *= 0.03 / l;
         uv += off / vec2(asp, 1.0) * vec2(asp, 1.0);
       }
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
@@ -104,7 +104,9 @@ export class LensDropsEffect extends Effect {
           float rim = clamp(length(wxDropN) * 0.9, 0.0, 1.0) * clamp(-wxDropN.y * 40.0, 0.0, 1.0);
           float glint = clamp(dot(normalize(wxDropN + 1e-6), vec2(-0.6, 0.8)), 0.0, 1.0) * rim;
           // (no rim darkening: it read as ring outlines)
-          c += vec3(0.9, 0.95, 1.0) * glint * glint * glint * m * 0.35;
+          c += vec3(0.9, 0.95, 1.0) * glint * glint * m * 0.7;
+          // drop bodies: slightly brighter, cooler and lower-contrast, like water catching sky light
+          c = mix(c, c * 0.9 + vec3(0.05, 0.06, 0.07), m * 0.45);
         }
         if (any(isnan(c))) c = inputColor.rgb;
         outputColor = vec4(c, inputColor.a);
@@ -123,6 +125,5 @@ export class LensDropsEffect extends Effect {
 }
 
 export function createLensDrops(cfg) {
-  if (cfg.tier === 'low') return null;
-  return new LensDropsEffect(cfg.tier === 'medium');
+  return new LensDropsEffect(cfg.tier !== 'high');   // low/medium: beads only (cheaper), high: beads + sliding drops
 }
