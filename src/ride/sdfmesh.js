@@ -112,12 +112,16 @@ export class SDF {
     return this._push(mk(o), o, mk);
   }
   // spatial structure for fast evaluation; flexId >= 0 evaluates that flex variant (alt params)
-  field(h, flexId = -1) { return new Field(this.P, h * 4, flexId); }
+  field(h, flexId = -1, blur = 0) { return new Field(this.P, h * 4, flexId, blur); }
 }
 
 class Field {
-  constructor(P, cell, flexId) {
-    this.P = flexId < 0 ? P : P.map((p) => (p.flex === flexId && p.alt ? p.alt : p));
+  // flexId >= 0: use that flex variant's alternate parameters. blur > 0: no subtractions and wider
+  // blends (a "filled-in" surface; depth below it = cavity / ambient occlusion)
+  constructor(P0, cell, flexId, blur) {
+    let P = flexId < 0 ? P0 : P0.map((p) => (p.flex === flexId && p.alt ? p.alt : p));
+    if (blur) P = P.filter((p) => p.op === 0).map((p) => Object.assign({}, p, { k: p.k + blur }));
+    this.P = P;
     const U = P.filter((p) => p.op === 0);
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
     for (const p of U) {
@@ -130,7 +134,7 @@ class Field {
     this.n = [Math.ceil((x1 - x0) / cell) + 1, Math.ceil((y1 - y0) / cell) + 1, Math.ceil((z1 - z0) / cell) + 1];
     this.cache = new Map();
     // bound radius covers both the base and the flexed variant
-    this.R = P.map((p) => Math.max(p.br, p.alt ? p.alt.br + Math.hypot(p.alt.bcx - p.bcx, p.alt.bcy - p.bcy, p.alt.bcz - p.bcz) : 0) + p.k);
+    this.R = P.map((p) => p.br + p.k);
   }
   cand(x, y, z) {
     const c = this.cell, n = this.n;
@@ -152,8 +156,9 @@ class Field {
     }
     return L;
   }
-  eval(x, y, z) {
-    const L = this.cand(x, y, z), P = this.P;
+  eval(x, y, z) { return this.evalL(this.cand(x, y, z), x, y, z); }
+  evalL(L, x, y, z) {
+    const P = this.P;
     let d = 1e3;
     for (let q = 0; q < L.length; q++) {
       const p = P[L[q]];
@@ -218,12 +223,14 @@ export function surfaceNets(F, h, opt = {}) {
   const v = new Float64Array(8);
   for (let bk = 0; bk < bnz; bk++) for (let bj = 0; bj < bny; bj++) for (let bi = 0; bi < bnx; bi++) {
     const cx = x0 + (bi + 0.5) * B * h, cy = y0 + (bj + 0.5) * B * h, cz = z0 + (bk + 0.5) * B * h;
-    const dc = F.eval(cx, cy, cz);
+    const L = F.cand(cx, cy, cz);
+    if (!L.length) continue;
+    const dc = F.evalL(L, cx, cy, cz);
     if (Math.abs(dc) > hd * 1.4 + 1.5 * h) continue;
     const i1 = Math.min(nx - 1, (bi + 1) * B), j1 = Math.min(ny - 1, (bj + 1) * B), k1 = Math.min(nz - 1, (bk + 1) * B);
     for (let k = bk * B; k <= k1; k++) for (let j = bj * B; j <= j1; j++) for (let i = bi * B; i <= i1; i++) {
       const g = gi(i, j, k);
-      if (Number.isNaN(G[g])) G[g] = F.eval(x0 + i * h, y0 + j * h, z0 + k * h);
+      if (Number.isNaN(G[g])) G[g] = F.evalL(L, x0 + i * h, y0 + j * h, z0 + k * h);
     }
     for (let k = bk * B; k < k1; k++) for (let j = bj * B; j < j1; j++) for (let i = bi * B; i < i1; i++) {
       let mask = 0;
@@ -245,7 +252,7 @@ export function surfaceNets(F, h, opt = {}) {
   // project onto the surface (smooth analytic positions)
   const o = [0, 0, 0];
   for (let q = 0; q < P.length; q += 3) {
-    F.project(P[q], P[q + 1], P[q + 2], o, 3, h);
+    F.project(P[q], P[q + 1], P[q + 2], o, 2, h);
     P[q] = o[0]; P[q + 1] = o[1]; P[q + 2] = o[2];
   }
   // quads across every sign-changing grid edge
