@@ -21,8 +21,8 @@ const CRANK_ARM = Math.hypot(0.05, CRANK);
 // original team kit palette
 const PAL = {
   jersey: 0xe84f26, navy: 0x1c2140, rimDark: 0x0e1020, accent: 0xffc93a, white: 0xf4f6fa, seam: 0x8a2a14,
-  bibs: 0x1a1e38, gripper: 0x2a3050, skin: 0xc8977c, blush: 0xc0705e, stubble: 0x8a6656, sock: 0xf2f3f6, glove: 0x1a1c22, palm: 0x4a4d55,
-  helmet: 0x1c2140, hair: 0x3b2a1d, lip: 0xa0605a, lens: 0x30407a,
+  bibs: 0x1a1e38, gripper: 0x2a3050, skin: 0xe2b393, blush: 0xd88a74, stubble: 0x8f6f60, sock: 0xf2f3f6, glove: 0x1a1c22, palm: 0x4a4d55,
+  helmet: 0x1c2140, hair: 0x3b2a1d, lip: 0xb4706a, lens: 0x30407a,
   frame: 0x2d6fe0, frameDark: 0x17191f, stripe: 0xffc93a, bartape: 0xf1f3f6,
   tyre: 0x161616, rim: 0x1b1d22, alu: 0xc9ced6, chain: 0x8e959f, saddle: 0x101216,
   shoe: 0xf4f6fa, sole: 0x15161a, pedal: 0x15161a, cleat: 0x2a2c33, crank: 0x2b2e35, bottle: 0x2aa3ff, cage: 0xc9ced6, decal: 0xffffff,
@@ -370,12 +370,6 @@ function bikeGeo(tier) {
   }
 
   // drivetrain (rider's right = -x): chainrings, front mech, chain, rear mech, disc calipers
-  const holes = [[0, 0, 0.03]];
-  if (Q.fine) for (let k = 0; k < 5; k++) { const t = (k * TAU) / 5 + 0.3; holes.push([Math.cos(t) * 0.068, Math.sin(t) * 0.068, 0.014]); }
-  // dark rings with bright machined teeth
-  const teethPaint = (R) => (x, y, z) => (Math.hypot(y - BB[1], z - BB[2]) > R - 0.0065 ? K.alu : null);
-  G.push(fin(gear(0.1, Q.fine ? 52 : 34, 0.004, holes, -0.058, BB[1], BB[2]), 'crank', teethPaint(0.1)));
-  if (Q.rings > 1) G.push(fin(gear(0.077, 36, 0.003, [[0, 0, 0.05]], -0.05, BB[1], BB[2]), 'crank', teethPaint(0.077)));
   const cogR = 0.0346, cogX = -0.05;
   const JU = [-0.07, RA[1] - 0.058, RA[2] + 0.012], JL = [-0.07, RA[1] - 0.118, RA[2] + 0.034];
   T([-0.056, BB[1] + 0.1, BB[2]], [cogX, RA[1] + cogR, RA[2]], 0.0034, 0.0034, 'chain', 4);
@@ -542,6 +536,11 @@ function bodyMaterial() {
           }
         #endif`,
       lights_fragment_end: `$
+        if (rbMat == 0) {
+          // skin: soft sky/bounce fill so the shadow side stays warm instead of going near-black
+          float up = 0.5 + 0.5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+          reflectedLight.indirectDiffuse += material.diffuseColor * mix(vec3(0.16, 0.11, 0.09), vec3(0.2, 0.21, 0.24), up) * 0.9;
+        }
         #if NUM_DIR_LIGHTS > 0
           if (rbMat == 0) {
             // skin: light wraps past the terminator with a warm red scatter

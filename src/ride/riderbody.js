@@ -44,7 +44,7 @@ export function buildRiderBody(ctx) {
     cleat: paint(pal.cleat, MAT.GLOSS), helmet: paint(pal.helmet, MAT.HELMET), rim: paint(pal.rimDark, MAT.GLOSS),
     lens: paint(pal.lens, MAT.LENS), frame: paint(pal.frameDark, MAT.GLOSS), hstrap: paint(pal.rimDark, MAT.GLOVE),
     buckle: paint(pal.rimDark, MAT.GLOSS), metal: paint(pal.alu, MAT.METAL), pedal: paint(pal.pedal, MAT.GLOSS),
-    crank: paint(pal.crank, MAT.METAL),
+    crank: paint(pal.crank, MAT.METAL), ring: paint(pal.frameDark, MAT.GLOSS), ringTeeth: paint(pal.chain, MAT.METAL),
   };
 
   // ------------------------------------------------------------- output accumulator
@@ -89,32 +89,50 @@ export function buildRiderBody(ctx) {
   }
   S.cone(F(ch), [0, 0.25, 0.0], [0, 0.335, 0.012], 0.06, 0.056, { k: 0.035, bone: ch, tag: 9 });                                // collar (jersey neck)
 
-  // ---- legs
+  // ---- legs (athletic build: full quads with a clear vastus medialis teardrop, two-headed calves)
+  const grooves = [];   // [bone, flexId, from, to, radius] in limb-local coords, placed on the flexed surface below
   for (const k of [0, 1]) {
     const s = k ? 1 : -1, lat = -s;   // limb-local +x is the rider's right
     const th = B.TH[k], sh = B.SH[k];
     const T = F(th), H = F(sh);
-    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.068, 0.046, { k: 0.03, bone: th });
-    S.ell(T, [0, 0.2, 0.033], [0.042, 0.16, 0.036], { k: 0.03, bone: th, flex: 2 + k, alt: { c: [0, 0.205, 0.037], r: [0.045, 0.155, 0.041], k: 0.014 } });
-    S.ell(T, [lat * 0.041, 0.2, 0.007], [0.042, 0.17, 0.047], { k: 0.03, bone: th, flex: 2 + k, alt: { r: [0.046, 0.165, 0.05], k: 0.013 } });
-    S.ell(T, [-lat * 0.034, 0.33, 0.02], [0.034, 0.074, 0.034], { k: 0.03, bone: th, rot: [0.1, 0, lat * 0.2], flex: 2 + k, alt: { c: [-lat * 0.037, 0.332, 0.024], r: [0.038, 0.072, 0.038], k: 0.011 } });
-    S.ell(T, [0, 0.2, -0.031], [0.05, 0.17, 0.042], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.052, 0.16, 0.046], k: 0.016 } });
-    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.045, 0.13, 0.05], { k: 0.035, bone: th });
-    S.ell(T, [0, L_TH - 0.005, -0.002], [0.046, 0.044, 0.044], { k: 0.025, bone: th });
-    S.ell(T, [0, L_TH, 0.038], [0.023, 0.027, 0.013], { k: 0.016, bone: th });                                   // patella
+    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.072, 0.048, { k: 0.03, bone: th });
+    S.ell(T, [0, 0.2, 0.036], [0.044, 0.165, 0.039], { k: 0.03, bone: th, flex: 2 + k, alt: { c: [0, 0.205, 0.041], r: [0.047, 0.158, 0.044], k: 0.012 } });   // rectus femoris
+    S.ell(T, [lat * 0.043, 0.21, 0.008], [0.044, 0.17, 0.049], { k: 0.03, bone: th, flex: 2 + k, alt: { r: [0.048, 0.165, 0.053], k: 0.011 } });               // vastus lateralis
+    S.ell(T, [-lat * 0.038, 0.345, 0.022], [0.039, 0.072, 0.038], { k: 0.026, bone: th, rot: [0.12, 0, lat * 0.25], flex: 2 + k, alt: { c: [-lat * 0.041, 0.347, 0.027], r: [0.043, 0.07, 0.042], k: 0.009 } });   // vastus medialis
+    S.ell(T, [0, 0.2, -0.033], [0.052, 0.17, 0.044], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.054, 0.16, 0.048], k: 0.014 } });                          // hamstrings
+    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.047, 0.13, 0.052], { k: 0.035, bone: th });                                                                      // adductors
+    S.ell(T, [0, L_TH - 0.005, -0.002], [0.047, 0.045, 0.045], { k: 0.025, bone: th });
+    S.ell(T, [0, L_TH, 0.04], [0.023, 0.027, 0.013], { k: 0.016, bone: th });                                   // patella
     // shin
-    S.cone(H, [0, 0.02, 0.0], [0, L_SH - 0.03, -0.002], 0.045, 0.025, { k: 0.03, bone: sh });
-    S.cone(H, [0, -0.005, 0.034], [0, 0.06, 0.03], 0.014, 0.011, { k: 0.02, bone: sh });                       // patellar tendon
-    S.ell(H, [-lat * 0.021, 0.14, -0.035], [0.03, 0.1, 0.036], { k: 0.026, bone: sh, flex: k, alt: { c: [-lat * 0.023, 0.128, -0.042], r: [0.034, 0.092, 0.042], k: 0.005 } });
-    S.ell(H, [lat * 0.022, 0.125, -0.03], [0.027, 0.088, 0.031], { k: 0.026, bone: sh, flex: k, alt: { c: [lat * 0.025, 0.115, -0.037], r: [0.031, 0.082, 0.036], k: 0.005 } });
-    S.ell(H, [0, 0.23, -0.018], [0.042, 0.12, 0.03], { k: 0.03, bone: sh, flex: k, alt: { r: [0.046, 0.112, 0.033], k: 0.008 } });   // soleus
-    S.cone(H, [0, 0.28, -0.022], [0, L_SH - 0.01, -0.03], 0.016, 0.0115, { k: 0.03, bone: sh });                                     // Achilles
-    S.ell(H, [lat * 0.019, 0.17, 0.022], [0.02, 0.12, 0.02], { k: 0.02, bone: sh });                                                 // tibialis anterior
+    S.cone(H, [0, 0.02, 0.0], [0, L_SH - 0.03, -0.002], 0.047, 0.025, { k: 0.03, bone: sh });
+    S.cone(H, [0, -0.005, 0.035], [0, 0.06, 0.031], 0.014, 0.011, { k: 0.02, bone: sh });                       // patellar tendon
+    // gastrocnemius: medial head bigger and lower, lateral head higher -> the diamond seen from behind
+    S.ell(H, [-lat * 0.024, 0.145, -0.041], [0.034, 0.112, 0.041], { k: 0.022, bone: sh, rot: [0, 0, -lat * 0.06], flex: k, alt: { c: [-lat * 0.026, 0.133, -0.049], r: [0.037, 0.1, 0.047], k: 0.004 } });
+    S.ell(H, [lat * 0.025, 0.122, -0.035], [0.03, 0.09, 0.035], { k: 0.022, bone: sh, rot: [0, 0, lat * 0.06], flex: k, alt: { c: [lat * 0.028, 0.112, -0.042], r: [0.033, 0.082, 0.04], k: 0.004 } });
+    S.ell(H, [0, 0.24, -0.021], [0.048, 0.12, 0.031], { k: 0.026, bone: sh, flex: k, alt: { c: [0, 0.236, -0.024], r: [0.051, 0.11, 0.034], k: 0.006 } });     // soleus (shows either side below)
+    S.cone(H, [0, 0.3, -0.027], [0, L_SH - 0.01, -0.032], 0.015, 0.011, { k: 0.026, bone: sh });                                                                // Achilles
+    S.ell(H, [lat * 0.02, 0.17, 0.023], [0.021, 0.12, 0.021], { k: 0.02, bone: sh });                                                                         // tibialis anterior
+    S.ell(H, [lat * 0.043, 0.15, -0.006], [0.014, 0.1, 0.018], { k: 0.018, bone: sh });                                                                       // peroneals
     S.ell(H, [0, L_SH - 0.005, 0.0], [0.032, 0.028, 0.03], { k: 0.02, bone: sh });
     for (const m of [-1, 1]) S.ell(H, [m * 0.026, L_SH - 0.008, m * lat * 0.004], [0.012, 0.016, 0.014], { k: 0.012, bone: sh });   // malleoli
-    // muscle separation lines that only appear when flexed (inside-out capsule = no effect at rest)
-    S.cone(H, [0, 0.05, -0.074], [0, 0.2, -0.066], -0.01, -0.01, { sub: true, k: 0.006, bone: sh, flex: k, alt: { ra: 0.0045, rb: 0.003, k: 0.006 } });
-    S.cone(T, [-lat * 0.012, 0.28, 0.058], [-lat * 0.024, 0.37, 0.05], -0.01, -0.01, { sub: true, k: 0.006, bone: th, flex: 2 + k, alt: { ra: 0.003, rb: 0.003, k: 0.006 } });
+    // separation lines that appear when the muscle contracts (inside-out capsules = no effect at rest)
+    grooves.push([sh, k, [0, 0.06, -0.09], [0, 0.205, -0.08], 0.0048]);                       // between the gastrocnemius heads
+    grooves.push([sh, k, [-lat * 0.045, 0.215, -0.035], [-lat * 0.006, 0.262, -0.07], 0.0042]); // medial head lower border
+    grooves.push([sh, k, [lat * 0.047, 0.18, -0.025], [lat * 0.006, 0.238, -0.07], 0.0042]);    // lateral head lower border
+    grooves.push([sh, k, [lat * 0.055, 0.07, -0.01], [lat * 0.052, 0.2, -0.016], 0.0036]);      // lateral head / peroneals
+    grooves.push([sh, k, [-lat * 0.055, 0.08, -0.02], [-lat * 0.05, 0.22, -0.012], 0.0034]);    // medial head / soleus
+    grooves.push([th, 2 + k, [-lat * 0.012, 0.29, 0.07], [-lat * 0.026, 0.38, 0.055], 0.0036]); // vastus medialis / rectus
+    grooves.push([th, 2 + k, [lat * 0.03, 0.3, 0.065], [lat * 0.036, 0.4, 0.045], 0.003]);       // vastus lateralis / rectus
+  }
+  {
+    const FF = {}, o = [0, 0, 0], A = new THREE.Vector3(), Bv = new THREE.Vector3();
+    for (const [bone, fx, a0, b0, r] of grooves) {
+      const Fx = FF[fx] || (FF[fx] = S.field(0.01, fx));
+      const M = F(bone), Mi = Binv[bone];
+      const put = (v, p) => { v.set(p[0], p[1], p[2]).applyMatrix4(M); Fx.project(v.x, v.y, v.z, o, 6, 0.03); return v.set(o[0], o[1], o[2]).applyMatrix4(Mi).toArray(); };
+      const a = put(A, a0), b = put(Bv, b0);
+      S.cone(M, a, b, -0.01, -0.01, { sub: true, k: 0.006, bone, flex: fx, alt: { ra: r, rb: r * 0.8, k: 0.006 } });
+    }
   }
   // ---- arms
   for (const k of [0, 1]) {
@@ -380,24 +398,29 @@ export function buildRiderBody(ctx) {
   const HS = new SDF();
   const hd = B.HEAD, HF = F(hd);
   HS.ell(HF, [0, 0.012, -0.006], [0.077, 0.094, 0.096], { k: 0.03, bone: hd });                 // cranium
-  HS.ell(HF, [0, -0.045, 0.028], [0.064, 0.06, 0.074], { k: 0.035, bone: hd });                 // face mass
-  HS.ell(HF, [0, 0.024, 0.083], [0.056, 0.014, 0.014], { k: 0.02, bone: hd });                  // brow ridge
+  HS.ell(HF, [0, -0.046, 0.018], [0.06, 0.062, 0.07], { k: 0.035, bone: hd });                  // face mass (set back so the features project)
+  HS.ell(HF, [0, -0.064, 0.062], [0.033, 0.03, 0.032], { k: 0.03, bone: hd });                  // muzzle / teeth arch
+  HS.ell(HF, [0, 0.024, 0.083], [0.056, 0.014, 0.016], { k: 0.02, bone: hd });                  // brow ridge
   for (const s of [-1, 1]) {
-    HS.ell(HF, [s * 0.047, -0.026, 0.064], [0.024, 0.017, 0.02], { k: 0.022, bone: hd });       // cheekbones
-    HS.cone(HF, [s * 0.056, -0.064, -0.012], [s * 0.017, -0.1, 0.06], 0.022, 0.015, { k: 0.025, bone: hd });   // jaw
-    HS.ell(HF, [s * 0.079, -0.016, -0.01], [0.0085, 0.03, 0.019], { k: 0.012, bone: hd, tag: 1, rot: [0.1, s * 0.35, 0] });  // ears
-    HS.ell(HF, [s * 0.0885, -0.012, -0.007], [0.005, 0.017, 0.011], { sub: true, k: 0.005, bone: hd, rot: [0.1, s * 0.35, 0] }); // concha
-    HS.ell(HF, [s * 0.0095, -0.04, 0.096], [0.0072, 0.0058, 0.0075], { k: 0.012, bone: hd });     // nostril wings
-    HS.ell(HF, [s * 0.04, -0.06, 0.06], [0.026, 0.024, 0.022], { k: 0.025, bone: hd });            // cheeks / mouth corners
+    HS.ell(HF, [s * 0.05, -0.021, 0.058], [0.022, 0.0145, 0.022], { k: 0.016, bone: hd, rot: [0, s * 0.35, 0] });   // cheekbones
+    HS.ell(HF, [s * 0.046, -0.064, 0.058], [0.013, 0.02, 0.012], { sub: true, k: 0.018, bone: hd });                  // hollow under the cheekbone
+    HS.cone(HF, [s * 0.061, -0.03, -0.016], [s * 0.059, -0.078, -0.012], 0.015, 0.016, { k: 0.018, bone: hd });       // ramus
+    HS.cone(HF, [s * 0.059, -0.078, -0.012], [s * 0.019, -0.113, 0.066], 0.016, 0.012, { k: 0.016, bone: hd });       // jaw line
+    HS.ell(HF, [s * 0.082, -0.014, -0.012], [0.006, 0.029, 0.018], { k: 0.007, bone: hd, tag: 1, rot: [0.12, s * 0.32, 0] });   // ear
+    HS.ell(HF, [s * 0.08, -0.04, -0.008], [0.006, 0.009, 0.008], { k: 0.007, bone: hd, tag: 1 });                                // lobe
+    HS.ell(HF, [s * 0.0885, -0.011, -0.01], [0.0045, 0.016, 0.01], { sub: true, k: 0.004, bone: hd, rot: [0.12, s * 0.32, 0] }); // concha
+    HS.ell(HF, [s * 0.011, -0.041, 0.103], [0.0075, 0.0058, 0.0072], { k: 0.01, bone: hd });     // nostril wings
+    HS.ell(HF, [s * 0.026, -0.067, 0.084], [0.012, 0.012, 0.01], { k: 0.014, bone: hd });          // mouth corners
   }
-  HS.ell(HF, [0, -0.101, 0.062], [0.02, 0.016, 0.017], { k: 0.02, bone: hd });                  // chin
-  HS.cone(HF, [0, -0.004, 0.091], [0, -0.036, 0.105], 0.0068, 0.0088, { k: 0.014, bone: hd });    // nose
-  const lipU = HS.ell(HF, [0, -0.064, 0.087], [0.02, 0.006, 0.009], { k: 0.009, bone: hd });     // upper lip
-  const lipL = HS.ell(HF, [0, -0.0735, 0.084], [0.017, 0.0065, 0.009], { k: 0.009, bone: hd });  // lower lip
-  HS.cone(HF, [-0.016, -0.069, 0.093], [0.016, -0.069, 0.093], 0.0012, 0.0012, { sub: true, k: 0.004, bone: hd });   // mouth line
+  HS.ell(HF, [0, -0.112, 0.068], [0.019, 0.015, 0.016], { k: 0.018, bone: hd });                 // chin
+  HS.cone(HF, [0, 0.002, 0.096], [0, -0.032, 0.116], 0.0055, 0.0082, { k: 0.012, bone: hd });     // nose bridge
+  HS.ell(HF, [0, -0.036, 0.114], [0.0088, 0.0082, 0.0085], { k: 0.008, bone: hd });               // nose tip
+  const lipU = HS.ell(HF, [0, -0.0605, 0.096], [0.02, 0.0055, 0.008], { k: 0.008, bone: hd });   // upper lip
+  const lipL = HS.ell(HF, [0, -0.0705, 0.094], [0.017, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
+  HS.cone(HF, [-0.017, -0.0655, 0.1], [0.017, -0.0655, 0.1], 0.0011, 0.0011, { sub: true, k: 0.004, bone: hd });   // mouth line
   // neck from inside the collar to the skull base
-  const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.058, -0.022).applyMatrix4(HF);
-  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.057, 0.052, { k: 0.04, bone: ch });
+  const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06, -0.032).applyMatrix4(HF);
+  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.056, 0.05, { k: 0.026, bone: ch });
   for (const s of [-1, 1]) {   // sternocleidomastoid
     const a = V3(s * 0.058, -0.04, -0.03).applyMatrix4(HF), b = V3(s * 0.018, 0.27, 0.05).applyMatrix4(F(ch));
     HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.014, 0.012, { k: 0.025, bone: hd });
@@ -490,11 +513,13 @@ export function buildRiderBody(ctx) {
   for (const k of [0, 1]) {
     const s = k ? 1 : -1, sb = B.SHOE[k], SF = F(sb);
     const SS = new SDF();
-    SS.box(SF, [0, 0.012, -0.05], [0.043, 0.0065, 0.142], 0.006, { k: 0.01, bone: sb, tag: 1 });            // carbon sole
-    SS.ell(SF, [0, 0.036, 0.02], [0.045, 0.033, 0.088], { k: 0.022, bone: sb });                              // forefoot
-    SS.ell(SF, [0, 0.031, 0.062], [0.041, 0.026, 0.05], { k: 0.02, bone: sb });                               // toe box
-    SS.ell(SF, [0, 0.052, -0.07], [0.041, 0.048, 0.082], { k: 0.025, bone: sb });                             // instep
-    SS.ell(SF, [0, 0.054, -0.152], [0.036, 0.05, 0.044], { k: 0.025, bone: sb });                             // heel cup
+    // carbon sole: rounded heel block + forefoot that narrows to a pointed toe
+    SS.box(SF, [0, 0.012, -0.115], [0.035, 0.0065, 0.08], 0.008, { k: 0.012, bone: sb, tag: 1 });
+    SS.ell(SF, [0, 0.012, -0.005], [0.046, 0.0068, 0.112], { k: 0.012, bone: sb, tag: 1 });
+    SS.ell(SF, [0, 0.036, 0.0], [0.044, 0.031, 0.08], { k: 0.022, bone: sb });                                // forefoot
+    SS.cone(SF, [0, 0.03, 0.045], [-s * 0.004, 0.024, 0.098], 0.03, 0.01, { k: 0.02, bone: sb });               // tapered toe box
+    SS.ell(SF, [0, 0.052, -0.075], [0.04, 0.047, 0.08], { k: 0.025, bone: sb });                               // instep
+    SS.ell(SF, [0, 0.054, -0.152], [0.035, 0.05, 0.042], { k: 0.025, bone: sb });                              // heel cup
     SS.cone(SF, [0, 0.07, -0.118], [0, 0.104, -0.122], 0.041, 0.039, { k: 0.03, bone: sb });                 // ankle collar
     SS.cone(SF, [s * 0.025, 0.094, -0.07], [s * 0.032, 0.101, -0.07], 0.0115, 0.0105, { k: 0.003, bone: sb, tag: 3 }); // dial
     SS.box(SF, [0, 0.0015, 0.0], [0.024, 0.0045, 0.038], 0.003, { k: 0.002, bone: sb, tag: 4 });              // cleat
@@ -600,6 +625,36 @@ export function buildRiderBody(ctx) {
     const cg = new THREE.CylinderGeometry(0.011, 0.016, dims.CRANK_ARM, 12, 4).translate(0, dims.CRANK_ARM / 2, 0).scale(0.62, 1, 1);
     addGeo(cg, B.CRANK[k], P_.crank);
     addGeo(new THREE.SphereGeometry(1, 12, 8).scale(0.012, 0.016, 0.016).translate(0, dims.CRANK_ARM, 0), B.CRANK[k], P_.crank);
+  }
+
+  // ---- crankset on the right (drive-side) crank: two chainrings on a four-arm spider; rotates with the crank.
+  // Crank-local frame: +y along the arm, +x = world -x (outboard on the drive side), origin on the axle.
+  {
+    const cb = B.CRANK[0];
+    const ringGeo = (R, teeth, depth, hole, ax) => {
+      const sh = new THREE.Shape(), n = teeth * 2;
+      for (let i = 0; i <= n; i++) {
+        const t = (i / n) * Math.PI * 2, r = i % 2 ? R - 0.0045 : R;
+        if (i === 0) sh.moveTo(Math.cos(t) * r, Math.sin(t) * r); else sh.lineTo(Math.cos(t) * r, Math.sin(t) * r);
+      }
+      const hp = new THREE.Path(); hp.absarc(0, 0, hole, 0, Math.PI * 2, true); sh.holes.push(hp);
+      return new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 24 }).rotateY(Math.PI / 2).translate(ax, 0, 0);
+    };
+    const ringPaint = (R) => (p) => (Math.hypot(p.y, p.z) > R - 0.006 ? P_.ringTeeth : P_.ring);
+    if (Q.fine) {
+      addGeo(ringGeo(0.1, 52, 0.0045, 0.082, 0.0085).toNonIndexed(), cb, ringPaint(0.1));
+      addGeo(ringGeo(0.077, 36, 0.0035, 0.06, 0.0015).toNonIndexed(), cb, ringPaint(0.077));
+    } else {
+      addGeo(new THREE.CylinderGeometry(0.098, 0.098, 0.0045, 24, 1).rotateZ(Math.PI / 2).translate(0.0105, 0, 0), cb, P_.ring);
+    }
+    // spider: hub boss plus four arms out to the big ring, offset 45 deg from the crank arm
+    addGeo(new THREE.CylinderGeometry(0.028, 0.03, 0.012, Q.fine ? 20 : 10).rotateZ(Math.PI / 2).translate(0.008, 0, 0), cb, P_.ring);
+    for (let a = 0; a < 4; a++) {
+      const t = Math.PI / 4 + (a * Math.PI) / 2;
+      const arm = new THREE.BoxGeometry(0.008, 0.066, 0.016).translate(0, 0.055, 0).applyMatrix4(new THREE.Matrix4().makeRotationX(t)).translate(0.0095, 0, 0);
+      addGeo(arm.toNonIndexed(), cb, P_.ring);
+      addGeo(new THREE.CylinderGeometry(0.0045, 0.0045, 0.013, 8).rotateZ(Math.PI / 2).translate(0.006, Math.cos(t) * 0.086, Math.sin(t) * 0.086), cb, P_.ringTeeth);
+    }
   }
 
   O.dbg.push(['all-sdf tris', O.I.length / 3]);
