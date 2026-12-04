@@ -70,8 +70,8 @@ export function buildRiderBody(ctx) {
   // ---- pelvis (in a pelvis frame tilted ~27 deg from vertical, flatter than the lumbar spine)
   const PF = F(B.SPINE).clone().multiply(new THREE.Matrix4().makeRotationX(-0.5));
   const sp = B.SPINE, ch = B.CHEST;
-  S.ell(PF, [0, 0.03, 0.0], [0.146, 0.102, 0.097], { k: 0.04, bone: sp });
-  for (const s of [-1, 1]) S.ell(PF, [s * 0.058, -0.012, -0.05], [0.066, 0.078, 0.062], { k: 0.034, bone: sp });   // glutes
+  S.ell(PF, [0, 0.03, 0.0], [0.14, 0.1, 0.095], { k: 0.04, bone: sp });
+  for (const s of [-1, 1]) S.ell(PF, [s * 0.056, -0.012, -0.05], [0.062, 0.076, 0.06], { k: 0.032, bone: sp });   // glutes
   S.cone(PF, [0, 0.05, -0.115], [0, -0.06, -0.1], 0.006, 0.006, { sub: true, k: 0.02, bone: sp });                 // cleft (soft, under the bibs)
   S.ell(PF, [0, 0.055, 0.055], [0.118, 0.075, 0.05], { k: 0.04, bone: sp });                                   // lower belly
   S.ell(PF, [0, -0.06, 0.012], [0.07, 0.045, 0.07], { k: 0.04, bone: sp });                                     // seat / perineum
@@ -81,9 +81,9 @@ export function buildRiderBody(ctx) {
   for (const s of [-1, 1]) S.ell(F(sp), [s * 0.034, 0.15, -0.062], [0.037, 0.13, 0.034], { k: 0.03, bone: sp });   // erector spinae
   S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
   // rear pocket contents: phone (left), gel (centre), wrapped bar (right) -> subtle bulges in the jersey
-  S.box(F(sp), [0.058, 0.135, -0.093], [0.025, 0.046, 0.004], 0.006, { k: 0.016, bone: sp, rot: [0, 0, 0.06] });
-  S.box(F(sp), [0.002, 0.118, -0.097], [0.015, 0.034, 0.002], 0.005, { k: 0.014, bone: sp });
-  S.ell(F(sp), [-0.057, 0.125, -0.094], [0.022, 0.042, 0.009], { k: 0.018, bone: sp, rot: [0, 0, -0.1] });
+  S.ell(F(sp), [0.058, 0.135, -0.094], [0.027, 0.048, 0.008], { k: 0.03, bone: sp, rot: [0, 0, 0.06] });
+  S.ell(F(sp), [0.002, 0.118, -0.097], [0.016, 0.034, 0.006], { k: 0.026, bone: sp });
+  S.ell(F(sp), [-0.057, 0.125, -0.095], [0.022, 0.042, 0.0075], { k: 0.03, bone: sp, rot: [0, 0, -0.1] });
   // ---- chest / upper back
   S.ell(F(ch), [0, 0.12, 0.005], [0.147, 0.165, 0.108], { k: 0.05, bone: ch, flex: 6, alt: { r: [0.15, 0.168, 0.113] } });
   S.ell(F(ch), [0, 0.09, -0.03], [0.166, 0.122, 0.086], { k: 0.045, bone: ch, flex: 6, alt: { r: [0.168, 0.124, 0.089] } });   // lats (V taper)
@@ -101,12 +101,12 @@ export function buildRiderBody(ctx) {
     const s = k ? 1 : -1, lat = -s;   // limb-local +x is the rider's right
     const th = B.TH[k], sh = B.SH[k];
     const T = F(th), H = F(sh);
-    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.072, 0.048, { k: 0.03, bone: th });
+    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.068, 0.048, { k: 0.03, bone: th });
     S.ell(T, [0, 0.2, 0.036], [0.044, 0.165, 0.039], { k: 0.03, bone: th, flex: 2 + k, alt: { c: [0, 0.205, 0.041], r: [0.047, 0.158, 0.044], k: 0.012 } });   // rectus femoris
     S.ell(T, [lat * 0.043, 0.21, 0.008], [0.044, 0.17, 0.049], { k: 0.03, bone: th, flex: 2 + k, alt: { r: [0.048, 0.165, 0.053], k: 0.011 } });               // vastus lateralis
     S.ell(T, [-lat * 0.038, 0.345, 0.022], [0.039, 0.072, 0.038], { k: 0.026, bone: th, rot: [0.12, 0, lat * 0.25], flex: 2 + k, alt: { c: [-lat * 0.041, 0.347, 0.027], r: [0.043, 0.07, 0.042], k: 0.009 } });   // vastus medialis
-    S.ell(T, [0, 0.2, -0.033], [0.052, 0.17, 0.044], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.054, 0.16, 0.048], k: 0.014 } });                          // hamstrings
-    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.047, 0.13, 0.052], { k: 0.035, bone: th });                                                                      // adductors
+    S.ell(T, [0, 0.2, -0.032], [0.049, 0.17, 0.043], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.051, 0.16, 0.047], k: 0.014 } });                          // hamstrings
+    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.043, 0.13, 0.049], { k: 0.035, bone: th });                                                                      // adductors
     S.ell(T, [0, L_TH - 0.005, -0.002], [0.047, 0.045, 0.045], { k: 0.025, bone: th });
     S.ell(T, [0, L_TH, 0.04], [0.023, 0.027, 0.013], { k: 0.016, bone: th });                                   // patella
     // shin
@@ -455,42 +455,49 @@ export function buildRiderBody(ctx) {
   // ============================================================= HEAD + NECK SDF
   const HS = new SDF();
   const hd = B.HEAD, HF = F(hd);
-  HS.ell(HF, [0, 0.012, -0.006], [0.077, 0.094, 0.096], { k: 0.03, bone: hd });                 // cranium
-  HS.ell(HF, [0, -0.044, 0.016], [0.056, 0.06, 0.07], { k: 0.035, bone: hd });                  // face mass (set back so the features project)
-  HS.ell(HF, [0, -0.064, 0.062], [0.033, 0.03, 0.032], { k: 0.03, bone: hd });                  // muzzle / teeth arch
-  HS.ell(HF, [0, 0.024, 0.083], [0.056, 0.014, 0.016], { k: 0.02, bone: hd });                  // brow ridge
+  // head features are authored at a reference size and scaled down so the head sits properly in the helmet
+  const HSC = 0.92, HEL = 0.95, hv = (v) => v.map((t) => t * HSC);
+  const HSs = {
+    ell: (fr, c, r, o) => HS.ell(fr, hv(c), hv(r), { ...o, k: o.k * HSC }),
+    cone: (fr, a0, b0, ra, rb, o) => HS.cone(fr, hv(a0), hv(b0), ra * HSC, rb * HSC, { ...o, k: o.k * HSC }),
+  };
+  const toH = (x, y, z) => toL(hd, x, y, z, qv).multiplyScalar(1 / HSC);   // head-local, reference units
+  HSs.ell(HF, [0, 0.012, -0.006], [0.077, 0.094, 0.096], { k: 0.03, bone: hd });                 // cranium
+  HSs.ell(HF, [0, -0.044, 0.016], [0.052, 0.06, 0.07], { k: 0.035, bone: hd });                  // face mass (set back so the features project)
+  HSs.ell(HF, [0, -0.064, 0.062], [0.033, 0.03, 0.032], { k: 0.03, bone: hd });                  // muzzle / teeth arch
+  HSs.ell(HF, [0, 0.024, 0.083], [0.056, 0.014, 0.016], { k: 0.02, bone: hd });                  // brow ridge
   for (const s of [-1, 1]) {
-    HS.ell(HF, [s * 0.05, -0.021, 0.058], [0.022, 0.0145, 0.022], { k: 0.016, bone: hd, rot: [0, s * 0.35, 0] });   // cheekbones
-    HS.cone(HF, [s * 0.056, -0.03, -0.018], [s * 0.05, -0.08, -0.014], 0.014, 0.013, { k: 0.016, bone: hd });       // ramus
-    HS.cone(HF, [s * 0.05, -0.08, -0.014], [s * 0.018, -0.113, 0.064], 0.013, 0.011, { k: 0.014, bone: hd });       // jaw line
-    HS.ell(HF, [s * 0.082, -0.014, -0.012], [0.006, 0.029, 0.018], { k: 0.007, bone: hd, tag: 1, rot: [0.12, s * 0.32, 0] });   // ear
-    HS.ell(HF, [s * 0.08, -0.04, -0.008], [0.006, 0.009, 0.008], { k: 0.007, bone: hd, tag: 1 });                                // lobe
-    HS.ell(HF, [s * 0.0885, -0.011, -0.01], [0.0045, 0.016, 0.01], { sub: true, k: 0.004, bone: hd, rot: [0.12, s * 0.32, 0] }); // concha
-    HS.ell(HF, [s * 0.011, -0.041, 0.103], [0.0075, 0.0058, 0.0072], { k: 0.01, bone: hd });     // nostril wings
-    HS.ell(HF, [s * 0.024, -0.067, 0.082], [0.011, 0.011, 0.01], { k: 0.012, bone: hd });          // mouth corners
+    HSs.ell(HF, [s * 0.05, -0.021, 0.058], [0.022, 0.0145, 0.022], { k: 0.016, bone: hd, rot: [0, s * 0.35, 0] });   // cheekbones
+    HSs.cone(HF, [s * 0.053, -0.03, -0.018], [s * 0.046, -0.08, -0.014], 0.013, 0.012, { k: 0.014, bone: hd });       // ramus
+    HSs.cone(HF, [s * 0.046, -0.08, -0.014], [s * 0.017, -0.113, 0.064], 0.012, 0.0105, { k: 0.012, bone: hd });       // jaw line
+    HSs.ell(HF, [s * 0.0785, -0.014, -0.014], [0.0055, 0.028, 0.017], { k: 0.006, bone: hd, tag: 1, rot: [0.12, s * 0.16, 0] });   // ear
+    HSs.ell(HF, [s * 0.077, -0.04, -0.01], [0.0055, 0.0085, 0.0075], { k: 0.006, bone: hd, tag: 1 });                                // lobe
+    HSs.ell(HF, [s * 0.0845, -0.011, -0.012], [0.0042, 0.015, 0.0095], { sub: true, k: 0.004, bone: hd, rot: [0.12, s * 0.16, 0] }); // concha
+    HSs.ell(HF, [s * 0.011, -0.041, 0.103], [0.0075, 0.0058, 0.0072], { k: 0.01, bone: hd });     // nostril wings
+    HSs.ell(HF, [s * 0.023, -0.067, 0.082], [0.0095, 0.01, 0.009], { k: 0.011, bone: hd });          // mouth corners
   }
-  HS.ell(HF, [0, -0.112, 0.068], [0.019, 0.015, 0.016], { k: 0.018, bone: hd });                 // chin
-  HS.cone(HF, [0, 0.002, 0.096], [0, -0.032, 0.116], 0.0055, 0.0082, { k: 0.012, bone: hd });     // nose bridge
-  HS.ell(HF, [0, -0.036, 0.114], [0.0088, 0.0082, 0.0085], { k: 0.008, bone: hd });               // nose tip
-  const lipU = HS.ell(HF, [0, -0.0605, 0.096], [0.02, 0.0055, 0.008], { k: 0.008, bone: hd });   // upper lip
-  const lipL = HS.ell(HF, [0, -0.0705, 0.094], [0.017, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
-  HS.cone(HF, [-0.017, -0.0655, 0.1], [0.017, -0.0655, 0.1], 0.0011, 0.0011, { sub: true, k: 0.004, bone: hd });   // mouth line
-  HS.cone(HF, [0, -0.046, 0.108], [0, -0.056, 0.103], 0.0022, 0.0026, { sub: true, k: 0.004, bone: hd });            // philtrum
+  HSs.ell(HF, [0, -0.112, 0.068], [0.019, 0.015, 0.016], { k: 0.018, bone: hd });                 // chin
+  HSs.cone(HF, [0, 0.002, 0.096], [0, -0.032, 0.116], 0.0055, 0.0082, { k: 0.012, bone: hd });     // nose bridge
+  HSs.ell(HF, [0, -0.036, 0.114], [0.0088, 0.0082, 0.0085], { k: 0.008, bone: hd });               // nose tip
+  const lipU = HSs.ell(HF, [0, -0.0605, 0.096], [0.02, 0.0055, 0.008], { k: 0.008, bone: hd });   // upper lip
+  const lipL = HSs.ell(HF, [0, -0.0705, 0.094], [0.017, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
+  HSs.cone(HF, [-0.017, -0.0655, 0.1], [0.017, -0.0655, 0.1], 0.0011, 0.0011, { sub: true, k: 0.004, bone: hd });   // mouth line
+  HSs.cone(HF, [0, -0.046, 0.108], [0, -0.056, 0.103], 0.0022, 0.0026, { sub: true, k: 0.004, bone: hd });            // philtrum
   // neck from inside the collar to the skull base
-  const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06, -0.032).applyMatrix4(HF);
-  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.056, 0.05, { k: 0.026, bone: ch });
+  const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06 * HSC, -0.032 * HSC).applyMatrix4(HF);
+  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.054, 0.047, { k: 0.022, bone: ch });
   for (const s of [-1, 1]) {   // sternocleidomastoid
-    const a = V3(s * 0.058, -0.04, -0.03).applyMatrix4(HF), b = V3(s * 0.018, 0.27, 0.05).applyMatrix4(F(ch));
-    HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.014, 0.012, { k: 0.025, bone: hd });
+    const a = V3(s * 0.055 * HSC, -0.042 * HSC, -0.03 * HSC).applyMatrix4(HF), b = V3(s * 0.016, 0.275, 0.055).applyMatrix4(F(ch));
+    HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.0145, 0.012, { k: 0.016, bone: hd });
   }
   const headJ = [{ a: ch, b: hd, c: nb.clone().lerp(nt, 0.55), ax: nt.clone().sub(nb).normalize(), hw: 0.045, R: 0.2 }];
   // helmet shell (head-local) for culling hidden skull and shaping the helmet
-  const HC = V3(0, 0.016, -0.014);
+  const HC = V3(0, 0.016 * HEL, -0.014 * HEL);
   const rimEl = (az) => { const c = Math.cos(az); return c > 0 ? -0.07 + 0.42 * c * c : -0.07 - 0.15 * c * c; };
   const helR = (dx, dy, dz) => {
     let r = 1 / Math.sqrt((dx / 0.105) ** 2 + (dy / 0.099) ** 2 + (dz / (dz > 0 ? 0.128 : 0.123)) ** 2);
     if (dz < 0) r *= 1 + 0.2 * dz * dz * (1 - 0.7 * Math.abs(dy));
-    return r;
+    return r * HEL;
   };
   const hl = new THREE.Vector3();
   const underHelmet = (x, y, z) => {
@@ -508,26 +515,26 @@ export function buildRiderBody(ctx) {
   const hairF2 = (q) => -0.04 + 0.075 * smooth(-0.005, 0.03, q.y) - q.z;                 // behind the ears, up over the temples
   const headCuts = [
     (x, y, z, d, Fd) => tagField(Fd, x, y, z, 1),
-    (x, y, z, d) => (toL(hd, x, y, z, qv), qv.y > -0.12 && qv.z < 0.02 ? hairF1(qv) : NaN),
-    (x, y, z, d) => (toL(hd, x, y, z, qv), qv.y > -0.1 && qv.y < 0.06 ? hairF2(qv) : NaN),
+    (x, y, z, d) => (toH(x, y, z), qv.y > -0.12 && qv.z < 0.02 ? hairF1(qv) : NaN),
+    (x, y, z, d) => (toH(x, y, z), qv.y > -0.1 && qv.y < 0.06 ? hairF2(qv) : NaN),
   ];
   const paintHead = (x, y, z, d, Fd) => {
     if (tagField(Fd, x, y, z, 1) > 0) return P_.skin;
-    toL(hd, x, y, z, qv);
+    toH(x, y, z);
     if (hairF1(qv) > 0 && hairF2(qv) > 0 && qv.y > -0.11) return P_.hair;
     return P_.skin;
   };
   // warmer cheeks, nose and ears; slightly darker stubble on the jaw
   const tintHead = (p, pid) => {
     if (pid !== P_.skin) return null;
-    toL(hd, p[0], p[1], p[2], qv);
-    const c = pal.skin.clone();
+    toH(p[0], p[1], p[2]);
+    const c = pal.skin.clone().multiplyScalar(0.87).lerp(pal.blush, 0.1);   // match the sun-warmed limbs
     const red = Math.exp(-(((Math.abs(qv.x) - 0.045) / 0.025) ** 2 + ((qv.y + 0.035) / 0.025) ** 2 + ((qv.z - 0.07) / 0.03) ** 2))
       + Math.exp(-((qv.x / 0.015) ** 2 + ((qv.y + 0.035) / 0.02) ** 2 + ((qv.z - 0.11) / 0.02) ** 2))
       + 0.8 * Math.exp(-(((Math.abs(qv.x) - 0.08) / 0.015) ** 2 + ((qv.y + 0.015) / 0.03) ** 2));
     c.lerp(pal.blush, Math.min(1, red) * 0.35);
     const stub = smooth(-0.05, -0.085, qv.y) * smooth(-0.01, 0.03, qv.z) * (1 - smooth(-0.105, -0.13, qv.y));
-    c.lerp(pal.stubble, stub * 0.25);
+    c.lerp(pal.stubble, stub * 0.34);
     // nasolabial folds and eyebrows (above the glasses)
     const nl = Math.min(...[-1, 1].map((sg) => {
       const ax = sg * 0.014, ay = -0.043, bx = sg * 0.03, by = -0.072, vx = bx - ax, vy = by - ay;
@@ -537,11 +544,16 @@ export function buildRiderBody(ctx) {
     if (qv.z > 0.07) c.multiplyScalar(1 - 0.12 * Math.exp(-((nl / 0.004) ** 2)));
     const brow = Math.exp(-(((qv.y - 0.026 + 0.004 * ((Math.abs(qv.x) - 0.03) / 0.02) ** 2) / 0.0045) ** 2)) * smooth(0.008, 0.016, Math.abs(qv.x)) * (1 - smooth(0.048, 0.056, Math.abs(qv.x))) * smooth(0.06, 0.075, qv.z);
     c.lerp(pal.hair, brow * 0.75);
+    // soft hollow below the cheekbones and a little temple shading: breaks up the flat planes of the face
+    const ax = Math.abs(qv.x);
+    const hol = Math.exp(-(((ax - 0.047 + 0.25 * (qv.y + 0.055)) / 0.009) ** 2 + ((qv.y + 0.058) / 0.016) ** 2)) * smooth(0.02, 0.05, qv.z);
+    const tmp = Math.exp(-(((ax - 0.07) / 0.012) ** 2 + ((qv.y - 0.005) / 0.02) ** 2)) * smooth(0.0, 0.04, qv.z);
+    c.multiplyScalar(1 - 0.13 * hol - 0.08 * tmp);
     const lip = Math.max(0, 1 - Math.max(0, Math.min(evalPrim(lipU, p[0], p[1], p[2]), evalPrim(lipL, p[0], p[1], p[2])) + 0.0015) / 0.003);
     c.lerp(pal.lip, lip * 0.9);
     return c;
   };
-  const impHead = (x, y, z) => { toL(hd, x, y, z, qv); return qv.z > 0.03 && qv.y < 0.03 ? 3 : Math.abs(qv.x) > 0.06 && qv.z < 0.02 && qv.y > -0.05 ? 2.5 : 1; };
+  const impHead = (x, y, z) => { toH(x, y, z); return qv.z > 0.03 && qv.y < 0.03 ? 3 : Math.abs(qv.x) > 0.06 && qv.z < 0.02 && qv.y > -0.05 ? 2.5 : 1; };
   const headRes = emitSDF(HS, { name: 'head', ao: true, aoK: 0.45, target: Q.n.head, imp: impHead, h: Q.head, joints: headJ, cuts: headCuts, paintTri: paintHead, keep: (x, y, z) => !underHelmet(x, y, z), tint: tintHead });
 
   // ============================================================= HANDS (gloves)
@@ -652,7 +664,7 @@ export function buildRiderBody(ctx) {
   { const p = lip.attributes.position, n = lip.attributes.normal; const a = V3(p.getX(0), p.getY(0), p.getZ(0)).sub(HC); if (a.dot(V3(n.getX(0), n.getY(0), n.getZ(0))) < 0) { const I = lip.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } lip.computeVertexNormals(); } }
   addGeo(lip, hd, P_.rim);
   // ---- sunglasses: wrap shield lens with nose notch, top frame bar, temple arms
-  const LC = V3(0, -0.006, 0.0), LR = [0.097, 0.097, 0.112];
+  const LC = V3(0, -0.006 * HSC, 0.0), LR = [0.094 * HSC, 0.092 * HSC, 0.111 * HSC];
   const lensPt = (az, el, off = 0) => V3(Math.sin(az) * Math.cos(el) * (LR[0] + off), Math.sin(el) * (LR[1] + off), Math.cos(az) * Math.cos(el) * (LR[2] + off)).add(LC);
   const AZ = 1.08, elTop = (az) => 0.2 - 0.05 * (az / AZ) ** 2, elBot = (az) => -0.29 + 0.25 * Math.exp(-((az / 0.2) ** 2)) + 0.08 * (az / AZ) ** 4;
   const lens = grid(28, 6, (u, v) => { const az = (u - 0.5) * 2 * AZ; return lensPt(az, elBot(az) + (elTop(az) - elBot(az)) * v); }, false);
@@ -660,27 +672,27 @@ export function buildRiderBody(ctx) {
   addGeo(lens, hd, P_.lens);
   const tubeAlong = (pts, r, seg, closed = false) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed, 'centripetal'), Math.max(8, pts.length * 4), r, seg, closed);
   const topBar = []; for (let i = 0; i <= 16; i++) { const az = (i / 16 - 0.5) * 2 * AZ; topBar.push(lensPt(az, elTop(az) + 0.012, 0.002)); }
-  addGeo(tubeAlong(topBar, 0.0032, 6), hd, P_.frame);
+  addGeo(tubeAlong(topBar, 0.0022, 6), hd, P_.frame);
   for (const s of [-1, 1]) {
     const a = lensPt(s * AZ, 0.12, 0.001);
-    addGeo(tubeAlong([a, V3(s * 0.086, 0.01, 0.02), V3(s * 0.087, 0.004, -0.02), V3(s * 0.082, -0.01, -0.045)], 0.0026, 5), hd, P_.frame);
+    addGeo(tubeAlong([a, V3(s * 0.083, 0.01, 0.02).multiplyScalar(HSC), V3(s * 0.084, 0.004, -0.02).multiplyScalar(HSC), V3(s * 0.08, -0.01, -0.045).multiplyScalar(HSC)], 0.0019, 5), hd, P_.frame);
   }
   // ---- helmet straps: projected onto the face surface, buckle under the chin
   const headF = headRes.F, o3 = [0, 0, 0], g3 = [0, 0, 0];
   const onSkin = (lp, off) => {
-    const w = lp.clone().applyMatrix4(HF);
+    const w = lp.clone().multiplyScalar(HSC).applyMatrix4(HF);
     headF.project(w.x, w.y, w.z, o3, 5, 0.03); headF.grad(o3[0], o3[1], o3[2], g3);
     return V3(o3[0] + g3[0] * off, o3[1] + g3[1] * off, o3[2] + g3[2] * off).applyMatrix4(Binv[hd]);
   };
   for (const s of [-1, 1]) {
     const join = onSkin(V3(s * 0.066, -0.066, 0.004), 0.004);
-    const front = [V3(s * 0.088, 0.012, 0.04), onSkin(V3(s * 0.08, -0.03, 0.03), 0.004), join];
-    const back = [V3(s * 0.084, -0.02, -0.06), onSkin(V3(s * 0.075, -0.045, -0.035), 0.004), join];
-    const chin = [join, onSkin(V3(s * 0.05, -0.1, 0.03), 0.004), onSkin(V3(s * 0.02, -0.122, 0.045), 0.004), V3(0, -0.126, 0.048)];
+    const front = [V3(s * 0.088, 0.012, 0.04).multiplyScalar(HEL), onSkin(V3(s * 0.08, -0.03, 0.03), 0.004), join];
+    const back = [V3(s * 0.084, -0.02, -0.06).multiplyScalar(HEL), onSkin(V3(s * 0.075, -0.045, -0.035), 0.004), join];
+    const chin = [join, onSkin(V3(s * 0.05, -0.1, 0.03), 0.004), onSkin(V3(s * 0.02, -0.122, 0.045), 0.004), V3(0, -0.126, 0.048).multiplyScalar(HSC)];
     for (const pts of [front, back, chin]) addGeo(tubeAlong(pts, 0.0026, 5), hd, P_.hstrap);
     addGeo(new THREE.SphereGeometry(1, 8, 6).scale(0.007, 0.005, 0.007).translate(join.x, join.y, join.z), hd, P_.buckle);
   }
-  addGeo(new THREE.BoxGeometry(0.02, 0.008, 0.012).translate(0, -0.127, 0.048), hd, P_.buckle);
+  addGeo(new THREE.BoxGeometry(0.02, 0.008, 0.012).translate(0, -0.127 * HSC, 0.048 * HSC), hd, P_.buckle);
   // retention cradle around the back of the skull with a fit dial at the centre
   {
     const cr = [];

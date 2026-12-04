@@ -22,7 +22,7 @@ const CRANK_ARM = Math.hypot(0.05, CRANK);
 const PAL = {
   jersey: 0xe84f26, navy: 0x1c2140, rimDark: 0x0e1020, accent: 0xffc93a, white: 0xf4f6fa, seam: 0x8a2a14,
   bibs: 0x1a1e38, gripper: 0x2a3050, skin: 0xe2b393, blush: 0xd88a74, stubble: 0x8f6f60, sock: 0xf2f3f6, glove: 0x1a1c22, palm: 0x4a4d55,
-  helmet: 0x1c2140, hair: 0x3b2a1d, lip: 0xb4706a, lens: 0x30407a,
+  helmet: 0x1c2140, hair: 0x3b2a1d, lip: 0xb4706a, lens: 0x1a2240,
   frame: 0x2d6fe0, frameDark: 0x17191f, stripe: 0xffc93a, bartape: 0xf1f3f6,
   tyre: 0x161616, rim: 0x1b1d22, alu: 0xc9ced6, chain: 0x8e959f, saddle: 0x101216,
   shoe: 0xf4f6fa, sole: 0x15161a, pedal: 0x15161a, cleat: 0x2a2c33, crank: 0x2b2e35, bottle: 0x2aa3ff, cage: 0xc9ced6, decal: 0xffffff,
@@ -553,6 +553,20 @@ function bodyMaterial() {
           }
         #endif`,
       lights_fragment_end: `$
+        if (rbMat == 10) {
+          // sports-glasses lens: mirrored, iridescent coating reflecting a simple sky/horizon/ground environment
+          vec3 vdir = normalize(vViewPosition);
+          vec3 rv = reflect(vdir, normal);
+          vec3 rw = normalize((vec4(rv, 0.0) * viewMatrix).xyz);
+          float fres = pow(1.0 - clamp(dot(normal, -vdir), 0.0, 1.0), 3.0);
+          vec3 env = mix(vec3(0.16, 0.15, 0.13), vec3(0.95, 0.9, 0.82), smoothstep(-0.08, 0.02, rw.y));
+          env = mix(env, vec3(0.45, 0.66, 0.98), smoothstep(0.05, 0.6, rw.y));
+          float ph = 1.6 * dot(normal, -vdir) + 0.6 * rw.y;
+          vec3 irid = 0.55 + 0.45 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ph));
+          vec3 tintL = mix(vec3(0.25, 0.42, 1.0), irid, 0.55);
+          reflectedLight.indirectSpecular += env * tintL * (0.55 + 0.45 * fres);
+          reflectedLight.directDiffuse *= 0.3;
+        }
         if (rbMat == 0) {
           // skin: soft sky/bounce fill so the shadow side stays warm instead of going near-black
           float up = 0.5 + 0.5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
