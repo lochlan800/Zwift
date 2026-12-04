@@ -60,17 +60,17 @@ export class Soundscape {
     const storm = biq('lowpass', 260, 0.6);
     src(this.buf.brown, storm); storm.connect(this.gStorm = gain(0, this.rainBus));
 
-    // wind: band-passed noise, cutoff drifting slowly with an LFO
-    this.bpWind = biq('bandpass', 700, 0.8);
+    // wind: low-passed noise (a soft rumble, never a hiss), cutoff drifting slowly with an LFO; only in real wind / fast descents
+    this.bpWind = biq('lowpass', 300, 0.5);
     src(this.buf.pink, this.bpWind); this.bpWind.connect(this.gWind = gain(0, this.windBus));
     const lfo = ctx.createOscillator(); lfo.frequency.value = 0.11;
-    const lfoAmt = ctx.createGain(); lfoAmt.gain.value = 260;
+    const lfoAmt = ctx.createGain(); lfoAmt.gain.value = 70;
     lfo.connect(lfoAmt).connect(this.bpWind.frequency); lfo.start(0);
 
     // tyres on tarmac: rolling band, plus a wet spray band
-    this.bpTyre = biq('bandpass', 600, 0.7);
+    this.bpTyre = biq('lowpass', 400, 0.5);
     src(this.buf.pink, this.bpTyre); this.bpTyre.connect(this.gTyre = gain(0, this.bikeBus));
-    const spray = biq('bandpass', 3200, 0.9);
+    const spray = biq('bandpass', 1800, 0.9);
     src(this.buf.white, spray); spray.connect(this.gSpray = gain(0, this.bikeBus));
 
     // freehub ratchet while coasting
@@ -107,14 +107,16 @@ export class Soundscape {
 
     // wind: louder with wind speed and with rider speed; rushing when descending fast
     const down = clamp((-grade - 0.02) / 0.06) * clamp(speed / 14);
-    this.ramp(this.gWind.gain, (0.03 + 0.12 * windK) * clamp(0.3 + speed / 12, 0, 1.6) + 0.14 * down);
-    this.ramp(this.bpWind.frequency, 500 + 300 * windK + speed * 30, 0.5);
+    // (no constant wind bed in calm weather: it read as white noise)
+    const gust = clamp((windK - 0.4) / 0.6);
+    this.ramp(this.gWind.gain, 0.1 * gust * clamp(0.4 + speed / 14, 0, 1.3) + 0.07 * down);
+    this.ramp(this.bpWind.frequency, 220 + 160 * windK + speed * 8, 0.5);
 
-    // tyres: roll noise rises with speed, hissier and brighter when wet
+    // tyres: silent on dry roads (the hiss was the main white-noise complaint); a soft low swish only when wet
     const roll = clamp(speed / 22);
-    this.ramp(this.gTyre.gain, 0.2 * roll * (1 + 0.5 * wet));
-    this.ramp(this.bpTyre.frequency, 350 + speed * 30 + wet * 400, 0.5);
-    this.ramp(this.gSpray.gain, 0.22 * wet * roll);
+    this.ramp(this.gTyre.gain, 0.1 * roll * wet);
+    this.ramp(this.bpTyre.frequency, 300 + speed * 12, 0.5);
+    this.ramp(this.gSpray.gain, 0.08 * wet * roll);
 
     // freewheel: when the rider is coasting downhill the ratchet buzzes, scaled to wheel speed
     const free = clamp((-grade - 0.025) / 0.03) * clamp(speed / 9);

@@ -6,7 +6,7 @@ export function createCrowdLayer(ctx, dest, handle) {
   const out = ctx.createGain(); out.gain.value = 0; out.connect(dest);
   const noise = ctx.createBuffer(1, sr * 2, sr); { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   // cheering: three formant bands on a looped noise bed, each with its own random swell
-  const bands = [[620, 1.3, 1.0], [1150, 1.6, 0.8], [2300, 1.2, 0.35]].map(([f, q, g]) => {
+  const bands = [[560, 2.2, 0.8], [1050, 2.6, 0.5], [2100, 2.4, 0.12]].map(([f, q, g]) => {
     const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true; src.playbackRate.value = 0.8 + Math.random() * 0.4;
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
     const gn = ctx.createGain(); gn.gain.value = 0;
@@ -40,7 +40,7 @@ export function createCrowdLayer(ctx, dest, handle) {
     update(dt) {
       level += (Math.min(1, Math.max(0, handle.level)) - level) * Math.min(1, dt * 2.5);
       const t = ctx.currentTime;
-      out.gain.setTargetAtTime(level * 0.9, t, 0.15);
+      out.gain.setTargetAtTime(level * 0.65, t, 0.15);
       if (level < 0.015) { for (const b of bands) b.gn.gain.setTargetAtTime(0, t, 0.2); return; }
       swellT -= dt;
       if (swellT <= 0) {            // new random swell every ~0.2-0.5 s: crowd murmur rising into whoops
