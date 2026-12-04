@@ -80,6 +80,10 @@ export function buildRiderBody(ctx) {
   for (const s of [-1, 1]) S.ell(F(sp), [s * 0.09, 0.21, -0.02], [0.054, 0.13, 0.07], { k: 0.05, bone: sp });   // obliques / lower lats into the hips
   for (const s of [-1, 1]) S.ell(F(sp), [s * 0.034, 0.15, -0.062], [0.037, 0.13, 0.034], { k: 0.03, bone: sp });   // erector spinae
   S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
+  // rear pocket contents: phone (left), gel (centre), wrapped bar (right) -> subtle bulges in the jersey
+  S.ell(F(sp), [0.056, 0.135, -0.094], [0.029, 0.052, 0.012], { k: 0.02, bone: sp, rot: [0, 0, 0.08] });
+  S.ell(F(sp), [0.004, 0.115, -0.1], [0.017, 0.038, 0.009], { k: 0.018, bone: sp });
+  S.ell(F(sp), [-0.056, 0.125, -0.094], [0.025, 0.045, 0.011], { k: 0.02, bone: sp, rot: [0, 0, -0.1] });
   // ---- chest / upper back
   S.ell(F(ch), [0, 0.12, 0.005], [0.147, 0.165, 0.108], { k: 0.05, bone: ch, flex: 6, alt: { r: [0.15, 0.168, 0.113] } });
   S.ell(F(ch), [0, 0.09, -0.03], [0.166, 0.122, 0.086], { k: 0.045, bone: ch, flex: 6, alt: { r: [0.168, 0.124, 0.089] } });   // lats (V taper)
@@ -129,14 +133,18 @@ export function buildRiderBody(ctx) {
     grooves.push([th, 4 + k, [lat * 0.004, 0.1, -0.08], [-lat * 0.004, 0.31, -0.066], 0.0045]);  // biceps femoris / semitendinosus (through the bibs)
   }
   {
-    const FF = {}, o = [0, 0, 0], A = new THREE.Vector3(), Bv = new THREE.Vector3();
-    for (const [bone, fx, a0, b0, r] of grooves) {
+    // broad, soft valleys: a fat capsule whose axis sits partly outside the surface (wide but shallow cut)
+    const FF = {}, o = [0, 0, 0], gn = [0, 0, 0], A = new THREE.Vector3(), Bv = new THREE.Vector3();
+    for (const [bone, fx, a0, b0, r0] of grooves) {
       const Fx = FF[fx] || (FF[fx] = S.field(0.01, fx));
-      const M = F(bone), Mi = Binv[bone];
-      const put = (v, p) => { v.set(p[0], p[1], p[2]).applyMatrix4(M); Fx.project(v.x, v.y, v.z, o, 6, 0.03); return v.set(o[0], o[1], o[2]).applyMatrix4(Mi).toArray(); };
+      const M = F(bone), Mi = Binv[bone], r = r0 * 1.7, off = r * 0.5;
+      const put = (v, p) => {
+        v.set(p[0], p[1], p[2]).applyMatrix4(M); Fx.project(v.x, v.y, v.z, o, 6, 0.03, gn);
+        return v.set(o[0] + gn[0] * off, o[1] + gn[1] * off, o[2] + gn[2] * off).applyMatrix4(Mi).toArray();
+      };
       const a = put(A, a0), b = put(Bv, b0);
-      if (fx < 0) S.cone(M, a, b, r, r * 0.7, { sub: true, k: 0.014, bone });
-      else S.cone(M, a, b, -0.01, -0.01, { sub: true, k: 0.009, bone, flex: fx, alt: { ra: r, rb: r * 0.75, k: 0.009 } });
+      if (fx < 0) S.cone(M, a, b, r, r * 0.75, { sub: true, k: 0.016, bone });
+      else S.cone(M, a, b, -0.01, -0.01, { sub: true, k: 0.012, bone, flex: fx, alt: { ra: r, rb: r * 0.75, k: 0.012 } });
     }
   }
   // ---- arms
@@ -286,7 +294,7 @@ export function buildRiderBody(ctx) {
           if (opts.locBone != null) { toL(opts.locBone, p[0], p[1], p[2], _l); loc[0] = _l.x; loc[1] = _l.y; loc[2] = _l.z; } else { loc[0] = p[0]; loc[1] = p[1]; loc[2] = p[2]; }
           let col = opts.tint ? opts.tint(p, pid) : null;
           const aoK = (PT[pid].m === MAT.SKIN ? 0.5 : 0.38) * (opts.aoK || 1);
-          const ao = (c) => 1 - aoK * smooth(0.0002, 0.003, c);
+          const ao = PT[pid].m === MAT.SKIN ? (c) => 1 - aoK * smooth(0.0004, 0.006, c) : (c) => 1 - aoK * smooth(0.0002, 0.003, c);
           if (opts.ao) col = (col || PT[pid].c).clone().multiplyScalar(ao(CAV[v]));
           o = pushV(p, [VN[v * 3], VN[v * 3 + 1], VN[v * 3 + 2]], pid, loc, VI.subarray(v * 4, v * 4 + 4), VW.subarray(v * 4, v * 4 + 4), col);
           if (MD) for (let j = 0; j < NMORPH; j++) {
@@ -332,9 +340,16 @@ export function buildRiderBody(ctx) {
   if (Q.fine) cuts.push((x, y, z, d) => (onTorso(d) ? 0.29 - sideA(d, x, y, z) : NaN));
   cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - yoke(qv)) : NaN));
   if (Q.fine) cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - (yoke(qv) - 0.008)) : NaN));
-  // front zip and back pocket seams
+  // front zip, centre-back seam, hem gripper, three rear pockets, collar trim, bib rear seam
+  const POCK = 0.2, inPock = (q) => q.z < -0.03 && Math.abs(q.x) < 0.125;
+  cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), qv.y - jhem(qv) - 0.013) : NaN));
+  cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), inPock(qv) ? qv.y - POCK : NaN) : NaN));
   if (Q.fine) {
-  cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.CHEST, x, y, z, qv), qv.z > 0.02 ? Math.abs(x) - 0.0022 : NaN) : NaN));
+    cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.CHEST, x, y, z, qv), qv.z > 0.02 ? Math.abs(x) - 0.0022 : NaN) : NaN));
+    cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.SPINE, x, y, z, qv), qv.z < -0.03 ? Math.abs(qv.x) - 0.0022 : NaN) : NaN));
+    cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), inPock(qv) ? qv.y - (POCK - 0.007) : NaN) : NaN));
+    for (const e of [-0.0022, 0.0022]) cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), inPock(qv) && qv.y > 0.04 && qv.y < POCK + 0.004 ? Math.abs(qv.x) - 0.042 + e : NaN) : NaN));
+    cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - 0.345) : NaN));
   }
 
   function paintBody(x, y, z, d) {
@@ -367,8 +382,15 @@ export function buildRiderBody(ctx) {
     if (d === B.SPINE) {
       const q = toL(B.SPINE, x, y, z, qv);
       // thighs that are dominated by the pelvis near the hip stay bibs
-      if (q.y < jhem(q)) return P_.bibs;
+      if (q.y < jhem(q)) return Q.fine && q.z < -0.03 && Math.abs(q.x) < 0.0022 ? P_.gripper : P_.bibs;   // bib rear panel seam
+      if (q.y < jhem(q) + 0.013) return P_.gripper;                                                        // jersey hem gripper
       const sa = sideA(d, x, y, z);
+      if (inPock(q) && q.y < POCK && sa > 0.33) {
+        if (Q.fine && q.y > POCK - 0.007) return P_.jNavy;                                                 // pocket top band
+        if (Q.fine && Math.abs(Math.abs(q.x) - 0.042) < 0.0022) return P_.seam;                             // pocket dividers
+        return P_.jersey;
+      }
+      if (Q.fine && q.z < -0.03 && Math.abs(q.x) < 0.0022 && sa > 0.33) return P_.seam;                    // centre-back seam
       if (sa < 0.29 || (!Q.fine && sa < 0.33)) return P_.jNavy;
       if (!Q.fine) return P_.jersey;
       if (sa < 0.33) return P_.piping;
@@ -378,12 +400,15 @@ export function buildRiderBody(ctx) {
     // chest
     const q = toL(B.CHEST, x, y, z, qv);
     const ax = Math.abs(x), yk = yoke(q), sa = sideA(d, x, y, z);
+    if (Q.fine && q.y > 0.345) return P_.accent;                                                           // collar trim
+    if (Q.fine && q.y > yk && q.z < -0.03 && ax < 0.0022) return P_.seam;
     if (q.y > yk) return P_.jNavy;
     if (sa < 0.29 || (!Q.fine && sa < 0.33)) return P_.jNavy;
     if (!Q.fine) return P_.jersey;
     if (q.y > yk - 0.008) return P_.accent;
     if (sa < 0.33) return P_.piping;
     if (q.z > 0.02 && ax < 0.0022) return P_.seam;
+    if (q.z < -0.03 && ax < 0.0022) return P_.seam;
     return P_.jersey;
   }
   const impBody = (x, y, z) => {
@@ -412,13 +437,13 @@ export function buildRiderBody(ctx) {
       const lat = k ? -1 : 1, q = toL(B.SH[k], p[0], p[1], p[2], qv);
       if (q.y < 0.02 || q.y > 0.3 || q.z > -0.005 || q.x * q.x + q.z * q.z > 0.01) continue;
       const back = smooth(-0.005, -0.04, q.z);
-      const split = Math.exp(-((q.x / 0.0055) ** 2)) * smooth(0.06, 0.09, q.y) * (1 - smooth(0.19, 0.22, q.y));
+      const split = Math.exp(-((q.x / 0.009) ** 2)) * smooth(0.06, 0.09, q.y) * (1 - smooth(0.19, 0.22, q.y));
       const lx = q.x * lat;   // + lateral
       const vEdge = Math.min(segD(lx, q.y, -0.046, 0.21, -0.012, 0.252), segD(lx, q.y, 0.048, 0.178, 0.012, 0.23));
-      const edge = Math.exp(-((vEdge / 0.0065) ** 2));
+      const edge = Math.exp(-((vEdge / 0.0095) ** 2));
       const head = Math.exp(-(((lx + 0.026) / 0.022) ** 2 + ((q.y - 0.135) / 0.055) ** 2)) + Math.exp(-(((lx - 0.028) / 0.02) ** 2 + ((q.y - 0.115) / 0.045) ** 2));
       const c = pal.skin.clone();
-      return c.multiplyScalar((1 - 0.24 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
+      return c.multiplyScalar((1 - 0.17 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
     }
     return null;
   };
@@ -447,6 +472,7 @@ export function buildRiderBody(ctx) {
   const lipU = HS.ell(HF, [0, -0.0605, 0.096], [0.02, 0.0055, 0.008], { k: 0.008, bone: hd });   // upper lip
   const lipL = HS.ell(HF, [0, -0.0705, 0.094], [0.017, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
   HS.cone(HF, [-0.017, -0.0655, 0.1], [0.017, -0.0655, 0.1], 0.0011, 0.0011, { sub: true, k: 0.004, bone: hd });   // mouth line
+  HS.cone(HF, [0, -0.046, 0.108], [0, -0.056, 0.103], 0.0022, 0.0026, { sub: true, k: 0.004, bone: hd });            // philtrum
   // neck from inside the collar to the skull base
   const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06, -0.032).applyMatrix4(HF);
   HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.056, 0.05, { k: 0.026, bone: ch });
@@ -499,6 +525,15 @@ export function buildRiderBody(ctx) {
     c.lerp(pal.blush, Math.min(1, red) * 0.35);
     const stub = smooth(-0.05, -0.085, qv.y) * smooth(-0.01, 0.03, qv.z) * (1 - smooth(-0.105, -0.13, qv.y));
     c.lerp(pal.stubble, stub * 0.25);
+    // nasolabial folds and eyebrows (above the glasses)
+    const nl = Math.min(...[-1, 1].map((sg) => {
+      const ax = sg * 0.014, ay = -0.043, bx = sg * 0.03, by = -0.072, vx = bx - ax, vy = by - ay;
+      const t = Math.max(0, Math.min(1, ((qv.x - ax) * vx + (qv.y - ay) * vy) / (vx * vx + vy * vy)));
+      return Math.hypot(qv.x - ax - vx * t, qv.y - ay - vy * t);
+    }));
+    if (qv.z > 0.07) c.multiplyScalar(1 - 0.12 * Math.exp(-((nl / 0.004) ** 2)));
+    const brow = Math.exp(-(((qv.y - 0.026 + 0.004 * ((Math.abs(qv.x) - 0.03) / 0.02) ** 2) / 0.0045) ** 2)) * smooth(0.008, 0.016, Math.abs(qv.x)) * (1 - smooth(0.048, 0.056, Math.abs(qv.x))) * smooth(0.06, 0.075, qv.z);
+    c.lerp(pal.hair, brow * 0.75);
     const lip = Math.max(0, 1 - Math.max(0, Math.min(evalPrim(lipU, p[0], p[1], p[2]), evalPrim(lipL, p[0], p[1], p[2])) + 0.0015) / 0.003);
     c.lerp(pal.lip, lip * 0.9);
     return c;
@@ -643,6 +678,15 @@ export function buildRiderBody(ctx) {
     addGeo(new THREE.SphereGeometry(1, 8, 6).scale(0.007, 0.005, 0.007).translate(join.x, join.y, join.z), hd, P_.buckle);
   }
   addGeo(new THREE.BoxGeometry(0.02, 0.008, 0.012).translate(0, -0.127, 0.048), hd, P_.buckle);
+  // retention cradle around the back of the skull with a fit dial at the centre
+  {
+    const cr = [];
+    for (let i = 0; i <= 8; i++) { const a = (i / 8 - 0.5) * 2.3; cr.push(onSkin(V3(Math.sin(a) * 0.08, -0.045 - 0.012 * Math.cos(a), -Math.cos(a) * 0.09 - 0.01), 0.004)); }
+    addGeo(tubeAlong(cr, 0.0035, 5), hd, P_.hstrap);
+    const c = cr[4], dirN = c.clone().sub(V3(0, -0.02, -0.01)).normalize();
+    const dial = new THREE.CylinderGeometry(0.0125, 0.0135, 0.009, Q.fine ? 16 : 8).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dirN));
+    addGeo(dial.translate(c.x + dirN.x * 0.004, c.y + dirN.y * 0.004, c.z + dirN.z * 0.004), hd, (p) => (p.clone().sub(c).dot(dirN) > 0.007 ? P_.accent : P_.buckle));
+  }
 
   // ---- pedals and crank arms
   for (const k of [0, 1]) {
