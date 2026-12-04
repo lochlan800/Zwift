@@ -9,7 +9,7 @@ export class ChaseCamera {
     this.look = new THREE.Vector3(); this.lookVel = new THREE.Vector3();
     this.desired = new THREE.Vector3(); this.target = new THREE.Vector3();
     this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3(); this.fwd = new THREE.Vector3();
-    this.dist = 6.2; this.height = 2.3; this.curDist = 6.2;
+    this.dist = 4.5; this.height = 1.85; this.curDist = 4.5;   // close, low chase so the rider is big on screen
     this.initialized = false;
     this.orbit = 0;
     // drone mode
@@ -45,10 +45,11 @@ export class ChaseCamera {
     route.at(s + 4, this.tmp); route.at(s - 4, this.tmp2);
     this.fwd.subVectors(this.tmp, this.tmp2); this.fwd.y = 0; this.fwd.normalize();
     // camera sits behind along the route path (follows the road around corners)
+    this.dist = this.cam.aspect < 1 ? 3.9 : 4.5;   // portrait phones sit a little closer
     route.at(s - this.dist, this.desired);
     const back = this.tmp.subVectors(this.desired, riderPos); back.y = 0;
     const bl = back.length() || 1; back.multiplyScalar(1 / bl);
-    const maxD = this.dist + Math.min(2.5, speed * 0.12);
+    const maxD = this.dist + Math.min(1.5, speed * 0.08);
     const clip = this._clipDistance(riderPos, back, maxD);
     this.curDist += (clip - this.curDist) * Math.min(1, dt * (clip < this.curDist ? 8 : 1.5));
     // tight turns: raise and pull back a little, and keep the look target closer to the rider
