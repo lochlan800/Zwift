@@ -120,7 +120,7 @@ class Field {
   // blends (a "filled-in" surface; depth below it = cavity / ambient occlusion)
   constructor(P0, cell, flexId, blur) {
     let P = flexId < 0 ? P0 : P0.map((p) => (p.flex === flexId && p.alt ? p.alt : p));
-    if (blur) P = P.filter((p) => p.op === 0).map((p) => Object.assign({}, p, { k: p.k + blur }));
+    if (blur) P = P.filter((p) => p.op === 0).map((p) => { const q = prim(p.t, {}); for (const key in q) q[key] = p[key]; q.k = p.k + blur; return q; });
     this.P = P;
     const U = P.filter((p) => p.op === 0);
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;

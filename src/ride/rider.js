@@ -22,7 +22,7 @@ const CRANK_ARM = Math.hypot(0.05, CRANK);
 const PAL = {
   jersey: 0xe84f26, navy: 0x1c2140, rimDark: 0x0e1020, accent: 0xffc93a, white: 0xf4f6fa, seam: 0x8a2a14,
   bibs: 0x1a1e38, gripper: 0x2a3050, skin: 0xc8977c, blush: 0xc0705e, stubble: 0x8a6656, sock: 0xf2f3f6, glove: 0x1a1c22, palm: 0x4a4d55,
-  helmet: 0x1c2140, hair: 0x2b1f16, lip: 0xa0605a, lens: 0x30407a,
+  helmet: 0x1c2140, hair: 0x3b2a1d, lip: 0xa0605a, lens: 0x30407a,
   frame: 0x2d6fe0, frameDark: 0x17191f, stripe: 0xffc93a, bartape: 0xf1f3f6,
   tyre: 0x161616, rim: 0x1b1d22, alu: 0xc9ced6, chain: 0x8e959f, saddle: 0x101216,
   shoe: 0xf4f6fa, sole: 0x15161a, pedal: 0x15161a, cleat: 0x2a2c33, crank: 0x2b2e35, bottle: 0x2aa3ff, cage: 0xc9ced6,
@@ -281,6 +281,12 @@ function bodyMaterial() {
             float fw = length(fwidth(cp));
             float n = rbHash(floor(cp)) - 0.5;
             diffuseColor.rgb *= 1.0 + n * 0.07 * (1.0 - smoothstep(0.35, 0.9, fw));
+          }
+          if (rbMat == 4) {
+            // short hair: fine streaks along the scalp
+            vec3 hp = vLoc * vec3(900.0, 260.0, 900.0);
+            float fwh = length(fwidth(hp));
+            diffuseColor.rgb *= 0.82 + 0.36 * mix(rbHash(floor(hp)), 0.5, smoothstep(0.4, 1.0, fwh));
           }
           if (rbMat == 9) {
             // helmet: flush vent slots and twin pinstripes (helmet-local coordinates)
