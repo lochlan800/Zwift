@@ -25,7 +25,7 @@ export function buildRiderBody(ctx) {
   // h: surface-net grid spacing per part; n: vertex budgets after simplification
   const Q = {
     high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 13000, head: 3500, hand: 1200, shoe: 1400 } },
-    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 6100, head: 1800, hand: 600, shoe: 700 } },
+    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 5900, head: 1800, hand: 600, shoe: 700 } },
     low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [24, 9], fine: false, n: { body: 2300, head: 620, hand: 200, shoe: 240 } },
   }[tier] || null;
   const Binv = Bm.map((m) => m.clone().invert());
@@ -70,14 +70,15 @@ export function buildRiderBody(ctx) {
   // ---- pelvis (in a pelvis frame tilted ~27 deg from vertical, flatter than the lumbar spine)
   const PF = F(B.SPINE).clone().multiply(new THREE.Matrix4().makeRotationX(-0.5));
   const sp = B.SPINE, ch = B.CHEST;
-  S.ell(PF, [0, 0.03, 0.0], [0.14, 0.1, 0.095], { k: 0.04, bone: sp });
+  S.ell(PF, [0, 0.03, 0.0], [0.152, 0.104, 0.098], { k: 0.04, bone: sp });
   for (const s of [-1, 1]) S.ell(PF, [s * 0.058, -0.012, -0.05], [0.066, 0.078, 0.062], { k: 0.034, bone: sp });   // glutes
   S.cone(PF, [0, 0.05, -0.115], [0, -0.06, -0.1], 0.006, 0.006, { sub: true, k: 0.02, bone: sp });                 // cleft (soft, under the bibs)
   S.ell(PF, [0, 0.055, 0.055], [0.118, 0.075, 0.05], { k: 0.04, bone: sp });                                   // lower belly
   S.ell(PF, [0, -0.06, 0.012], [0.07, 0.045, 0.07], { k: 0.04, bone: sp });                                     // seat / perineum
   // ---- lumbar & abdomen
-  S.ell(F(sp), [0, 0.15, 0.0], [0.128, 0.135, 0.088], { k: 0.05, bone: sp });
-  for (const s of [-1, 1]) S.ell(F(sp), [s * 0.032, 0.14, -0.058], [0.034, 0.12, 0.032], { k: 0.03, bone: sp });   // erector spinae
+  S.ell(F(sp), [0, 0.15, 0.0], [0.143, 0.14, 0.092], { k: 0.05, bone: sp });
+  for (const s of [-1, 1]) S.ell(F(sp), [s * 0.098, 0.2, -0.018], [0.058, 0.13, 0.072], { k: 0.05, bone: sp });   // obliques / lower lats into the hips
+  for (const s of [-1, 1]) S.ell(F(sp), [s * 0.034, 0.15, -0.062], [0.037, 0.13, 0.034], { k: 0.03, bone: sp });   // erector spinae
   S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
   // ---- chest / upper back
   S.ell(F(ch), [0, 0.12, 0.005], [0.147, 0.165, 0.108], { k: 0.05, bone: ch, flex: 6, alt: { r: [0.15, 0.168, 0.113] } });
@@ -117,9 +118,12 @@ export function buildRiderBody(ctx) {
     S.ell(H, [0, L_SH - 0.005, 0.0], [0.032, 0.028, 0.03], { k: 0.02, bone: sh });
     for (const m of [-1, 1]) S.ell(H, [m * 0.026, L_SH - 0.008, m * lat * 0.004], [0.012, 0.016, 0.014], { k: 0.012, bone: sh });   // malleoli
     // separation lines that appear when the muscle contracts (inside-out capsules = no effect at rest)
-    grooves.push([sh, k, [0, 0.06, -0.09], [0, 0.205, -0.08], 0.0065]);                       // between the gastrocnemius heads
-    grooves.push([sh, k, [-lat * 0.045, 0.215, -0.035], [-lat * 0.006, 0.262, -0.07], 0.0057]); // medial head lower border
-    grooves.push([sh, k, [lat * 0.047, 0.18, -0.025], [lat * 0.006, 0.238, -0.07], 0.0057]);    // lateral head lower border
+    grooves.push([sh, k, [0, 0.06, -0.09], [0, 0.205, -0.08], 0.0075]);                       // between the gastrocnemius heads
+    grooves.push([sh, -1, [0, 0.075, -0.09], [0, 0.19, -0.08], 0.0042]);                       // ... visible even when relaxed
+    grooves.push([sh, -1, [-lat * 0.04, 0.218, -0.04], [-lat * 0.006, 0.258, -0.068], 0.0034]);
+    grooves.push([sh, -1, [lat * 0.042, 0.185, -0.03], [lat * 0.006, 0.236, -0.068], 0.0034]);
+    grooves.push([sh, k, [-lat * 0.045, 0.215, -0.035], [-lat * 0.006, 0.262, -0.07], 0.0068]); // medial head lower border
+    grooves.push([sh, k, [lat * 0.047, 0.18, -0.025], [lat * 0.006, 0.238, -0.07], 0.0068]);    // lateral head lower border
     grooves.push([sh, k, [lat * 0.055, 0.07, -0.01], [lat * 0.052, 0.2, -0.016], 0.0049]);      // lateral head / peroneals
     grooves.push([sh, k, [-lat * 0.055, 0.08, -0.02], [-lat * 0.05, 0.22, -0.012], 0.0046]);    // medial head / soleus
     grooves.push([th, 2 + k, [-lat * 0.012, 0.29, 0.07], [-lat * 0.026, 0.38, 0.055], 0.0049]); // vastus medialis / rectus
@@ -146,12 +150,12 @@ export function buildRiderBody(ctx) {
   for (const k of [0, 1]) {
     const s = k ? 1 : -1, lat = -s;
     const ua = B.UA[k], fa = B.FA[k], U = F(ua), A = F(fa);
-    S.cone(U, [0, 0.02, 0], [0, L_UA - 0.02, 0], 0.04, 0.03, { k: 0.03, bone: ua });
+    S.cone(U, [0, 0.02, 0], [0, L_UA - 0.01, 0], 0.041, 0.028, { k: 0.03, bone: ua });
     S.ell(U, [lat * 0.013, 0.045, 0.0], [0.056, 0.084, 0.055], { k: 0.033, bone: ua });                            // deltoid
     S.ell(U, [0, 0.15, 0.022], [0.032, 0.088, 0.032], { k: 0.025, bone: ua });                                       // biceps
     S.ell(U, [lat * 0.004, 0.13, -0.024], [0.034, 0.1, 0.033], { k: 0.025, bone: ua });                          // triceps
-    S.ell(U, [0, L_UA - 0.005, -0.006], [0.031, 0.03, 0.03], { k: 0.025, bone: ua });                             // elbow
-    S.cone(A, [0, 0.0, 0], [0, L_FA - 0.015, 0], 0.031, 0.02, { k: 0.03, bone: fa });
+    S.ell(U, [0, L_UA - 0.012, -0.019], [0.014, 0.02, 0.011], { k: 0.022, bone: ua });                            // olecranon (subtle point)
+    S.cone(A, [0, 0.01, 0], [0, L_FA - 0.015, 0], 0.028, 0.02, { k: 0.03, bone: fa });
     S.ell(A, [lat * 0.01, 0.075, 0.005], [0.035, 0.085, 0.03], { k: 0.03, bone: fa });
     S.ell(A, [-lat * 0.008, 0.08, -0.005], [0.029, 0.08, 0.027], { k: 0.03, bone: fa });
     S.ell(A, [0, L_FA - 0.01, 0], [0.024, 0.02, 0.018], { k: 0.02, bone: fa });
