@@ -145,6 +145,7 @@ function solvePose(crankA, stand, roll, opt) {
     _q3.setFromAxisAngle(X, ankling(a));
     _shoe.set(0, CLEAT, 0).applyQuaternion(_q3).add(_pedal);
     _ankle.copy(ANKLE).applyQuaternion(_q3).add(_shoe);
+    if (!bind) _ankle.applyMatrix4(SWAY);
     ik(_hip, _ankle, L_THIGH, L_SHIN, KNEE_BEND, _knee);
     aimM(W[B.TH[k]], _hip, _knee);
     aimM(W[B.SH[k]], _knee, _ankle);
@@ -152,17 +153,22 @@ function solvePose(crankA, stand, roll, opt) {
     W[B.PEDAL[k]].compose(_pedal, _q3, ONE);
     _axle.set(s * 0.045, BB[1], BB[2]);
     aimM(W[B.CRANK[k]], _axle, _pedal);
+    if (!bind) { W[B.SHOE[k]].premultiply(SWAY); W[B.PEDAL[k]].premultiply(SWAY); W[B.CRANK[k]].premultiply(SWAY); }
   }
   for (const s of [-1, 1]) {
     const k = s > 0 ? 1 : 0;
     _shJ.set(s * SHOULDER_X, SHOULDER_Y, 0).applyMatrix4(W[B.CHEST]);
-    ik(_shJ, WRIST[k], L_UP, L_FORE, ARM_BEND[k], _elbow);
+    _wr.copy(WRIST[k]); if (!bind) _wr.applyMatrix4(SWAY);
+    ik(_shJ, _wr, L_UP, L_FORE, ARM_BEND[k], _elbow);
     aimM(W[B.UA[k]], _shJ, _elbow);
-    aimM(W[B.FA[k]], _elbow, WRIST[k]);
+    aimM(W[B.FA[k]], _elbow, _wr);
     W[B.HAND[k]].compose(WRIST[k], GRIP_Q[k], ONE);
+    if (!bind) W[B.HAND[k]].premultiply(SWAY);
   }
 }
 let HEAD_YAW = 0, HEAD_NOD = 0;
+// bike rock when standing: the frame, wheels and everything bolted to it (hands, pedals, cranks) roll about the contact line
+const SWAY = new THREE.Matrix4(), _wr = new THREE.Vector3();
 
 // ---------------------------------------------------------------- bike
 // Per-tier detail. Everything is merged into 3 meshes (frame + 2 wheels) sharing one material and one small
@@ -380,8 +386,14 @@ function bikeGeo(tier) {
   }
   // rear derailleur: knuckle from the hanger, cage plates and two jockey wheels
   AT([-0.07, RA[1] - 0.005, RA[2] - 0.004], [-0.078, RA[1] - 0.045, RA[2] + 0.004], 0.011, 0.009, 0.7, 1.3, fd, Q.ss + 2);
-  AT([-0.077, JU[1] + 0.008, JU[2] - 0.004], [-0.077, JL[1] - 0.006, JL[2] + 0.004], 0.009, 0.008, 0.35, 1.6, fd, Q.ss + 2);
-  for (const j of [JU, JL]) T([j[0] - 0.004, j[1], j[2]], [j[0] + 0.004, j[1], j[2]], 0.0135, 0.0135, 'chain', Q.ts);
+  // cage: slim outer plate (dog-bone) with the toothed jockey wheels standing proud of it
+  AT([-0.079, JU[1], JU[2]], [-0.079, JL[1], JL[2]], 0.0055, 0.0055, 0.4, 1.0, fd, Q.ss + 2);
+  for (const j of [JU, JL]) {
+    T([j[0] - 0.0125, j[1], j[2]], [j[0] - 0.0085, j[1], j[2]], 0.0085, 0.0085, fd, Q.ss + 2);                  // plate boss
+    if (Q.fine) G.push(fin(gear(0.0155, 11, 0.005, [[0, 0, 0.004]], j[0] - 0.0025, j[1], j[2]), 'chain'));
+    else T([j[0] - 0.0025, j[1], j[2]], [j[0] + 0.0025, j[1], j[2]], 0.014, 0.014, 'chain', Q.ts);
+    T([j[0] - 0.004, j[1], j[2]], [j[0] + 0.004, j[1], j[2]], 0.005, 0.005, 'alu', 6);                          // bushing
+  }
   // front derailleur cage just above the big ring, clamped to the seat tube
   add(xf(new THREE.BoxGeometry(0.012, 0.016, 0.056), [-0.048, BB[1] + 0.117, BB[2] - 0.004], new THREE.Quaternion().setFromAxisAngle(X, -0.12)), fd);
   T([-0.044, BB[1] + 0.12, BB[2] - 0.02], [0, BB[1] + 0.13, BB[2] - 0.038], 0.006, 0.006, fd, 5);
@@ -518,6 +530,11 @@ function bodyMaterial() {
             d = min(d, rbSlot(p, vec2(0.054, -0.088), vec2(0.006, 0.026)));
             float w = fwidth(d) * 0.8 + 1e-4;
             rbVent = (1.0 - smoothstep(-w, w, d)) * smoothstep(0.012, 0.03, hq.y);
+            // rear exhaust ports low on the tail
+            float dr = rbSlot(vec2(abs(hq.x), hq.y), vec2(0.026, -0.006), vec2(0.0085, 0.013));
+            dr = min(dr, rbSlot(vec2(abs(hq.x), hq.y), vec2(0.06, -0.012), vec2(0.0075, 0.011)));
+            float wr = fwidth(dr) * 0.8 + 1e-4;
+            rbVent = max(rbVent, (1.0 - smoothstep(-wr, wr, dr)) * smoothstep(-0.07, -0.1, hq.z));
             float st = abs(abs(hq.x) - 0.0185) - 0.0022;
             float ws = fwidth(st) * 0.8 + 1e-4;
             float stripe = (1.0 - smoothstep(-ws, ws, st)) * smoothstep(-0.02, 0.0, hq.y);
@@ -611,6 +628,8 @@ export function createRider(cfg) {
 
     HEAD_YAW = 0.05 * Math.sin(clock * 0.31) * Math.sin(clock * 0.13 + 1.0);
     HEAD_NOD = 0.025 * Math.sin(clock * 0.23 + 2.0);
+    const sway = -0.085 * Math.sin(crankA) * standA * Math.min(1, speed / 2);
+    SWAY.makeRotationZ(sway); bike.rotation.z = sway;
     solvePose(crankA, standA, roll);
     for (let b = 0; b < NB; b++) bones[b].matrixWorld.copy(W[b]);
 

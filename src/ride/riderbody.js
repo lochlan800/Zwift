@@ -24,9 +24,9 @@ export function buildRiderBody(ctx) {
   const t0 = performance.now();
   // h: surface-net grid spacing per part; n: vertex budgets after simplification
   const Q = {
-    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 13000, head: 3500, hand: 1200, shoe: 1400 } },
-    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 5900, head: 1800, hand: 600, shoe: 700 } },
-    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [24, 9], fine: false, n: { body: 2300, head: 620, hand: 200, shoe: 240 } },
+    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 11900, head: 3400, hand: 1200, shoe: 1400 } },
+    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 5000, head: 1700, hand: 600, shoe: 700 } },
+    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [24, 9], fine: false, n: { body: 2120, head: 600, hand: 200, shoe: 240 } },
   }[tier] || null;
   const Binv = Bm.map((m) => m.clone().invert());
 
@@ -81,9 +81,9 @@ export function buildRiderBody(ctx) {
   for (const s of [-1, 1]) S.ell(F(sp), [s * 0.034, 0.15, -0.062], [0.037, 0.13, 0.034], { k: 0.03, bone: sp });   // erector spinae
   S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
   // rear pocket contents: phone (left), gel (centre), wrapped bar (right) -> subtle bulges in the jersey
-  S.ell(F(sp), [0.056, 0.135, -0.094], [0.029, 0.052, 0.012], { k: 0.02, bone: sp, rot: [0, 0, 0.08] });
-  S.ell(F(sp), [0.004, 0.115, -0.1], [0.017, 0.038, 0.009], { k: 0.018, bone: sp });
-  S.ell(F(sp), [-0.056, 0.125, -0.094], [0.025, 0.045, 0.011], { k: 0.02, bone: sp, rot: [0, 0, -0.1] });
+  S.box(F(sp), [0.058, 0.135, -0.093], [0.025, 0.046, 0.004], 0.006, { k: 0.016, bone: sp, rot: [0, 0, 0.06] });
+  S.box(F(sp), [0.002, 0.118, -0.097], [0.015, 0.034, 0.002], 0.005, { k: 0.014, bone: sp });
+  S.ell(F(sp), [-0.057, 0.125, -0.094], [0.022, 0.042, 0.009], { k: 0.018, bone: sp, rot: [0, 0, -0.1] });
   // ---- chest / upper back
   S.ell(F(ch), [0, 0.12, 0.005], [0.147, 0.165, 0.108], { k: 0.05, bone: ch, flex: 6, alt: { r: [0.15, 0.168, 0.113] } });
   S.ell(F(ch), [0, 0.09, -0.03], [0.166, 0.122, 0.086], { k: 0.045, bone: ch, flex: 6, alt: { r: [0.168, 0.124, 0.089] } });   // lats (V taper)
@@ -122,8 +122,8 @@ export function buildRiderBody(ctx) {
     S.ell(H, [0, L_SH - 0.005, 0.0], [0.032, 0.028, 0.03], { k: 0.02, bone: sh });
     for (const m of [-1, 1]) S.ell(H, [m * 0.026, L_SH - 0.008, m * lat * 0.004], [0.012, 0.016, 0.014], { k: 0.012, bone: sh });   // malleoli
     // separation lines that appear when the muscle contracts (inside-out capsules = no effect at rest)
-    grooves.push([sh, k, [0, 0.07, -0.09], [0, 0.2, -0.08], 0.0075]);                         // between the gastrocnemius heads (deepens when flexed)
-    grooves.push([sh, -1, [0, 0.085, -0.09], [0, 0.185, -0.08], 0.0045]);                      // ... and visible even when relaxed
+    grooves.push([sh, k, [0, 0.1, -0.09], [0, 0.205, -0.08], 0.0075]);                         // between the gastrocnemius heads (deepens when flexed)
+    grooves.push([sh, -1, [0, 0.11, -0.09], [0, 0.19, -0.08], 0.0045]);                      // ... and visible even when relaxed
     grooves.push([sh, k, [-lat * 0.046, 0.21, -0.035], [-lat * 0.014, 0.252, -0.066], 0.0055]); // medial head lower border
     grooves.push([sh, k, [lat * 0.048, 0.178, -0.025], [lat * 0.014, 0.23, -0.066], 0.0055]);   // lateral head lower border
     grooves.push([sh, k, [lat * 0.055, 0.07, -0.01], [lat * 0.052, 0.2, -0.016], 0.0049]);      // lateral head / peroneals
@@ -293,7 +293,7 @@ export function buildRiderBody(ctx) {
           const p = [M.P[v * 3], M.P[v * 3 + 1], M.P[v * 3 + 2]];
           if (opts.locBone != null) { toL(opts.locBone, p[0], p[1], p[2], _l); loc[0] = _l.x; loc[1] = _l.y; loc[2] = _l.z; } else { loc[0] = p[0]; loc[1] = p[1]; loc[2] = p[2]; }
           let col = opts.tint ? opts.tint(p, pid) : null;
-          const aoK = (PT[pid].m === MAT.SKIN ? 0.5 : 0.38) * (opts.aoK || 1);
+          const aoK = (PT[pid].m === MAT.SKIN ? 0.4 : 0.38) * (opts.aoK || 1);
           const ao = PT[pid].m === MAT.SKIN ? (c) => 1 - aoK * smooth(0.0004, 0.006, c) : (c) => 1 - aoK * smooth(0.0002, 0.003, c);
           if (opts.ao) col = (col || PT[pid].c).clone().multiplyScalar(ao(CAV[v]));
           o = pushV(p, [VN[v * 3], VN[v * 3 + 1], VN[v * 3 + 2]], pid, loc, VI.subarray(v * 4, v * 4 + 4), VW.subarray(v * 4, v * 4 + 4), col);
@@ -345,11 +345,14 @@ export function buildRiderBody(ctx) {
   cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), qv.y - jhem(qv) - 0.013) : NaN));
   cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), inPock(qv) ? qv.y - POCK : NaN) : NaN));
   if (Q.fine) {
-    cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.CHEST, x, y, z, qv), qv.z > 0.02 ? Math.abs(x) - 0.0022 : NaN) : NaN));
-    cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.SPINE, x, y, z, qv), qv.z < -0.03 ? Math.abs(qv.x) - 0.0022 : NaN) : NaN));
+    // narrow seams need one signed cut per edge (a |x| - w field never changes sign across a coarse edge)
+    for (const e of [-0.0022, 0.0022]) {
+      cuts.push((x, y, z, d) => (onTorso(d) ? (toL(B.CHEST, x, y, z, qv), qv.z > 0.02 ? x - e : NaN) : NaN));
+      cuts.push((x, y, z, d) => (onTorso(d) ? (toL(d === B.SPINE ? B.SPINE : B.CHEST, x, y, z, qv), qv.z < -0.03 ? qv.x - e : NaN) : NaN));
+    }
     cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), inPock(qv) ? qv.y - (POCK - 0.007) : NaN) : NaN));
     for (const e of [-0.0022, 0.0022]) cuts.push((x, y, z, d) => (d === B.SPINE ? (toL(B.SPINE, x, y, z, qv), inPock(qv) && qv.y > 0.04 && qv.y < POCK + 0.004 ? Math.abs(qv.x) - 0.042 + e : NaN) : NaN));
-    cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - 0.345) : NaN));
+    for (const yy of [0.336, 0.344]) cuts.push((x, y, z, d) => (d === B.CHEST ? (toL(B.CHEST, x, y, z, qv), qv.y - yy) : NaN));
   }
 
   function paintBody(x, y, z, d) {
@@ -400,7 +403,7 @@ export function buildRiderBody(ctx) {
     // chest
     const q = toL(B.CHEST, x, y, z, qv);
     const ax = Math.abs(x), yk = yoke(q), sa = sideA(d, x, y, z);
-    if (Q.fine && q.y > 0.345) return P_.accent;                                                           // collar trim
+    if (Q.fine && q.y > 0.336 && q.y < 0.344) return P_.accent;                                                           // collar trim
     if (Q.fine && q.y > yk && q.z < -0.03 && ax < 0.0022) return P_.seam;
     if (q.y > yk) return P_.jNavy;
     if (sa < 0.29 || (!Q.fine && sa < 0.33)) return P_.jNavy;
@@ -437,13 +440,13 @@ export function buildRiderBody(ctx) {
       const lat = k ? -1 : 1, q = toL(B.SH[k], p[0], p[1], p[2], qv);
       if (q.y < 0.02 || q.y > 0.3 || q.z > -0.005 || q.x * q.x + q.z * q.z > 0.01) continue;
       const back = smooth(-0.005, -0.04, q.z);
-      const split = Math.exp(-((q.x / 0.009) ** 2)) * smooth(0.06, 0.09, q.y) * (1 - smooth(0.19, 0.22, q.y));
+      const split = Math.exp(-((q.x / 0.009) ** 2)) * smooth(0.095, 0.125, q.y) * (1 - smooth(0.19, 0.22, q.y));
       const lx = q.x * lat;   // + lateral
       const vEdge = Math.min(segD(lx, q.y, -0.046, 0.21, -0.012, 0.252), segD(lx, q.y, 0.048, 0.178, 0.012, 0.23));
       const edge = Math.exp(-((vEdge / 0.0095) ** 2));
       const head = Math.exp(-(((lx + 0.026) / 0.022) ** 2 + ((q.y - 0.135) / 0.055) ** 2)) + Math.exp(-(((lx - 0.028) / 0.02) ** 2 + ((q.y - 0.115) / 0.045) ** 2));
       const c = pal.skin.clone();
-      return c.multiplyScalar((1 - 0.17 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
+      return c.multiplyScalar((1 - 0.13 * Math.max(split, edge) * back) * (1 + 0.07 * head * back));
     }
     return null;
   };
