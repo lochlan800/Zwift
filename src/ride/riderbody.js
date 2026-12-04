@@ -24,9 +24,9 @@ export function buildRiderBody(ctx) {
   const t0 = performance.now();
   // h: surface-net grid spacing per part; n: vertex budgets after simplification
   const Q = {
-    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 13500, head: 3600, hand: 1200, shoe: 1400 } },
-    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 6600, head: 1850, hand: 600, shoe: 700 } },
-    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [28, 10], fine: false, n: { body: 2700, head: 720, hand: 230, shoe: 280 } },
+    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 13000, head: 3500, hand: 1200, shoe: 1400 } },
+    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 6100, head: 1800, hand: 600, shoe: 700 } },
+    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [24, 9], fine: false, n: { body: 2300, head: 620, hand: 200, shoe: 240 } },
   }[tier] || null;
   const Binv = Bm.map((m) => m.clone().invert());
 
@@ -287,7 +287,6 @@ export function buildRiderBody(ctx) {
   const HEM = 0.345, GRIP = 0.03, SOCK = 0.29, SLEEVE = 0.165;
   const isLeg = (d, k) => d === B.TH[k] || d === B.SH[k];
   const angLat = (q, lat) => Math.atan2(q.z, lat * q.x);       // 0 on the outer side of the limb
-  const sideW = (y) => 0.124 + 0.024 * smooth(1.02, 1.3, y);     // jersey side panel boundary |x|
   const yoke = (q) => 0.29 - 0.035 * (q.x / 0.15) ** 2 + 0.025 * Math.max(0, q.z) / 0.1;   // chest-local: navy shoulder yoke above
   const cuts = [];
   const qv = new THREE.Vector3();
