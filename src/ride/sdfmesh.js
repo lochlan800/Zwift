@@ -132,7 +132,7 @@ class Field {
     this.min = [x0, y0, z0]; this.max = [x1, y1, z1];
     this.cell = cell;
     this.n = [Math.ceil((x1 - x0) / cell) + 1, Math.ceil((y1 - y0) / cell) + 1, Math.ceil((z1 - z0) / cell) + 1];
-    this.cache = new Map();
+    this.cache = new Array(this.n[0] * this.n[1] * this.n[2]);
     // bound radius covers both the base and the flexed variant
     this.R = P.map((p) => p.br + p.k);
   }
@@ -142,7 +142,7 @@ class Field {
     const j = Math.min(n[1] - 1, Math.max(0, Math.floor((y - this.min[1]) / c)));
     const k = Math.min(n[2] - 1, Math.max(0, Math.floor((z - this.min[2]) / c)));
     const key = i + n[0] * (j + n[1] * k);
-    let L = this.cache.get(key);
+    let L = this.cache[key];
     if (!L) {
       const cx = this.min[0] + (i + 0.5) * c, cy = this.min[1] + (j + 0.5) * c, cz = this.min[2] + (k + 0.5) * c;
       const reach = c * 0.8660254 + c * 1.6;         // block half-diagonal plus a safety band
@@ -152,7 +152,7 @@ class Field {
         const p = P[q];
         if (Math.hypot(p.bcx - cx, p.bcy - cy, p.bcz - cz) < this.R[q] + reach) L.push(q);
       }
-      this.cache.set(key, L);
+      this.cache[key] = L;
     }
     return L;
   }
@@ -220,13 +220,18 @@ export function surfaceNets(F, h, opt = {}) {
   const hd = 0.8660254 * B * h;
   const ex = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   const co = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
-  const v = new Float64Array(8);
+  const v = new Float64Array(8), DC = new Float64Array(4096);
   for (let bk = 0; bk < bnz; bk++) for (let bj = 0; bj < bny; bj++) for (let bi = 0; bi < bnx; bi++) {
     const cx = x0 + (bi + 0.5) * B * h, cy = y0 + (bj + 0.5) * B * h, cz = z0 + (bk + 0.5) * B * h;
-    const L = F.cand(cx, cy, cz);
-    if (!L.length) continue;
-    const dc = F.evalL(L, cx, cy, cz);
+    const L0 = F.cand(cx, cy, cz);
+    if (!L0.length) continue;
+    const dc = F.evalL(L0, cx, cy, cz);
     if (Math.abs(dc) > hd * 1.4 + 1.5 * h) continue;
+    // prune primitives that cannot reach the surface inside this block
+    let ub = 1e9;
+    for (let q = 0; q < L0.length; q++) { const p = F.P[L0[q]]; if (p.op === 0) { const d = evalPrim(p, cx, cy, cz); DC[q] = d; if (d + hd * 1.3 < ub) ub = d + hd * 1.3; } }
+    const L = [];
+    for (let q = 0; q < L0.length; q++) { const p = F.P[L0[q]]; if (p.op !== 0 || DC[q] - hd * 1.3 < ub + p.k) L.push(L0[q]); }
     const i1 = Math.min(nx - 1, (bi + 1) * B), j1 = Math.min(ny - 1, (bj + 1) * B), k1 = Math.min(nz - 1, (bk + 1) * B);
     for (let k = bk * B; k <= k1; k++) for (let j = bj * B; j <= j1; j++) for (let i = bi * B; i <= i1; i++) {
       const g = gi(i, j, k);
@@ -379,18 +384,34 @@ export function simplify(M, target, imp) {
   const stampOf = (f, t) => (ver[f] << 1) ^ ver[t] * 7919;
   for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) { const a = T[t * 3 + c], b = T[t * 3 + (c + 1) % 3]; if (a < b) edgeCost(a, b); }
   let live = 0; for (let v = 0; v < nv; v++) if (vt[v].length) live++;
-  const nb = (v, out) => { out.clear(); for (const t of vt[v]) if (alive[t]) for (let c = 0; c < 3; c++) out.add(T[t * 3 + c]); out.delete(v); return out; };
-  const NA = new Set(), NBs = new Set();
+  const mark = new Int32Array(nv); let stamp = 0;
   const dead = new Uint8Array(nv);
+  const nbList = [];
+  // neighbours of v into nbList (deduplicated with stamps)
+  const neighbours = (v) => {
+    stamp++; nbList.length = 0; mark[v] = stamp;
+    for (const t of vt[v]) if (alive[t]) for (let c = 0; c < 3; c++) { const u = T[t * 3 + c]; if (mark[u] !== stamp) { mark[u] = stamp; nbList.push(u); } }
+    return nbList;
+  };
   while (live > target && hn > 0) {
     pop();
     const c = hc[hn], f = hf[hn], to = ht[hn];
     if (c >= 1e9) break;
     if (dead[f] || dead[to] || hs[hn] !== stampOf(f, to)) continue;
     // link condition: exactly two shared neighbours
-    nb(f, NA); nb(to, NBs);
-    if (!NA.has(to)) continue;
-    let common = 0; for (const v of NA) if (NBs.has(v)) common++;
+    neighbours(to);
+    const sTo = stamp;
+    let adj = false, common = 0;
+    for (const t of vt[f]) if (alive[t]) for (let k = 0; k < 3; k++) { const u = T[t * 3 + k]; if (u === to) adj = true; }
+    if (!adj) continue;
+    stamp++;
+    const sF = stamp;
+    for (const t of vt[f]) if (alive[t]) for (let k = 0; k < 3; k++) {
+      const u = T[t * 3 + k];
+      if (u === f || mark[u] === sF) continue;
+      if (mark[u] === sTo && u !== to) common++;
+      mark[u] = sF;
+    }
     if (common !== 2) continue;
     // reject normal flips / slivers
     let ok = true;
@@ -418,9 +439,9 @@ export function simplify(M, target, imp) {
     for (let k = 0; k < 10; k++) Q[to * 10 + k] += Q[f * 10 + k];
     W[to] = Math.max(W[to], W[f]);
     dead[f] = 1; live--; ver[to]++;
-    vt[to] = vt[to].filter((t) => alive[t]);
-    nb(to, NBs);
-    for (const v of NBs) { edgeCost(to, v); }
+    { const L = vt[to]; let w = 0; for (let q = 0; q < L.length; q++) if (alive[L[q]]) L[w++] = L[q]; L.length = w; }
+    const NL = neighbours(to);
+    for (let q = 0; q < NL.length; q++) edgeCost(to, NL[q]);
   }
   // compact
   const remap = new Int32Array(nv).fill(-1), P2 = [], I2 = [];

@@ -24,9 +24,9 @@ export function buildRiderBody(ctx) {
   const t0 = performance.now();
   // h: surface-net grid spacing per part; n: vertex budgets after simplification
   const Q = {
-    high: { body: 0.0085, head: 0.0045, hand: 0.0045, shoe: 0.005, hel: [64, 24], fine: true, n: { body: 13500, head: 3600, hand: 1200, shoe: 1400 } },
-    medium: { body: 0.0105, head: 0.0055, hand: 0.006, shoe: 0.0065, hel: [48, 18], fine: true, n: { body: 7200, head: 2000, hand: 650, shoe: 750 } },
-    low: { body: 0.0135, head: 0.007, hand: 0.008, shoe: 0.0085, hel: [32, 12], fine: false, n: { body: 3800, head: 950, hand: 300, shoe: 360 } },
+    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 13500, head: 3600, hand: 1200, shoe: 1400 } },
+    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 6600, head: 1850, hand: 600, shoe: 700 } },
+    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [28, 10], fine: false, n: { body: 2700, head: 720, hand: 230, shoe: 280 } },
   }[tier] || null;
   const Binv = Bm.map((m) => m.clone().invert());
 
@@ -48,13 +48,11 @@ export function buildRiderBody(ctx) {
   };
 
   // ------------------------------------------------------------- output accumulator
-  const O = { P: [], N: [], C: [], M: [], L: [], SI: [], SW: [], I: [], MP: [], MN: [], MC: [], n: 0 };
-  for (let j = 0; j < NMORPH; j++) { O.MP.push([]); O.MN.push([]); O.MC.push([]); }
+  const O = { P: [], N: [], C: [], M: [], L: [], SI: [], SW: [], I: [], MS: [], n: 0 };   // MS: sparse morph rows [vertex, target, dpos(3), dnormal(3), dcolor(3)]
   const pushV = (p, n, pid, loc, si, sw, col) => {
     O.P.push(p[0], p[1], p[2]); O.N.push(n[0], n[1], n[2]);
     const c = col || PT[pid].c; O.C.push(c.r, c.g, c.b); O.M.push(PT[pid].m); O.L.push(loc[0], loc[1], loc[2]);
     O.SI.push(si[0], si[1], si[2], si[3]); O.SW.push(sw[0], sw[1], sw[2], sw[3]);
-    for (let j = 0; j < NMORPH; j++) { O.MP[j].push(0, 0, 0); O.MN[j].push(0, 0, 0); O.MC[j].push(0, 0, 0); }
     return O.n++;
   };
 
@@ -239,16 +237,16 @@ export function buildRiderBody(ctx) {
     }
     const tM = performance.now();
     // paint per triangle, then split vertices per paint
-    const I = M.I, map = new Map(), loc = [0, 0, 0];
+    const I = M.I, map = new Map(), loc = [0, 0, 0], ACC = new Float64Array(NB);
     const base = O.n, i0 = O.I.length;
     for (let t = 0; t < I.length; t += 3) {
       const a = I[t], b = I[t + 1], c = I[t + 2];
       const cx = (M.P[a * 3] + M.P[b * 3] + M.P[c * 3]) / 3, cy = (M.P[a * 3 + 1] + M.P[b * 3 + 1] + M.P[c * 3 + 1]) / 3, cz = (M.P[a * 3 + 2] + M.P[b * 3 + 2] + M.P[c * 3 + 2]) / 3;
       // dominant bone of the triangle: largest summed weight
       let db = 0, dw = -1;
-      const acc = {};
-      for (const v of [a, b, c]) for (let q = 0; q < 4; q++) { const bb = VI[v * 4 + q]; acc[bb] = (acc[bb] || 0) + VW[v * 4 + q]; }
-      for (const kk in acc) if (acc[kk] > dw) { dw = acc[kk]; db = +kk; }
+      ACC.fill(0);
+      for (let q = 0; q < 4; q++) { ACC[VI[a * 4 + q]] += VW[a * 4 + q]; ACC[VI[b * 4 + q]] += VW[b * 4 + q]; ACC[VI[c * 4 + q]] += VW[c * 4 + q]; }
+      for (let kk = 0; kk < NB; kk++) if (ACC[kk] > dw) { dw = ACC[kk]; db = kk; }
       const pid = opts.paintTri(cx, cy, cz, db, Fd);
       // orientation check against the analytic normal
       const ux = M.P[b * 3] - M.P[a * 3], uy = M.P[b * 3 + 1] - M.P[a * 3 + 1], uz = M.P[b * 3 + 2] - M.P[a * 3 + 2];
@@ -268,16 +266,13 @@ export function buildRiderBody(ctx) {
           const ao = (c) => 1 - aoK * smooth(0.0002, 0.003, c);
           if (opts.ao) col = (col || PT[pid].c).clone().multiplyScalar(ao(CAV[v]));
           o = pushV(p, [VN[v * 3], VN[v * 3 + 1], VN[v * 3 + 2]], pid, loc, VI.subarray(v * 4, v * 4 + 4), VW.subarray(v * 4, v * 4 + 4), col);
-          if (MCV) for (let j = 0; j < NMORPH; j++) {
-            const CJ = MCV[j]; if (!CJ || CJ[v] < 0) continue;
-            const base = (opts.tint ? opts.tint(p, pid) : null) || PT[pid].c, f = ao(CJ[v]) - ao(CAV[v]);
-            O.MC[j][o * 3] = base.r * f; O.MC[j][o * 3 + 1] = base.g * f; O.MC[j][o * 3 + 2] = base.b * f;
-          }
           if (MD) for (let j = 0; j < NMORPH; j++) {
             const D = MD[j]; if (!D) continue;
-            const r = (o) * 3;
-            O.MP[j][r] = D[v * 6]; O.MP[j][r + 1] = D[v * 6 + 1]; O.MP[j][r + 2] = D[v * 6 + 2];
-            O.MN[j][r] = D[v * 6 + 3]; O.MN[j][r + 1] = D[v * 6 + 4]; O.MN[j][r + 2] = D[v * 6 + 5];
+            const CJ = MCV[j];
+            if (CJ[v] < 0 && D[v * 6] === 0 && D[v * 6 + 3] === 0) continue;
+            let cr = 0, cg = 0, cb = 0;
+            if (CJ[v] >= 0) { const base = (opts.tint ? opts.tint(p, pid) : null) || PT[pid].c, f = ao(CJ[v]) - ao(CAV[v]); cr = base.r * f; cg = base.g * f; cb = base.b * f; }
+            O.MS.push(o, j, D[v * 6], D[v * 6 + 1], D[v * 6 + 2], D[v * 6 + 3], D[v * 6 + 4], D[v * 6 + 5], cr, cg, cb);
           }
           map.set(key, o);
         }
@@ -618,9 +613,17 @@ export function buildRiderBody(ctx) {
   g.setAttribute('aLoc', new THREE.Float32BufferAttribute(O.L, 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(O.SI, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(O.SW, 4));
-  g.morphAttributes.position = O.MP.map((a) => new THREE.Float32BufferAttribute(a, 3));
-  g.morphAttributes.normal = O.MN.map((a) => new THREE.Float32BufferAttribute(a, 3));
-  g.morphAttributes.color = O.MC.map((a) => new THREE.Float32BufferAttribute(a, 3));
+  const MP = [], MN = [], MC = [];
+  for (let j = 0; j < NMORPH; j++) { MP.push(new Float32Array(O.n * 3)); MN.push(new Float32Array(O.n * 3)); MC.push(new Float32Array(O.n * 3)); }
+  for (let r = 0; r < O.MS.length; r += 11) {
+    const v = O.MS[r] * 3, j = O.MS[r + 1];
+    MP[j][v] = O.MS[r + 2]; MP[j][v + 1] = O.MS[r + 3]; MP[j][v + 2] = O.MS[r + 4];
+    MN[j][v] = O.MS[r + 5]; MN[j][v + 1] = O.MS[r + 6]; MN[j][v + 2] = O.MS[r + 7];
+    MC[j][v] = O.MS[r + 8]; MC[j][v + 1] = O.MS[r + 9]; MC[j][v + 2] = O.MS[r + 10];
+  }
+  g.morphAttributes.position = MP.map((a) => new THREE.BufferAttribute(a, 3));
+  g.morphAttributes.normal = MN.map((a) => new THREE.BufferAttribute(a, 3));
+  g.morphAttributes.color = MC.map((a) => new THREE.BufferAttribute(a, 3));
   g.morphTargetsRelative = true;
   g.setIndex(O.n > 65535 ? new THREE.Uint32BufferAttribute(O.I, 1) : new THREE.Uint16BufferAttribute(O.I, 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6);
