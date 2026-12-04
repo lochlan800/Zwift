@@ -297,7 +297,7 @@ export function createClimbFest(ctx) {
   const crossings = ctx.crossings || [];
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
-  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 150, near: 0.5 }, medium: { bar: 340, specN: 34, specF: 300, conf: 900, R: 190, Rf: 180, near: 18 }, high: { bar: 700, specN: 90, specF: 680, conf: 1800, R: 260, Rf: 260, near: 32 } }[tier];
+  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 150, near: 0.5 }, medium: { bar: 340, specN: 34, specF: 300, conf: 900, R: 190, Rf: 180, near: 18 }, high: { bar: 700, specN: 50, specF: 560, conf: 1800, R: 260, Rf: 260, near: 22 } }[tier];
 
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
@@ -411,14 +411,14 @@ export function createClimbFest(ctx) {
           const nP = r === 0 ? 5 : 4;
           for (let k = 0; k < nP; k++) {
             if (rnd() < 0.1) continue;                                          // the odd gap
-            const sl = ((k + 0.5) / nP - 0.5) * 2.5 + (rnd() - 0.5) * 0.18, back = 0.5 + r * 0.56 + (rnd() - 0.5) * 0.14;
+            const sl = ((k + 0.5 + (r & 1 ? 0.5 : 0)) / nP - 0.5) * 2.5 + (rnd() - 0.5) * 0.18, back = 0.5 + r * 0.56 + (rnd() - 0.5) * 0.14;
             const sx = x + R.nx * side * back + R.tx * sl, sz = z + R.nz * side * back + R.tz * sl;
             if (bIdx && bIdx.find(sx, sz)) continue;
             if (roadIdx.query(sx, sz, 0.3, (sg) => sg.ref !== rr, qB)) continue;
             const kid = r === 0 && rnd() < 0.22;
             const lx = toRx - fwx * (0.35 + rnd() * 0.4) + (rnd() - 0.5) * 0.4, lz = toRz - fwz * (0.35 + rnd() * 0.4) + (rnd() - 0.5) * 0.4;   // at the oncoming riders
             const gy = hf.sample(sx, sz);
-            SP.x.push(sx); SP.z.push(sz); SP.y.push(r === 0 ? sy : Math.max(sy, gy));   // back rows climb the verge / bank for height
+            SP.x.push(sx); SP.z.push(sz); SP.y.push(r === 0 ? sy : Math.max(sy + r * 0.14, gy));   // back rows climb the verge / bank for height
             SP.yaw.push(Math.atan2(lx, lz)); SP.scale.push(kid ? 0.62 + rnd() * 0.14 : 0.94 + rnd() * 0.14);
             SP.phase.push(rnd() * 6.283); SP.tempo.push(rnd());
             const mode = kid ? ((rnd() * 2) | 0) : (rnd() * 4) | 0, r2 = rnd();
@@ -567,6 +567,7 @@ export function createClimbFest(ctx) {
 
   // ---- selection of the nearby barriers / spectators (rebuilt only when the camera has moved)
   const act = new Int32Array(CAP.bar + 8), actN = new Int32Array(CAP.specN + 8), actF = new Int32Array(CAP.specF + 8), NEAR_R = CAP.near;
+  const pk = new Float32Array(NS + 1), taken = new Uint8Array(NS + 1);
   const lastCam = new THREE.Vector3(1e9, 0, 1e9);
   let lastRain = -1, clock = 0, cClock = 0, slot = 0, prevS = -1, lastBurstEnd = 0, frame = 0;
   const bArr = barMesh.instanceMatrix.array;
@@ -586,19 +587,26 @@ export function createClimbFest(ctx) {
     const keep = 1 - 0.7 * Math.min(1, rain * 1.2), umb = rain > 0.3 ? 8 : 0;
     // pick spectators in a distance band; when more qualify than fit, thin them uniformly (hash) so the crowd stays
     // spread around the rider instead of filling up with whichever come first along the route
-    const pick = (list, cap, r0sq, r1sq) => {
+    const pick = (list, cap, r0sq, r1sq, wr) => {
       let cnt = 0;
-      for (let i = 0; i < NS; i++) { if (SP.hash[i] > keep) continue; const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z, d2 = dx * dx + dz * dz; if (d2 >= r0sq && d2 < r1sq) cnt++; }
-      const ratio = cnt <= cap ? 1 : cap / cnt * 0.97;
+      for (let i = 0; i < NS; i++) {
+        pk[i] = -1; if (SP.hash[i] > keep || taken[i]) continue;
+        const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z, d2 = dx * dx + dz * dz;
+        if (d2 >= r0sq && d2 < r1sq) { pk[i] = wr ? 1 / (1 + d2 / (wr * wr)) : 1; cnt++; }
+      }
+      // find scale k so that the expected kept count ~ cap (weights favour the people close to the rider)
+      let k = 1;
+      if (cnt > cap) { let lo = 0, hi = 1e4; for (let it = 0; it < 18; it++) { k = (lo + hi) * 0.5; let e = 0; for (let i = 0; i < NS; i++) if (pk[i] >= 0) e += Math.min(1, k * pk[i]); if (e > cap * 0.97) hi = k; else lo = k; } k = lo; }
       let n = 0;
       for (let i = 0; i < NS && n < cap; i++) {
-        if (SP.hash[i] > keep || SP.phase[i] * 0.159155 > ratio) continue;
-        const dx = SP.x[i] - cam.x, dz = SP.z[i] - cam.z, d2 = dx * dx + dz * dz;
-        if (d2 >= r0sq && d2 < r1sq) list[n++] = i;
+        if (pk[i] < 0) continue;
+        if (SP.phase[i] * 0.159155 > k * pk[i]) continue;
+        list[n++] = i; taken[i] = 1;
       }
       return n;
     };
-    const nN = pick(actN, CAP.specN, 0, NEAR_R * NEAR_R), nF = pick(actF, CAP.specF, NEAR_R * NEAR_R, CAP.Rf * CAP.Rf);
+    taken.fill(0);
+    const nN = pick(actN, CAP.specN, 0, NEAR_R * NEAR_R, 0), nF = pick(actF, CAP.specF, 0, CAP.Rf * CAP.Rf, 38);
     const fill = (sp, list, n) => {
       for (let k = 0; k < n; k++) {
         const i = list[k];
