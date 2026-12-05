@@ -298,7 +298,12 @@ function placeRider(dt, speed) {
   // route.pts is already the left-of-centre riding line when route.side is given
   const wantOff = world.features.route.side ? 0 : roadW >= 4.5 ? Math.min(1.4, roadW * 0.5 - 1.0) : Math.max(0, roadW * 0.5 - 0.9);
   state.off = dt > 0 ? state.off + (wantOff - state.off) * Math.min(1, dt * 1.5) : wantOff;
-  const off = state.off;
+  // traffic: swing out round slower vehicles (shift < 0 = towards the centre), max ~1.3 m/s sideways
+  const tc = world.traffic && world.traffic.riderCtl;
+  const shiftT = tc ? tc.shift : 0;
+  state.offX = (state.offX || 0) + (dt > 0 ? Math.max(-1.3 * dt, Math.min(1.3 * dt, shiftT - (state.offX || 0))) : 0);
+  if (tc) tc.applied = state.offX;
+  const off = state.off + state.offX;
   P.x += lx * off; P.z += lz * off;
   // ground: road surface under the wheels if available
   let gy = P.y;

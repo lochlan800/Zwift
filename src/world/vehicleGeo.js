@@ -8,9 +8,9 @@ import * as THREE from 'three';
 // (aWheel). The vertex shader collapses vertices that belong to other types, so one instanced mesh
 // draws every vehicle.
 //
-// aMat codes: 0 paint (instance body colour) 1 tinted glass 2 black trim 3 head lamp 4 tail lamp
+// aMat codes: 0 paint (instance body colour) 1 tinted glass 2 black trim 3 head lamp 4 tail lamp 8 indicator
 //             5 accent paint (bus roof) 6 white plate 7 yellow plate 9 tyre rubber 10 alloy 11 dark disc
-// Coordinates: +z forward, +x to the vehicle's right, y up from the road, centred on the footprint.
+// Coordinates: +z forward, +x to the vehicle's left (right-handed), y up from the road, centred on the footprint.
 // ---------------------------------------------------------------------------------------------
 
 export const TYPE_DEFS = [
@@ -213,6 +213,10 @@ export function buildVehicles() {
     for (const s of [-1, 1]) {
       B.push(box(bus ? 0.3 : 0.34, 0.09, 0.05, s * lx, hy + (T.name === 'suv' || T.name === 'van' ? 0.12 : 0.03), zf - 0.03), ti, 3);
       B.push(box(bus ? 0.2 : 0.3, 0.09, 0.05, s * Math.max(0.2, wAt(zr + 0.03) - 0.16), Math.max(sill + 0.45, tail - 0.18), zr + 0.03), ti, 4);
+      // amber indicators: under the outer edge of each head lamp and tail lamp (aMat 8, lit from the traffic flags)
+      const hyy = hy + (T.name === 'suv' || T.name === 'van' ? 0.12 : 0.03);
+      B.push(box(0.12, 0.06, 0.05, s * (lx + (bus ? 0.05 : 0.1)), hyy - 0.085, zf - 0.025), ti, 8);
+      B.push(box(0.12, 0.06, 0.05, s * (Math.max(0.2, wAt(zr + 0.03) - 0.16) + 0.06), Math.max(sill + 0.45, tail - 0.18) - 0.085, zr + 0.025), ti, 8);
     }
     // black lower grille/bumper strips
     B.push(box(Math.min(1.1, W * 0.55), 0.09, 0.035, 0, sill + 0.18, zf - 0.005), ti, 2, -1, null, 1);
