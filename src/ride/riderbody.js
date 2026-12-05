@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { SDF, surfaceNets, cutMesh, simplify, evalPrim } from './sdfmesh.js';
 
-export const MAT = { SKIN: 0, JERSEY: 1, LYCRA: 2, KNIT: 3, HAIR: 4, GLOVE: 5, SHOE: 6, GLOSS: 7, METAL: 8, HELMET: 9, LENS: 10 };
+export const MAT = { SKIN: 0, JERSEY: 1, LYCRA: 2, KNIT: 3, HAIR: 4, GLOVE: 5, SHOE: 6, GLOSS: 7, METAL: 8, HELMET: 9, LENS: 10, FACE: 11 };   // FACE: head skin, aLoc = head-local
 export const NMORPH = 7;   // 0/1 calf R/L, 2/3 quad R/L, 4/5 hamstring R/L, 6 breathe
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -34,7 +34,7 @@ export function buildRiderBody(ctx) {
   const PT = [];
   const paint = (col, mat) => { PT.push({ c: col, m: mat }); return PT.length - 1; };
   const P_ = {
-    skin: paint(pal.skin, MAT.SKIN), jersey: paint(pal.jersey, MAT.JERSEY), jNavy: paint(pal.navy, MAT.JERSEY),
+    skin: paint(pal.skin, MAT.SKIN), face: paint(pal.skin, MAT.FACE), jersey: paint(pal.jersey, MAT.JERSEY), jNavy: paint(pal.navy, MAT.JERSEY),
     accent: paint(pal.accent, MAT.JERSEY), piping: paint(pal.white, MAT.JERSEY), seam: paint(pal.seam, MAT.JERSEY),
     bibs: paint(pal.bibs, MAT.LYCRA), bibStripe: paint(pal.jersey, MAT.LYCRA), gripper: paint(pal.gripper, MAT.LYCRA),
     sock: paint(pal.sock, MAT.KNIT), sockBand: paint(pal.navy, MAT.KNIT), sockLine: paint(pal.jersey, MAT.KNIT),
@@ -293,8 +293,9 @@ export function buildRiderBody(ctx) {
           const p = [M.P[v * 3], M.P[v * 3 + 1], M.P[v * 3 + 2]];
           if (opts.locBone != null) { toL(opts.locBone, p[0], p[1], p[2], _l); loc[0] = _l.x; loc[1] = _l.y; loc[2] = _l.z; } else { loc[0] = p[0]; loc[1] = p[1]; loc[2] = p[2]; }
           let col = opts.tint ? opts.tint(p, pid) : null;
-          const aoK = (PT[pid].m === MAT.SKIN ? 0.4 : 0.38) * (opts.aoK || 1);
-          const ao = PT[pid].m === MAT.SKIN ? (c) => 1 - aoK * smooth(0.0004, 0.006, c) : (c) => 1 - aoK * smooth(0.0002, 0.003, c);
+          const isSkin = PT[pid].m === MAT.SKIN || PT[pid].m === MAT.FACE;
+          const aoK = (isSkin ? 0.4 : 0.38) * (opts.aoK || 1);
+          const ao = isSkin ? (c) => 1 - aoK * smooth(0.0004, 0.006, c) : (c) => 1 - aoK * smooth(0.0002, 0.003, c);
           if (opts.ao) col = (col || PT[pid].c).clone().multiplyScalar(ao(CAV[v]));
           o = pushV(p, [VN[v * 3], VN[v * 3 + 1], VN[v * 3 + 2]], pid, loc, VI.subarray(v * 4, v * 4 + 4), VW.subarray(v * 4, v * 4 + 4), col);
           if (MD) for (let j = 0; j < NMORPH; j++) {
@@ -473,22 +474,27 @@ export function buildRiderBody(ctx) {
     HSs.ell(HF, [s * 0.0785, -0.014, -0.014], [0.0055, 0.028, 0.017], { k: 0.006, bone: hd, tag: 1, rot: [0.12, s * 0.16, 0] });   // ear
     HSs.ell(HF, [s * 0.077, -0.04, -0.01], [0.0055, 0.0085, 0.0075], { k: 0.006, bone: hd, tag: 1 });                                // lobe
     HSs.ell(HF, [s * 0.0845, -0.011, -0.012], [0.0042, 0.015, 0.0095], { sub: true, k: 0.004, bone: hd, rot: [0.12, s * 0.16, 0] }); // concha
-    HSs.ell(HF, [s * 0.011, -0.041, 0.103], [0.0075, 0.0058, 0.0072], { k: 0.01, bone: hd });     // nostril wings
+    HSs.ell(HF, [s * 0.0094, -0.04, 0.1], [0.0062, 0.0052, 0.0064], { k: 0.009, bone: hd });
+    HSs.cone(HF, [s * 0.025, -0.045, 0.086], [s * 0.031, -0.068, 0.08], 0.0075, 0.0068, { k: 0.011, bone: hd });     // cheek pad lateral to the nasolabial fold     // nostril wings
     HSs.ell(HF, [s * 0.023, -0.067, 0.082], [0.0095, 0.01, 0.009], { k: 0.011, bone: hd });          // mouth corners
   }
   HSs.ell(HF, [0, -0.112, 0.068], [0.019, 0.015, 0.016], { k: 0.018, bone: hd });                 // chin
-  HSs.cone(HF, [0, 0.002, 0.096], [0, -0.032, 0.116], 0.0055, 0.0082, { k: 0.012, bone: hd });     // nose bridge
-  HSs.ell(HF, [0, -0.036, 0.114], [0.0088, 0.0082, 0.0085], { k: 0.008, bone: hd });               // nose tip
+  HSs.cone(HF, [0, 0.002, 0.095], [0, -0.031, 0.112], 0.0047, 0.0068, { k: 0.011, bone: hd });     // nose bridge
+  HSs.ell(HF, [0, -0.035, 0.11], [0.0073, 0.0072, 0.0074], { k: 0.007, bone: hd });               // nose tip
   const lipU = HSs.ell(HF, [0, -0.0605, 0.096], [0.02, 0.0055, 0.008], { k: 0.008, bone: hd });   // upper lip
-  const lipL = HSs.ell(HF, [0, -0.0705, 0.094], [0.017, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
-  HSs.cone(HF, [-0.017, -0.0655, 0.1], [0.017, -0.0655, 0.1], 0.0011, 0.0011, { sub: true, k: 0.004, bone: hd });   // mouth line
+  const lipL = HSs.ell(HF, [0, -0.0725, 0.0935], [0.0165, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
+  HSs.ell(HF, [0, -0.0668, 0.099], [0.0125, 0.0024, 0.012], { sub: true, k: 0.003, bone: hd });                   // parted lips (breathing hard)
   HSs.cone(HF, [0, -0.046, 0.108], [0, -0.056, 0.103], 0.0022, 0.0026, { sub: true, k: 0.004, bone: hd });            // philtrum
   // neck from inside the collar to the skull base
   const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06 * HSC, -0.032 * HSC).applyMatrix4(HF);
-  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.054, 0.047, { k: 0.022, bone: ch });
+  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.05, 0.044, { k: 0.02, bone: ch });
+  {
+    const fw = new THREE.Vector3().setFromMatrixColumn(HF, 2).normalize(), ap = nb.clone().lerp(nt, 0.42).addScaledVector(fw, 0.041);
+    HS.ell(ID, [ap.x, ap.y, ap.z], [0.0085, 0.012, 0.008], { k: 0.01, bone: ch });   // Adam's apple
+  }
   for (const s of [-1, 1]) {   // sternocleidomastoid
     const a = V3(s * 0.055 * HSC, -0.042 * HSC, -0.03 * HSC).applyMatrix4(HF), b = V3(s * 0.016, 0.275, 0.055).applyMatrix4(F(ch));
-    HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.0145, 0.012, { k: 0.016, bone: hd });
+    HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.0135, 0.011, { k: 0.011, bone: hd });
   }
   const headJ = [{ a: ch, b: hd, c: nb.clone().lerp(nt, 0.55), ax: nt.clone().sub(nb).normalize(), hw: 0.045, R: 0.2 }];
   // helmet shell (head-local) for culling hidden skull and shaping the helmet
@@ -519,22 +525,20 @@ export function buildRiderBody(ctx) {
     (x, y, z, d) => (toH(x, y, z), qv.y > -0.1 && qv.y < 0.06 ? hairF2(qv) : NaN),
   ];
   const paintHead = (x, y, z, d, Fd) => {
-    if (tagField(Fd, x, y, z, 1) > 0) return P_.skin;
+    if (tagField(Fd, x, y, z, 1) > 0) return P_.face;
     toH(x, y, z);
     if (hairF1(qv) > 0 && hairF2(qv) > 0 && qv.y > -0.11) return P_.hair;
-    return P_.skin;
+    return P_.face;
   };
   // warmer cheeks, nose and ears; slightly darker stubble on the jaw
   const tintHead = (p, pid) => {
-    if (pid !== P_.skin) return null;
+    if (pid !== P_.face) return null;
     toH(p[0], p[1], p[2]);
-    const c = pal.skin.clone().multiplyScalar(0.8).lerp(pal.blush, 0.12);   // match the sun-warmed limbs
+    const c = pal.skin.clone().multiply(new THREE.Color(0.84, 0.73, 0.64)).lerp(pal.blush, 0.1);   // match the sun-warmed limbs
     const red = Math.exp(-(((Math.abs(qv.x) - 0.045) / 0.025) ** 2 + ((qv.y + 0.035) / 0.025) ** 2 + ((qv.z - 0.07) / 0.03) ** 2))
       + Math.exp(-((qv.x / 0.015) ** 2 + ((qv.y + 0.035) / 0.02) ** 2 + ((qv.z - 0.11) / 0.02) ** 2))
       + 0.8 * Math.exp(-(((Math.abs(qv.x) - 0.08) / 0.015) ** 2 + ((qv.y + 0.015) / 0.03) ** 2));
     c.lerp(pal.blush, Math.min(1, red) * 0.35);
-    const stub = smooth(-0.05, -0.085, qv.y) * smooth(-0.01, 0.03, qv.z) * (1 - smooth(-0.105, -0.13, qv.y));
-    c.lerp(pal.stubble, stub * 0.34);
     // nasolabial folds and eyebrows (above the glasses)
     const nl = Math.min(...[-1, 1].map((sg) => {
       const ax = sg * 0.014, ay = -0.043, bx = sg * 0.03, by = -0.072, vx = bx - ax, vy = by - ay;
@@ -542,8 +546,6 @@ export function buildRiderBody(ctx) {
       return Math.hypot(qv.x - ax - vx * t, qv.y - ay - vy * t);
     }));
     if (qv.z > 0.07) c.multiplyScalar(1 - 0.12 * Math.exp(-((nl / 0.004) ** 2)));
-    const brow = Math.exp(-(((qv.y - 0.026 + 0.004 * ((Math.abs(qv.x) - 0.03) / 0.02) ** 2) / 0.0045) ** 2)) * smooth(0.008, 0.016, Math.abs(qv.x)) * (1 - smooth(0.048, 0.056, Math.abs(qv.x))) * smooth(0.06, 0.075, qv.z);
-    c.lerp(pal.hair, brow * 0.75);
     // soft hollow below the cheekbones and a little temple shading: breaks up the flat planes of the face
     const ax = Math.abs(qv.x);
     const hol = Math.exp(-(((ax - 0.047 + 0.25 * (qv.y + 0.055)) / 0.009) ** 2 + ((qv.y + 0.058) / 0.016) ** 2)) * smooth(0.02, 0.05, qv.z);
@@ -556,7 +558,7 @@ export function buildRiderBody(ctx) {
     return c;
   };
   const impHead = (x, y, z) => { toH(x, y, z); return qv.z > 0.03 && qv.y < 0.03 ? 3 : Math.abs(qv.x) > 0.06 && qv.z < 0.02 && qv.y > -0.05 ? 2.5 : 1; };
-  const headRes = emitSDF(HS, { name: 'head', ao: true, aoK: 0.45, target: Q.n.head, imp: impHead, h: Q.head, joints: headJ, cuts: headCuts, paintTri: paintHead, keep: (x, y, z) => !underHelmet(x, y, z), tint: tintHead });
+  const headRes = emitSDF(HS, { name: 'head', locBone: hd, ao: true, aoK: 0.45, target: Q.n.head, imp: impHead, h: Q.head, joints: headJ, cuts: headCuts, paintTri: paintHead, keep: (x, y, z) => !underHelmet(x, y, z), tint: tintHead });
 
   // ============================================================= HANDS (gloves)
   for (const k of [0, 1]) {

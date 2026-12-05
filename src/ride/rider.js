@@ -498,13 +498,45 @@ function bodyMaterial() {
     vertexPars: 'attribute float aMat; attribute vec3 aLoc; varying float vMat; varying vec3 vLoc;',
     vertex: { begin_vertex: '$\n vMat = aMat; vLoc = aLoc;' },
     fragmentPars: `varying float vMat; varying vec3 vLoc;
-      int rbMat; float rbVent;
+      int rbMat; float rbVent; float rbWet;
+      float rbHash(vec3 p);
+      float rbNoise(vec3 p) {
+        vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(rbHash(i), rbHash(i + vec3(1, 0, 0)), f.x), mix(rbHash(i + vec3(0, 1, 0)), rbHash(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(rbHash(i + vec3(0, 0, 1)), rbHash(i + vec3(1, 0, 1)), f.x), mix(rbHash(i + vec3(0, 1, 1)), rbHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
       float rbHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float rbSlot(vec2 p, vec2 c, vec2 h) { vec2 q = abs(p - c) - (h - h.x); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - h.x; }`,
     fragment: {
       color_fragment: `$
         {
-          rbMat = int(vMat + 0.5); rbVent = 0.0;
+          rbMat = int(vMat + 0.5); rbVent = 0.0; rbWet = 0.0;
+          if (rbMat == 11) {
+            // face skin, per pixel in head-local reference units: blotchy albedo, flushed cheeks/nose/ears,
+            // stubble on the jaw and upper lip, eyebrows over the glasses frame, the parted mouth, sweat mask
+            vec3 p = vLoc / 0.92; float ax = abs(p.x);
+            float grainFade = 1.0 - smoothstep(0.4, 1.0, length(fwidth(p * 1400.0)));
+            diffuseColor.rgb *= 1.0 + 0.09 * (rbNoise(p * 120.0) - 0.5) + 0.05 * (rbNoise(p * 420.0) - 0.5) * grainFade;
+            float flush = exp(-(pow((ax - 0.046) / 0.02, 2.0) + pow((p.y + 0.036) / 0.022, 2.0))) * smoothstep(0.03, 0.06, p.z)
+              + exp(-(pow(ax / 0.012, 2.0) + pow((p.y + 0.03) / 0.022, 2.0))) * smoothstep(0.085, 0.1, p.z)
+              + 0.8 * exp(-(pow((ax - 0.08) / 0.014, 2.0) + pow((p.y + 0.016) / 0.03, 2.0))) * (1.0 - smoothstep(-0.005, 0.015, p.z));
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.8, 0.74), clamp(flush, 0.0, 1.0) * 0.6);
+            float jaw = smoothstep(-0.05, -0.08, p.y) * smoothstep(-0.015, 0.025, p.z) * (1.0 - smoothstep(-0.108, -0.135, p.y));
+            float lipS = smoothstep(-0.044, -0.048, p.y) * smoothstep(-0.061, -0.057, p.y) * (1.0 - smoothstep(0.016, 0.024, ax)) * smoothstep(0.085, 0.095, p.z);
+            float side = (1.0 - smoothstep(0.035, 0.06, p.y + 0.0)) * smoothstep(0.055, 0.07, ax) * smoothstep(-0.075, -0.05, p.y) * smoothstep(-0.01, 0.02, p.z) * 0.6;
+            float stub = clamp(jaw + lipS + side, 0.0, 1.0);
+            float dots = step(0.55, rbHash(floor(p * 1500.0)));
+            diffuseColor.rgb *= 1.0 - stub * (0.16 + 0.22 * mix(0.5, dots, grainFade));
+            float lift = 0.004 * pow((ax - 0.03) / 0.02, 2.0);
+            float brow = (1.0 - smoothstep(0.0028, 0.0048, abs(p.y - 0.027 + lift))) * smoothstep(0.008, 0.015, ax) * (1.0 - smoothstep(0.046, 0.055, ax)) * smoothstep(0.065, 0.08, p.z);
+            float hairStreak = rbHash(floor(vec3(p.x * 2600.0, p.y * 600.0, 0.0)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${hex3(K.hair)} * (0.7 + 0.5 * hairStreak), brow * 0.85);
+            float mouth = (1.0 - smoothstep(0.0095, 0.0125, ax)) * smoothstep(-0.0705, -0.0685, p.y) * (1.0 - smoothstep(-0.0655, -0.0635, p.y)) * (1.0 - smoothstep(0.097, 0.1005, p.z));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.02, 0.02), mouth * 0.9);
+            rbWet = clamp(smoothstep(0.03, 0.045, p.y) * smoothstep(0.05, 0.08, p.z)
+              + (1.0 - smoothstep(0.008, 0.014, ax)) * smoothstep(0.095, 0.105, p.z) * smoothstep(-0.045, -0.035, p.y)
+              + exp(-(pow((ax - 0.05) / 0.014, 2.0) + pow((p.y + 0.02) / 0.012, 2.0))) * smoothstep(0.04, 0.06, p.z), 0.0, 1.0);
+          }
           // knit / lycra micro texture: only while the cells are a few pixels wide (no shimmer far away)
           if (rbMat >= 1 && rbMat <= 5) {
             float sc = rbMat == 3 ? 900.0 : 1400.0;
@@ -542,7 +574,7 @@ function bodyMaterial() {
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.013, 0.02), rbVent);
           }
         }`,
-      roughnessmap_fragment: `float roughnessFactor = rbMat == 0 ? 0.6 : rbMat == 1 ? 0.8 : rbMat == 2 ? 0.52 : rbMat == 3 ? 0.92 : rbMat == 4 ? 0.7
+      roughnessmap_fragment: `float roughnessFactor = rbMat == 11 ? mix(0.6, 0.33, rbWet) : rbMat == 0 ? 0.6 : rbMat == 1 ? 0.8 : rbMat == 2 ? 0.52 : rbMat == 3 ? 0.92 : rbMat == 4 ? 0.7
         : rbMat == 5 ? 0.72 : rbMat == 6 ? 0.3 : rbMat == 7 ? 0.24 : rbMat == 8 ? 0.3 : rbMat == 9 ? mix(0.13, 0.75, rbVent) : 0.05;`,
       metalnessmap_fragment: 'float metalnessFactor = rbMat == 8 ? 0.9 : rbMat == 10 ? 0.85 : 0.0;',
       lights_physical_fragment: `$
@@ -567,13 +599,13 @@ function bodyMaterial() {
           reflectedLight.indirectSpecular += env * tintL * (0.55 + 0.45 * fres);
           reflectedLight.directDiffuse *= 0.3;
         }
-        if (rbMat == 0) {
+        if (rbMat == 0 || rbMat == 11) {
           // skin: soft sky/bounce fill so the shadow side stays warm instead of going near-black
           float up = 0.5 + 0.5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
           reflectedLight.indirectDiffuse += material.diffuseColor * mix(vec3(0.16, 0.11, 0.09), vec3(0.2, 0.21, 0.24), up) * 0.9;
         }
         #if NUM_DIR_LIGHTS > 0
-          if (rbMat == 0) {
+          if (rbMat == 0 || rbMat == 11) {
             // skin: light wraps past the terminator with a warm red scatter
             float nl = dot(normal, directionalLights[0].direction);
             float wrap = max(0.0, (nl + 0.5) / 1.5) - max(nl, 0.0);
