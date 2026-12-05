@@ -24,7 +24,8 @@ import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
 import { Route, Physics } from './ride/route.js';
-import { ChaseCamera } from './ride/camera.js';
+import { ChaseCamera, CAM_MODES } from './ride/camera.js';
+import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
@@ -72,6 +73,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(cfg.mobile ? 62 : 58, 1, 0.35, 9000);
 camera.position.set(0, 200, 300);
 
+const world = {};
 let post, dynres;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -80,14 +82,15 @@ function resize() {
   renderer.setSize(w, h, false);
   if (post) post.composer.setSize(w, h);
   camera.aspect = w / h;
-  camera.fov = (w / h < 0.8 ? 70 : cfg.mobile ? 62 : 58);
+  const fov = (w / h < 0.8 ? 70 : cfg.mobile ? 62 : 58);
+  if (world.chase) world.chase.baseFov = fov;   // per-mode fov scale is applied by the camera rig
+  camera.fov = fov * (world.chase ? world.chase.fovOut : 1);
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- world
-const world = {};
 const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2 };
 
 async function build() {
@@ -257,7 +260,7 @@ async function build() {
   dynres = new AdaptiveQuality(renderer, resize, cfg, {
     rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
-    setRanges(shadowFar, treeNear, lod) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; setCamMode(world.chase && world.chase.mode ? 1 : 0); },
+    setRanges(shadowFar, treeNear, lod) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; applyRanges(!!(world.chase && world.chase.high)); },
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
@@ -329,24 +332,43 @@ function startRide() {
   state.mode = 'ride';
   state.s = 0; state.dist = 0; state.time = 0;
   world.physics.v = 2.5;
+  setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
 }
 ui.ride.addEventListener('click', startRide);
-function setCamMode(mode) {
-  world.chase.setMode(mode);
-  $('camLabel').textContent = mode ? 'Drone' : 'Chase';
-  $('camBtn').classList.toggle('drone', !!mode);
-  // ranges suited to a high viewpoint
-  world.sun.shadow.camera.far = mode ? cfg.shadowFar * (cfg.tier === 'low' ? 1.3 : 2.2) : cfg.shadowFar;
+// ranges suited to a high viewpoint (drone only)
+function applyRanges(high) {
+  world.sun.shadow.camera.far = high ? cfg.shadowFar * (cfg.tier === 'low' ? 1.3 : 2.2) : cfg.shadowFar;
   U.uBakeFade.value.set(world.sun.shadow.camera.far * 0.55, world.sun.shadow.camera.far * 0.95);
-  world.trees.setNearRadius(mode ? (cfg.tier === 'low' ? cfg.treeNear * 1.2 : Math.max(cfg.treeNear, 260)) : cfg.treeNear);
-  world.terrain.setLodScale(mode ? cfg.lod * 1.3 : cfg.lod);
-  world.street.setRadiusScale(mode ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1);
+  world.trees.setNearRadius(high ? (cfg.tier === 'low' ? cfg.treeNear * 1.2 : Math.max(cfg.treeNear, 260)) : cfg.treeNear);
+  world.terrain.setLodScale(high ? cfg.lod * 1.3 : cfg.lod);
+  world.street.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1);
 }
-$('camBtn').addEventListener('click', () => setCamMode(world.chase.mode ? 0 : 1));
+function updateCineClass() { document.body.classList.toggle('cine', !!world.chase && world.chase.mode === 7 && (state.mode === 'ride' || state.mode === 'paused')); }
+function setCamMode(mode) {
+  const info = CAM_MODES.find((m) => m.id === mode) || CAM_MODES[0];
+  mode = info.id;
+  world.chase.setMode(mode);
+  $('camLabel').textContent = info.name;
+  $('camBtn').classList.toggle('drone', mode !== 0);
+  camMenu.setCurrent(mode);
+  updateCineClass();
+  applyRanges(mode === 1);
+  try { localStorage.setItem('hb.cam', String(mode)); } catch (e) { /* storage unavailable */ }
+}
+const camMenu = createCamMenu({ button: $('camBtn'), parent: $('hud'), modes: CAM_MODES, onPick: (id) => setCamMode(id) });
+function cycleCam() {
+  const i = CAM_MODES.findIndex((m) => m.id === world.chase.mode);
+  setCamMode(CAM_MODES[(i + 1) % CAM_MODES.length].id);
+}
+function savedCamMode() {
+  try { const v = parseInt(localStorage.getItem('hb.cam'), 10); if (CAM_MODES.some((m) => m.id === v)) return v; } catch (e) { /* ignore */ }
+  return 0;
+}
 $('pauseBtn').addEventListener('click', () => {
   if (state.mode !== 'ride') return;
+  camMenu.close();
   state.mode = 'paused';
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
     + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Power<b>220 W</b></div>`;
@@ -356,16 +378,18 @@ $('pauseBtn').addEventListener('click', () => {
 $('resumeBtn').addEventListener('click', () => { ui.pause.classList.add('hidden'); state.mode = 'ride'; world.audio?.resume(); }); // [audio hook]
 $('exitBtn').addEventListener('click', () => {
   ui.pause.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
-  state.mode = 'title'; state.s = 0; placeRider(0, 0);
+  state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
 });
 document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled) startRide();
-  if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') $('camBtn').click();
+  if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
+  if (e.key === 'Escape' && camMenu.isOpen()) { camMenu.close(); return; }
   if (e.key === 'Escape' || e.key === 'p') { if (state.mode === 'ride') $('pauseBtn').click(); else if (state.mode === 'paused') $('resumeBtn').click(); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state.mode === 'ride') $('pauseBtn').click(); });
 
 // ---------------------------------------------------------------- loop
+const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
 function frame(now) {
@@ -386,7 +410,9 @@ function frame(now) {
     const lean = placeRider(dt, v);
     world.audio?.update(dt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     rider.update(dt, v, lean, Math.min(98, 62 + v * 2.6));
+    chase.lean = state.lean; chase.place = world.place; chase.climbs = world.climb ? world.climb.climbs : null;
     chase.update(dt, rider.root.position, state.s, v);
+    if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     world.hud.update(dt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
   } else if (state.mode === 'title') {
     titleT += dt;
@@ -397,7 +423,7 @@ function frame(now) {
     rider.update(dt, 0, state.lean, 0);
   }
   camera.updateMatrixWorld();
-  if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.mode)); // WEATHER
+  if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
   if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, state.s); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;
     if (world.traffic) world.traffic.update(dt, camera.position, rp, state.heading, state.speed, ps);
@@ -407,7 +433,7 @@ function frame(now) {
   world.trees.update(camera.position);
   world.street.update(camera.position);
   if ((frameNo++ & 7) === 0) {
-    const k = world.chase && world.chase.mode ? 1.6 : 1;
+    const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;
     distanceCull(world.roads.mesh, camera.position, 2600 * cfg.lod * k * vk);
     distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k) * vk);
@@ -444,7 +470,7 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }
-  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
+  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
 requestAnimationFrame(frame);
 build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });

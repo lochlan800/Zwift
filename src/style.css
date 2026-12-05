@@ -105,3 +105,31 @@ h2 { margin: 0 0 12px; font-size: 28px; }
   color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; transition: background .2s, transform .1s; }
 .wx-pick button:active { transform: scale(.95); }
 .wx-pick button.on { background: linear-gradient(180deg, #ffc46b, #ff8f2e); color: #1d1206; border-color: transparent; }
+
+/* ---- camera menu + cinematic mode ---- */
+.cam-scrim { position: absolute; inset: 0; pointer-events: auto; background: transparent; z-index: 1; }
+.cam-menu { position: absolute; z-index: 2; pointer-events: auto; right: calc(10px + var(--sar)); bottom: calc(156px + var(--sab));
+  width: min(312px, calc(100vw - 20px - var(--sar) - var(--sal))); padding: 6px; border-radius: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  background: rgba(14, 20, 32, 0.78); border: 1px solid var(--glass-b); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4); transform-origin: 100% 100%; animation: camPop .16s ease-out both; }
+@keyframes camPop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+.cam-item { display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 12px; border: 0; border-radius: 10px; cursor: pointer;
+  background: transparent; color: var(--ink); font: 600 13px/1 inherit; font-family: inherit; text-align: left; white-space: nowrap; }
+.cam-item svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--accent2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cam-item:hover { background: rgba(255, 255, 255, 0.08); }
+.cam-item:active { background: rgba(255, 255, 255, 0.14); }
+.cam-item.on { background: rgba(255, 158, 61, 0.26); box-shadow: inset 0 0 0 1px rgba(255, 190, 110, 0.45); }
+@media (max-width: 560px) { .cam-menu { bottom: calc(140px + var(--sab)); } }
+@media (max-height: 480px) and (orientation: landscape) { .cam-menu { bottom: calc(70px + var(--sab)); } }
+.vig, .lb, #camFade { position: fixed; pointer-events: none; }
+.vig { inset: 0; z-index: 3; opacity: 0; transition: opacity 1.4s ease; background: radial-gradient(ellipse at 50% 50%, transparent 58%, rgba(0, 0, 0, 0.42) 100%); }
+.lb { left: 0; right: 0; z-index: 4; background: #000; height: clamp(0px, calc((100vh - 100vw / 2.39) / 2), 14vh); transition: transform 1.2s cubic-bezier(.6, 0, .2, 1); }
+.lb-t { top: 0; transform: translateY(-100%); } .lb-b { bottom: 0; transform: translateY(100%); }
+#camFade { inset: 0; z-index: 4; background: #000; opacity: 0; }
+body.cine .vig { opacity: 1; } body.cine .lb { transform: none; }
+.metric, .minimap, .profile, .icon-btn, .cam-btn { transition: opacity .8s ease, background .2s, transform .12s ease; }
+body.cine .hud-top .metric:not(.big), body.cine .minimap, body.cine .profile { opacity: 0; }
+body.cine .metric.big { background: transparent; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .85; }
+body.cine .icon-btn, body.cine .cam-btn, body.cine .wx-btn { opacity: .4; }
+body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { opacity: 1; }
+@media (max-height: 640px) { .cam-item { height: 40px; } }
