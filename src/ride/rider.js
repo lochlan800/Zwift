@@ -530,12 +530,12 @@ function bodyMaterial() {
             float side = (1.0 - smoothstep(0.035, 0.06, p.y + 0.0)) * smoothstep(0.055, 0.07, ax) * smoothstep(-0.075, -0.05, p.y) * smoothstep(-0.01, 0.02, p.z) * 0.6;
             float stub = clamp(jaw + lipS + side, 0.0, 1.0);
             float dots = step(0.55, rbHash(floor(p * 1500.0)));
-            diffuseColor.rgb *= 1.0 - stub * (0.16 + 0.22 * mix(0.5, dots, grainFade));
+            diffuseColor.rgb *= 1.0 - stub * (0.2 + 0.3 * mix(0.5, dots, grainFade));
             float lift = 0.004 * pow((ax - 0.03) / 0.02, 2.0);
-            float brow = (1.0 - smoothstep(0.0028, 0.0048, abs(p.y - 0.027 + lift))) * smoothstep(0.008, 0.015, ax) * (1.0 - smoothstep(0.046, 0.055, ax)) * smoothstep(0.065, 0.08, p.z);
+            float brow = (1.0 - smoothstep(0.0035, 0.0058, abs(p.y - 0.029 + lift))) * smoothstep(0.008, 0.015, ax) * (1.0 - smoothstep(0.046, 0.055, ax)) * smoothstep(0.065, 0.08, p.z);
             float hairStreak = rbHash(floor(vec3(p.x * 2600.0, p.y * 600.0, 0.0)));
-            diffuseColor.rgb = mix(diffuseColor.rgb, ${hex3(K.hair)} * (0.7 + 0.5 * hairStreak), brow * 0.85);
-            float mouth = (1.0 - smoothstep(0.0095, 0.0125, ax)) * smoothstep(-0.0705, -0.0685, p.y) * (1.0 - smoothstep(-0.0655, -0.0635, p.y)) * (1.0 - smoothstep(0.097, 0.1005, p.z));
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${hex3(K.hair)} * (0.7 + 0.5 * hairStreak), brow * 0.92);
+            float mouth = (1.0 - smoothstep(0.012, 0.0165, ax)) * smoothstep(-0.0705, -0.0685, p.y) * (1.0 - smoothstep(-0.0655, -0.0635, p.y)) * (1.0 - smoothstep(0.097, 0.1005, p.z));
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.02, 0.02), mouth * 0.9);
             rbWet = clamp(smoothstep(0.03, 0.045, p.y) * smoothstep(0.05, 0.08, p.z)
               + (1.0 - smoothstep(0.008, 0.014, ax)) * smoothstep(0.095, 0.105, p.z) * smoothstep(-0.045, -0.035, p.y)

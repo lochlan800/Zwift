@@ -312,7 +312,7 @@ export function buildRiderBody(ctx) {
       }
     }
     (O.dbg = O.dbg || []).push([opts.name || '?', 'nets', nv0, nq, (tB - tA).toFixed(0), 'simp', (M.simpMs || 0).toFixed(0), 'tot', (performance.now() - tA).toFixed(0), 'out', O.n - base, 'tris', (O.I.length - i0) / 3, 'cuts', (tC1 - tC0).toFixed(0), 'wn', (tW - tC1).toFixed(0), 'ao', (tAO - tW).toFixed(0), 'morph', (tM - tAO).toFixed(0), 'split', (performance.now() - tM).toFixed(0)]);
-    return { F: Fd, verts: O.n - base };
+    return { F: Fd, verts: O.n - base, vStart: base, iStart: i0, iCount: O.I.length - i0 };
   }
 
   // ------------------------------------------------------------- body kit fields
@@ -464,30 +464,30 @@ export function buildRiderBody(ctx) {
   };
   const toH = (x, y, z) => toL(hd, x, y, z, qv).multiplyScalar(1 / HSC);   // head-local, reference units
   HSs.ell(HF, [0, 0.012, -0.006], [0.077, 0.094, 0.096], { k: 0.03, bone: hd });                 // cranium
-  HSs.ell(HF, [0, -0.044, 0.016], [0.052, 0.06, 0.07], { k: 0.035, bone: hd });                  // face mass (set back so the features project)
-  HSs.ell(HF, [0, -0.064, 0.062], [0.033, 0.03, 0.032], { k: 0.03, bone: hd });                  // muzzle / teeth arch
-  HSs.ell(HF, [0, 0.024, 0.083], [0.056, 0.014, 0.016], { k: 0.02, bone: hd });                  // brow ridge
+  HSs.ell(HF, [0, -0.04, 0.016], [0.046, 0.058, 0.07], { k: 0.035, bone: hd });                  // face mass (set back so the features project)
+  HSs.ell(HF, [0, -0.064, 0.062], [0.029, 0.03, 0.032], { k: 0.03, bone: hd });                  // muzzle / teeth arch
+  HSs.ell(HF, [0, 0.024, 0.082], [0.054, 0.016, 0.0145], { k: 0.026, bone: hd });                  // brow ridge
   for (const s of [-1, 1]) {
-    HSs.ell(HF, [s * 0.05, -0.021, 0.058], [0.022, 0.0145, 0.022], { k: 0.016, bone: hd, rot: [0, s * 0.35, 0] });   // cheekbones
-    HSs.cone(HF, [s * 0.053, -0.03, -0.018], [s * 0.046, -0.08, -0.014], 0.013, 0.012, { k: 0.014, bone: hd });       // ramus
-    HSs.cone(HF, [s * 0.046, -0.08, -0.014], [s * 0.017, -0.113, 0.064], 0.012, 0.0105, { k: 0.012, bone: hd });       // jaw line
+    HSs.ell(HF, [s * 0.053, -0.02, 0.056], [0.022, 0.0135, 0.021], { k: 0.015, bone: hd, rot: [0, s * 0.35, 0] });   // cheekbones
+    HSs.cone(HF, [s * 0.052, -0.03, -0.018], [s * 0.044, -0.08, -0.012], 0.0125, 0.0115, { k: 0.014, bone: hd });       // ramus
+    HSs.cone(HF, [s * 0.044, -0.08, -0.012], [s * 0.016, -0.113, 0.066], 0.0115, 0.01, { k: 0.012, bone: hd });       // jaw line
     HSs.ell(HF, [s * 0.0785, -0.014, -0.014], [0.0055, 0.028, 0.017], { k: 0.006, bone: hd, tag: 1, rot: [0.12, s * 0.16, 0] });   // ear
     HSs.ell(HF, [s * 0.077, -0.04, -0.01], [0.0055, 0.0085, 0.0075], { k: 0.006, bone: hd, tag: 1 });                                // lobe
     HSs.ell(HF, [s * 0.0845, -0.011, -0.012], [0.0042, 0.015, 0.0095], { sub: true, k: 0.004, bone: hd, rot: [0.12, s * 0.16, 0] }); // concha
     HSs.ell(HF, [s * 0.0094, -0.04, 0.1], [0.0062, 0.0052, 0.0064], { k: 0.009, bone: hd });
-    HSs.cone(HF, [s * 0.025, -0.045, 0.086], [s * 0.031, -0.068, 0.08], 0.0075, 0.0068, { k: 0.011, bone: hd });     // cheek pad lateral to the nasolabial fold     // nostril wings
-    HSs.ell(HF, [s * 0.023, -0.067, 0.082], [0.0095, 0.01, 0.009], { k: 0.011, bone: hd });          // mouth corners
+    HSs.cone(HF, [s * 0.025, -0.045, 0.085], [s * 0.03, -0.066, 0.079], 0.0062, 0.0055, { k: 0.01, bone: hd });     // cheek pad lateral to the nasolabial fold     // nostril wings
+    HSs.ell(HF, [s * 0.023, -0.067, 0.081], [0.0075, 0.0085, 0.0075], { k: 0.01, bone: hd });          // mouth corners
   }
-  HSs.ell(HF, [0, -0.112, 0.068], [0.019, 0.015, 0.016], { k: 0.018, bone: hd });                 // chin
+  HSs.ell(HF, [0, -0.111, 0.073], [0.018, 0.015, 0.016], { k: 0.016, bone: hd });                 // chin
   HSs.cone(HF, [0, 0.002, 0.095], [0, -0.031, 0.112], 0.0047, 0.0068, { k: 0.011, bone: hd });     // nose bridge
   HSs.ell(HF, [0, -0.035, 0.11], [0.0073, 0.0072, 0.0074], { k: 0.007, bone: hd });               // nose tip
-  const lipU = HSs.ell(HF, [0, -0.0605, 0.096], [0.02, 0.0055, 0.008], { k: 0.008, bone: hd });   // upper lip
-  const lipL = HSs.ell(HF, [0, -0.0725, 0.0935], [0.0165, 0.0062, 0.0082], { k: 0.008, bone: hd }); // lower lip
-  HSs.ell(HF, [0, -0.0668, 0.099], [0.0125, 0.0024, 0.012], { sub: true, k: 0.003, bone: hd });                   // parted lips (breathing hard)
+  const lipU = HSs.ell(HF, [0, -0.0605, 0.096], [0.0225, 0.0052, 0.008], { k: 0.008, bone: hd });   // upper lip
+  const lipL = HSs.ell(HF, [0, -0.0728, 0.0935], [0.019, 0.006, 0.0082], { k: 0.008, bone: hd }); // lower lip
+  HSs.ell(HF, [0, -0.0668, 0.099], [0.0165, 0.0026, 0.012], { sub: true, k: 0.003, bone: hd });                   // parted lips (breathing hard)
   HSs.cone(HF, [0, -0.046, 0.108], [0, -0.056, 0.103], 0.0022, 0.0026, { sub: true, k: 0.004, bone: hd });            // philtrum
   // neck from inside the collar to the skull base
   const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06 * HSC, -0.032 * HSC).applyMatrix4(HF);
-  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.05, 0.044, { k: 0.02, bone: ch });
+  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.047, 0.041, { k: 0.016, bone: ch });
   {
     const fw = new THREE.Vector3().setFromMatrixColumn(HF, 2).normalize(), ap = nb.clone().lerp(nt, 0.42).addScaledVector(fw, 0.041);
     HS.ell(ID, [ap.x, ap.y, ap.z], [0.0085, 0.012, 0.008], { k: 0.01, bone: ch });   // Adam's apple
@@ -534,7 +534,7 @@ export function buildRiderBody(ctx) {
   const tintHead = (p, pid) => {
     if (pid !== P_.face) return null;
     toH(p[0], p[1], p[2]);
-    const c = pal.skin.clone().multiply(new THREE.Color(0.84, 0.73, 0.64)).lerp(pal.blush, 0.1);   // match the sun-warmed limbs
+    const c = pal.skin.clone().multiply(new THREE.Color(0.8, 0.68, 0.585)).lerp(pal.blush, 0.1);   // match the sun-warmed limbs
     const red = Math.exp(-(((Math.abs(qv.x) - 0.045) / 0.025) ** 2 + ((qv.y + 0.035) / 0.025) ** 2 + ((qv.z - 0.07) / 0.03) ** 2))
       + Math.exp(-((qv.x / 0.015) ** 2 + ((qv.y + 0.035) / 0.02) ** 2 + ((qv.z - 0.11) / 0.02) ** 2))
       + 0.8 * Math.exp(-(((Math.abs(qv.x) - 0.08) / 0.015) ** 2 + ((qv.y + 0.015) / 0.03) ** 2));
@@ -775,5 +775,8 @@ export function buildRiderBody(ctx) {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6);
   g.userData.buildMs = performance.now() - t0;
   g.userData.dbg = O.dbg; g.userData.verts = O.n; g.userData.tris = O.I.length / 3; g.userData.bodyVerts = bodyRes.verts; g.userData.headVerts = headRes.verts;
+  // the head + neck surface is its own contiguous range (skinned to HEAD, blending into CHEST at the neck seam inside the collar):
+  // hide it with geometry groups / drawRange or swap in another head mesh parented to the HEAD bone
+  g.userData.headRange = { vStart: headRes.vStart, vCount: headRes.verts, iStart: headRes.iStart, iCount: headRes.iCount };
   return g;
 }
