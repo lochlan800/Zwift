@@ -81,9 +81,9 @@ export function buildRiderBody(ctx) {
   for (const s of [-1, 1]) S.ell(F(sp), [s * 0.034, 0.15, -0.062], [0.037, 0.13, 0.034], { k: 0.03, bone: sp });   // erector spinae
   S.ell(F(sp), [0, 0.13, 0.05], [0.085, 0.11, 0.045], { k: 0.04, bone: sp });                                     // abdominals
   // rear pocket contents: phone (left), gel (centre), wrapped bar (right) -> subtle bulges in the jersey
-  S.ell(F(sp), [0.058, 0.135, -0.094], [0.027, 0.048, 0.008], { k: 0.03, bone: sp, rot: [0, 0, 0.06] });
-  S.ell(F(sp), [0.002, 0.118, -0.097], [0.016, 0.034, 0.006], { k: 0.026, bone: sp });
-  S.ell(F(sp), [-0.057, 0.125, -0.095], [0.022, 0.042, 0.0075], { k: 0.03, bone: sp, rot: [0, 0, -0.1] });
+  S.ell(F(sp), [0.058, 0.135, -0.092], [0.027, 0.048, 0.008], { k: 0.03, bone: sp, rot: [0, 0, 0.06] });
+  S.ell(F(sp), [0.002, 0.118, -0.095], [0.016, 0.034, 0.006], { k: 0.026, bone: sp });
+  S.ell(F(sp), [-0.057, 0.125, -0.093], [0.022, 0.042, 0.0075], { k: 0.03, bone: sp, rot: [0, 0, -0.1] });
   // ---- chest / upper back
   S.ell(F(ch), [0, 0.12, 0.005], [0.147, 0.165, 0.108], { k: 0.05, bone: ch, flex: 6, alt: { r: [0.15, 0.168, 0.113] } });
   S.ell(F(ch), [0, 0.09, -0.03], [0.166, 0.122, 0.086], { k: 0.045, bone: ch, flex: 6, alt: { r: [0.168, 0.124, 0.089] } });   // lats (V taper)
@@ -528,7 +528,7 @@ export function buildRiderBody(ctx) {
   const tintHead = (p, pid) => {
     if (pid !== P_.skin) return null;
     toH(p[0], p[1], p[2]);
-    const c = pal.skin.clone().multiplyScalar(0.87).lerp(pal.blush, 0.1);   // match the sun-warmed limbs
+    const c = pal.skin.clone().multiplyScalar(0.8).lerp(pal.blush, 0.12);   // match the sun-warmed limbs
     const red = Math.exp(-(((Math.abs(qv.x) - 0.045) / 0.025) ** 2 + ((qv.y + 0.035) / 0.025) ** 2 + ((qv.z - 0.07) / 0.03) ** 2))
       + Math.exp(-((qv.x / 0.015) ** 2 + ((qv.y + 0.035) / 0.02) ** 2 + ((qv.z - 0.11) / 0.02) ** 2))
       + 0.8 * Math.exp(-(((Math.abs(qv.x) - 0.08) / 0.015) ** 2 + ((qv.y + 0.015) / 0.03) ** 2));
@@ -549,6 +549,8 @@ export function buildRiderBody(ctx) {
     const hol = Math.exp(-(((ax - 0.047 + 0.25 * (qv.y + 0.055)) / 0.009) ** 2 + ((qv.y + 0.058) / 0.016) ** 2)) * smooth(0.02, 0.05, qv.z);
     const tmp = Math.exp(-(((ax - 0.07) / 0.012) ** 2 + ((qv.y - 0.005) / 0.02) ** 2)) * smooth(0.0, 0.04, qv.z);
     c.multiplyScalar(1 - 0.13 * hol - 0.08 * tmp);
+    const nos = Math.exp(-(((ax - 0.0085) / 0.004) ** 2 + ((qv.y + 0.045) / 0.0028) ** 2)) * smooth(0.095, 0.105, qv.z);   // nostrils
+    c.multiplyScalar(1 - 0.35 * nos);
     const lip = Math.max(0, 1 - Math.max(0, Math.min(evalPrim(lipU, p[0], p[1], p[2]), evalPrim(lipL, p[0], p[1], p[2])) + 0.0015) / 0.003);
     c.lerp(pal.lip, lip * 0.9);
     return c;
