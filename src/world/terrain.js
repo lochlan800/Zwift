@@ -185,10 +185,11 @@ void terrainSurface(vec3 w) {
     float r = rows(w.xz, ang, 0.7);
     vec3 c;
     float rb = 0.0;
-    if (h < 0.32) { c = mix(lin(0.33, 0.265, 0.14), lin(0.27, 0.215, 0.12), n2.b); c = mix(c, lin(0.21, 0.19, 0.10), smoothstep(0.6, 0.85, n3.b) * 0.5); /* harvested stubble: straw-brown, patchy */ c *= 0.9 + 0.16 * r; rb = r * 0.4; }
-    else if (h < 0.58) { c = mix(lin(0.25, 0.33, 0.10), lin(0.31, 0.38, 0.12), n2.b); c *= 0.86 + 0.22 * r; rb = r * 0.35; }
-    else if (h < 0.80) { c = mix(lin(0.27, 0.21, 0.15), lin(0.23, 0.18, 0.13), n3.g); c *= 0.88 + 0.2 * r; rb = r * 0.5; }
-    else { c = mix(grass, lin(0.42, 0.48, 0.20), 0.4); rb = grassB; }
+    // all fields are grass: lush pasture, mown grass with stripes, buttercup/hay meadow, grazed pasture
+    if (h < 0.35) { c = mix(lin(0.21, 0.31, 0.085), lin(0.26, 0.37, 0.10), n2.b); c = mix(c, lin(0.17, 0.26, 0.07), smoothstep(0.6, 0.85, n3.b) * 0.35); rb = grassB; }
+    else if (h < 0.60) { c = mix(lin(0.25, 0.35, 0.10), lin(0.30, 0.40, 0.12), n2.b); c *= 0.9 + 0.16 * step(0.5, fract(dot(w.xz, vec2(cos(ang), sin(ang))) / 9.0)); rb = grassB * 0.6; }
+    else if (h < 0.82) { c = mix(lin(0.28, 0.36, 0.11), lin(0.34, 0.38, 0.13), n3.g); c = mix(c, lin(0.55, 0.50, 0.12), smoothstep(0.78, 0.95, n4.r) * 0.25); rb = grassB; }
+    else { c = mix(grass, lin(0.30, 0.40, 0.12), 0.4); rb = grassB; }
     c *= 0.9 + 0.2 * n3.r;
     float margin = smoothstep(0.012, 0.035, v.z);
     farm = mix(mix(grass, lin(0.22, 0.27, 0.10), 0.5), c, margin);

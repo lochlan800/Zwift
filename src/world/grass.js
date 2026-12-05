@@ -18,7 +18,7 @@ const CLS = {
   8: [0.7, 0, 0.18, 0.03],   // allotments / gardens
   7: [1.0, 1, 0.62, 0.35],   // scrub / rough
   2: [0.35, 1, 0.55, 0.20],  // woodland understorey
-  1: [0.0, 0, 0.0, 0.0],     // farmland: bare/stubble, none
+  1: [0.85, 0, 0.17, 0.04],  // farmland: now grass pasture/meadow
 };
 const VERGE_BAND = 3.6;      // metres of rough grass beyond a rural road edge
 
