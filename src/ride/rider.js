@@ -70,7 +70,7 @@ const CHEST_Y = 0.24;                      // spine height where the upper-back 
 const ROUND = 0.16;                        // upper back rounded forward (rad)
 const SHOULDER_X = 0.158, SHOULDER_Y = 0.23;  // chest-local shoulder joint
 const HEAD_LOCAL = [0, 0.475, -0.04];       // chest-local head centre: close over the shoulders, short neck angled up
-const HEAD_PITCH = -0.12;                  // head pitch in the world: looking slightly up the road
+const HEAD_PITCH = -0.03;                  // head pitch in the world: eyes level, looking down the road
 const L_THIGH = 0.445, L_SHIN = 0.445, L_UP = 0.29, L_FORE = 0.28;
 const CKP_Y = 0.03, CKP_Z = -0.02;          // cockpit raised / pulled back (spacers + shorter stem) for the upright position
 const WRIST_X = 0.195, WRIST_Y = 0.955 + CKP_Y, WRIST_Z = 0.5 + CKP_Z;   // wrists just behind the brake hoods

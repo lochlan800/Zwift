@@ -102,21 +102,21 @@ export function buildRiderBody(ctx) {
     const s = k ? 1 : -1, lat = -s;   // limb-local +x is the rider's right
     const th = B.TH[k], sh = B.SH[k];
     const T = F(th), H = F(sh);
-    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.068, 0.048, { k: 0.03, bone: th });
-    S.ell(T, [0, 0.2, 0.036], [0.044, 0.165, 0.039], { k: 0.03, bone: th, flex: 2 + k, alt: { c: [0, 0.205, 0.041], r: [0.047, 0.158, 0.044], k: 0.012 } });   // rectus femoris
-    S.ell(T, [lat * 0.043, 0.21, 0.008], [0.044, 0.17, 0.049], { k: 0.03, bone: th, flex: 2 + k, alt: { r: [0.048, 0.165, 0.053], k: 0.011 } });               // vastus lateralis
-    S.ell(T, [-lat * 0.038, 0.345, 0.022], [0.039, 0.072, 0.038], { k: 0.026, bone: th, rot: [0.12, 0, lat * 0.25], flex: 2 + k, alt: { c: [-lat * 0.041, 0.347, 0.027], r: [0.043, 0.07, 0.042], k: 0.009 } });   // vastus medialis
-    S.ell(T, [0, 0.2, -0.032], [0.049, 0.17, 0.043], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.051, 0.16, 0.047], k: 0.014 } });                          // hamstrings
-    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.043, 0.13, 0.049], { k: 0.035, bone: th });                                                                      // adductors
+    S.cone(T, [0, 0.02, -0.005], [0, 0.42, 0.0], 0.069, 0.05, { k: 0.03, bone: th });
+    S.ell(T, [0, 0.2, 0.036], [0.04642, 0.165, 0.04114], { k: 0.03, bone: th, flex: 2 + k, alt: { c: [0, 0.205, 0.041], r: [0.04958, 0.158, 0.04642], k: 0.012 } });   // rectus femoris
+    S.ell(T, [lat * 0.043, 0.21, 0.008], [0.04642, 0.17, 0.05169], { k: 0.03, bone: th, flex: 2 + k, alt: { r: [0.05064, 0.165, 0.05591], k: 0.011 } });               // vastus lateralis
+    S.ell(T, [-lat * 0.038, 0.345, 0.022], [0.04114, 0.072, 0.04009], { k: 0.026, bone: th, rot: [0.12, 0, lat * 0.25], flex: 2 + k, alt: { c: [-lat * 0.041, 0.347, 0.027], r: [0.04536, 0.07, 0.04431], k: 0.009 } });   // vastus medialis
+    S.ell(T, [0, 0.2, -0.032], [0.05169, 0.17, 0.04536], { k: 0.03, bone: th, flex: 4 + k, alt: { r: [0.0538, 0.16, 0.04958], k: 0.014 } });                          // hamstrings
+    S.ell(T, [-lat * 0.03, 0.1, -0.01], [0.04472, 0.13, 0.05096], { k: 0.035, bone: th });                                                                      // adductors
     S.ell(T, [0, L_TH - 0.005, -0.002], [0.047, 0.045, 0.045], { k: 0.025, bone: th });
     S.ell(T, [0, L_TH, 0.04], [0.023, 0.027, 0.013], { k: 0.016, bone: th });                                   // patella
     // shin
-    S.cone(H, [0, 0.02, 0.0], [0, L_SH - 0.03, -0.002], 0.047, 0.025, { k: 0.03, bone: sh });
+    S.cone(H, [0, 0.02, 0.0], [0, L_SH - 0.03, -0.002], 0.049, 0.025, { k: 0.03, bone: sh });
     S.cone(H, [0, -0.005, 0.035], [0, 0.06, 0.031], 0.014, 0.011, { k: 0.02, bone: sh });                       // patellar tendon
     // gastrocnemius: medial head bigger and lower, lateral head higher -> the diamond seen from behind
-    S.ell(H, [-lat * 0.024, 0.145, -0.041], [0.034, 0.112, 0.041], { k: 0.016, bone: sh, rot: [0, 0, -lat * 0.06], flex: k, alt: { c: [-lat * 0.026, 0.133, -0.049], r: [0.037, 0.1, 0.047], k: 0.004 } });
-    S.ell(H, [lat * 0.025, 0.122, -0.035], [0.03, 0.09, 0.035], { k: 0.016, bone: sh, rot: [0, 0, lat * 0.06], flex: k, alt: { c: [lat * 0.028, 0.112, -0.042], r: [0.033, 0.082, 0.04], k: 0.004 } });
-    S.ell(H, [0, 0.24, -0.021], [0.048, 0.12, 0.031], { k: 0.026, bone: sh, flex: k, alt: { c: [0, 0.236, -0.024], r: [0.051, 0.11, 0.034], k: 0.006 } });     // soleus (shows either side below)
+    S.ell(H, [-lat * 0.024, 0.145, -0.041], [0.0357, 0.112, 0.04305], { k: 0.016, bone: sh, rot: [0, 0, -lat * 0.06], flex: k, alt: { c: [-lat * 0.026, 0.133, -0.049], r: [0.03885, 0.1, 0.04935], k: 0.004 } });
+    S.ell(H, [lat * 0.025, 0.122, -0.035], [0.0315, 0.09, 0.03675], { k: 0.016, bone: sh, rot: [0, 0, lat * 0.06], flex: k, alt: { c: [lat * 0.028, 0.112, -0.042], r: [0.03465, 0.082, 0.042], k: 0.004 } });
+    S.ell(H, [0, 0.24, -0.021], [0.0504, 0.12, 0.03255], { k: 0.026, bone: sh, flex: k, alt: { c: [0, 0.236, -0.024], r: [0.05355, 0.11, 0.0357], k: 0.006 } });     // soleus (shows either side below)
     S.cone(H, [0, 0.3, -0.027], [0, L_SH - 0.01, -0.032], 0.015, 0.011, { k: 0.026, bone: sh });                                                                // Achilles
     S.ell(H, [lat * 0.02, 0.17, 0.023], [0.021, 0.12, 0.021], { k: 0.02, bone: sh });                                                                         // tibialis anterior
     S.ell(H, [lat * 0.043, 0.15, -0.006], [0.014, 0.1, 0.018], { k: 0.018, bone: sh });                                                                       // peroneals
@@ -585,13 +585,13 @@ export function buildRiderBody(ctx) {
     //    skull curves back and down into the jersey collar along a Bezier spine; the face and jaw stay as modelled
     const ramp = new Float32Array(nv);
     {
-      const YB = -0.07, ZC = -0.05;
+      const YB = -0.045, ZC = -0.03;
       let ymin = 0; for (let i = 0; i < nv; i++) ymin = Math.min(ymin, P[i * 3 + 1]);
       const Lmh = YB - ymin;
-      const C = V3(0, YB, ZC), E = toL(hd, ...V3(0, 0.3, 0.006).applyMatrix4(F(ch)).toArray(), V3());
+      const C = V3(0, YB, ZC), E = toL(hd, ...V3(0, 0.27, 0.01).applyMatrix4(F(ch)).toArray(), V3());
       const cy = V3().setFromMatrixColumn(F(ch), 1).normalize().transformDirection(Binv[hd]);
       const T0 = V3(0, -1, 0), dL = C.distanceTo(E);
-      const P1 = C.clone().addScaledVector(T0, dL * 0.55), P2 = E.clone().addScaledVector(cy, dL * 0.4);
+      const P1 = C.clone().addScaledVector(T0, dL * 0.42), P2 = E.clone().addScaledVector(cy, dL * 0.42);
       const bz = (t, o) => { const u = 1 - t; return o.set(0, 0, 0).addScaledVector(C, u * u * u).addScaledVector(P1, 3 * u * u * t).addScaledVector(P2, 3 * u * t * t).addScaledVector(E, t * t * t); };
       const NS = 64, pts = [], cum = [0];
       for (let j = 0; j <= NS; j++) { pts.push(bz(j / NS, V3())); if (j) cum.push(cum[j - 1] + pts[j].distanceTo(pts[j - 1])); }
