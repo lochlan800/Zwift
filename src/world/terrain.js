@@ -233,6 +233,23 @@ void terrainSurface(vec3 w) {
   float rough = mix(0.92, 0.80, (sa.a + sa.b * (1.0 - gardenM)) / max(tot, 1e-3));
   float bmp = (grassB * (wg + sb.r + sb.g) + farmB * sa.r + (n3.g * 0.5 + n4.b * 0.5) * (sa.g + sa.a + sb.b + sa.b)) / max(tot, 1e-3);
 
+  // grass blade micro-texture: tufts with hue variation at mid range, individual blade streaks/gaps up close
+  {
+    float gmask = (wg + sa.r + sa.b * 0.7 + sb.r + sb.g * 0.6) / max(tot, 1e-3);
+    vec2 q = w.xz;
+    float fw = length(fwidth(q));                                   // metres per pixel
+    float nearB = 1.0 - smoothstep(0.03, 0.2, fw), midB = 1.0 - smoothstep(0.2, 0.9, fw);
+    float t1 = texture2D(uNoise, q / 0.29).r;
+    float t2 = texture2D(uNoise, vec2(q.x + q.y * 0.62, q.y - q.x * 0.62) / 0.11).g;
+    float t3 = texture2D(uNoise, q / 0.85 + 0.37).b;
+    float t4 = texture2D(uNoise, q / 2.6 + 0.71).a;
+    float blades = t1 * 0.5 + t2 * 0.5;
+    vec3 tuft = mix(vec3(0.76, 0.86, 0.74), vec3(1.2, 1.14, 0.88), t3) * mix(0.85, 1.12, t4);   // greener / yellower clumps
+    float shade = mix(0.5, 1.38, smoothstep(0.28, 0.78, blades));                                // dark gaps between bright blades
+    alb = mix(alb, alb * tuft * mix(1.0, shade, nearB * 0.9), gmask * midB);
+    bmp += gmask * (nearB * blades * 0.9 + midB * t3 * 0.3);
+  }
+
   // steep slopes: exposed earth
   float steep = smoothstep(0.86, 0.70, N.y);
   alb = mix(alb, lin(0.22, 0.185, 0.13) * (0.8 + 0.3 * n3.r), steep * 0.5);  // banks: mostly vegetated, earth only in patches

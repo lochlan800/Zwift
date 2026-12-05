@@ -11,10 +11,10 @@ import { hash2, mulberry32 } from './heightfield.js';
 const CELL = 6;
 // landcover class -> [probability, type, height (m), flower chance]
 const CLS = {
-  0: [0.9, 0, 0.18, 0.04],   // grass / pasture
-  6: [1.0, 0, 0.13, 0.03],   // park / pitch
+  0: [0.95, 0, 0.21, 0.04],   // grass / pasture
+  6: [1.0, 0, 0.15, 0.03],   // park / pitch
   9: [1.0, 0, 0.15, 0.03],   // cemetery
-  3: [0.85, 0, 0.14, 0.03],  // residential ground (lawns, verges)
+  3: [0.9, 0, 0.17, 0.03],  // residential ground (lawns, verges)
   8: [0.7, 0, 0.18, 0.03],   // allotments / gardens
   7: [1.0, 1, 0.62, 0.35],   // scrub / rough
   2: [0.35, 1, 0.55, 0.20],  // woodland understorey
@@ -94,7 +94,7 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
   const K = Math.round(75 * cfg.grass);
   const total = M * M * K;
   const low = cfg.tier === 'low';
-  const geo = clumpGeometry(low ? 11 : 20, low ? 3 : 4, low ? 1 : 2);
+  const geo = clumpGeometry(low ? 15 : 32, low ? 3 : 4, low ? 1 : 2); // denser lawn blades
   const inst = new Float32Array(total * 4);
   const attr = new THREE.InstancedBufferAttribute(inst, 4);
   attr.setUsage(THREE.DynamicDrawUsage);
