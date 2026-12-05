@@ -5,7 +5,8 @@ import { foliageTexture, FOLIAGE_GLSL } from './trees.js';
 import { leafMaterial } from './vegbush.js';
 
 // Hedges, dry-stone walls and fences as extruded profiles along polylines.
-const SPEC = { hedge: { w: 1.0, h: 1.45, t: 0 }, wall: { w: 0.5, h: 1.15, t: 1 }, fence: { w: 0.08, h: 1.1, t: 2 } };
+const SPEC = { hedge: { w: 1.0, h: 1.45, t: 0 }, wall: { w: 0.5, h: 1.15, t: 1 }, fence: { w: 0.08, h: 1.1, t: 2 },
+  sandstone: { w: 0.46, h: 1.34, t: 3 }, oldfence: { w: 0.12, h: 1.12, t: 4 } };
 
 // 1D value noise for hedge silhouettes
 function vn(x, seed) {
@@ -64,9 +65,55 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
   const vert = (x, y, z, u, hh, t, run) => { pos.push(x, y, z); at.push(u, hh, t, run); return v++; };
   const hstep = tier === 'low' ? 1.6 : 1.1;
   let seedN = 1;
+  // oriented box: centre line P0->P1, half-extent vectors U and V (perpendicular to it); every face gets its own vertices (hard edges)
+  const box = (P0, P1, U, V, u0, u1, part, t, run) => {
+    const c = [];
+    for (const P of [P0, P1]) for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) c.push([P[0] + U[0] * i + V[0] * j, P[1] + U[1] * i + V[1] * j, P[2] + U[2] * i + V[2] * j]);
+    const quad = (a, b, cc, d, ua, ub) => {
+      const q = [a, b, cc, d].map((k, n) => vert(c[k][0], c[k][1], c[k][2], (n === 0 || n === 3) ? ua : ub, part, t, run));
+      idx.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+    };
+    quad(0, 4, 5, 1, u0, u1); quad(1, 5, 6, 2, u0, u1); quad(2, 6, 7, 3, u0, u1); quad(3, 7, 4, 0, u0, u1);
+    quad(3, 2, 1, 0, u0, u0); quad(4, 5, 6, 7, u1, u1);
+  };
+  // old three-rail post-and-rail fence: leaning posts, a few sagging or missing rails
+  const oldFence = (pts, seed, run) => {
+    const p = resample(pts, 2.6);
+    let L = 0, prevTop = null;
+    for (let i = 0; i < p.length; i++) {
+      if (i > 0) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]);
+      const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
+      let dx = b[0] - a[0], dz = b[2] - a[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const [x, y, z] = p[i];
+      if (roadIdx && roadIdx.query(x, z, 0.15, null, tmp)) { prevTop = null; continue; }
+      const r1 = vn(i * 1.7 + 0.3, seed), r2 = vn(i * 2.3 + 0.6, seed + 7), r3 = vn(i * 0.9 + 0.1, seed + 3);
+      const lean = (r1 - 0.5) * 0.12 + (r3 > 0.85 ? (r3 - 0.85) * 0.9 : 0);          // radians, mostly sideways along the line
+      const lx = dx * lean + dz * (r2 - 0.5) * 0.06, lz = dz * lean - dx * (r2 - 0.5) * 0.06;
+      const H = 1.08 + (r2 - 0.5) * 0.12, hw = 0.06 + (r1 - 0.5) * 0.012;
+      const top = [x + lx * H, y + H, z + lz * H];
+      const nx = dz, nz = -dx;
+      box([x, y - 0.35, z], top, [dx * hw, 0, dz * hw], [nx * hw, 0, nz * hw], L, L + 0.1, 1, 4, run);
+      if (prevTop) {
+        const q = prevTop, segL = Math.hypot(x - q.x, z - q.z);
+        for (let k = 0; k < 3; k++) {
+          const rr = vn(i * 3.1 + k * 7.7, seed + 11);
+          if (rr > 0.93) continue;                                                    // rail long gone
+          const f = 0.32 + k * 0.33, sag = rr > 0.86 ? (rr - 0.86) * 2.4 : 0;           // one end dropped off its nail
+          const off = 0.085;
+          const A = [q.x + q.lx * q.H * f + q.nx * off, q.y + q.H * f, q.z + q.lz * q.H * f + q.nz * off];
+          const B2 = [x + lx * H * f + nx * off, y + H * f - sag, z + lz * H * f + nz * off];
+          const ex = B2[0] - A[0], ez = B2[2] - A[2], el = Math.hypot(ex, ez) || 1;
+          A[0] -= ex / el * 0.08; A[2] -= ez / el * 0.08; B2[0] += ex / el * 0.08; B2[2] += ez / el * 0.08;
+          box(A, B2, [0, 0.045, 0], [nx * 0.019, 0, nz * 0.019], L - segL, L, 0, 4, run);
+        }
+      }
+      prevTop = { x, y, z, lx, lz, H, nx, nz };
+    }
+  };
   for (const w of list) {
     const S = SPEC[w.k] || SPEC.fence;
     if (!w.p || w.p.length < 2) continue;
+    if (S.t === 4) { const sd = (seedN++ * 7919) | 0; oldFence(w.p, sd, vn(sd * 0.37, 11)); await slicer.tick(); continue; }
     const isHedge = S.t === 0;
     const seed = (seedN++ * 7919) | 0;
     const run = vn(seed * 0.37, 11);
@@ -94,6 +141,11 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
           [-(hw * 0.75 + bl * 0.4), h * 0.86, 0.85], [-(hw + bl * 0.9), h * 0.42, 0.45], [-hw * 0.8, -0.35, 0]];
         prof0 = prof;
         ids = prof.map(([o, yy, rel]) => vert(x + nx * o, y + yy, z + nz * o, L, rel, 0, run));
+      } else if (S.t === 3) {
+        // coursed sandstone with a rounded (half-round) coping that overhangs slightly; duplicated points give hard edges
+        const hw = S.w / 2, cw = hw + 0.045, b = S.h - 0.16;
+        const prof = [[hw, -0.4], [hw, b], [hw, b], [cw, b], [cw, b], [cw, b + 0.06], [cw * 0.62, S.h - 0.025], [0, S.h], [-cw * 0.62, S.h - 0.025], [-cw, b + 0.06], [-cw, b], [-cw, b], [-hw, b], [-hw, b], [-hw, -0.4]];
+        ids = prof.map(([o, yy]) => vert(x + nx * o, y + yy, z + nz * o, L, yy, 3, run));
       } else {
         const hw = S.w / 2, y0 = y - 0.4, y1 = y + S.h;
         ids = [vert(x + nx * hw, y0, z + nz * hw, L, 0, S.t, run), vert(x + nx * hw, y1, z + nz * hw, L, 0.9, S.t, run),
@@ -152,6 +204,41 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
         else if (t == 1) { vec2 st = vec2(vWl.x / 0.35, vAerialWorld.y / 0.18); vec2 f = fract(st + vec2(fract(floor(st.y) * 0.37), 0.0));
           float j = smoothstep(0.0, 0.12, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
           c = lin3(vec3(0.42, 0.39, 0.33)) * (0.6 + 0.4 * j) * (0.75 + 0.35 * m.b); }
+        else if (t == 3) {
+          // Yorkshire sandstone: honey/ochre blocks, irregular course heights, sooty weathering low down and on the coping
+          float hh = vWl.y;
+          float cope = step(1.17, hh);
+          float course = mix(0.2 + 0.07 * texture2D(uNoise, vec2(floor(hh / 0.21) * 0.137, 0.3)).r, 0.9, cope);
+          float row0 = floor((hh + 0.4) / course);
+          float bw = mix(0.38 + 0.3 * texture2D(uNoise, vec2(row0 * 0.21, 0.9)).b, 0.92, cope);
+          vec2 st = vec2(vWl.x / bw, (hh + 0.4) / course);
+          float row = floor(st.y);
+          st.x += fract(row * 0.618) + 0.2 * texture2D(uNoise, vec2(row * 0.31, 0.7)).g;
+          vec2 cell = floor(st), f = fract(st);
+          vec4 h = texture2D(uNoise, cell * vec2(0.173, 0.291) + vWl.w);
+          float jw = mix(0.045, 0.02, cope);
+          float j = smoothstep(0.0, jw, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y) * course / 0.2));
+          vec3 honey = mix(vec3(0.52, 0.43, 0.31), vec3(0.64, 0.54, 0.40), h.r);
+          honey = mix(honey, vec3(0.44, 0.40, 0.35), smoothstep(0.3, 0.9, h.g) * 0.7);                 // grey-brown blocks
+          float soot = smoothstep(0.45, 0.85, n.g * 0.7 + h.b * 0.4 + 0.2 * (1.0 - smoothstep(-0.4, 0.6, hh)) + 0.25 * cope);
+          honey = mix(honey, vec3(0.22, 0.20, 0.17), soot * 0.8);               // blackened weathering
+          float moss = smoothstep(0.62, 0.9, m.r) * (1.0 - smoothstep(0.0, 0.5, hh)) + cope * smoothstep(0.7, 0.95, n.b) * 0.6;
+          honey = mix(honey, vec3(0.30, 0.34, 0.17), clamp(moss, 0.0, 1.0) * 0.7);
+          float face = 0.85 + 0.3 * m.b * m.g;                                    // pitched/tooled face texture
+          c = lin3(honey) * face * mix(0.55, 1.0, j) * 0.85;
+          wBump = j * 0.9 + m.b * 0.25;
+        }
+        else if (t == 4) {
+          // weathered, silvered timber: grain along the rail (vWl.x) or up the post (world y)
+          float g = vWl.y > 0.5 ? vAerialWorld.y * 1.7 + vAerialWorld.x * 0.05 : vWl.x * 0.5;
+          vec2 gu = vWl.y > 0.5 ? vec2(dot(vAerialWorld.xz, vec2(0.7, 0.7)) * 9.0, g) : vec2(g, vAerialWorld.y * 14.0);
+          float grain = texture2D(uNoise, vec2(gu.x * 0.07, gu.y * 2.6)).r;
+          float streak = smoothstep(0.35, 0.75, texture2D(uNoise, vec2(gu.x * 0.21, gu.y * 0.4)).g);
+          vec3 wood = mix(vec3(0.50, 0.48, 0.43), vec3(0.34, 0.29, 0.22), streak);      // silver-grey to old brown
+          wood = mix(wood, vec3(0.22, 0.24, 0.13), smoothstep(0.7, 0.95, n.r) * 0.6);      // lichen / algae
+          c = lin3(wood) * (0.7 + 0.45 * grain) * (0.85 + 0.25 * vWl.w);
+          wBump = grain * 0.8;
+        }
         else { float post = step(fract(vWl.x / 2.4), 0.05); c = lin3(vec3(0.33, 0.26, 0.18)) * (0.7 + 0.3 * n.r) * (1.0 - 0.3 * post); }
         diffuseColor.rgb = c;
         hbSun = bakedSun(vAerialWorld);
