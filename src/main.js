@@ -412,6 +412,15 @@ function frame(now) {
     rider.update(dt, v, lean, Math.min(98, 62 + v * 2.6));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.climb ? world.climb.climbs : null;
     chase.update(dt, rider.root.position, state.s, v);
+    // drone view: a glowing arrow over the rider so they're easy to spot from above
+    if (!world.droneMark) {
+      const g = new THREE.ConeGeometry(0.35, 0.7, 3); g.rotateX(Math.PI);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xff8f2e, transparent: true, opacity: 0, depthTest: false, fog: false }));
+      m.renderOrder = 999; m.frustumCulled = false; scene.add(m); world.droneMark = m;
+    }
+    { const m = world.droneMark, on = chase.shot === 1 ? 1 : 0;
+      m.material.opacity += (on * 0.9 - m.material.opacity) * Math.min(1, dt * 3); m.visible = m.material.opacity > 0.02;
+      if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     world.hud.update(dt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
   } else if (state.mode === 'title') {

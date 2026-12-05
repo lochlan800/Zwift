@@ -33,7 +33,7 @@ export class ChaseCamera {
     this.dLook = new THREE.Vector3(); this.dLookVel = new THREE.Vector3();
     this.cPos = new THREE.Vector3(); this.cLook = new THREE.Vector3();
     this.dDesired = new THREE.Vector3(); this.dTarget = new THREE.Vector3();
-    this.droneHeight = 150; this.droneBack = 105;
+    this.droneHeight = 9; this.droneBack = 10;   // low enough to see the rider clearly, high enough to see the area
     // multi-shot rig
     this.shot = 0; this.prevShot = 0; this.blendT = 1; this.blendDur = 1.3; this.lift = 0; this.fresh = true; this.shotT = 0; this.shotDur = 8;
     this.sPos = new THREE.Vector3(); this.sVel = new THREE.Vector3(); this.sLook = new THREE.Vector3(); this.sLookVel = new THREE.Vector3();
@@ -137,7 +137,7 @@ export class ChaseCamera {
     this.tmp.normalize();
     this.dDesired.set(riderPos.x - this.tmp.x * this.droneBack, riderPos.y + this.droneHeight, riderPos.z - this.tmp.z * this.droneBack);
     route.at(s + 45, this.dTarget);
-    this.dTarget.lerp(riderPos, 0.5);
+    this.dTarget.lerp(riderPos, 0.85);
     if (!this.initialized) {
       this.pos.copy(this.desired); this.look.copy(this.target); this.vel.set(0, 0, 0); this.lookVel.set(0, 0, 0);
       this.dPos.copy(this.dDesired); this.dLook.copy(this.dTarget); this.dVel.set(0, 0, 0); this.dLookVel.set(0, 0, 0);
@@ -179,7 +179,6 @@ export class ChaseCamera {
     // handheld sway for the cinematic mode
     this.cine += ((this.mode === 7 ? 1 : 0) - this.cine) * (1 - Math.exp(-dt * 1.5));
     let roll = 0;
-    if (sh === SH.FPV) roll = -this.lean * 0.5 + Math.sin(this.bobPh) * 0.004 * Math.min(1, speed / 3);
     if (this.cine > 0.01) {
       const t = this.clk, k = this.cine;
       cp.x += (Math.sin(t * 1.3) * 0.6 + Math.sin(t * 2.7 + 1.0) * 0.4) * 0.04 * k;
@@ -285,9 +284,9 @@ export class ChaseCamera {
         const cad = Math.min(98, 62 + speed * 2.6), amp = Math.min(1, speed / 3);
         this.bobPh += cad / 60 * Math.PI * 2 * dt;
         const ph = this.bobPh;
-        des.set(rp.x + fwd.x * 0.32 + rx * Math.sin(ph) * 0.008 * amp, rp.y + 1.16 + Math.sin(ph * 2) * 0.006 * amp, rp.z + fwd.z * 0.32 + rz * Math.sin(ph) * 0.008 * amp);
+        des.set(rp.x + fwd.x * 0.32, rp.y + 1.16, rp.z + fwd.z * 0.32);   // steady, level view (no bob or lean: the user preferred it flat)
         route.at(s + 9, _a);   // aim at the road a few metres ahead so the bars and hands sit at the bottom of the frame
-        tar.set(_a.x, _a.y + 0.1 + Math.sin(ph * 2 + 0.6) * 0.04 * amp, _a.z);
+        tar.set(_a.x, _a.y + 0.1, _a.z);
         rigid = true; lom = 4.5; break;
       }
       case SH.TRACK: {
