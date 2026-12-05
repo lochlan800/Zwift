@@ -64,9 +64,11 @@ vec3 transformed = position;
   float fBrake = mod(floor(fl), 2.0), fL = mod(floor(fl / 2.0), 2.0), fR = mod(floor(fl / 4.0), 2.0), fNight = mod(floor(fl / 8.0), 2.0);
   vec3 em = vec3(0.0);
   if (m > 2.5 && m < 3.5) em = vec3(1.0, 0.93, 0.8) * (fNight * 6.0 + 0.15);
-  else if (m > 3.5 && m < 4.5) { float k = clamp(fBrake + fNight * 0.35, 0.0, 1.0); em = vec3(1.0, 0.03, 0.015) * (fBrake * 5.0 + fNight * 1.4); vMatCol = mix(col, vec3(0.85, 0.04, 0.02), k); }
+  // saturated colours that stay red / amber in bright sun instead of bleaching to pink
+  else if (m > 3.5 && m < 4.5) { float k = clamp(fBrake + fNight * 0.4, 0.0, 1.0); em = vec3(1.0, 0.0, 0.0) * (fBrake * 2.8 + fNight * 0.9); vMatCol = mix(vec3(0.32, 0.01, 0.01), vec3(0.8, 0.0, 0.0), k); vRough = 0.18; }
+  else if (m > 11.5) { em = vec3(1.0, 0.0, 0.0) * fBrake * 2.8; vMatCol = mix(vec3(0.16, 0.01, 0.01), vec3(0.8, 0.0, 0.0), fBrake); vRough = 0.18; }
   // indicators: model +x is the vehicle LEFT side (+z forward, right-handed)
-  else if (m > 7.5 && m < 8.5) { float on = position.x > 0.0 ? fL : fR; em = vec3(1.0, 0.42, 0.02) * on * 6.0; vMatCol = mix(vec3(0.5, 0.3, 0.06), vec3(1.0, 0.6, 0.1), on); vRough = 0.15; }
+  else if (m > 7.5 && m < 8.5) { float on = position.x > 0.0 ? fL : fR; em = vec3(1.0, 0.17, 0.0) * on * 1.7; vMatCol = mix(vec3(0.45, 0.2, 0.03), vec3(0.95, 0.33, 0.0), on); vRough = 0.15; }
   vEmit = em;
   vGhost = mod(floor(fl / 16.0), 2.0);
 }
@@ -194,7 +196,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     if (dc < (ahead ? 75 : R_SPAWN[0] * 0.9) || dc > R_DESPAWN - 30) return false;
     for (const o of veh) if (o.on && o !== v && Math.hypot(o.x - out.x, o.z - out.z) < 16) return false;
     v.on = true; v.e = e; v.dir = dir; v.s = s;
-    v.off = laneOff(e); v.offT = v.off; v.v = Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
+    v.off = laneOff(e); v.offT = v.off; v.offV = 0; v.sqT = 0; v.yaw = undefined; v.v = Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
     v.stall = 0; v.ghost = 0; v.stop = 0; v.overtaking = false; v.lastStopE = -1;
     v.next = null; v.nextFor = null; v.turn = 0; v.indT = 0; v.brakeT = 0; v.prevV = v.v; v.res = -1; v.lights = lightsWanted; v.lightsT = 0; v.wasStopped = false; v.ghostR = 0;
     if (v.bus) { v.type = 4; v.len = TYPE_DEFS[4].L; v.hw = 1.25; v.vf = 0.9; }
@@ -212,17 +214,21 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   function place(v, dt, snap) {
     const e = v.e;
     edgeAt(e, v.dir, v.s, out);
-    const o = v.off;
-    const tx = out.x + out.tz * o, tz = out.z - out.tx * o;
-    let yaw = Math.atan2(out.tx, out.tz);
-    const k = snap ? 1 : 1;
-    void k;
+    const yaw = Math.atan2(out.tx, out.tz);
     if (snap) { v.bx = v.bz = v.byaw = 0; }
+    else { const d = Math.exp(-dt * 3.5); v.bx *= d; v.bz *= d; v.byaw *= d; }
+    // smooth the pose: the road polylines have corners every few metres, so the raw heading / slope / height step
+    const ty = out.y + 0.06, tp = Math.atan(out.sl);
+    if (snap || v.yaw === undefined) { v.y = ty; v.yaw = yaw; v.pitch = tp; }
     else {
-      const d = Math.exp(-dt * 3.5);
-      v.bx *= d; v.bz *= d; v.byaw *= d;
+      let dy = yaw - v.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      v.yaw += dy * (1 - Math.exp(-dt * (4 + v.v * 0.5)));
+      v.pitch += (tp - v.pitch) * (1 - Math.exp(-dt * 3));
+      v.y += (ty - v.y) * (1 - Math.exp(-dt * 6));
     }
-    v.x = tx + v.bx; v.z = tz + v.bz; v.y = out.y + 0.06; v.yaw = yaw + v.byaw; v.pitch = Math.atan(out.sl);
+    // lane offset along the smoothed heading's left vector (the raw segment normal kinks at every polyline corner)
+    const o = v.off, lx = snap ? out.tz : Math.cos(v.yaw), lz = snap ? -out.tx : -Math.sin(v.yaw);
+    v.x = out.x + lx * o + v.bx; v.z = out.z + lz * o + v.bz;
     v.tx = out.tx; v.tz = out.tz;
   }
 
@@ -292,6 +298,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       let ind = v.indT > 0 ? v.indDir : v.turn;
       if (v.indT > 0) v.indT -= dt;
       const blink = (blinkT * 1.5 + v.idx * 0.31) % 1 < 0.5;
+      if (v.forceFlags !== undefined) { v.flags = v.forceFlags; continue; }
       v.flags = (v.brakeT > 0 ? 1 : 0) + (ind < 0 && blink ? 2 : 0) + (ind > 0 && blink ? 4 : 0) + (v.lights ? 8 : 0) + (v.ghostR > 0 ? 16 : 0);
     }
     if (dt > 0) riderControl(dt);
@@ -508,10 +515,13 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
         if (oa > 0 && oa < 40 && Math.abs(ox * fz - oz * fx) < 4) { abort = true; break; }
       }
       if (al < -8 || Math.hypot(dx, dz) > 60 || abort) { v.overtaking = false; v.offT = lane; v.indT = 1.4; v.indDir = -1; }
-    } else v.offT = (v.closing || squeeze) ? Math.max(lane, Math.min(lane + 0.9, e.w * 0.5 - v.hw - 0.05)) : lane;   // hug the kerb for a closing cyclist / oncoming car on a narrow road
-    const dOff = v.offT - v.off;
-    const latV = v.overtaking ? 2.2 : 1.1;           // pull out quickly when overtaking
-    v.off += Math.max(-latV * dt, Math.min(latV * dt, dOff));
+    } else v.offT = (v.closing || (v.sqT = squeeze ? 2.5 : Math.max(0, (v.sqT || 0) - dt)) > 0) ? Math.max(lane, Math.min(lane + 0.9, e.w * 0.5 - v.hw - 0.05)) : lane;   // hug the kerb for a closing cyclist / oncoming car on a narrow road
+    // lateral: critically damped spring (no jerky steps), speed-limited
+    const wn = v.overtaking ? 2.2 : 1.4;
+    v.offV = (v.offV || 0) + ((v.offT - v.off) * wn * wn - 2 * wn * (v.offV || 0)) * dt;
+    const latV = v.overtaking ? 2.2 : 1.1;
+    v.offV = Math.max(-latV, Math.min(latV, v.offV));
+    v.off += v.offV * dt;
     // --- car following
     const follow = (g, b) => Math.max(0, b * 0.9 + (g - (2.2 + v.v * 0.45)) * 1.1);
     if (v.overtaking) {                                           // finish the pass promptly, but never into anything ahead
@@ -538,10 +548,11 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       const uturn = pickN.e === e;
       v.e = pickN.e; v.dir = pickN.dir; v.s = Math.min(over, 4);
       void uturn; // lane offset stays on the left of the NEW travel direction
-      place(v, 0, true);
-      v.bx = ox - v.x; v.bz = oz - v.z;
-      let dy = oyaw - v.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-      v.byaw = dy; v.bx = Math.max(-6, Math.min(6, v.bx)); v.bz = Math.max(-6, Math.min(6, v.bz));
+      // keep the pose (heading, height, tilt) continuous; place with dt = 0 so nothing smooths this frame, then blend the position
+      v.bx = v.bz = v.byaw = 0; v.yaw = oyaw;
+      place(v, 0, false);
+      v.bx = Math.max(-6, Math.min(6, ox - v.x)); v.bz = Math.max(-6, Math.min(6, oz - v.z));
+      v.x += v.bx; v.z += v.bz;
     } else place(v, dt, false);
   }
 
