@@ -94,7 +94,7 @@ async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const data = await loadData(progress);
   const { meta, features } = data;
-  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0).';
+  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider head based on MakeHuman (CC0).';
   progress(0.1, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);

@@ -12,6 +12,7 @@
 // ---------------------------------------------------------------------------------------------
 import * as THREE from 'three';
 import { SDF, surfaceNets, cutMesh, simplify, evalPrim } from './sdfmesh.js';
+import { MH_HEAD } from './mhhead.js';
 
 export const MAT = { SKIN: 0, JERSEY: 1, LYCRA: 2, KNIT: 3, HAIR: 4, GLOVE: 5, SHOE: 6, GLOSS: 7, METAL: 8, HELMET: 9, LENS: 10, FACE: 11 };   // FACE: head skin, aLoc = head-local
 export const NMORPH = 7;   // 0/1 calf R/L, 2/3 quad R/L, 4/5 hamstring R/L, 6 breathe
@@ -24,9 +25,9 @@ export function buildRiderBody(ctx) {
   const t0 = performance.now();
   // h: surface-net grid spacing per part; n: vertex budgets after simplification
   const Q = {
-    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 11900, head: 3400, hand: 1200, shoe: 1400 } },
-    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 5000, head: 1700, hand: 600, shoe: 700 } },
-    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [24, 9], fine: false, n: { body: 2120, head: 600, hand: 200, shoe: 240 } },
+    high: { body: 0.0095, head: 0.005, hand: 0.005, shoe: 0.0055, hel: [64, 24], fine: true, n: { body: 11900, head: 3400, hand: 1200, shoe: 1400, mh: 3200, neck: 650 } },
+    medium: { body: 0.0115, head: 0.006, hand: 0.0065, shoe: 0.007, hel: [48, 18], fine: true, n: { body: 5000, head: 1700, hand: 600, shoe: 700, mh: 1500, neck: 320 } },
+    low: { body: 0.0145, head: 0.0075, hand: 0.0085, shoe: 0.009, hel: [24, 9], fine: false, n: { body: 2120, head: 600, hand: 200, shoe: 240, mh: 640, neck: 150 } },
   }[tier] || null;
   const Binv = Bm.map((m) => m.clone().invert());
 
@@ -487,18 +488,21 @@ export function buildRiderBody(ctx) {
   HSs.cone(HF, [0, -0.046, 0.108], [0, -0.056, 0.103], 0.0022, 0.0026, { sub: true, k: 0.004, bone: hd });            // philtrum
   // neck from inside the collar to the skull base
   const nb = V3(0, 0.27, -0.004).applyMatrix4(F(ch)), nt = V3(0, -0.06 * HSC, -0.032 * HSC).applyMatrix4(HF);
-  HS.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.047, 0.041, { k: 0.016, bone: ch });
-  {
+  const neckPrims = (D) => {
+    D.cone(ID, [nb.x, nb.y, nb.z], [nt.x, nt.y, nt.z], 0.047, 0.041, { k: 0.016, bone: ch });
     const fw = new THREE.Vector3().setFromMatrixColumn(HF, 2).normalize(), ap = nb.clone().lerp(nt, 0.42).addScaledVector(fw, 0.041);
-    HS.ell(ID, [ap.x, ap.y, ap.z], [0.0085, 0.012, 0.008], { k: 0.01, bone: ch });   // Adam's apple
-  }
-  for (const s of [-1, 1]) {   // sternocleidomastoid
-    const a = V3(s * 0.055 * HSC, -0.042 * HSC, -0.03 * HSC).applyMatrix4(HF), b = V3(s * 0.016, 0.275, 0.055).applyMatrix4(F(ch));
-    HS.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.0135, 0.011, { k: 0.011, bone: hd });
-  }
+    D.ell(ID, [ap.x, ap.y, ap.z], [0.0085, 0.012, 0.008], { k: 0.01, bone: ch });   // Adam's apple
+    for (const s of [-1, 1]) {   // sternocleidomastoid
+      const a = V3(s * 0.055 * HSC, -0.042 * HSC, -0.03 * HSC).applyMatrix4(HF), b = V3(s * 0.016, 0.275, 0.055).applyMatrix4(F(ch));
+      D.cone(ID, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.0135, 0.011, { k: 0.011, bone: hd });
+    }
+  };
+  neckPrims(HS);
   const headJ = [{ a: ch, b: hd, c: nb.clone().lerp(nt, 0.55), ax: nt.clone().sub(nb).normalize(), hw: 0.045, R: 0.2 }];
   // helmet shell (head-local) for culling hidden skull and shaping the helmet
   const HC = V3(0, 0.016 * HEL, -0.014 * HEL);
+  const LC = V3(0, -0.006 * HSC, 0.0), LR = [0.094 * HSC, 0.092 * HSC, 0.111 * HSC];
+  let mhSurf = null;   // head-mesh surface (head-local) for strap fitting
   const rimEl = (az) => { const c = Math.cos(az); return c > 0 ? -0.07 + 0.42 * c * c : -0.07 - 0.15 * c * c; };
   const helR = (dx, dy, dz) => {
     let r = 1 / Math.sqrt((dx / 0.105) ** 2 + (dy / 0.099) ** 2 + (dz / (dz > 0 ? 0.128 : 0.123)) ** 2);
@@ -558,7 +562,137 @@ export function buildRiderBody(ctx) {
     return c;
   };
   const impHead = (x, y, z) => { toH(x, y, z); return qv.z > 0.03 && qv.y < 0.03 ? 3 : Math.abs(qv.x) > 0.06 && qv.z < 0.02 && qv.y > -0.05 ? 2.5 : 1; };
-  const headRes = emitSDF(HS, { name: 'head', locBone: hd, ao: true, aoK: 0.45, target: Q.n.head, imp: impHead, h: Q.head, joints: headJ, cuts: headCuts, paintTri: paintHead, keep: (x, y, z) => !underHelmet(x, y, z), tint: tintHead });
+  // The visible head is the CC0 MakeHuman-derived mesh (mhhead.js); the procedural SDF head above is kept for skin weights,
+  // strap fitting fallbacks and as a switchable alternative (USE_MH = false).
+  const USE_MH = !!MH_HEAD;
+  const headRes = USE_MH ? emitMHHead() : emitSDF(HS, { name: 'head', locBone: hd, ao: true, aoK: 0.45, target: Q.n.head, imp: impHead, h: Q.head, joints: headJ, cuts: headCuts, paintTri: paintHead, keep: (x, y, z) => !underHelmet(x, y, z), tint: tintHead });
+
+  function emitMHHead() {
+    const HSF = HS.field(Q.head);
+    // 1) decode the head mesh (head-bone local, metres), decimate for the tier
+    const dec = (b64, T) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
+    const q16 = dec(MH_HEAD.p, Int16Array), k = MH_HEAD.scale / 32767;
+    let M = { P: Array.from(q16, (v) => v * k), I: Array.from(dec(MH_HEAD.i, Uint16Array)) };
+    if (Q.n.mh < MH_HEAD.nv) simplify(M, Q.n.mh, (x, y, z) => (z > 0.02 && y < 0.04 && y > -0.12 ? 3 : Math.abs(x) > 0.06 && y > -0.07 ? 2 : 1));
+    const P = M.P, nv = P.length / 3, Hm = Bm[hd], w = new THREE.Vector3();
+    // lips slightly parted (breathing hard): lower lip and chin drop a little
+    for (let i = 0; i < nv; i++) {
+      const x = Math.abs(P[i * 3]), y = P[i * 3 + 1], z = P[i * 3 + 2];
+      if (y > -0.0712 || z < 0.06) continue;
+      P[i * 3 + 1] -= 0.0026 * (1 - smooth(0.012, 0.027, x)) * (1 - smooth(-0.08, -0.115, y));
+    }
+    // 2) bend the neck: the head is extended (looking up the road from a forward-leaning torso), so the neck below the
+    //    skull curves back and down into the jersey collar along a Bezier spine; the face and jaw stay as modelled
+    const ramp = new Float32Array(nv);
+    {
+      const YB = -0.07, ZC = -0.05;
+      let ymin = 0; for (let i = 0; i < nv; i++) ymin = Math.min(ymin, P[i * 3 + 1]);
+      const Lmh = YB - ymin;
+      const C = V3(0, YB, ZC), E = toL(hd, ...V3(0, 0.3, 0.006).applyMatrix4(F(ch)).toArray(), V3());
+      const cy = V3().setFromMatrixColumn(F(ch), 1).normalize().transformDirection(Binv[hd]);
+      const T0 = V3(0, -1, 0), dL = C.distanceTo(E);
+      const P1 = C.clone().addScaledVector(T0, dL * 0.55), P2 = E.clone().addScaledVector(cy, dL * 0.4);
+      const bz = (t, o) => { const u = 1 - t; return o.set(0, 0, 0).addScaledVector(C, u * u * u).addScaledVector(P1, 3 * u * u * t).addScaledVector(P2, 3 * u * t * t).addScaledVector(E, t * t * t); };
+      const NS = 64, pts = [], cum = [0];
+      for (let j = 0; j <= NS; j++) { pts.push(bz(j / NS, V3())); if (j) cum.push(cum[j - 1] + pts[j].distanceTo(pts[j - 1])); }
+      const Lc = cum[NS], at = V3(), tg = V3();
+      for (let i = 0; i < nv; i++) {
+        const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+        if (y >= YB) continue;
+        const wb = smooth(0.06, 0.025, z + 0.25 * (y - YB));
+        if (wb <= 0) continue;
+        const d = YB - y, sL = (d / Lmh) * Lc;
+        let j = 0; while (j < NS - 1 && cum[j + 1] < sL) j++;
+        const f = Math.min(1, (sL - cum[j]) / (cum[j + 1] - cum[j] || 1));
+        at.lerpVectors(pts[j], pts[j + 1], f); tg.subVectors(pts[j + 1], pts[j]).normalize();
+        const sc = 1 - 0.16 * smooth(0.35, 1, d / Lmh);
+        const nx = x * sc, ny = at.y + (z - ZC) * sc * tg.z, nz = at.z - (z - ZC) * sc * tg.y;
+        P[i * 3] = x + (nx - x) * wb; P[i * 3 + 1] = y + (ny - y) * wb; P[i * 3 + 2] = z + (nz - z) * wb;
+        ramp[i] = wb * smooth(0.5, 1, d / Lmh);
+      }
+    }
+    // keep the face inside the glasses and the skull inside the helmet shell
+    for (let i = 0; i < nv; i++) {
+      const lx = P[i * 3] - LC.x, ly = P[i * 3 + 1] - LC.y, lz = P[i * 3 + 2] - LC.z;
+      if (lz > 0.03 && Math.abs(ly) < 0.03 && !(Math.abs(lx) < 0.022 && ly < -0.006)) {   // (the nose passes under the lens notch)
+        const e = Math.sqrt((lx / LR[0]) ** 2 + (ly / LR[1]) ** 2 + (lz / LR[2]) ** 2), lim = 0.955;
+        if (e > lim) { const f = lim / e; P[i * 3 + 2] = LC.z + lz * f; P[i * 3] = LC.x + lx * (0.3 + 0.7 * f); }
+      }
+      const hx = P[i * 3] - HC.x, hy = P[i * 3 + 1] - HC.y, hz = P[i * 3 + 2] - HC.z, L = Math.hypot(hx, hy, hz);
+      const el = Math.asin(hy / L), az = Math.atan2(hx, hz), Rm = helR(hx / L, hy / L, hz / L) * 0.965;
+      if (el > rimEl(az) + 0.08 && L > Rm) { const f = Rm / L; P[i * 3] = HC.x + hx * f; P[i * 3 + 1] = HC.y + hy * f; P[i * 3 + 2] = HC.z + hz * f; }
+    }
+    // 4) drop triangles hidden under the helmet or fully merged into the neck
+    const I0 = M.I, I = [];
+    const hidden = new Uint8Array(nv);
+    for (let i = 0; i < nv; i++) { w.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(Hm); hidden[i] = underHelmet(w.x, w.y, w.z) ? 1 : 0; }
+    for (let t = 0; t < I0.length; t += 3) if (!(hidden[I0[t]] && hidden[I0[t + 1]] && hidden[I0[t + 2]])) I.push(I0[t], I0[t + 1], I0[t + 2]);
+    // 5) smooth normals, eyeball components, cavity shading
+    const N = new Float32Array(nv * 3), nb2 = Array.from({ length: nv }, () => new Set());
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2];
+      const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+      const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const v of [a, b, c]) { N[v * 3] += nx; N[v * 3 + 1] += ny; N[v * 3 + 2] += nz; }
+      nb2[a].add(b).add(c); nb2[b].add(a).add(c); nb2[c].add(a).add(b);
+    }
+    for (let i = 0; i < nv; i++) { const l = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; N[i * 3] /= l; N[i * 3 + 1] /= l; N[i * 3 + 2] /= l; }
+    const comp = new Int32Array(nv).fill(-1), csize = [];
+    for (let i = 0; i < nv; i++) {
+      if (comp[i] >= 0 || !nb2[i].size) continue;
+      const id = csize.length, st = [i]; comp[i] = id; let n = 0;
+      while (st.length) { const v = st.pop(); n++; for (const u of nb2[v]) if (comp[u] < 0) { comp[u] = id; st.push(u); } }
+      csize.push(n);
+    }
+    const skinC = csize.indexOf(Math.max(...csize));
+    // 6) emit: weights from the procedural head/neck field, head-local loc for the face shader, tinted vertex colours
+    const base = O.n, i0 = O.I.length, remap = new Int32Array(nv).fill(-1), si = [0, 0, 0, 0], sw = [0, 0, 0, 0], loc = [0, 0, 0];
+    const nrmH = new THREE.Matrix3().getNormalMatrix(Hm);
+    const nn = new THREE.Vector3(), eyeCol = new THREE.Color(0.05, 0.045, 0.045);
+    for (const v of I) {
+      if (remap[v] < 0) {
+        const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+        w.set(x, y, z).applyMatrix4(Hm);
+        weightsAt(HSF, w.x, w.y, w.z, headJ, si, sw);
+        nn.set(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]).applyMatrix3(nrmH).normalize();
+        let lx = 0, ly = 0, lz = 0; for (const u of nb2[v]) { lx += P[u * 3]; ly += P[u * 3 + 1]; lz += P[u * 3 + 2]; }
+        const nN = nb2[v].size || 1; lx = lx / nN - x; ly = ly / nN - y; lz = lz / nN - z;
+        const cav = Math.max(0, Math.min(1, (lx * N[v * 3] + ly * N[v * 3 + 1] + lz * N[v * 3 + 2]) / 0.0011));
+        let col;
+        if (comp[v] !== skinC) col = eyeCol;
+        else { col = tintMH(x, y, z); col.multiplyScalar(1 - 0.32 * cav * (1 - 0.6 * ramp[v])); }
+        loc[0] = x; loc[1] = y; loc[2] = z;
+        remap[v] = pushV([w.x, w.y, w.z], [nn.x, nn.y, nn.z], P_.face, loc, si, sw, col);
+      }
+      O.I.push(remap[v]);
+    }
+    // dark mouth interior behind the parted lips
+    {
+      const mg = new THREE.SphereGeometry(1, 12, 8).scale(0.022, 0.009, 0.012).translate(0, -0.0725, 0.083), mp = mg.attributes.position, mn = mg.attributes.normal;
+      const mb = O.n, mcol = new THREE.Color(0.11, 0.035, 0.035);
+      for (let i = 0; i < mp.count; i++) {
+        loc[0] = mp.getX(i); loc[1] = mp.getY(i); loc[2] = mp.getZ(i);
+        w.set(loc[0], loc[1], loc[2]).applyMatrix4(Hm); nn.set(mn.getX(i), mn.getY(i), mn.getZ(i)).applyMatrix3(nrmH).normalize();
+        pushV([w.x, w.y, w.z], [nn.x, nn.y, nn.z], P_.face, loc, [hd, 0, 0, 0], [1, 0, 0, 0], mcol);
+      }
+      for (let i = 0; i < mg.index.count; i++) O.I.push(mb + mg.index.getX(i));
+    }
+    // straps and the cradle project onto this surface
+    mhSurf = { P, N, I, nv };
+    return { F: HSF, verts: O.n - base, vStart: base, iStart: i0, iCount: O.I.length - i0 };
+  }
+  // vertex tint of the head mesh (head-local metres): sun-warmed base, lip vermilion, darker nostrils
+  function tintMH(x, y, z) {
+    const c = pal.skin.clone().multiply(new THREE.Color(0.8, 0.68, 0.585)).lerp(pal.blush, 0.1);
+    const ax = Math.abs(x);
+    const lipE = (ax / 0.0235) ** 2 + ((y + 0.0715 + 0.006 * (ax / 0.024) ** 2) / 0.0108) ** 2;
+    const lip = (1 - smooth(0.7, 1.0, lipE)) * smooth(0.084, 0.092, z);
+    c.lerp(pal.lip, lip * 0.75);
+    const nos = Math.exp(-(((ax - 0.0095) / 0.0045) ** 2 + ((y + 0.053) / 0.0035) ** 2)) * smooth(0.09, 0.1, z);
+    c.multiplyScalar(1 - 0.3 * nos);
+    return c;
+  }
 
   // ============================================================= HANDS (gloves)
   for (const k of [0, 1]) {
@@ -668,7 +802,6 @@ export function buildRiderBody(ctx) {
   { const p = lip.attributes.position, n = lip.attributes.normal; const a = V3(p.getX(0), p.getY(0), p.getZ(0)).sub(HC); if (a.dot(V3(n.getX(0), n.getY(0), n.getZ(0))) < 0) { const I = lip.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } lip.computeVertexNormals(); } }
   addGeo(lip, hd, P_.rim);
   // ---- sunglasses: wrap shield lens with nose notch, top frame bar, temple arms
-  const LC = V3(0, -0.006 * HSC, 0.0), LR = [0.094 * HSC, 0.092 * HSC, 0.111 * HSC];
   const lensPt = (az, el, off = 0) => V3(Math.sin(az) * Math.cos(el) * (LR[0] + off), Math.sin(el) * (LR[1] + off), Math.cos(az) * Math.cos(el) * (LR[2] + off)).add(LC);
   const AZ = 1.08, elTop = (az) => 0.2 - 0.05 * (az / AZ) ** 2, elBot = (az) => -0.29 + 0.25 * Math.exp(-((az / 0.2) ** 2)) + 0.08 * (az / AZ) ** 4;
   const lens = grid(28, 6, (u, v) => { const az = (u - 0.5) * 2 * AZ; return lensPt(az, elBot(az) + (elTop(az) - elBot(az)) * v); }, false);
@@ -684,6 +817,20 @@ export function buildRiderBody(ctx) {
   // ---- helmet straps: projected onto the face surface, buckle under the chin
   const headF = headRes.F, o3 = [0, 0, 0], g3 = [0, 0, 0];
   const onSkin = (lp, off) => {
+    if (mhSurf) {   // closest point on the head mesh, pushed out along the interpolated normal
+      const { P, N, I } = mhSurf, pt = V3(lp.x * HSC, lp.y * HSC, lp.z * HSC), tri = new THREE.Triangle(), cp = V3(), best = V3(), bc = V3(), nOut = V3();
+      let bd = 1e9, bt = 0;
+      const A = V3(), Bv = V3(), Cv = V3();
+      for (let t = 0; t < I.length; t += 3) {
+        A.fromArray(P, I[t] * 3); Bv.fromArray(P, I[t + 1] * 3); Cv.fromArray(P, I[t + 2] * 3);
+        tri.set(A, Bv, Cv).closestPointToPoint(pt, cp);
+        const d = cp.distanceToSquared(pt); if (d < bd) { bd = d; best.copy(cp); bt = t; }
+      }
+      A.fromArray(P, I[bt] * 3); Bv.fromArray(P, I[bt + 1] * 3); Cv.fromArray(P, I[bt + 2] * 3);
+      THREE.Triangle.getBarycoord(best, A, Bv, Cv, bc);
+      for (let q = 0; q < 3; q++) nOut.addScaledVector(V3().fromArray(N, I[bt + q] * 3), bc.getComponent(q));
+      return best.addScaledVector(nOut.normalize(), off);
+    }
     const w = lp.clone().multiplyScalar(HSC).applyMatrix4(HF);
     headF.project(w.x, w.y, w.z, o3, 5, 0.03); headF.grad(o3[0], o3[1], o3[2], g3);
     return V3(o3[0] + g3[0] * off, o3[1] + g3[1] * off, o3[2] + g3[2] * off).applyMatrix4(Binv[hd]);
