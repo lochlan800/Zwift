@@ -65,14 +65,15 @@ function gear(R, teeth, depth, holes, ax, cy, cz) {
 }
 
 // ---------------------------------------------------------------- rider skeleton
-const PHI_REST = 0.98;                     // lower-back lean from vertical at rest (rad)
+const PHI_REST = 0.84;                     // lower-back lean from vertical at rest (rad): relaxed on the hoods, not slammed
 const CHEST_Y = 0.24;                      // spine height where the upper-back bone starts
 const ROUND = 0.16;                        // upper back rounded forward (rad)
 const SHOULDER_X = 0.158, SHOULDER_Y = 0.23;  // chest-local shoulder joint
-const HEAD_LOCAL = [0, 0.53, 0.02];         // chest-local head centre
+const HEAD_LOCAL = [0, 0.475, -0.04];       // chest-local head centre: close over the shoulders, short neck angled up
 const HEAD_PITCH = -0.12;                  // head pitch in the world: looking slightly up the road
 const L_THIGH = 0.445, L_SHIN = 0.445, L_UP = 0.29, L_FORE = 0.28;
-const WRIST_X = 0.195, WRIST_Y = 0.955, WRIST_Z = 0.5;   // wrists just behind the brake hoods
+const CKP_Y = 0.03, CKP_Z = -0.02;          // cockpit raised / pulled back (spacers + shorter stem) for the upright position
+const WRIST_X = 0.195, WRIST_Y = 0.955 + CKP_Y, WRIST_Z = 0.5 + CKP_Z;   // wrists just behind the brake hoods
 const ANKLE = new THREE.Vector3(0, 0.078, -0.115);       // ankle joint in shoe space (shoe origin = cleat)
 const CLEAT = 0.014;                                     // shoe origin above the pedal spindle
 
@@ -120,10 +121,10 @@ const ankling = (a) => 0.22 - 0.1 * Math.cos(a) - 0.13 * Math.sin(a);
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
 function solvePose(crankA, stand, roll, opt) {
   const bind = !!opt;
-  const phi = PHI_REST - stand * 0.35;
+  const phi = PHI_REST - stand * 0.22;
   _qz.setFromAxisAngle(Z, roll);
   _qx.setFromAxisAngle(X, phi);
-  _sp.set(0, HIP[1] + stand * 0.03, HIP[2] + stand * 0.12);
+  _sp.set(0, HIP[1] + stand * 0.03, HIP[2] + stand * 0.16);
   _sq.multiplyQuaternions(_qz, _qx);
   W[B.SPINE].compose(_sp, _sq, ONE);
   _cq.setFromAxisAngle(X, ROUND + (bind ? 0 : 0.006 * Math.sin(2 * crankA)));          // slight torso bob twice per revolution
@@ -319,7 +320,9 @@ function bikeGeo(tier) {
   }
   AT([-0.045, 0.745, 0.372], [0.045, 0.745, 0.372], 0.017, 0.017, 1, 1.35, fd, Q.ss);   // fork crown
   T([-0.06, BB[1], BB[2]], [0.06, BB[1], BB[2]], 0.021, 0.021, 'alu', Q.ts);              // bottom bracket shell
-  T([0, 0.9, 0.36], [0, 0.915, 0.362], 0.024, 0.023, fd, Q.ts);                            // top cap
+  T([0, 0.9, 0.36], [0, 0.907, 0.3605], 0.024, 0.023, fd, Q.ts);                           // headset cover
+  T([0, 0.907, 0.3605], [0, 0.9, 0.36].map((v, i) => v + [0, CKP_Y + 0.012, CKP_Y * -0.06][i]), 0.0175, 0.0175, fd, Q.ts);  // steerer spacers
+  T([0, 0.9 + CKP_Y + 0.012, 0.358], [0, 0.9 + CKP_Y + 0.025, 0.357], 0.019, 0.018, fd, Q.ts);  // stem cap
 
   // down-tube lettering on both sides (flat decal quads just off the flat tube flanks)
   {
@@ -355,9 +358,10 @@ function bikeGeo(tier) {
   for (const s of [-1, 1]) T([s * 0.018, 0.978, -0.34], [s * 0.018, 0.978, -0.24], 0.0035, 0.0035, 'alu', 4);
 
   // stem and drop handlebar with tape; hoods/levers in the hand frames
-  AT([0, 0.912, 0.362], [0, 0.915, 0.465], 0.018, 0.016, 0.85, 1.15, fd, Q.ts);
-  const barR = [[0, 0.915, 0.465], [0.08, 0.915, 0.466], [0.15, 0.912, 0.478], [0.183, 0.905, 0.5], [0.195, 0.893, 0.53],
+  const barR0 = [[0, 0.915, 0.465], [0.08, 0.915, 0.466], [0.15, 0.912, 0.478], [0.183, 0.905, 0.5], [0.195, 0.893, 0.53],
     [0.2, 0.872, 0.558], [0.205, 0.835, 0.566], [0.205, 0.792, 0.547], [0.2, 0.768, 0.505], [0.198, 0.765, 0.445]];
+  const barR = barR0.map(([x, y, z]) => [x, y + CKP_Y, z + CKP_Z]);
+  AT([0, 0.9 + CKP_Y + 0.02, 0.358], barR[0], 0.018, 0.016, 0.85, 1.15, fd, Q.ts);
   const mir = (p) => [-p[0], p[1], p[2]];
   const curve = (p) => new THREE.CatmullRomCurve3(p.map(V), false, 'centripetal');
   const barPts = [...barR.slice(1).map(mir).reverse(), ...barR];
