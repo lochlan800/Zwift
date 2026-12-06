@@ -128,8 +128,7 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 #camFade { inset: 0; z-index: 4; background: #000; opacity: 0; }
 body.cine .vig { opacity: 1; } body.cine .lb { transform: none; }
 .metric, .minimap, .profile, .icon-btn, .cam-btn { transition: opacity .8s ease, background .2s, transform .12s ease; }
-body.cine .hud-top .metric:not(.big), body.cine .minimap, body.cine .profile { opacity: 0; }
-body.cine .metric.big { background: transparent; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: .85; }
+body.cine .minimap, body.cine .profile { opacity: 0; }   /* cinematic keeps the stats row (speed, power, distance...) */
 body.cine .icon-btn, body.cine .cam-btn, body.cine .wx-btn { opacity: .4; }
 body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { opacity: 1; }
 @media (max-height: 640px) { .cam-item { height: 40px; } }
