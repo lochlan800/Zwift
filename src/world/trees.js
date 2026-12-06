@@ -649,6 +649,34 @@ export function createTrees(features, hf, opts) {
       }
     }
   }
+  // bridges: a riverbank tree is rooted metres below the deck, so its crown would poke up through the parapet and
+  // over the carriageway. Drop any tree whose crown reaches the deck footprint (road + pavements) above deck level.
+  {
+    const decks = [];
+    for (const r of features.roads || []) {
+      if (!r.br || r.tu || r.p.length < 2 || r.k === 'footway' || r.k === 'path' || r.k === 'steps') continue;
+      const hw = (r.w || 6) / 2 + 2.5;
+      for (let k = 0; k + 1 < r.p.length; k++) decks.push(r.p[k], r.p[k + 1], hw);
+    }
+    if (decks.length) {
+      const keep = [];
+      for (const t of trees) {
+        const [x, y, z, h, r] = t;
+        const crown = Math.min(h * 0.75, Math.max(1.3, r * 1.12 + 0.45)) + 1.0;
+        let hit = false;
+        for (let q = 0; q < decks.length && !hit; q += 3) {
+          const a = decks[q], b = decks[q + 1];
+          const dx = b[0] - a[0], dz = b[2] - a[2], L2 = dx * dx + dz * dz;
+          let u = L2 > 0 ? ((x - a[0]) * dx + (z - a[2]) * dz) / L2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+          if (Math.hypot(a[0] + dx * u - x, a[2] + dz * u - z) > decks[q + 2] + crown) continue;
+          const deckY = a[1] + (b[1] - a[1]) * u;
+          if (y + h > deckY - 0.5) hit = true;
+        }
+        if (!hit) keep.push(t);
+      }
+      trees.length = 0; trees.push(...keep);
+    }
+  }
   const N = trees.length;
   const tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N), th = new Float32Array(N), tr = new Float32Array(N);
   const tsp = new Uint8Array(N);
