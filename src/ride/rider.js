@@ -92,7 +92,7 @@ const _axle = new THREE.Vector3(), _shJ = new THREE.Vector3(), _elbow = new THRE
 const NEG_X = new THREE.Vector3(-1, 0, 0);
 const KNEE_BEND = new THREE.Vector3(0, 0.3, 1).normalize();
 // elbows point back and down, only slightly out: a relaxed road position on the hoods, not chicken wings
-const ARM_BEND = [new THREE.Vector3(-0.28, -0.6, -0.75).normalize(), new THREE.Vector3(0.28, -0.6, -0.75).normalize()];
+const ARM_BEND = [new THREE.Vector3(0.06, -0.75, -0.65).normalize(), new THREE.Vector3(-0.06, -0.75, -0.65).normalize()];
 const WRIST = [new THREE.Vector3(-WRIST_X, WRIST_Y, WRIST_Z), new THREE.Vector3(WRIST_X, WRIST_Y, WRIST_Z)];
 // hands on the hoods: fingers forward and slightly down/in, backs of the hands rolled outward
 const GRIP_Q = [0, 1].map((k) => { const s = k ? 1 : -1; return new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, -s * 0.12, -s * 0.35, 'YXZ')); });
