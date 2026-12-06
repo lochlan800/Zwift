@@ -13,23 +13,84 @@
 
   <div class="vig"></div><div class="lb lb-t"></div><div class="lb lb-b"></div><div id="camFade"></div>
 
-  <section id="title" class="screen">
-    <div class="title-card">
-      <div class="kicker">Virtual ride · West Yorkshire</div>
-      <h1>Horbury <span>Ride</span></h1>
-      <p class="desc">Cycle a real road loop through Horbury, Wakefield, rebuilt in 3D from 1&nbsp;m LiDAR and open map data.</p>
-      <div class="loader" id="loader">
-        <div class="bar"><div class="fill" id="loadFill"></div></div>
-        <div class="loadtext" id="loadText">Preparing…</div>
+  <section id="title" class="screen home">
+    <header class="home-top">
+      <div class="brand">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="12" cy="32" r="8.5"/><circle cx="36" cy="32" r="8.5"/><path d="M12 32l8-15h11l5 15M20 17l5.5 15M17 12h7"/></svg>
+        <div class="brand-t"><b>Horbury</b><span>Ride</span></div>
       </div>
-      <button id="rideBtn" class="ride-btn" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-        <span>Ride</span>
+      <button class="profile-chip" id="profileChip" aria-label="Open my stats">
+        <div class="lvl-ring" id="pcRing"><span id="pcLevel">1</span></div>
+        <div class="pc-t"><b>Rider</b><small id="pcSub">Level 1 · 0.0 km</small></div>
       </button>
-      <div class="route-info" id="routeInfo"></div>
-    </div>
+    </header>
+
+    <main class="home-main">
+      <div class="home-hero">
+        <div class="kicker">Virtual ride · West Yorkshire</div>
+        <h1>Horbury <span>Ride</span></h1>
+        <p class="desc">Cycle a real road loop through Horbury, Wakefield, rebuilt in 3D from 1&nbsp;m LiDAR and open map data.</p>
+
+        <div class="route-card">
+          <div class="rc-head">
+            <div><div class="rc-label">Featured route</div><div class="rc-name" id="rcName">Horbury Loop</div></div>
+            <div class="rc-badge">Loop</div>
+          </div>
+          <div class="rc-body">
+            <svg class="rc-map" id="rcMap" aria-label="Route map"></svg>
+            <div class="rc-stats">
+              <div><b id="rcDist">–</b><span>km</span></div>
+              <div><b id="rcClimb">–</b><span>m climbing</span></div>
+              <div><b id="rcEst">–</b><span>est. lap time</span></div>
+              <div><b id="rcBest">—</b><span>your best lap</span></div>
+            </div>
+          </div>
+          <svg class="rc-profile" id="rcProfile" aria-label="Elevation profile"></svg>
+        </div>
+
+        <div class="loader" id="loader">
+          <div class="bar"><div class="fill" id="loadFill"></div></div>
+          <div class="loadtext" id="loadText">Preparing…</div>
+        </div>
+        <div class="home-actions">
+          <button id="rideBtn" class="ride-btn" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <span>Ride</span>
+          </button>
+          <button id="statsBtn" class="stats-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+            <span>My stats</span>
+          </button>
+        </div>
+        <div class="route-info" id="routeInfo"></div>
+      </div>
+
+      <aside class="home-side" aria-label="Your riding summary">
+        <div class="card">
+          <div class="card-h"><span>This week</span><span class="streak" id="hsStreak">Start a streak today</span></div>
+          <div class="big-num"><b id="hsWeekKm">0.0</b><em>km</em></div>
+          <div class="card-sub" id="hsWeekSub">0 rides · 0m</div>
+          <div class="week-bars" id="hsWeekBars"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span>Lifetime</span></div>
+          <div class="life-grid">
+            <div><b id="hsLifeKm">0.0</b><span>km</span></div>
+            <div><b id="hsLifeTime">0m</b><span>ride time</span></div>
+            <div><b id="hsLifeElev">0</b><span>m climbed</span></div>
+            <div><b id="hsLifeRides">0</b><span>rides</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span>Last ride</span></div>
+          <div id="hsLast"></div>
+        </div>
+      </aside>
+    </main>
     <footer class="attrib" id="attrib"></footer>
   </section>
+
+  <section id="stats" class="screen stats hidden" aria-label="My stats"></section>
 
   <section id="hud" class="hidden" aria-live="off">
     <div class="hud-top">
@@ -56,7 +117,7 @@
       <h2>Paused</h2>
       <div class="pause-stats" id="pauseStats"></div>
       <button id="resumeBtn" class="ride-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>Resume</span></button>
-      <button id="exitBtn" class="ghost-btn">Exit to title</button>
+      <button id="exitBtn" class="ghost-btn">End ride &amp; save</button>
     </div>
   </section>
 

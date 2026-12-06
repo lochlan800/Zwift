@@ -27,6 +27,7 @@ import { Route, Physics } from './ride/route.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
+import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
 import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
@@ -40,7 +41,7 @@ const NODYN = new URLSearchParams(location.search).has('nodyn');
 const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
 const ui = {
   title: $('title'), hud: $('hud'), pause: $('pause'), ride: $('rideBtn'), fill: $('loadFill'), text: $('loadText'),
-  loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'),
+  loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'), stats: $('stats'),
 };
 
 function fatal(title, msg) {
@@ -92,6 +93,40 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- world
+// ---------------------------------------------------------------- ride history / home page
+const homeEl = {
+  level: $('pcLevel'), levelSub: $('pcSub'), ring: $('pcRing'), best: $('rcBest'), weekKm: $('hsWeekKm'), weekSub: $('hsWeekSub'),
+  weekBars: $('hsWeekBars'), streak: $('hsStreak'), lifeKm: $('hsLifeKm'), lifeTime: $('hsLifeTime'), lifeElev: $('hsLifeElev'),
+  lifeRides: $('hsLifeRides'), last: $('hsLast'),
+};
+function homeRefresh() { try { renderHome(homeEl, statsStore.all()); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
+const statsStore = createStatsStore(() => homeRefresh());
+homeRefresh();
+let rec = null;            // the ride being recorded
+function newRide() {
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
+    laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0 };
+}
+function saveRide() { if (rec) statsStore.save({ ...rec, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }
+function trackRide(dt, v, P) {
+  if (!rec) return;
+  rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
+  const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
+  const L = world.route.length, laps = Math.floor(state.dist / L);
+  if (laps > rec.laps) { const lt = state.time - rec._lapT; rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt; }
+  if (state.time - rec._saveT > 30) { rec._saveT = state.time; saveRide(); }   // checkpoint, so a closed tab keeps the ride
+}
+function openStats() {
+  ui.stats.classList.remove('hidden');
+  renderStats(ui.stats, statsStore.all());
+  $('statsBack').addEventListener('click', closeStats);
+  $('statsBack').focus({ preventScroll: true });
+}
+function closeStats() { ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }
+$('statsBtn').addEventListener('click', openStats);
+$('profileChip').addEventListener('click', openStats);
+window.addEventListener('pagehide', () => { if (rec && (state.mode === 'ride' || state.mode === 'paused')) saveRide(); });
+
 const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2 };
 
 async function build() {
@@ -258,6 +293,17 @@ async function build() {
   world.physics = new Physics();
   world.hud = new Hud(route, features.route.name || 'Horbury Loop');
   ui.routeInfo.textContent = `${features.route.name || 'Horbury Loop'} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
+  // home page route card: map, profile, distance, climbing and a physics-simulated lap time at the rider's power
+  try {
+    $('rcName').textContent = features.route.name || 'Horbury Loop';
+    $('rcDist').textContent = (route.length / 1000).toFixed(1);
+    $('rcClimb').textContent = Math.round(route.climb);
+    const ph = new Physics(); ph.v = 2.5; let s = 0, t = 0;
+    while (s < route.length && t < 7200) { const v = ph.step(0.25, route.gradient(s)); s += v * 0.25; t += 0.25; }
+    $('rcEst').textContent = fmtDur(t);
+    drawRoutePreview($('rcMap'), $('rcProfile'), route);
+  } catch (e) { console.error('route preview', e); }
+  homeRefresh();
 
   post = createPost(renderer, scene, camera, cfg);
   // automatic quality: eased effect fades, gradual range changes, location-aware biases (see render/quality.js, placetune.js)
@@ -284,7 +330,7 @@ async function build() {
   progress(1, 'Ready');
   ui.ride.disabled = false;
   ui.ride.classList.add('ready');
-  ui.loader.style.opacity = '0.6';
+  ui.loader.style.transition = 'opacity .5s'; ui.loader.style.opacity = '0'; setTimeout(() => ui.loader.classList.add('hidden'), 520);
   state.mode = 'title';
 }
 
@@ -356,6 +402,7 @@ function startRide() {
   state.mode = 'ride';
   state.s = 0; state.dist = 0; state.time = 0;
   world.physics.v = 2.5;
+  rec = newRide();
   setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
@@ -397,15 +444,18 @@ $('pauseBtn').addEventListener('click', () => {
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
     + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Power<b>220 W</b></div>`;
   ui.pause.classList.remove('hidden');
+  saveRide();
   world.audio?.pause(); // [audio hook]
 });
 $('resumeBtn').addEventListener('click', () => { ui.pause.classList.add('hidden'); state.mode = 'ride'; world.audio?.resume(); }); // [audio hook]
 $('exitBtn').addEventListener('click', () => {
   ui.pause.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
+  saveRide(); rec = null; homeRefresh();
 });
 document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled) startRide();
+  if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
   if (e.key === 'Escape' && camMenu.isOpen()) { camMenu.close(); return; }
   if (e.key === 'Escape' || e.key === 'p') { if (state.mode === 'ride') $('pauseBtn').click(); else if (state.mode === 'paused') $('resumeBtn').click(); }
@@ -420,7 +470,7 @@ function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
   if (contextLost || state.mode === 'loading') return;
-  const dt = Math.min(0.05, dtMs / 1000);
+  const dt = Math.max(0, Math.min(0.05, dtMs / 1000));
   U.uTime.value += dt;
   const { route, physics, rider, chase } = world;
   if (state.mode === 'ride') {
@@ -432,6 +482,7 @@ function frame(now, manual) {
     state.time += dt;
     state.elev = route.smoothY(state.s);
     const lean = placeRider(dt, v);
+    trackRide(dt, v, physics.P);
     world.audio?.update(dt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     rider.update(dt, v, lean, Math.min(98, 62 + v * 2.6));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.climb ? world.climb.climbs : null;
@@ -505,7 +556,7 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }
-  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, sim(n, ms) { for (let i = 0; i < n; i++) frame(lastT + ms, true); }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
+  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, sim(n, ms) { const t0 = lastT; for (let i = 0; i < n; i++) frame(lastT + ms, true); lastT = t0; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
 requestAnimationFrame(frame);
 build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });

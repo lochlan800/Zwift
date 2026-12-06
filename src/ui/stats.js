@@ -1,0 +1,283 @@
+// Ride history + stats. Each finished ride is one record. Records live in browser storage (always: works offline
+// and outside claude.ai) and, when the page runs as a claude.ai Artifact with the `db` + `user` capabilities, also
+// in the viewer's own private store (data/users/<id>/...), so stats follow the rider across devices.
+// Nothing here is shared with other viewers.
+
+const LS_KEY = 'hb.rides.v1';
+const MAX_RIDES = 400;
+
+const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+// records from storage are untrusted: keep only known numeric fields
+function clean(r) {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{4,40}$/.test(r.id)) return null;
+  return {
+    id: r.id, start: num(r.start), time: Math.max(0, num(r.time)), dist: Math.max(0, num(r.dist)), elev: Math.max(0, num(r.elev)),
+    kj: Math.max(0, num(r.kj)), maxV: Math.max(0, num(r.maxV)), avgW: Math.max(0, num(r.avgW)), laps: Math.max(0, Math.floor(num(r.laps))),
+    bestLap: r.bestLap == null ? null : Math.max(0, num(r.bestLap)) || null,
+  };
+}
+
+function readLocal() {
+  try { const a = JSON.parse(localStorage.getItem(LS_KEY) || '[]'); return Array.isArray(a) ? a.map(clean).filter(Boolean) : []; } catch (e) { return []; }
+}
+function writeLocal(rides) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(rides.slice(0, MAX_RIDES))); } catch (e) { /* storage blocked: keep in memory */ }
+}
+
+export function createStatsStore(onChange) {
+  let rides = readLocal().sort((a, b) => b.start - a.start);
+  let col = null;                        // db collection for this viewer, once known
+  const writing = new Map();             // id -> promise chain (one write at a time per document)
+  const queued = new Map();              // id -> latest record waiting to be written
+  const emit = () => { try { onChange && onChange(rides); } catch (e) { console.error(e); } };
+
+  function put(r) {
+    const i = rides.findIndex((x) => x.id === r.id);
+    if (i >= 0) rides[i] = r; else rides.push(r);
+    rides.sort((a, b) => b.start - a.start);
+    if (rides.length > MAX_RIDES) rides.length = MAX_RIDES;
+  }
+  function pushRemote(r) {
+    if (!col) return;
+    queued.set(r.id, r);
+    if (writing.has(r.id)) return;      // the running write picks up the newest copy when it finishes
+    const run = async () => {
+      while (queued.has(r.id)) {
+        const rec = queued.get(r.id); queued.delete(r.id);
+        try { await col.doc(rec.id).set({ ...rec, v: 1 }); } catch (e) { if (e && e.code === 'unavailable') { await new Promise((res) => setTimeout(res, 800 + Math.random() * 800)); try { await col.doc(rec.id).set({ ...rec, v: 1 }); } catch (e2) { /* keep local copy */ } } }
+      }
+      writing.delete(r.id);
+    };
+    writing.set(r.id, run());
+  }
+
+  // connect to the viewer's private store when running as an Artifact (resolves null elsewhere)
+  (async () => {
+    try {
+      const c = window.claude && window.claude.use ? window.claude : null;
+      if (!c) return;
+      const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
+      if (!db || !user) return;
+      const uid = await user.id();
+      if (!uid) return;
+      col = db.collection('data/users/' + uid);
+      const snap = await col.orderBy('start', 'desc').limit(MAX_RIDES).get();
+      const remote = new Map();
+      for (const d of snap.docs) { const r = clean(d.data()); if (r) remote.set(r.id, r); }
+      // merge: keep whichever copy has ridden further (a checkpointed ride only grows); upload local-only rides
+      for (const r of rides) {
+        const o = remote.get(r.id);
+        if (!o || r.dist > o.dist + 1) pushRemote(r);
+      }
+      for (const [id, r] of remote) { const l = rides.find((x) => x.id === id); if (!l || r.dist > l.dist + 1) put(r); }
+      writeLocal(rides); emit();
+    } catch (e) { /* signed out / not granted / offline: local stats only */ }
+  })();
+
+  return {
+    all: () => rides,
+    // save (or update) a ride in progress or just finished; ignores rides under 100 m
+    save(r) {
+      const c = clean(r); if (!c || c.dist < 100) return;
+      put(c); writeLocal(rides); pushRemote(c); emit();
+    },
+  };
+}
+
+// ------------------------------------------------------------------ aggregation
+const DAY = 86400000;
+function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }   // Monday
+
+export function summarize(rides) {
+  const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, laps: 0 };
+  const R = { bestLap: null, longest: null, fastest: null, topSpeed: null, climb: null };
+  for (const r of rides) {
+    T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.laps += r.laps;
+    if (r.bestLap && (!R.bestLap || r.bestLap < R.bestLap.v)) R.bestLap = { v: r.bestLap, r };
+    if (!R.longest || r.dist > R.longest.v) R.longest = { v: r.dist, r };
+    const avg = r.time > 60 ? r.dist / r.time : 0;
+    if (r.dist >= 1000 && (!R.fastest || avg > R.fastest.v)) R.fastest = { v: avg, r };
+    if (!R.topSpeed || r.maxV > R.topSpeed.v) R.topSpeed = { v: r.maxV, r };
+    if (!R.climb || r.elev > R.climb.v) R.climb = { v: r.elev, r };
+  }
+  // weekly distance, last 12 weeks (oldest first)
+  const now = Date.now(), w0 = weekStart(now);
+  const weeks = [];
+  for (let i = 11; i >= 0; i--) weeks.push({ start: w0 - i * 7 * DAY, dist: 0, rides: 0, time: 0 });
+  for (const r of rides) { const k = Math.round((weekStart(r.start) - weeks[0].start) / (7 * DAY)); if (k >= 0 && k < 12) { weeks[k].dist += r.dist; weeks[k].rides++; weeks[k].time += r.time; } }
+  // this week by day (Mon..Sun)
+  const days = Array.from({ length: 7 }, (_, i) => ({ start: w0 + i * DAY, dist: 0 }));
+  for (const r of rides) { const k = Math.floor((r.start - w0) / DAY); if (k >= 0 && k < 7) days[k].dist += r.dist; }
+  // streak: consecutive days with a ride, ending today or yesterday
+  const dayset = new Set(rides.map((r) => { const d = new Date(r.start); d.setHours(0, 0, 0, 0); return d.getTime(); }));
+  let streak = 0; { const d = new Date(now); d.setHours(0, 0, 0, 0); let t = d.getTime(); if (!dayset.has(t)) t -= DAY; while (dayset.has(t)) { streak++; t -= DAY; } }
+  const km = T.dist / 1000;
+  const level = Math.floor(Math.sqrt(km / 5)) + 1;
+  const lo = 5 * (level - 1) ** 2, hi = 5 * level ** 2;
+  return { T, R, weeks, days, streak, level, levelP: Math.min(1, (km - lo) / (hi - lo)), toNext: Math.max(0, hi - km), week: weeks[11] };
+}
+
+// ------------------------------------------------------------------ formatting
+export const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+export const fmtHours = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; };
+const fmtKm = (m, d = 1) => (m / 1000).toFixed(d);
+const fmtDate = (t, opt) => new Date(t).toLocaleDateString(undefined, opt || { day: 'numeric', month: 'short' });
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const ICON = {
+  dist: '<path d="M4 18c3-8 6 0 9-6s5-6 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/>',
+  time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 3h5"/>',
+  elev: '<path d="M3 19l6-9 4 5 3-4 5 8z"/>',
+  rides: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l2.5 7"/>',
+  kj: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  laps: '<path d="M4 12a8 8 0 1 1 3 6.2"/><path d="M4 19v-5h5"/>',
+  trophy: '<path d="M7 4h10v4a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/>',
+  bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  gauge: '<path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/>',
+  fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 1 1 2 2 3 4 0-3-1-5 0-7z"/>',
+  mtn: '<path d="M3 19l6-9 4 5 3-4 5 8z"/>',
+};
+const ic = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+
+// ------------------------------------------------------------------ home summary (side cards + profile chip)
+export function renderHome(el, rides, routeLen) {
+  const S = summarize(rides);
+  el.level.textContent = S.level;
+  el.levelSub.textContent = `Level ${S.level} · ${fmtKm(S.T.dist, S.T.dist < 100000 ? 1 : 0)} km`;
+  el.ring.style.setProperty('--p', S.levelP.toFixed(3));
+  el.best.textContent = S.R.bestLap ? fmtDur(S.R.bestLap.v) : '—';
+  // this week card
+  const maxD = Math.max(1, ...S.days.map((d) => d.dist));
+  const today = Math.floor((Date.now() - S.days[0].start) / DAY);
+  el.weekKm.textContent = fmtKm(S.week.dist);
+  el.weekSub.textContent = `${S.week.rides} ride${S.week.rides === 1 ? '' : 's'} · ${fmtHours(S.week.time)}`;
+  el.weekBars.innerHTML = S.days.map((d, i) => `<div class="wb${i === today ? ' today' : ''}" title="${esc(fmtDate(d.start, { weekday: 'long' }))}: ${fmtKm(d.dist)} km">`
+    + `<i style="height:${d.dist > 0 ? Math.max(8, (d.dist / maxD) * 100).toFixed(0) : 0}%"></i><span>${'MTWTFSS'[i]}</span></div>`).join('');
+  el.streak.textContent = S.streak ? `${S.streak}-day streak` : 'Start a streak today';
+  el.streak.classList.toggle('on', S.streak > 0);
+  // lifetime
+  el.lifeKm.textContent = fmtKm(S.T.dist);
+  el.lifeTime.textContent = fmtHours(S.T.time);
+  el.lifeElev.textContent = Math.round(S.T.elev).toLocaleString();
+  el.lifeRides.textContent = S.T.rides;
+  // last ride
+  const r = rides[0];
+  if (r) {
+    el.last.innerHTML = `<div class="lr-top"><span>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span>${esc(new Date(r.start).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</span></div>`
+      + `<div class="lr-grid"><div><b>${fmtKm(r.dist, 2)}</b><span>km</span></div><div><b>${fmtDur(r.time)}</b><span>time</span></div>`
+      + `<div><b>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</b><span>km/h avg</span></div><div><b>${Math.round(r.elev)}</b><span>m climb</span></div></div>`;
+  } else el.last.innerHTML = '<p class="empty-s">No rides yet. Your first ride will show up here.</p>';
+  return S;
+}
+
+// ------------------------------------------------------------------ full stats screen
+export function renderStats(root, rides, routeLen) {
+  const S = summarize(rides);
+  const T = S.T;
+  const avgSpd = T.time > 0 ? T.dist / T.time * 3.6 : 0;
+  const tiles = [
+    ['dist', fmtKm(T.dist), 'km', 'Distance'], ['time', fmtHours(T.time), '', 'Ride time'], ['elev', Math.round(T.elev).toLocaleString(), 'm', 'Climbing'],
+    ['rides', T.rides, '', 'Rides'], ['kj', Math.round(T.kj).toLocaleString(), 'kJ', 'Energy'], ['laps', T.laps, '', 'Laps of Horbury'],
+  ];
+  const rec = (k, label, val, r) => `<div class="pr${val ? '' : ' none'}">${ic(k)}<div class="pr-t"><span>${label}</span><b>${val || '—'}</b>`
+    + `${r ? `<small>${esc(fmtDate(r.start, { day: 'numeric', month: 'short', year: 'numeric' }))}</small>` : '<small>Not set yet</small>'}</div></div>`;
+  // weekly chart (single series: one hue, no legend; title names it; hover/focus tooltip per bar)
+  const W = Math.round(Math.max(330, Math.min(600, (window.innerWidth || 600) - 70))), H = W < 420 ? 200 : 210, padL = 34, padB = 26, padT = 12, n = S.weeks.length;
+  const maxW = Math.max(...S.weeks.map((w) => w.dist / 1000), 1);
+  const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+  const top = nice(maxW), step = (W - padL - 8) / n, bw = Math.min(30, step - 6);
+  const y = (v) => H - padB - (v / top) * (H - padB - padT);
+  let grid = '';
+  for (let k = 0; k <= 4; k++) { const v = top * k / 4, yy = y(v).toFixed(1);
+    grid += `<line x1="${padL}" x2="${W - 4}" y1="${yy}" y2="${yy}" class="gl${k ? '' : ' base'}"/><text x="${padL - 6}" y="${(+yy + 3.5).toFixed(1)}" class="ax" text-anchor="end">${+v.toFixed(1)}</text>`; }
+  let bars = '';
+  S.weeks.forEach((w, i) => {
+    const x = padL + i * step + (step - bw) / 2, km = w.dist / 1000, yy = y(km), h = H - padB - yy;
+    const lab = `Week of ${fmtDate(w.start)}: ${km.toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}`;
+    bars += `<g class="bar" tabindex="0" data-tip="${esc(lab)}"><rect class="hit" x="${(padL + i * step).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${H - padB - padT}"/>`
+      + (h > 0.5 ? `<path class="mk${i === n - 1 ? ' cur' : ''}" d="M${x.toFixed(1)},${(H - padB).toFixed(1)}V${(yy + Math.min(4, h)).toFixed(1)}q0,-${Math.min(4, h).toFixed(1)} ${Math.min(4, bw / 2)},-${Math.min(4, h).toFixed(1)}H${(x + bw - Math.min(4, bw / 2)).toFixed(1)}q${Math.min(4, bw / 2)},0 ${Math.min(4, bw / 2)},${Math.min(4, h).toFixed(1)}V${(H - padB).toFixed(1)}Z"/>` : '')
+      + ((i % 2 === 1 || n <= 8) ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" class="ax" text-anchor="middle">${esc(fmtDate(w.start))}</text>` : '') + '</g>';
+  });
+  const recent = rides.slice(0, 25).map((r) => `<tr><td>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${fmtKm(r.dist, 2)}</td>`
+    + `<td>${fmtDur(r.time)}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`).join('');
+  const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td></tr>`).join('');
+
+  root.innerHTML = `
+  <div class="st-wrap">
+    <header class="st-head">
+      <button class="back-btn" id="statsBack" aria-label="Back to home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div><div class="kicker">Your profile</div><h2>My stats</h2></div>
+      <div class="st-level"><div class="lvl-ring big" style="--p:${S.levelP.toFixed(3)}"><span>${S.level}</span></div>
+        <div><b>Level ${S.level}</b><small>${S.toNext.toFixed(1)} km to level ${S.level + 1}</small></div></div>
+    </header>
+    ${rides.length ? '' : `<div class="st-empty">${ic('rides')}<div><b>No rides recorded yet</b><span>Hit Ride on the home page. Distance, time, climbing and your lap records are saved automatically as you ride.</span></div></div>`}
+    <section class="st-sec"><h3>Lifetime</h3>
+      <div class="tiles">${tiles.map(([k, v, u, l]) => `<div class="tile">${ic(k)}<b>${v}<em>${u}</em></b><span>${l}</span></div>`).join('')}</div>
+      <div class="st-sub">Average speed <b>${avgSpd.toFixed(1)} km/h</b><i></i>Calories (approx.) <b>${Math.round(T.kj * 1.0).toLocaleString()} kcal</b><i></i>Current streak <b>${S.streak} day${S.streak === 1 ? '' : 's'}</b></div>
+    </section>
+    <div class="st-cols">
+      <section class="st-sec"><h3>Personal records</h3>
+        <div class="prs">
+          ${rec('trophy', 'Fastest lap of Horbury', S.R.bestLap && fmtDur(S.R.bestLap.v), S.R.bestLap && S.R.bestLap.r)}
+          ${rec('flag', 'Longest ride', S.R.longest && `${fmtKm(S.R.longest.v, 2)} km`, S.R.longest && S.R.longest.r)}
+          ${rec('gauge', 'Fastest average', S.R.fastest && `${(S.R.fastest.v * 3.6).toFixed(1)} km/h`, S.R.fastest && S.R.fastest.r)}
+          ${rec('bolt', 'Top speed', S.R.topSpeed && S.R.topSpeed.v > 0 && `${(S.R.topSpeed.v * 3.6).toFixed(1)} km/h`, S.R.topSpeed && S.R.topSpeed.v > 0 && S.R.topSpeed.r)}
+          ${rec('mtn', 'Most climbing in a ride', S.R.climb && S.R.climb.v > 0 && `${Math.round(S.R.climb.v)} m`, S.R.climb && S.R.climb.v > 0 && S.R.climb.r)}
+        </div>
+      </section>
+      <section class="st-sec chart-sec"><div class="sec-h"><h3>Weekly distance <small>km, last 12 weeks</small></h3>
+        <button class="tbl-btn" id="wkTbl" aria-pressed="false">Table</button></div>
+        <div class="chart" id="wkChart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly distance in kilometres for the last 12 weeks">${grid}${bars}</svg><div class="tip" id="wkTip" role="status"></div></div>
+        <table class="st-table hidden" id="wkTable"><thead><tr><th>Week of</th><th>km</th><th>Rides</th><th>Time</th></tr></thead><tbody>${weekRows}</tbody></table>
+      </section>
+    </div>
+    <section class="st-sec"><h3>Recent rides</h3>
+      ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>km</th><th>Time</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
+        : '<p class="empty-s">Your rides will be listed here.</p>'}
+    </section>
+    <p class="st-note">Stats are saved on this device${window.claude ? ' and, when you are signed in, to your private Claude storage so they follow you between devices' : ''}. Only you can see them.</p>
+  </div>`;
+
+  // interactions: tooltip on hover/focus, table toggle
+  const chart = root.querySelector('#wkChart'), tip = root.querySelector('#wkTip');
+  const show = (g) => {
+    const t = g.getAttribute('data-tip'); tip.textContent = t; tip.classList.add('on');
+    const r = g.getBoundingClientRect(), c = chart.getBoundingClientRect();
+    const x = Math.max(8, Math.min(c.width - tip.offsetWidth - 8, r.left - c.left + r.width / 2 - tip.offsetWidth / 2));
+    tip.style.transform = `translate(${x.toFixed(0)}px, 0)`;
+    chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); g.classList.add('on');
+  };
+  const hide = () => { tip.classList.remove('on'); chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); };
+  chart.querySelectorAll('.bar').forEach((g) => { g.addEventListener('pointerenter', () => show(g)); g.addEventListener('focus', () => show(g)); g.addEventListener('click', () => show(g)); g.addEventListener('blur', hide); });
+  chart.addEventListener('pointerleave', hide);
+  const tb = root.querySelector('#wkTbl'), tbl = root.querySelector('#wkTable');
+  tb.addEventListener('click', () => { const on = tbl.classList.toggle('hidden') === false; chart.classList.toggle('hidden', on); tb.setAttribute('aria-pressed', String(on)); tb.textContent = on ? 'Chart' : 'Table'; });
+}
+
+// ------------------------------------------------------------------ route preview (map + profile) for the home card
+export function drawRoutePreview(svgMap, svgProf, route) {
+  const N = 220, P = [], tmp = { x: 0, y: 0, z: 0 };
+  const V = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } };
+  for (let k = 0; k <= N; k++) { route.at((k / N) * route.length, V); P.push([V.x, V.z]); }
+  void tmp;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const MW = 200, MH = 140, pad = 12, sc = Math.min((MW - 2 * pad) / (x1 - x0), (MH - 2 * pad) / (z1 - z0));
+  const ox = (MW - (x1 - x0) * sc) / 2, oz = (MH - (z1 - z0) * sc) / 2;
+  const pts = P.map(([x, z]) => [(ox + (x - x0) * sc).toFixed(1), (oz + (z - z0) * sc).toFixed(1)]);
+  const d = 'M' + pts.map((p) => p.join(',')).join('L') + 'Z';
+  svgMap.setAttribute('viewBox', `0 0 ${MW} ${MH}`);
+  svgMap.innerHTML = `<path d="${d}" class="rm-glow"/><path d="${d}" class="rm-line"/><path d="${d}" class="rm-dash"/>`
+    + `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="5.5" class="rm-start"/><circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="11" class="rm-pulse"/>`;
+  // elevation profile
+  const PW = 400, PH = 64, M = 160, ys = [];
+  for (let k = 0; k <= M; k++) ys.push(route.smoothY((k / M) * route.length));
+  const mn = Math.min(...ys) - 2, mx = Math.max(...ys) + 2;
+  const pp = ys.map((v, k) => [(k / M * PW).toFixed(1), (PH - 4 - (v - mn) / (mx - mn) * (PH - 14)).toFixed(1)]);
+  const line = 'M' + pp.map((p) => p.join(',')).join('L');
+  svgProf.setAttribute('viewBox', `0 0 ${PW} ${PH}`); svgProf.setAttribute('preserveAspectRatio', 'none');
+  svgProf.innerHTML = `<defs><linearGradient id="rpG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb35c" stop-opacity=".55"/><stop offset="1" stop-color="#ff8f2e" stop-opacity="0"/></linearGradient></defs>`
+    + `<path d="${line}L${PW},${PH}L0,${PH}Z" fill="url(#rpG)"/><path d="${line}" class="rp-line" vector-effect="non-scaling-stroke"/>`;
+}
