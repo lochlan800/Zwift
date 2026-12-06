@@ -186,11 +186,11 @@ const LEAF_VS = /* glsl */`
 attribute vec4 aS;
 uniform float uT; uniform vec2 uWind; uniform float uSpeed; uniform vec3 uSun; uniform float uSunK;
 uniform float uPx;
-varying vec2 vUv; varying vec3 vCol;
+varying vec2 vUv; varying vec3 vCol; varying vec4 vK;   // vK: x leaf type, y seed, z sun on the face, w backlit (translucency)
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 void main() {
   vec3 box = vec3(40.0, 13.0, 40.0);
-  float h1 = h11(aS.w * 71.0), h2 = h11(aS.w * 113.0 + 3.0), h3 = h11(aS.w * 29.0 + 7.0);
+  float h1 = h11(aS.w * 71.0), h2 = h11(aS.w * 113.0 + 3.0), h3 = h11(aS.w * 29.0 + 7.0), h4 = h11(aS.w * 197.0 + 11.0);
   float t = uT;
   vec3 drift = vec3(uWind.x, 0.0, uWind.y) * uSpeed * (0.8 + 0.5 * h1);
   vec3 p0 = aS.xyz * box + drift * t
@@ -198,35 +198,73 @@ void main() {
   vec3 off = vec3(box.x * 0.5, 2.0, box.z * 0.5);
   vec3 rel = mod(p0 - cameraPosition + off, box) - off;
   float rr = length(rel.xz) / (box.x * 0.5);
-  float sz = (0.12 + 0.14 * h2) * (1.0 - smoothstep(0.65, 1.0, rr)) * smoothstep(2.0, 5.0, length(rel));
+  // real leaf sizes: 6-12 cm long
+  float sz = (0.06 + 0.06 * h2) * (1.0 - smoothstep(0.65, 1.0, rr)) * smoothstep(1.2, 3.0, length(rel));
+  float type = floor(h4 * 3.999);
+  float wdt = type < 0.5 ? 0.8 : type < 1.5 ? 0.95 : type < 2.5 ? 0.7 : 0.42;
+  // leaf in its own frame: folded along the midrib and curled along its length
+  vec3 lp = vec3(position.x * sz * wdt, position.y * sz, 0.0);
+  lp.z = abs(position.x) * sz * wdt * (0.35 + 0.5 * h1) + position.y * position.y * sz * 0.35 * (h3 - 0.4);
   // tumbling
   vec3 ax = normalize(vec3(h1 - 0.5, h2 - 0.5 + 0.3, h3 - 0.5) + 1e-3);
   float ang = t * (2.0 + 5.0 * h3) + h1 * 6.283;
   float c = cos(ang), s = sin(ang);
-  vec3 lp = vec3(position.xy * sz, 0.0);
   vec3 rp = lp * c + cross(ax, lp) * s + ax * dot(ax, lp) * (1.0 - c);
   vec3 n = vec3(0.0, 0.0, 1.0);
   n = n * c + cross(ax, n) * s + ax * dot(ax, n) * (1.0 - c);
   vec3 wp = cameraPosition + rel + rp;
   vUv = position.xy + 0.5;
-  // palette: greens, yellows, orange, brown
-  vec3 cols[5];
-  cols[0] = vec3(0.11, 0.24, 0.04); cols[1] = vec3(0.30, 0.38, 0.05); cols[2] = vec3(0.55, 0.40, 0.05);
-  cols[3] = vec3(0.50, 0.20, 0.04); cols[4] = vec3(0.26, 0.15, 0.06);
-  int ci = int(floor(h1 * 4.999));
-  vec3 base = cols[ci];
-  float lam = abs(dot(n, uSun));
-  vCol = base * (0.55 + 0.9 * lam * uSunK + 0.35);
+  // mostly summer greens torn off by the wind, some yellowing and a few dead brown ones
+  vec3 base;
+  if (h1 < 0.5) base = mix(vec3(0.075, 0.15, 0.03), vec3(0.14, 0.23, 0.045), h2);
+  else if (h1 < 0.72) base = mix(vec3(0.20, 0.25, 0.05), vec3(0.32, 0.30, 0.06), h3);
+  else if (h1 < 0.88) base = mix(vec3(0.42, 0.30, 0.06), vec3(0.50, 0.36, 0.08), h2);
+  else base = mix(vec3(0.24, 0.13, 0.05), vec3(0.34, 0.19, 0.07), h3);
+  vCol = base;
+  vec3 V = normalize(cameraPosition - wp);
+  float ns = dot(n, uSun), nv = dot(n, V);
+  vK = vec4(type, h3, abs(ns) * uSunK, (ns * nv < 0.0 ? abs(ns) : 0.0) * uSunK);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
 const LEAF_FS = /* glsl */`
-varying vec2 vUv; varying vec3 vCol;
+varying vec2 vUv; varying vec3 vCol; varying vec4 vK;
+float hh(float p) { return fract(sin(p * 127.1) * 43758.5453); }
 void main() {
-  vec2 q = (vUv - 0.5) * vec2(2.0, 2.4);
-  float shape = 1.0 - smoothstep(0.78, 1.0, length(q * vec2(0.85, 1.0)) + abs(q.x) * 0.15 * (q.y + 1.0));
-  if (shape < 0.5) discard;
-  float vein = smoothstep(0.06, 0.0, abs(q.x)) * 0.25;
-  gl_FragColor = vec4(vCol * (1.0 - vein), 1.0);
+  // leaf space: y from the stalk (-1) to the tip (+1), x across (-1..1)
+  vec2 q = (vUv - 0.5) * 2.0;
+  float ax = abs(q.x);
+  // stalk
+  if (q.y < -0.72) { if (ax > 0.045 || q.y < -0.98) discard; gl_FragColor = vec4(vCol * 0.55, 1.0); return; }
+  float y = (q.y + 0.72) / 1.72;                       // 0 at the base of the blade, 1 at the tip
+  float w;
+  if (vK.x < 0.5) {            // oak: rounded lobes
+    w = pow(sin(3.14159 * y), 0.7) * (0.9 - 0.25 * y) * (0.68 + 0.32 * abs(cos(y * 3.14159 * 3.6)));
+  } else if (vK.x < 1.5) {     // maple: five pointed lobes around the stalk end
+    vec2 p = vec2(q.x, q.y + 0.35);
+    float a = atan(p.x, p.y);
+    float r = 0.38 + 0.6 * pow(abs(cos(a * 2.5)), 3.0) * step(abs(a), 2.6);
+    if (length(p) > r) discard;
+    w = 2.0;
+  } else if (vK.x < 2.5) {     // birch / beech: ovate with a toothed edge
+    w = pow(sin(3.14159 * pow(y, 0.8)), 0.8) * 0.95 * (1.0 - 0.08 * abs(sin(y * 46.0)));
+  } else {                     // ash / willow: long and slim
+    w = pow(sin(3.14159 * y), 1.1);
+  }
+  float edge = w - ax;
+  if (edge < 0.0) discard;
+  // midrib + side veins, browned/dried rim, a few spots
+  float mid = smoothstep(0.05, 0.0, ax) * (1.0 - 0.6 * y);
+  float vein = smoothstep(0.06, 0.0, abs(fract((y - ax * 0.55) * 7.0) - 0.5) - 0.44) * smoothstep(0.03, 0.12, ax);
+  vec3 c = vCol;
+  c *= 1.0 - 0.18 * vein;
+  c = mix(c, c * 1.5 + vec3(0.03, 0.03, 0.0), mid);
+  float rim = (1.0 - smoothstep(0.0, 0.1, edge)) * 0.45;
+  c = mix(c, vec3(0.20, 0.12, 0.04), rim);
+  float sp = hh(floor(q.x * 9.0 + vK.y * 50.0) + floor(q.y * 9.0) * 17.0);
+  c *= 1.0 - 0.25 * step(0.93, sp);
+  // light: ambient + direct on the face + yellow-green glow when the sun shines through it
+  vec3 lit = c * (0.32 + 0.6 * vK.z) + c * vec3(1.1, 1.3, 0.5) * 0.55 * vK.w;
+  gl_FragColor = vec4(lit, 1.0);
 }`;
 
 const BOLT_VS = /* glsl */`
@@ -306,7 +344,7 @@ export function createWeather(ctx) {
   const { scene, camera, renderer, sun, sky, cfg, hf, heightTex } = ctx;
   const getPost = ctx.getPost || (() => null);
   const tier = cfg.tier;
-  const COUNTS = { low: { rain: 3000, splash: 180, leaves: 120 }, medium: { rain: 8000, splash: 520, leaves: 320 }, high: { rain: 20000, splash: 1300, leaves: 800 } }[tier];
+  const COUNTS = { low: { rain: 3000, splash: 180, leaves: 200 }, medium: { rain: 8000, splash: 520, leaves: 500 }, high: { rain: 20000, splash: 1300, leaves: 1200 } }[tier];
 
   // base (sunny) values captured from the other systems so we only ever multiply them
   const base = {
@@ -387,7 +425,8 @@ export function createWeather(ctx) {
   scene.add(splash);
 
   // ---------------------------------------------------------------- leaves
-  const leafGeo = quadGeo((g) => g.setAttribute('aS', seeds(COUNTS.leaves, 4242)));
+  const leafGeo = new THREE.InstancedBufferGeometry();
+  { const p = new THREE.PlaneGeometry(1, 1, 2, 2); leafGeo.setIndex(p.index); leafGeo.setAttribute('position', p.attributes.position); leafGeo.setAttribute('uv', p.attributes.uv); leafGeo.setAttribute('aS', seeds(COUNTS.leaves, 4242)); }
   leafGeo.instanceCount = 0;
   const leafMat = new THREE.ShaderMaterial({
     vertexShader: LEAF_VS, fragmentShader: LEAF_FS, side: THREE.DoubleSide, toneMapped: false,
