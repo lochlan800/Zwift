@@ -342,14 +342,33 @@ export function createClimbFest(ctx) {
         step = (40 + rnd() * 30) * (gl > 0.09 ? 0.55 : 1);
         const m = order[oi++ % order.length]; if (oi % order.length === 0) shuffle();
         route.at(s, tmpV); route.at(s + 2, tmpV2);
-        const fx = tmpV2.x - tmpV.x, fz = tmpV2.z - tmpV.z, fl = Math.hypot(fx, fz) || 1, fwdx = fx / fl, fwdz = fz / fl;
-        const rx = -fwdz, rz = fwdx;                       // rider's right
+        const fx = tmpV2.x - tmpV.x, fz = tmpV2.z - tmpV.z;
         const centre = rnd() < 0.3, symbol = CHALK[m][0] === 's';
-        let cx = tmpV.x, cz = tmpV.z;
-        roadAt(cx, cz, tmpV.y);
+        roadAt(tmpV.x, tmpV.z, tmpV.y);
         if (!R.ok) continue;
-        if (centre) { cx = R.cx; cz = R.cz; }
-        const W = symbol ? 4.4 : 6.2, H = symbol ? 2.8 : 3.5;
+        // lay the message along the road itself (not the rider's line), facing the way the rider travels
+        const dir = R.tx * fx + R.tz * fz >= 0 ? 1 : -1;
+        const fwdx = R.tx * dir, fwdz = R.tz * dir, rx = -fwdz, rz = fwdx;
+        // fit inside the carriageway: shrink to the road width (keeping its shape), then keep the whole thing off the kerbs
+        const usable = Math.max(1.6, 2 * R.hw - 0.7);
+        let W = symbol ? 4.4 : 6.2, H = symbol ? 2.8 : 3.5;
+        if (W > usable) { H *= usable / W; W = usable; }
+        const lim = Math.max(0, R.hw - 0.35 - W / 2);
+        const off = centre ? 0 : Math.max(-lim, Math.min(lim, (tmpV.x - R.cx) * rx + (tmpV.z - R.cz) * rz));
+        const rcx = R.cx, rcz = R.cz, rhw = R.hw;
+        let cx = rcx + rx * off, cz = rcz + rz * off;
+        // every corner must still be on this road (bends, junctions, the road narrowing): otherwise shrink, or skip
+        let fits = false;
+        for (let tries = 0; tries < 3 && !fits; tries++) {
+          fits = true;
+          for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 1], [0, 0.5], [1, 0.5]]) {
+            const x = cx + rx * (u - 0.5) * W + fwdx * v * H, z = cz + rz * (u - 0.5) * W + fwdz * v * H;
+            roadAt(x, z, tmpV.y);
+            if (!R.ok || Math.abs((x - R.cx) * R.nx + (z - R.cz) * R.nz) > R.hw - 0.2) { fits = false; break; }
+          }
+          if (!fits) { W *= 0.8; H *= 0.8; cx = rcx + rx * off * 0.5; cz = rcz + rz * off * 0.5; }
+        }
+        if (!fits || W < 1.4 || rhw < 1) continue;
         const col = m % 4, row = Math.floor(m / 4), o = pos.length / 3;
         for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
           const u = i / NX, v = j / NY;
