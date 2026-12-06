@@ -156,7 +156,9 @@ export function buildRiderBody(ctx) {
     S.ell(U, [lat * 0.013, 0.045, 0.0], [0.056, 0.084, 0.055], { k: 0.033, bone: ua });                            // deltoid
     S.ell(U, [0, 0.15, 0.022], [0.032, 0.088, 0.032], { k: 0.025, bone: ua });                                       // biceps
     S.ell(U, [lat * 0.004, 0.13, -0.024], [0.034, 0.1, 0.033], { k: 0.025, bone: ua });                          // triceps
-    S.ell(U, [0, L_UA - 0.012, -0.019], [0.014, 0.02, 0.011], { k: 0.022, bone: ua });                            // olecranon (subtle point)
+    S.ell(U, [0, L_UA - 0.008, -0.024], [0.017, 0.024, 0.013], { k: 0.016, bone: ua });                            // olecranon: the bony point of the elbow
+    S.ell(U, [-lat * 0.026, L_UA - 0.02, -0.004], [0.012, 0.016, 0.012], { k: 0.014, bone: ua });               // medial epicondyle
+    S.ell(A, [lat * 0.012, 0.05, 0.012], [0.03, 0.06, 0.026], { k: 0.025, bone: fa });                            // brachioradialis bulge below the elbow
     S.cone(A, [0, 0.01, 0], [0, L_FA - 0.015, 0], 0.028, 0.02, { k: 0.03, bone: fa });
     S.ell(A, [lat * 0.01, 0.075, 0.005], [0.035, 0.085, 0.03], { k: 0.03, bone: fa });
     S.ell(A, [-lat * 0.008, 0.08, -0.005], [0.029, 0.08, 0.027], { k: 0.03, bone: fa });
@@ -170,7 +172,7 @@ export function buildRiderBody(ctx) {
   for (const k of [0, 1]) {
     joint(B.TH[k], B.SH[k], origin(B.SH[k]), axisY(B.TH[k]).add(axisY(B.SH[k])), 0.055, 0.17);
     joint(B.SH[k], B.SHOE[k], origin(B.SH[k]).addScaledVector(axisY(B.SH[k]), L_SH - 0.02), axisY(B.SH[k]), 0.025, 0.1);
-    joint(B.UA[k], B.FA[k], origin(B.FA[k]), axisY(B.UA[k]).add(axisY(B.FA[k])), 0.045, 0.15);
+    joint(B.UA[k], B.FA[k], origin(B.FA[k]), axisY(B.UA[k]).add(axisY(B.FA[k])), 0.03, 0.15);
     joint(B.FA[k], B.HAND[k], origin(B.FA[k]).addScaledVector(axisY(B.FA[k]), L_FA - 0.03), axisY(B.FA[k]), 0.025, 0.1);
   }
 
