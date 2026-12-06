@@ -416,8 +416,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
-function frame(now) {
-  requestAnimationFrame(frame);
+function frame(now, manual) {
+  if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
   if (contextLost || state.mode === 'loading') return;
   const dt = Math.min(0.05, dtMs / 1000);
@@ -482,6 +482,7 @@ function frame(now) {
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;
   }
+  if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();
   if (dynres) dynres.applyPending();   // resolution changes land before drawing, never between a draw and the display
@@ -504,7 +505,7 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }
-  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
+  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, sim(n, ms) { for (let i = 0; i < n; i++) frame(lastT + ms, true); }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
 requestAnimationFrame(frame);
 build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });

@@ -24,6 +24,7 @@ export class ChaseCamera {
     this.look = new THREE.Vector3(); this.lookVel = new THREE.Vector3();
     this.desired = new THREE.Vector3(); this.target = new THREE.Vector3();
     this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3(); this.fwd = new THREE.Vector3();
+    this.rLine = new THREE.Vector3(); this.rOffX = 0; this.rOffZ = 0;
     this.dist = 3.4; this.height = 1.6; this.curDist = 3.4;   // close, low chase so the rider is big on screen
     this.initialized = false;
     this.orbit = 0;
@@ -113,8 +114,13 @@ export class ChaseCamera {
     this.fwd.subVectors(this.tmp, this.tmp2); this.fwd.y = 0; this.fwd.normalize();
     // camera sits behind along the route path (follows the road around corners)
     this.dist = this.cam.aspect < 1 ? 3.0 : 3.4;   // portrait phones sit a little closer
+    // back vector from the route line itself (route(s - d) - route(s)), not from the rider: when the rider swings out to
+    // pass a car the camera then moves across with them, staying straight behind, instead of aiming back at the normal
+    // riding line from a diagonal (which put the rider off the side of a portrait phone screen)
+    route.at(s, this.rLine);
+    this.rOffX = riderPos.x - this.rLine.x; this.rOffZ = riderPos.z - this.rLine.z;
     route.at(s - this.dist, this.desired);
-    const back = this.tmp.subVectors(this.desired, riderPos); back.y = 0;
+    const back = this.tmp.subVectors(this.desired, this.rLine); back.y = 0;
     const bl = back.length() || 1; back.multiplyScalar(1 / bl);
     const maxD = this.dist + Math.min(1.5, speed * 0.08);
     const clip = this._clipDistance(riderPos, back, maxD);
@@ -128,6 +134,7 @@ export class ChaseCamera {
     this.desired.set(riderPos.x + back.x * (this.curDist + this.turn * 1.5), riderPos.y + this.height + lift, riderPos.z + back.z * (this.curDist + this.turn * 1.5));
     // look-ahead target
     route.at(s + 10 + speed * 0.4, this.target);
+    this.target.x += this.rOffX; this.target.z += this.rOffZ;   // look ahead along the rider's own line
     this.target.y = this.target.y * 0.35 + (riderPos.y + 1.1) * 0.65;
     this.target.lerp(this.tmp2.copy(riderPos).setY(riderPos.y + 1.2), 0.6 + 0.3 * (this.turn || 0));
     // drone: high, ~55 deg down, behind along the route heading, looking ahead
@@ -186,6 +193,19 @@ export class ChaseCamera {
       cp.z += (Math.sin(t * 1.5 + 4.0) * 0.6 + Math.sin(t * 3.1) * 0.4) * 0.04 * k;
       cl.x += Math.sin(t * 1.9 + 0.7) * 0.12 * k; cl.y += Math.sin(t * 1.6 + 3.0) * 0.1 * k; cl.z += Math.sin(t * 2.1 + 5.0) * 0.12 * k;
       roll += Math.sin(t * 0.9 + 1.0) * 0.006 * k;
+    }
+    // chase: never let the rider slide out of frame (fast corners, swinging out round cars, narrow portrait screens).
+    // If the rider sits more than ~60% of the way to the screen edge, swing the look direction toward them just enough.
+    if (sh === SH.CHASE && this.blendT >= 1) {
+      const lx = cl.x - cp.x, lz = cl.z - cp.z, rx = riderPos.x - cp.x, rz = riderPos.z - cp.z;
+      const a = Math.atan2(lx * rz - lz * rx, lx * rx + lz * rz);          // signed angle look -> rider (about y)
+      const halfH = Math.atan(Math.tan((this.cam.fov * Math.PI / 180) * 0.5) * this.cam.aspect);
+      const lim = halfH * 0.6;
+      if (Math.abs(a) > lim) {
+        const r = a - Math.sign(a) * lim, c = Math.cos(r), s2 = Math.sin(r);
+        // rotate (lx,lz) by r in the same sense as the cross-product sign above
+        cl.x = cp.x + lx * c - lz * s2; cl.z = cp.z + lx * s2 + lz * c;
+      }
     }
     if (!(sh === SH.FPV && this.blendT >= 1)) this._ground(cp, this.gc);
     this.oLook.copy(cl);

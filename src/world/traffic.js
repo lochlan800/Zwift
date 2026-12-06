@@ -197,7 +197,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     for (const o of veh) if (o.on && o !== v && Math.hypot(o.x - out.x, o.z - out.z) < 16) return false;
     v.on = true; v.e = e; v.dir = dir; v.s = s;
     v.off = laneOff(e); v.offT = v.off; v.offV = 0; v.sqT = 0; v.yaw = undefined; v.v = Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
-    v.stall = 0; v.ghost = 0; v.stop = 0; v.overtaking = false; v.lastStopE = -1;
+    v.stall = 0; v.ghost = 0; v.stop = 0; v.overtaking = false; v.lastStopE = -1; v.yieldR = 0;
     v.next = null; v.nextFor = null; v.turn = 0; v.indT = 0; v.brakeT = 0; v.prevV = v.v; v.res = -1; v.lights = lightsWanted; v.lightsT = 0; v.wasStopped = false; v.ghostR = 0;
     if (v.bus) { v.type = 4; v.len = TYPE_DEFS[4].L; v.hw = 1.25; v.vf = 0.9; }
     else {
@@ -380,9 +380,49 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     // decisive: once out, hold the widest line needed for the whole pass (no in-and-out weaving along a queue), and
     // stay out ~1.2 s after the last vehicle is clear before moving back in, in one smooth go
     let target = Math.max(-3.2, Math.min(0, shift));
-    if (P && target < -0.3) { riderCtl.commit = Math.min(riderCtl.commit || 0, target); riderCtl.hold = 1.2; target = riderCtl.commit; }
+    // like a real rider: only pull out when the other side of the road is clear for the whole pass. Oncoming vehicles
+    // that would meet us out there (closing speed x time to get past, plus margin) block the move; if one turns up before
+    // we've drawn alongside, tuck back in behind. While blocked, the vehicle ahead picks its speed up (yieldR) so it
+    // stays in front of the rider instead of being ridden into (the rider's speed is never changed by traffic).
+    // room on the right: never ride further out than the near edge of oncoming traffic close by, so with queues on both
+    // sides (junctions) the rider filters through the gap between them instead of swinging into the oncoming cars
+    let oncLim = -3.2;
+    for (const o of veh) {
+      if (!o.on || o.tx * fx + o.tz * fz > -0.3) continue;
+      const al = alo(o), la = lat(o) + applied;
+      if (la > 0.5 || al < -(o.len * 0.5 + 2) || al - o.len * 0.5 > 6 + (rider.v + o.v) * 1.6) continue;
+      oncLim = Math.max(oncLim, Math.min(0, la + o.hw + 0.55));
+    }
+    if (P && target < -0.3) {
+      const rel = Math.max(0.6, rider.v - P.v);
+      const T = Math.min(10, (Math.max(0, pg) + P.len + 8) / rel);
+      const alongside = pg < 1.5;
+      // a vehicle stopped/crawling or held at a junction can't speed up out of the way: pass it like a real rider would
+      // and let oncoming drivers hold back (they brake for a rider in their path); only an oncoming car already too close
+      // to stop blocks the move
+      const stuck = P.v < 3 || (P.remainJ !== undefined && P.remainJ < 30) || P.stop > 0;
+      const line = Math.max(target, oncLim);                             // where we'd actually ride
+      let blocked = !stuck && line > target + 0.25;                      // not enough room to pass a moving car cleanly
+      if (!blocked) for (const o of veh) {
+        if (!o.on || o.tx * fx + o.tz * fz > -0.3) continue;            // oncoming only
+        const al = alo(o), la = lat(o) + applied;
+        if (la > 0.8 || la + o.hw + 0.4 < line - 0.35) continue;        // its near edge stays clear of our line
+        const reach = stuck ? (committed ? 0 : rider.v * 1.2 + o.v * 0.7 + o.v * o.v / 9 + 6)
+          : (rider.v + o.v) * (committed ? (alongside ? 0 : 2.5) : T) + (committed ? 6 : 15);
+        if (al > -(o.len * 0.5 + 1) && al < reach) { blocked = true; break; }
+      }
+      if (blocked && (!committed || !alongside)) {
+        target = 0; riderCtl.commit = 0; riderCtl.hold = 0;
+        P.yieldR = 1.5;
+        riderCtl.waiting = P;
+        P = null;
+      } else riderCtl.waiting = null;
+    } else riderCtl.waiting = null;
+    if (riderCtl.waiting) { /* held in behind */ }
+    else if (P && target < -0.3) { riderCtl.commit = Math.min(riderCtl.commit || 0, target); riderCtl.hold = 1.2; target = riderCtl.commit; }
     else if ((riderCtl.hold || 0) > 0 && (riderCtl.commit || 0) < 0) { riderCtl.hold -= dt; target = Math.min(target, riderCtl.commit); }
     else riderCtl.commit = 0;
+    target = Math.max(target, oncLim);
     riderCtl.shift = target;
     riderCtl.cap = Infinity;
     // last resort (no room to steer round, rider speed is fixed): the vehicle turns see-through and the rider rides through it
@@ -425,6 +465,12 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
         vt = Math.max(vt, Math.min(e.lim * 1.1, rider.v + 2.5));
         if (v.stop > 0 && ra < 70) v.stop = 0;           // buses and cars cancel a stop in the rider's path
       } }
+    // the rider is held in behind (oncoming traffic, can't pass): keep ahead of them rather than be ridden into
+    if (v.yieldR > 0) {
+      v.yieldR -= dt;
+      const rdx = v.x - rider.x, rdz = v.z - rider.z, ra = rdx * fx0(v) + rdz * fz0(v);
+      if (ra > 0 && ra < 60) { vt = Math.max(vt, rider.v + 1.8 + Math.max(0, 14 - ra) * 0.25); if (v.stop > 0) v.stop = 0; }
+    }
     if (v.stop > 0) { vt = 0; v.stop -= dt; v.wasStopped = true; if (v.stop < 2) { v.indT = 0.1; v.indDir = 1; } }
     else if (v.wasStopped) { v.wasStopped = false; v.indT = 2.0; v.indDir = 1; }
     else if (v.bus) {
@@ -442,25 +488,26 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     const lookRange = 14 + v.v * 1.8;
     {
       for (let n = -2; n < N; n++) {
-        let ox, oz, ov, ohw, olen, isRider = false;
+        let ox, oz, ov, ohw, olen, isRider = false, oncR = false;
         if (v.ghost > 0 && n >= 0) continue; // ghost mode (deadlock breaker) only ignores other vehicles, never the rider
         if (n === -2) { // the chase camera sits behind the rider: same-direction traffic must not drive into it
           if (v.tx * Math.sin(rider.yaw) + v.tz * Math.cos(rider.yaw) < 0.5) continue;
           ox = camP.x; oz = camP.z; ov = rider.v; ohw = 1.0; olen = 1.5;
         } else if (n === -1) { ox = rider.x; oz = rider.z; ov = rider.v; ohw = rider.hw; olen = rider.len; isRider = true;
-          if (v.tx * Math.sin(rider.yaw) + v.tz * Math.cos(rider.yaw) < 0.3) { ov = 0; ohw = rider.hw - 0.15;
+          if (v.tx * Math.sin(rider.yaw) + v.tz * Math.cos(rider.yaw) < 0.3) { ov = 0; ohw = rider.hw - 0.15; oncR = true;
             const ddx = ox - v.x, ddz = oz - v.z, al2 = ddx * fx + ddz * fz;
-            if (al2 > -4 && al2 < 45 && Math.abs(ddx * fz - ddz * fx) < v.hw + 2.2) squeeze = true; } }   // oncoming: stop for a rider truly in its path
+            // closing at both speeds: see a rider out passing early enough to brake and tuck in to the kerb
+            if (al2 > -4 && al2 < Math.max(45, (v.v + rider.v) * 3.2) && Math.abs(ddx * fz - ddz * fx) < v.hw + 2.2) squeeze = true; } }   // oncoming: stop for a rider truly in its path
         else { const o = veh[n]; if (o === v || !o.on) continue; ox = o.x; oz = o.z; ov = o.v; ohw = o.hw; olen = o.len;
           if (o.tx * fx + o.tz * fz < -0.5) { const ddx = ox - v.x, ddz = oz - v.z, al2 = ddx * fx + ddz * fz;
             if (al2 > -4 && al2 < 30 && Math.abs(ddx * fz - ddz * fx) < v.hw + ohw + 1.2) squeeze = true; } }
         const dx = ox - v.x, dz = oz - v.z;
         const along = dx * fx + dz * fz;
-        if (along < 0.5 || along > lookRange + olen) continue;
+        if (along < 0.5 || along > (oncR ? Math.max(lookRange, (v.v + rider.v) * 2.4 + 12) : lookRange) + olen) continue;
         const lat = Math.abs(dx * fz - dz * fx);
         if (lat > v.hw + ohw + 0.35) continue;
         const sameR = isRider && v.tx * Math.sin(rider.yaw) + v.tz * Math.cos(rider.yaw) > 0.3;
-        const g = along - (v.len + olen) * 0.5 - (sameR ? 11 : isRider ? 4 : 0); // keep clear of the chase camera (up to ~9 m behind the rider)
+        const g = along - (v.len + olen) * 0.5 - (sameR ? 11 : oncR ? 4 + rider.v * 1.6 : isRider ? 4 : 0); // keep clear of the chase camera (up to ~9 m behind the rider)
         if (g < gap) { gap = g; bv = ov; blockRider = sameR; }
         if (!isRider && n >= 0 && g < gapO) { gapO = g; bvO = ov; }
       }
