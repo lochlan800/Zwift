@@ -306,7 +306,15 @@ function placeRider(dt, speed) {
   // traffic: swing out round slower vehicles (shift < 0 = towards the centre), max ~1.3 m/s sideways
   const tc = world.traffic && world.traffic.riderCtl;
   const shiftT = tc ? tc.shift : 0;
-  state.offX = (state.offX || 0) + (dt > 0 ? Math.max(-1.3 * dt, Math.min(1.3 * dt, shiftT - (state.offX || 0))) : 0);
+  // smooth, committed steering: a damped spring with limited sideways speed (1.2 m/s) and acceleration (1.6 m/s^2), so each
+  // move eases in, travels at a steady rate and eases out instead of starting and stopping abruptly
+  if (dt > 0) {
+    const wn = 2.4;
+    let a = wn * wn * (shiftT - (state.offX || 0)) - 2 * wn * (state.offV || 0);
+    a = Math.max(-1.6, Math.min(1.6, a));
+    state.offV = Math.max(-1.2, Math.min(1.2, (state.offV || 0) + a * dt));
+    state.offX = (state.offX || 0) + state.offV * dt;
+  } else { state.offV = 0; state.offX = state.offX || 0; }
   if (tc) tc.applied = state.offX;
   const off = state.off + state.offX;
   P.x += lx * off; P.z += lz * off;
@@ -317,18 +325,22 @@ function placeRider(dt, speed) {
   if (q && Math.abs(q.y - P.y) < 1.5) gy = q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06);
   else gy = Math.max(P.y + 0.05, hf.sample(P.x, P.z) + 0.05);
   state.groundY = dt > 0 ? state.groundY + (gy - state.groundY) * Math.min(1, dt * 10) : gy;
+  // smoothed heading (map-line kinks don't snap the bike round) plus a small steer into each sideways move
+  if (state.hdg == null || !(dt > 0)) state.hdg = heading;
+  else { let e = heading - state.hdg; if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; state.hdg += e * Math.min(1, dt * 7); }
+  const steer = speed > 0.5 ? Math.atan((state.offV || 0) / speed) : 0;
   // lean from yaw rate
   if (prevHeading !== null && dt > 0) {
-    let dh = heading - prevHeading;
+    let dh = state.hdg - prevHeading;
     if (dh > Math.PI) dh -= Math.PI * 2; if (dh < -Math.PI) dh += Math.PI * 2;
     const yawRate = dh / dt;
     const target = Math.max(-0.4, Math.min(0.4, Math.atan((speed * yawRate) / 9.81)));
     state.lean += (target - state.lean) * Math.min(1, dt * 3);
   }
-  prevHeading = heading;
+  prevHeading = state.hdg;
   rider.root.position.set(P.x, state.groundY, P.z);
   rider.root.rotation.set(0, 0, 0);
-  rider.root.rotateY(heading);
+  rider.root.rotateY(state.hdg + steer);
   rider.root.rotateX(-Math.atan(state.grade) * 0.9);
   state.heading = heading;
   return state.lean;

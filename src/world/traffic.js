@@ -347,12 +347,13 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     const look = 10 + rider.v * 2.2;
     // vehicles in the rider's normal lane ahead (or alongside) that the rider is catching
     let P = null, pg = 1e9;
+    const committed = (riderCtl.commit || 0) < -0.3;     // already out: keep treating the queue as "being passed" (hysteresis)
     for (const v of veh) {
       if (!v.on || v.tx * fx + v.tz * fz < 0.3) continue;
       const al = alo(v), la = lat(v) + applied;
       if (al < -(v.len * 0.5 + 2.5) || al - v.len * 0.5 > look) continue;
-      if (Math.abs(la) > v.hw + 0.9) continue;
-      if (v.v > rider.v + 0.5 && al - v.len * 0.5 > 3) continue;            // pulling away: no need to pass
+      if (Math.abs(la) > v.hw + 0.9 + (committed ? 0.6 : 0)) continue;
+      if (v.v > rider.v + (committed ? 1.5 : 0.5) && al - v.len * 0.5 > (committed ? 8 : 3)) continue;   // pulling away: no need to pass
       const g = al - v.len * 0.5;
       if (g < pg) { pg = g; P = v; }
     }
@@ -376,14 +377,21 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
         if (Math.abs(al) < v.len * 0.5 + 2.5 && Math.abs(la) < v.hw + 1.1) { shift = Math.min(applied, 0); break; }
       }
     }
-    riderCtl.shift = Math.max(-3.2, Math.min(0, shift));
+    // decisive: once out, hold the widest line needed for the whole pass (no in-and-out weaving along a queue), and
+    // stay out ~1.2 s after the last vehicle is clear before moving back in, in one smooth go
+    let target = Math.max(-3.2, Math.min(0, shift));
+    if (P && target < -0.3) { riderCtl.commit = Math.min(riderCtl.commit || 0, target); riderCtl.hold = 1.2; target = riderCtl.commit; }
+    else if ((riderCtl.hold || 0) > 0 && (riderCtl.commit || 0) < 0) { riderCtl.hold -= dt; target = Math.min(target, riderCtl.commit); }
+    else riderCtl.commit = 0;
+    riderCtl.shift = target;
     riderCtl.cap = Infinity;
     // last resort (no room to steer round, rider speed is fixed): the vehicle turns see-through and the rider rides through it
     for (const v of veh) {
       if (!v.on) continue;
       if (v.ghostR > 0) v.ghostR -= dt;
       const al = alo(v), la = lat(v), c = Math.abs(v.tx * fx + v.tz * fz);
-      const hl = v.len * 0.5 * c + v.hw * (1 - c) + 0.6, hw = v.hw * c + v.len * 0.5 * (1 - c) + 0.45;
+      const sn = Math.sqrt(Math.max(0, 1 - c * c));   // true extents of the (possibly angled) vehicle box along / across the rider
+      const hl = v.len * 0.5 * c + v.hw * sn + 0.95, hw = v.hw * c + v.len * 0.5 * sn + 0.45;
       if (al > -hl && al < hl + rider.v * 0.6 && Math.abs(la) < hw) v.ghostR = 1.2;
     }
   }
