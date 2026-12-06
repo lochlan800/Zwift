@@ -254,6 +254,7 @@ async function build() {
   world.rider = rider;
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
+  if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
   world.physics = new Physics();
   world.hud = new Hud(route, features.route.name || 'Horbury Loop');
   ui.routeInfo.textContent = `${features.route.name || 'Horbury Loop'} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;

@@ -280,14 +280,22 @@ export class ChaseCamera {
         om = 4; lom = 7; break;
       }
       case SH.FPV: {
-        // eye just above and behind the brake hoods; the head sits behind the camera so only arms, bars and the road show
-        const cad = Math.min(98, 62 + speed * 2.6), amp = Math.min(1, speed / 3);
-        this.bobPh += cad / 60 * Math.PI * 2 * dt;
-        const ph = this.bobPh;
-        des.set(rp.x + fwd.x * 0.32, rp.y + 1.16, rp.z + fwd.z * 0.32);   // steady, level view (no bob or lean: the user preferred it flat)
-        route.at(s + 9, _a);   // aim at the road a few metres ahead so the bars and hands sit at the bottom of the frame
-        tar.set(_a.x, _a.y + 0.1, _a.z);
-        rigid = true; lom = 4.5; break;
+        // rider's-eye view from the head, looking straight down the road. Heading, pitch and height are each smoothed
+        // so lane changes, kinks in the map line and small bumps don't shake the picture.
+        const eye = this.eyeLocal || { y: 1.5, z: 0.25 };
+        route.at(s + 10, _a); route.at(s - 2, this.tmp2);
+        let dx = _a.x - this.tmp2.x, dz = _a.z - this.tmp2.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+        const grade = (_a.y - this.tmp2.y) / 12;
+        if (fr || !this.fpvInit) { this.fpvDx = dx; this.fpvDz = dz; this.fpvG = grade; this.fpvY = rp.y; this.fpvInit = true; }
+        const kh = 1 - Math.exp(-dt * 2.5), kp = 1 - Math.exp(-dt * 1.5), ky = 1 - Math.exp(-dt * 6);
+        this.fpvDx += (dx - this.fpvDx) * kh; this.fpvDz += (dz - this.fpvDz) * kh;
+        const hl = Math.hypot(this.fpvDx, this.fpvDz) || 1; this.fpvDx /= hl; this.fpvDz /= hl;
+        this.fpvG += (grade - this.fpvG) * kp;
+        this.fpvY += (rp.y - this.fpvY) * ky;
+        des.set(rp.x + this.fpvDx * eye.z, this.fpvY + eye.y, rp.z + this.fpvDz * eye.z);
+        const look = 20;
+        tar.set(des.x + this.fpvDx * look, des.y + (this.fpvG - 0.03) * look, des.z + this.fpvDz * look);   // a touch below level, following the slope
+        rigid = true; lom = 30; break;
       }
       case SH.TRACK: {
         if (fr) { this._pickSpot(rp, s); this.sPos.copy(this.spot); this.sLook.set(rp.x, rp.y + 1.1, rp.z); this.sLookVel.set(0, 0, 0); }
@@ -342,7 +350,8 @@ export class ChaseCamera {
     if (sh === SH.TRACK) this.sPos.copy(this.spot);
     else if (rigid) this.sPos.copy(des);
     else this._spring(this.sPos, this.sVel, des, om, dt);
-    this._spring(this.sLook, this.sLookVel, tar, lom, dt);
+    if (sh === SH.FPV) { this.sLook.copy(tar); this.sLookVel.set(0, 0, 0); }
+    else this._spring(this.sLook, this.sLookVel, tar, lom, dt);
     if (sh !== SH.FPV && sh !== SH.TRACK) this._ground(this.sPos, GCLEAR[sh]);
   }
   _ground(p, clr = 1.1) {

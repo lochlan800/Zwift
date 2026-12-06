@@ -695,5 +695,7 @@ export function createRider(cfg) {
     infl[6] = 0.5 + 0.5 * Math.sin(clock * TAU * (0.28 + 0.25 * effort));
   }
   update(0, 0, 0, 0);
-  return { root, update, body: bodyMesh, stats: bodyGeo.userData, _nm: NMORPH };
+  // first-person eye: just in front of the face in the rest pose (rider-local; steady, unaffected by pedalling)
+  const eyeLocal = new THREE.Vector3().setFromMatrixPosition(Bm[B.HEAD]).add(new THREE.Vector3(0, 0.03, 0.17));
+  return { root, update, body: bodyMesh, stats: bodyGeo.userData, _nm: NMORPH, eyeLocal };
 }
