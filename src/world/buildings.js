@@ -1049,7 +1049,7 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
     const q = b.p[0];
-    if (!q) continue;
+    if (!q || b.landmarkModel) continue;
     const key = Math.floor(q[0] / CELL) + ',' + Math.floor(q[1] / CELL);
     let G = cells.get(key);
     if (!G) { G = new GeoBuf(); cells.set(key, G); }

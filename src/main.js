@@ -31,6 +31,7 @@ import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
+import { createBarBiccari } from './world/barbiccari.js';
 import { createClimbFest } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 
 const $ = (id) => document.getElementById(id);
@@ -212,8 +213,11 @@ async function build() {
   BLD.lite = cfg.tier === 'low';
   BLD.level = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 1 : 0;
   BLD.uInterior.value = cfg.tier === 'low' ? 0 : 1;
+  // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
+  for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
   const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc.tcIdx, roadIdx, bIdx, hf);
   scene.add(buildings.group);
+  { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st);
   console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees, 'gap fills', buildings.fills);
