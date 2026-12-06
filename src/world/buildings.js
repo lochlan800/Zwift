@@ -505,7 +505,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
 const BLD_FRAG = /* glsl */`
 ${GRID_GLSL}
 ${PHOTO_GLSL}
-varying vec4 vW; flat varying vec4 vB; varying float vAO;
+varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;
 uniform sampler2D uNoise;
 vec3 bAlb; float bRough; float bMetal; float bBump; float bAO; float hbSun; vec3 bEmis; uniform float uInterior;
 vec3 bPN = vec3(0.0, 0.0, 1.0); float bPF = 0.0; int bPK = 0;
@@ -560,9 +560,11 @@ void buildingSurface(vec3 w, vec3 Nw) {
   bool industrial = (kind == 3 || kind == 4 || kind == 5);
   if (surf == 0 || surf == 3 || surf == 5 || surf == 7) {
     bool shop = surf == 5, bayW = surf == 7;
-    float hgt = w.y - vW.z;           // above base
-    float eave = vW.w - vW.z;
-    float u = vW.x, L = vW.y;
+    // per-wall constants come through flat varyings: interpolating a 'constant' gives tiny per-pixel differences on some
+    // GPUs, and the hashes below turn those into per-pixel window/door/brick flips (crawling speckle)
+    float hgt = w.y - vWf.y;          // above base
+    float eave = vWf.z - vWf.y;
+    float u = vW.x, L = vWf.x;
     vec3 base = brickCol(c);
     bool brick = c <= 3 || c == 8 || (surf == 3);
     bool stone = (c == 4 || c == 5 || c == 9 || kind == 6) && surf != 3;
@@ -971,7 +973,7 @@ void buildingSurface(vec3 w, vec3 Nw) {
     float th2 = hb(floor(tp.x) * 3.1 + row * 7.7 + seed * 0.3);
     vec3 col = rc * (0.9 + 0.18 * th * (1.0 - aa)) * mix(vec3(1.0), slate ? vec3(0.9, 0.9, 0.92) : vec3(1.08, 0.95, 0.9), th2 * (1.0 - aa)) * shadow * (0.7 + 0.3 * gap);
     // darker weathering towards the gutters
-    col *= mix(0.72, 1.0, smoothstep(0.0, 1.2, w.y - vW.w + 0.5));
+    col *= mix(0.72, 1.0, smoothstep(0.0, 1.2, w.y - vWf.z + 0.5));
     col = mix(col, lin3(vec3(0.30, 0.33, 0.16)), smoothstep(0.58, 0.85, n3.g) * (old ? 0.4 : 0.12)); // moss / lichen
     if (old) col *= 0.88 + 0.12 * n4.r;
     bAlb = col * (0.9 + 0.15 * n4.b);
@@ -980,7 +982,7 @@ void buildingSurface(vec3 w, vec3 Nw) {
       if (pf > 0.0) {
         vec3 pn; float pr;
         float pd = photoLayer(2, vec2(ac, -down), 4.5, pn, pr);
-        bAlb = mix(bAlb, rc * pd * mix(0.72, 1.0, smoothstep(0.0, 1.2, w.y - vW.w + 0.5)), pf);
+        bAlb = mix(bAlb, rc * pd * mix(0.72, 1.0, smoothstep(0.0, 1.2, w.y - vWf.z + 0.5)), pf);
         bPN = pn; bPF = pf; bPK = 2;
       }
     }
@@ -989,7 +991,7 @@ void buildingSurface(vec3 w, vec3 Nw) {
     {
       float cellA = floor(ac / 6.5);
       float hs = hb(cellA * 3.1 + seed * 0.37);
-      float up = (w.y - vW.w) / slope;
+      float up = (w.y - vWf.z) / slope;
       vec2 fwr = vec2(fwidth(ac), fwidth(up)) + 1e-4;
       float c0 = cellA * 6.5 + 3.25;
       float sky = boxAA(vec2(ac, up), vec2(c0 - 0.3, 1.0), vec2(c0 + 0.3, 1.9), fwr) * step(hs, 0.18);
@@ -1089,8 +1091,8 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   patchMaterial(mat, {
     key: 'buildings', uniforms: { uInterior: BLD.uInterior, ...PHOTO },
-    vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec4 vB; varying float vAO;',
-    vertex: { begin_vertex: '$\n vW = aW; vB = aB; vAO = aN4.w;' },
+    vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;',
+    vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = aN4.w;' },
     fragmentPars: BLD_FRAG,
     fragment: {
       map_fragment: `

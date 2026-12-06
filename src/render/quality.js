@@ -94,10 +94,14 @@ export class AdaptiveQuality {
   resolutionActive() { return this.scale < 0.995 && this.floorScale() < 0.995; }
   setPlace(p) { Object.assign(this.place, p); }
   _muls() { return [this.cur.ao * this.pc.ao, this.cur.bl, this.cur.g]; }
-  _sync() {
+  _sync() { this._pendingSync = true; }
+  // called by the main loop before rendering
+  applyPending() {
+    if (!this._pendingSync) return;
+    this._pendingSync = false;
     const act = this.resolutionActive();
     this.resize();
-    if (act !== this._active) { this._active = act; this.cfg.sharpen = act; this.hooks.rebuildPost(this._muls()); this.resize(); }
+    if (act !== this._active) { this._active = act; this.cfg.sharpen = act; if (this.hooks.setSharpen) this.hooks.setSharpen(act); }
   }
   // called every frame with the frame delta (seconds): eases everything toward the current targets
   update(dt) {
@@ -116,11 +120,9 @@ export class AdaptiveQuality {
     }
     // effects present in the chain only while they contribute (add/remove happens when the contribution is zero)
     const want = { ao: B.ao > 0 && (c.ao * this.pc.ao > 0.004 || (B.ao && L_AO[L] > 0)), bloom: B.bloom && (c.bl > 0.004 || L_BLOOM[L] > 0), godrays: B.godrays && (c.g > 0.004 || L_GOD[L] > 0) };
-    const cfg = this.cfg;
-    if ((cfg.ao > 0) !== want.ao || !!cfg.bloom !== want.bloom || !!cfg.godrays !== want.godrays) {
-      cfg.ao = want.ao ? B.ao : 0; cfg.bloom = want.bloom; cfg.godrays = want.godrays;
-      this.hooks.rebuildPost(this._muls());
-    }
+    // (the chain is built once with every base effect; effects are paused/resumed in place, never rebuilt)
+    const key = (want.ao ? 1 : 0) + (want.bloom ? 2 : 0) + (want.godrays ? 4 : 0);
+    if (key !== this._wantKey) { this._wantKey = key; if (this.hooks.setActive) this.hooks.setActive(want); }
     this.hooks.setMul(...this._muls());
     // ranges: quantised to 5% steps so we only touch the (slightly costly) range hooks a handful of times per transition
     const sh = Math.round(c.sh * this.pc.shadow * 20) / 20, dtl = Math.round(c.dt * this.pc.tree * 20) / 20;

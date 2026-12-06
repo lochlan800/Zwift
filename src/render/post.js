@@ -28,7 +28,7 @@ class AOEffect extends Effect {
       }
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         outputColor = inputColor;
-        if (depth > 0.99995) return;
+        if (depth > 0.99995 || uStrength < 0.001) return;   // switched off by adaptive quality: no sampling cost
         vec3 P = vpos(uv, depth);
         float dist = -P.z;
         if (dist > uFade.y) return;
@@ -130,8 +130,9 @@ class GradeEffect extends Effect {
 class CASEffect extends Effect {
   constructor(strength = 0.8) {
     super('CASEffect', /* glsl */`
-      uniform float uSharp;
+      uniform float uSharp; uniform float uOn;
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        if (uOn < 0.5) { outputColor = inputColor; return; }
         vec3 c = inputColor.rgb;
         vec3 n = texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb;
         vec3 s = texture2D(inputBuffer, uv - vec2(0.0, texelSize.y)).rgb;
@@ -141,7 +142,7 @@ class CASEffect extends Effect {
         vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-3)), 0.0, 1.0));
         vec3 wgt = -amp * mix(0.125, 0.2, uSharp);
         outputColor = vec4(clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0), inputColor.a);
-      }`, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['uSharp', new THREE.Uniform(strength)]]) });
+      }`, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['uSharp', new THREE.Uniform(strength)], ['uOn', new THREE.Uniform(1)]]) });
   }
 }
 
@@ -189,7 +190,9 @@ export function createPost(renderer, scene, camera, cfg) {
   // AA: SMAA on medium/high; FXAA (single cheap pass) on low.
   if (cfg.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: cfg.mobile ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
   else if (cfg.fxaa) composer.addPass(new EffectPass(camera, new FXAAEffect()));
-  if (cfg.sharpen) composer.addPass(new EffectPass(camera, new CASEffect(0.8)));   // only while the resolution is reduced
+  // sharpening: always in the chain (switching it on/off must not rebuild anything), active only while the resolution is reduced
+  const cas = new CASEffect(0.8); cas.uniforms.get('uOn').value = cfg.sharpen ? 1 : 0;
+  composer.addPass(new EffectPass(camera, cas));
 
   if (sunMesh) {
     const sd = sunDirection().multiplyScalar(4200);
@@ -200,8 +203,17 @@ export function createPost(renderer, scene, camera, cfg) {
   const bloomBase = bloom ? bloom.intensity : 0;
   const setMul = (aoM, bloomM, godM) => {
     if (ao) ao.uniforms.get('uStrength').value = 0.6 * aoM;
-    if (bloom) bloom.intensity = bloomBase * bloomM;
-    if (godrays) godrays.blendMode.opacity.value = godM;
+    if (bloom) bloom.intensity = bloom.hbOn ? bloomBase * bloomM : 0;
+    if (godrays) godrays.blendMode.opacity.value = godrays.hbOn ? godM : 0;
   };
-  return { composer, bloom, tone, ao, godrays, setMul };
+  // pause/resume heavy effects without rebuilding the chain (a rebuild = new buffers + shader compile = a visible glitch).
+  // A paused effect skips its own render passes and is blended at zero, so it costs ~nothing.
+  const gate = (fx) => { if (!fx) return; const up = fx.update.bind(fx); fx.hbOn = true; fx.update = (r, i, d) => { if (fx.hbOn) up(r, i, d); }; };
+  gate(bloom); gate(godrays);
+  const setActive = (w) => {
+    if (bloom) bloom.hbOn = !!w.bloom;
+    if (godrays) { godrays.hbOn = !!w.godrays; if (!w.godrays) godrays.blendMode.opacity.value = 0; }
+  };
+  const setSharpen = (on) => { cas.uniforms.get('uOn').value = on ? 1 : 0; };
+  return { composer, bloom, tone, ao, godrays, setMul, setActive, setSharpen };
 }

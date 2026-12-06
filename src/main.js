@@ -263,6 +263,8 @@ async function build() {
   // automatic quality: eased effect fades, gradual range changes, location-aware biases (see render/quality.js, placetune.js)
   world.place = buildPlaceProfile(route, features, hf, data.landcover);
   dynres = new AdaptiveQuality(renderer, resize, cfg, {
+    setActive(w) { if (post && post.setActive) post.setActive(w); },
+    setSharpen(on) { if (post && post.setSharpen) post.setSharpen(on); },
     rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
     setRanges(shadowFar, treeNear, lod) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; applyRanges(!!(world.chase && world.chase.high)); },
@@ -482,6 +484,7 @@ function frame(now) {
   }
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();
+  if (dynres) dynres.applyPending();   // resolution changes land before drawing, never between a draw and the display
   post.composer.render(dt);
   if (dynres && state.mode !== 'title' && !NODYN) dynres.frame(dtMs);
 }
