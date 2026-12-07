@@ -300,3 +300,68 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
   .home-hero h1 { font-size: 40px; } .route-card { padding: 10px 14px 8px; } .rc-map { height: 84px; } .rc-profile { display: none; }
   .home-actions .ride-btn, .stats-btn { height: 50px; }
 }
+
+/* ================================================================ DEVICES (Bluetooth) */
+.dev-pill { letter-spacing: .04em; text-transform: none; font-size: 12px; font-weight: 700; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.dev-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); }
+.dev-pill.on { color: #7fe3a4; } .dev-pill.on::before { background: #3ecf7a; box-shadow: 0 0 0 3px rgba(62,207,122,.22); }
+.dev-pill.busy { color: var(--accent2); } .dev-pill.busy::before { background: var(--accent2); animation: blink 1s ease-in-out infinite; }
+.dev-pill.err { color: #ff9b8a; } .dev-pill.err::before { background: #ff6b55; }
+@keyframes blink { 50% { opacity: .25; } }
+.dev-live { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.dev-live b { display: block; font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; } .dev-live span { font-size: 11px; color: var(--muted); }
+.dev-hint { margin: 8px 0 10px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.dev-live:not(.hidden) + .dev-hint { display: none; }
+.dev-live:not(.hidden) ~ .dev-open { margin-top: 12px; }
+.dev-open { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(110, 170, 255, .45); background: rgba(70, 130, 255, .16); color: #dbe8ff; font: 700 13px/1 inherit; font-family: inherit; letter-spacing: .04em; }
+.dev-open:hover { background: rgba(70, 130, 255, .26); }
+.dev-open svg, .bt-btn svg { width: 18px; height: 18px; fill: none; stroke: #9cc3ff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bt-btn { right: calc(66px + var(--sar)); }
+.bt-btn svg { width: 22px; height: 22px; }
+.bt-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); }
+.bt-btn.on .bt-dot { background: #3ecf7a; box-shadow: 0 0 0 2px rgba(14,20,32,.9); }
+.bt-btn.busy .bt-dot { background: var(--accent2); animation: blink 1s infinite; }
+.hud-top { right: calc(124px + var(--sar)); }
+.metric.hr .v { color: #ff8a8a; }
+body.cine .bt-btn { opacity: .4; }
+
+#devices { z-index: 14; background: rgba(4, 7, 14, 0.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); overflow-y: auto; }
+.dv-sheet { width: min(560px, 100%); margin: auto; padding: 20px; border-radius: 22px; background: linear-gradient(165deg, #141c2c, #0b111c);
+  border: 1px solid var(--glass-b); box-shadow: 0 30px 80px rgba(0,0,0,.55); animation: rise .35s cubic-bezier(.2,.8,.2,1) both; }
+.dv-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+.dv-head h2 { margin: 2px 0 0; font-size: 26px; font-weight: 900; }
+.dv-close svg { stroke-width: 2.2; }
+.dv-warn { padding: 12px 14px; border-radius: 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.45; color: #ffd9cf;
+  background: rgba(255, 107, 85, .12); border: 1px solid rgba(255, 140, 120, .35); }
+.dv-row { display: flex; gap: 14px; align-items: center; padding: 14px; border-radius: 16px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.07); margin-bottom: 10px; }
+.dv-row.on { border-color: rgba(62, 207, 122, .4); background: rgba(62, 207, 122, .06); }
+.dv-ic { width: 46px; height: 46px; border-radius: 14px; flex: none; display: grid; place-items: center; background: rgba(110, 170, 255, .14); }
+.dv-ic svg { width: 26px; height: 26px; fill: none; stroke: #9cc3ff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#dvHrm .dv-ic { background: rgba(255, 110, 110, .14); } #dvHrm .dv-ic svg { stroke: #ff9a9a; }
+.dv-main { flex: 1; min-width: 0; }
+.dv-name { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .dv-name b { font-size: 16px; }
+.dv-state { font-size: 12px; font-weight: 700; color: var(--muted); }
+.dv-row.on .dv-state { color: #7fe3a4; } .dv-row.busy .dv-state { color: var(--accent2); } .dv-row.err .dv-state { color: #ff9b8a; }
+.dv-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; overflow-wrap: anywhere; }
+.dv-row.err .dv-sub { color: #ffc4b8; }
+.dv-metrics { display: none; gap: 16px; margin-top: 8px; }
+.dv-row.on .dv-metrics { display: flex; }
+.dv-metrics b { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; } .dv-metrics span { font-size: 11px; color: var(--muted); margin-left: 3px; }
+.dv-btn { flex: none; height: 40px; padding: 0 16px; border-radius: 999px; border: 0; cursor: pointer; font: 800 13px/1 inherit; font-family: inherit; letter-spacing: .04em;
+  color: #1d1206; background: linear-gradient(180deg, #ffc46b, #ff8f2e); }
+.dv-btn.sec { background: rgba(255,255,255,.1); color: var(--ink); border: 1px solid var(--glass-b); }
+.dv-btn:disabled { opacity: .5; cursor: default; }
+.dv-diff { padding: 14px; border-radius: 16px; background: rgba(255,255,255,.035); margin-bottom: 10px; }
+.dv-diff-h { display: flex; justify-content: space-between; font-size: 14px; } .dv-diff-h span { color: var(--accent2); font-weight: 800; font-variant-numeric: tabular-nums; }
+.dv-diff input { width: 100%; margin: 10px 0 4px; accent-color: #ff9e3d; }
+.dv-diff p, .dv-how p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.dv-how { padding: 12px 14px; border-radius: 16px; background: rgba(255,255,255,.03); font-size: 13.5px; }
+.dv-tip { font-size: 12px; color: var(--muted); margin: 12px 2px 0; line-height: 1.45; }
+@media (max-width: 560px) {
+  .dv-sheet { padding: 16px; } .dv-row { flex-wrap: wrap; } .dv-btn { width: 100%; }
+}
+@media (max-width: 560px) {
+  /* a third row of metrics (rpm / bpm from Bluetooth devices): move the mini map below it */
+  #hud:has(#mCad:not(.hidden)) .minimap, #hud:has(#mHr:not(.hidden)) .minimap { top: calc(170px + var(--sat)); }
+}

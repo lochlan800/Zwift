@@ -67,6 +67,14 @@
       </div>
 
       <aside class="home-side" aria-label="Your riding summary">
+        <div class="card dev-card" id="devCard">
+          <div class="card-h"><span>Devices</span><span class="dev-pill" id="devPill">Not connected</span></div>
+          <div class="dev-live hidden" id="devLive">
+            <div><b id="dlPower">–</b><span>watts</span></div><div><b id="dlCad">–</b><span>rpm</span></div><div><b id="dlHr">–</b><span>bpm</span></div>
+          </div>
+          <p class="dev-hint" id="devHint">Ride with your own turbo trainer, power meter or heart-rate strap over Bluetooth.</p>
+          <button class="dev-open" id="devOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><span>Pair devices</span></button>
+        </div>
         <div class="card">
           <div class="card-h"><span>This week</span><span class="streak" id="hsStreak">Start a streak today</span></div>
           <div class="big-num"><b id="hsWeekKm">0.0</b><em>km</em></div>
@@ -93,6 +101,46 @@
 
   <section id="stats" class="screen stats hidden" aria-label="My stats"></section>
 
+  <section id="devices" class="screen devices hidden" aria-label="Pair devices">
+    <div class="dv-sheet" role="dialog" aria-modal="true" aria-labelledby="dvTitle">
+      <header class="dv-head">
+        <div><div class="kicker">Bluetooth</div><h2 id="dvTitle">Pair devices</h2></div>
+        <button class="back-btn dv-close" id="dvClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div class="dv-warn hidden" id="dvWarn"></div>
+      <div class="dv-row" id="dvTrainer">
+        <div class="dv-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="4"/><path d="M7 16l5-8h4M12 8l3 8h4M14 4h3"/><path d="M3 21h18"/></svg></div>
+        <div class="dv-main">
+          <div class="dv-name"><b>Turbo trainer</b><span class="dv-state" data-k="state">Not connected</span></div>
+          <div class="dv-sub" data-k="sub">Smart trainers (FTMS), power meters, or a speed sensor on a classic trainer</div>
+          <div class="dv-metrics">
+            <div><b data-k="power">–</b><span>W</span></div><div><b data-k="cad">–</b><span>rpm</span></div><div><b data-k="speed">–</b><span>km/h</span></div>
+          </div>
+        </div>
+        <button class="dv-btn" data-k="btn">Connect</button>
+      </div>
+      <div class="dv-row" id="dvHrm">
+        <div class="dv-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M5 12h3l2-3 3 6 2-3h4"/></svg></div>
+        <div class="dv-main">
+          <div class="dv-name"><b>Heart rate</b><span class="dv-state" data-k="state">Not connected</span></div>
+          <div class="dv-sub" data-k="sub">Any Bluetooth heart-rate strap or watch broadcasting heart rate</div>
+          <div class="dv-metrics"><div><b data-k="hr">–</b><span>bpm</span></div></div>
+        </div>
+        <button class="dv-btn" data-k="btn">Connect</button>
+      </div>
+      <div class="dv-diff hidden" id="dvDiff">
+        <div class="dv-diff-h"><b>Trainer difficulty</b><span id="dvDiffV">50%</span></div>
+        <input type="range" id="dvDiffR" min="0" max="100" step="5" value="50" aria-label="Trainer difficulty" />
+        <p>How much of each hill your trainer applies. 100% feels the full gradient; lower makes climbs gentler. Your speed always comes from your real power.</p>
+      </div>
+      <div class="dv-how">
+        <b>How your rider moves</b>
+        <p id="dvHow">Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.</p>
+      </div>
+      <p class="dv-tip">Tip: wake the trainer by pedalling, and close other apps (Zwift, TrainerRoad, the maker’s app) that may already be connected to it.</p>
+    </div>
+  </section>
+
   <section id="hud" class="hidden" aria-live="off">
     <div class="hud-top">
       <div class="metric big"><div class="v" id="hSpeed">0.0</div><div class="u">km/h</div></div>
@@ -101,7 +149,10 @@
       <div class="metric"><div class="v" id="hGrad">0.0%</div><div class="u">grade</div></div>
       <div class="metric"><div class="v" id="hElev">0</div><div class="u">m elev</div></div>
       <div class="metric"><div class="v" id="hTime">0:00</div><div class="u">time</div></div>
+      <div class="metric hidden" id="mCad"><div class="v" id="hCad">0</div><div class="u">rpm</div></div>
+      <div class="metric hr hidden" id="mHr"><div class="v" id="hHr">0</div><div class="u">bpm</div></div>
     </div>
+    <button id="btBtn" class="icon-btn bt-btn" aria-label="Bluetooth devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><i class="bt-dot"></i></button>
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">
       <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
     </button>

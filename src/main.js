@@ -27,6 +27,7 @@ import { Route, Physics } from './ride/route.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
+import { createDevices, SUPPORT_TEXT } from './devices/ble.js';
 import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
 import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
@@ -126,6 +127,78 @@ function closeStats() { ui.stats.classList.add('hidden'); $('statsBtn').focus({ 
 $('statsBtn').addEventListener('click', openStats);
 $('profileChip').addEventListener('click', openStats);
 window.addEventListener('pagehide', () => { if (rec && (state.mode === 'ride' || state.mode === 'paused')) saveRide(); });
+
+// ---------------------------------------------------------------- Bluetooth trainer / power meter / heart rate
+const devices = createDevices();
+const devEl = { sheet: $('devices'), warn: $('dvWarn'), diff: $('dvDiff'), diffR: $('dvDiffR'), diffV: $('dvDiffV'), how: $('dvHow') };
+try { const d = parseFloat(localStorage.getItem('hb.difficulty')); if (Number.isFinite(d)) devices.difficulty = d; } catch (e) { /* ignore */ }
+devEl.diffR.value = Math.round(devices.difficulty * 100); devEl.diffV.textContent = devEl.diffR.value + '%';
+devEl.diffR.addEventListener('input', () => {
+  devices.difficulty = devEl.diffR.value / 100; devEl.diffV.textContent = devEl.diffR.value + '%';
+  try { localStorage.setItem('hb.difficulty', String(devices.difficulty)); } catch (e) { /* ignore */ }
+});
+const STATE_TXT = { idle: 'Not connected', connecting: 'Connecting…', connected: 'Connected', reconnecting: 'Reconnecting…', error: 'Not connected' };
+function devRow(rowId, sensor, kind) {
+  const row = $(rowId), q = (k) => row.querySelector(`[data-k="${k}"]`);
+  const st = sensor.state;
+  row.classList.toggle('on', st === 'connected'); row.classList.toggle('busy', st === 'connecting' || st === 'reconnecting'); row.classList.toggle('err', st === 'error');
+  q('state').textContent = STATE_TXT[st] || st;
+  const defSub = kind === 'hr' ? 'Any Bluetooth heart-rate strap or watch broadcasting heart rate' : 'Smart trainers (FTMS), power meters, or a speed sensor on a classic trainer';
+  q('sub').textContent = st === 'error' ? sensor.error
+    : (st === 'connected' || st === 'reconnecting') ? `${sensor.name} · ${sensor.profile}${sensor.battery != null ? ` · battery ${sensor.battery}%` : ''}${kind === 'trainer' && sensor.canControl ? ' · hills on' : ''}`
+    : defSub;
+  const b = q('btn'); const on = st === 'connected' || st === 'reconnecting';
+  b.textContent = on ? 'Disconnect' : st === 'connecting' ? 'Connecting…' : 'Connect'; b.disabled = st === 'connecting'; b.classList.toggle('sec', on);
+}
+function updateDeviceUI() {
+  devRow('dvTrainer', devices.trainer, 'trainer'); devRow('dvHrm', devices.hrm, 'hr');
+  const sup = devices.support();
+  devEl.warn.classList.toggle('hidden', sup.ok); if (!sup.ok) devEl.warn.textContent = SUPPORT_TEXT[sup.reason] || '';
+  devEl.diff.classList.toggle('hidden', !devices.canControl);
+  const t = devices.trainer.state, h = devices.hrm.state;
+  const busy = [t, h].some((x) => x === 'connecting' || x === 'reconnecting'), on = devices.connected || devices.hrConnected;
+  const pill = $('devPill');
+  pill.className = 'dev-pill' + (busy ? ' busy' : on ? ' on' : (t === 'error' || h === 'error') ? ' err' : '');
+  pill.textContent = busy ? 'Connecting…' : on ? [devices.connected && devices.trainer.name, devices.hrConnected && devices.hrm.name].filter(Boolean).join(' + ') : 'Not connected';
+  $('devLive').classList.toggle('hidden', !on);
+  $('devOpen').querySelector('span').textContent = on ? 'Manage devices' : 'Pair devices';
+  const bt = $('btBtn'); bt.classList.toggle('on', on && !busy); bt.classList.toggle('busy', busy);
+  devEl.how.textContent = devices.source === 'speed'
+    ? 'Your speed sensor drives the rider: the bike on screen matches your wheel speed. Add a power meter or smart trainer for road physics on hills.'
+    : devices.connected
+      ? `Your real watts drive the bike through road physics: rider weight, gradient, rolling resistance and air drag, so you slow on climbs and speed up downhill.${devices.canControl ? ' Your trainer also gets harder on the hills.' : ''}`
+      : 'Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.';
+}
+devices.onChange(updateDeviceUI);
+updateDeviceUI();
+for (const [row, kind] of [['dvTrainer', 'trainer'], ['dvHrm', 'hr']]) {
+  $(row).querySelector('[data-k="btn"]').addEventListener('click', () => {
+    const s = kind === 'hr' ? devices.hrm : devices.trainer;
+    if (s.state === 'connected' || s.state === 'reconnecting') devices.disconnect(kind); else devices.connect(kind);   // requestDevice needs this click
+  });
+}
+let devReturn = null;
+function openDevices() {
+  devReturn = document.activeElement;
+  if (state.mode === 'ride') $('pauseBtn').click();
+  devEl.sheet.classList.remove('hidden'); updateDeviceUI(); $('dvClose').focus({ preventScroll: true });
+}
+function closeDevices() { devEl.sheet.classList.add('hidden'); if (devReturn && devReturn.focus) devReturn.focus({ preventScroll: true }); }
+$('devOpen').addEventListener('click', openDevices);
+$('btBtn').addEventListener('click', openDevices);
+$('dvClose').addEventListener('click', closeDevices);
+devEl.sheet.addEventListener('click', (e) => { if (e.target === devEl.sheet) closeDevices(); });
+// live readouts (home card, sheet, HUD extras) a few times a second
+setInterval(() => {
+  const p = devices.get('power'), c = devices.get('cadence'), sp = devices.get('speed'), hr = devices.get('hr', 5000);
+  const f = (v, d = 0) => (v == null ? '–' : v.toFixed(d));
+  $('dlPower').textContent = f(p); $('dlCad').textContent = f(c); $('dlHr').textContent = f(hr);
+  const tr = $('dvTrainer'); tr.querySelector('[data-k="power"]').textContent = f(p); tr.querySelector('[data-k="cad"]').textContent = f(c);
+  tr.querySelector('[data-k="speed"]').textContent = sp == null ? '–' : (sp * 3.6).toFixed(1);
+  $('dvHrm').querySelector('[data-k="hr"]').textContent = f(hr);
+  $('mCad').classList.toggle('hidden', !devices.connected || c == null && devices.trainer.profile === 'Power meter'); $('hCad').textContent = f(c);
+  $('mHr').classList.toggle('hidden', hr == null); $('hHr').textContent = f(hr);
+}, 250);
 
 const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2 };
 
@@ -401,7 +474,7 @@ function startRide() {
   world.hud.resize();
   state.mode = 'ride';
   state.s = 0; state.dist = 0; state.time = 0;
-  world.physics.v = 2.5;
+  world.physics.v = devices.connected ? 0 : 2.5;
   rec = newRide();
   setCamMode(savedCamMode());
   world.chase.initialized = false;
@@ -442,7 +515,7 @@ $('pauseBtn').addEventListener('click', () => {
   camMenu.close();
   state.mode = 'paused';
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
-    + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Power<b>220 W</b></div>`;
+    + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>`;
   ui.pause.classList.remove('hidden');
   saveRide();
   world.audio?.pause(); // [audio hook]
@@ -454,6 +527,7 @@ $('exitBtn').addEventListener('click', () => {
   saveRide(); rec = null; homeRefresh();
 });
 document.addEventListener('keydown', (e) => {
+  if (!devEl.sheet.classList.contains('hidden')) { if (e.key === 'Escape') closeDevices(); return; }
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
@@ -475,7 +549,16 @@ function frame(now, manual) {
   const { route, physics, rider, chase } = world;
   if (state.mode === 'ride') {
     state.grade = route.gradient(state.s);
-    const v = physics.step(dt, state.grade);
+    let v;
+    const src = devices.source;
+    if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
+      physics.P = devices.get('power') ?? 0; physics.minV = 0;
+      v = physics.step(dt, state.grade);
+    } else if (src === 'speed') {        // speed sensor only: match the wheel speed
+      const target = devices.get('speed') ?? 0;
+      physics.v += (target - physics.v) * Math.min(1, dt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
+    } else { physics.P = 220; physics.minV = 0.5; v = physics.step(dt, state.grade); }
+    devices.updateGrade(state.grade);
     state.speed = v;
     state.s = route.wrapS(state.s + v * dt);
     state.dist += v * dt;
@@ -484,7 +567,8 @@ function frame(now, manual) {
     const lean = placeRider(dt, v);
     trackRide(dt, v, physics.P);
     world.audio?.update(dt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
-    rider.update(dt, v, lean, Math.min(98, 62 + v * 2.6));
+    const cadIn = devices.connected ? devices.get('cadence') : null;
+    rider.update(dt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.climb ? world.climb.climbs : null;
     chase.update(dt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
@@ -499,11 +583,13 @@ function frame(now, manual) {
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     world.hud.update(dt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
   } else if (state.mode === 'title') {
+    devices.updateGrade(0);
     titleT += dt;
     center.copy(rider.root.position);
     chase.orbitUpdate(dt, center, titleT);
     rider.update(dt, 0, 0, 0);
   } else if (state.mode === 'paused') {
+    devices.updateGrade(0);
     rider.update(dt, 0, state.lean, 0);
   }
   camera.updateMatrixWorld();
@@ -556,7 +642,7 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }
-  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, sim(n, ms) { const t0 = lastT; for (let i = 0; i < n; i++) frame(lastT + ms, true); lastT = t0; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
+  return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, devices, sim(n, ms) { const t0 = lastT; for (let i = 0; i < n; i++) frame(lastT + ms, true); lastT = t0; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
 requestAnimationFrame(frame);
 build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });

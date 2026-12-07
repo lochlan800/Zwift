@@ -69,7 +69,7 @@ export class Route {
 
 // Constant-power cyclist physics (SPEC): 220 W, 83 kg system, CdA 0.32, Crr 0.004
 export class Physics {
-  constructor() { this.P = 220; this.m = 83; this.CdA = 0.32; this.Crr = 0.004; this.rho = 1.225; this.v = 0.0; }
+  constructor() { this.P = 220; this.m = 83; this.CdA = 0.32; this.Crr = 0.004; this.rho = 1.225; this.v = 0.0; this.minV = 0.5; }
   step(dt, grade) {
     const g = 9.81, th = Math.atan(grade);
     let t = dt;
@@ -78,7 +78,7 @@ export class Physics {
       const v = this.v;
       const F = 0.5 * this.rho * this.CdA * v * v + this.Crr * this.m * g * Math.cos(th) + this.m * g * Math.sin(th);
       const drive = this.P / Math.max(v, 1.5);
-      this.v = Math.max(0.5, v + ((drive - F) / (this.m + 1.2)) * h);
+      this.v = Math.max(this.minV, v + ((drive - F) / (this.m + 1.2)) * h);
     }
     return this.v;
   }
