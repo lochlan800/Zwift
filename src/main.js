@@ -475,6 +475,7 @@ function startRide() {
   state.mode = 'ride';
   state.s = 0; state.dist = 0; state.time = 0;
   world.physics.v = devices.connected ? 0 : 2.5;
+  state.held = devices.connected;
   rec = newRide();
   setCamMode(savedCamMode());
   world.chase.initialized = false;
@@ -525,6 +526,7 @@ $('exitBtn').addEventListener('click', () => {
   ui.pause.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
   saveRide(); rec = null; homeRefresh();
+  state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
 });
 document.addEventListener('keydown', (e) => {
   if (!devEl.sheet.classList.contains('hidden')) { if (e.key === 'Escape') closeDevices(); return; }
@@ -540,6 +542,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
+let lastHeld = null;
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
@@ -558,11 +561,20 @@ function frame(now, manual) {
       const target = devices.get('speed') ?? 0;
       physics.v += (target - physics.v) * Math.min(1, dt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
     } else { physics.P = 220; physics.minV = 0.5; v = physics.step(dt, state.grade); }
+    // with a trainer connected the rider only sets off once you pedal: standing still (start of the ride, or after
+    // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
+    if (devices.connected) {
+      const pedalling = (devices.get('power') ?? 0) > 15 || (devices.get('cadence') ?? 0) > 15 || (src === 'speed' && (devices.get('speed') ?? 0) > 0.8);
+      if (pedalling) state.held = false;
+      else if (physics.v < 0.8) state.held = true;
+      if (state.held) { physics.v = 0; v = 0; }
+    } else state.held = false;
     devices.updateGrade(state.grade);
     state.speed = v;
     state.s = route.wrapS(state.s + v * dt);
     state.dist += v * dt;
-    state.time += dt;
+    if (!state.held) state.time += dt;
+    if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
     const lean = placeRider(dt, v);
     trackRide(dt, v, physics.P);
