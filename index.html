@@ -164,6 +164,7 @@
       <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="5"/><path class="crank" d="M24 24l9-12M33 12h6M24 24l-9 12M15 36H9"/></svg>
       <div><b>Start pedalling to ride</b><span>Your rider sets off as soon as the trainer sees you pedal</span></div>
     </div>
+    <div class="ghost-chip hidden" id="ghostChip" role="status"><i aria-hidden="true"></i><span id="gcLabel">Best lap</span><b id="gcGap">ready</b></div>
     <div class="minimap"><canvas id="minimap"></canvas></div>
     <div class="profile"><canvas id="profile"></canvas><div class="routename" id="routeName"></div></div>
   </section>
@@ -173,6 +174,7 @@
       <h2>Paused</h2>
       <div class="pause-stats" id="pauseStats"></div>
       <button id="resumeBtn" class="ride-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>Resume</span></button>
+      <button id="ghostBtn" class="ghost-btn ghost-toggle" aria-pressed="true"><i aria-hidden="true"></i><span>Ghost rider: on</span></button>
       <button id="exitBtn" class="ghost-btn">End ride &amp; save</button>
     </div>
   </section>

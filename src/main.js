@@ -18,6 +18,7 @@ import { generateHedgerows, createStreetLife } from './world/streetlife.js';
 import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
+import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
 import { createPeople } from './world/people.js';
 import { createBirds } from './world/birds.js';
@@ -104,9 +105,15 @@ function homeRefresh() { try { renderHome(homeEl, statsStore.all()); if (!ui.sta
 const statsStore = createStatsStore(() => homeRefresh());
 homeRefresh();
 let rec = null;            // the ride being recorded
+const PACER_W = 200, GHOST_DT = 0.5;
+let pacerTrace = null, ghostNote = null, ghostNoteT = 0;
+function showToast(msg) { ghostNote = msg; ghostNoteT = 6; }
+let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; } catch (e) { return true; } })();
+// the trace the ghost replays this lap: your best lap, or the pacer until you have one
+function pickGhost() { return statsStore.ghost() || pacerTrace; }
 function newRide() {
   return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
-    laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0 };
+    laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: [], _ghost: pickGhost() };
 }
 function saveRide() { if (rec) statsStore.save({ ...rec, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }
 function trackRide(dt, v, P) {
@@ -114,7 +121,19 @@ function trackRide(dt, v, P) {
   rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
   const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
   const L = world.route.length, laps = Math.floor(state.dist / L);
-  if (laps > rec.laps) { const lt = state.time - rec._lapT; rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt; }
+  // lap trace for the ghost: lap distance every GHOST_DT seconds of lap time (the clock waits while held, so does this)
+  { const lt = state.time - rec._lapT, ld = Math.min(L, state.dist - rec.laps * L);
+    while (rec._trace.length * GHOST_DT <= lt) rec._trace.push(Math.max(rec._trace.length ? rec._trace[rec._trace.length - 1] : 0, ld)); }
+  if (laps > rec.laps) {
+    const lt = state.time - rec._lapT;
+    // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
+    if (laps === rec.laps + 1 && Math.abs(rec._trace.length - Math.ceil(lt / GHOST_DT)) <= 2 && rec._trace[0] < 5) {
+      const pts = rec._trace.slice(0, Math.max(1, Math.ceil(lt / GHOST_DT))); pts.push(L);
+      if (statsStore.offerLap(lt, GHOST_DT, pts)) showToast('New best lap ' + fmtTime(lt) + ' — your ghost will ride it');
+    }
+    rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
+    rec._trace = []; rec._ghost = pickGhost();
+  }
   if (state.time - rec._saveT > 30) { rec._saveT = state.time; saveRide(); }   // checkpoint, so a closed tab keeps the ride
 }
 function openStats() {
@@ -360,6 +379,7 @@ async function build() {
   const rider = createRider(cfg);
   scene.add(rider.root);
   world.rider = rider;
+  try { world.ghost = createGhost(cfg); scene.add(world.ghost.root); } catch (e) { console.error('ghost failed', e); }
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
@@ -374,6 +394,10 @@ async function build() {
     const ph = new Physics(); ph.v = 2.5; let s = 0, t = 0;
     while (s < route.length && t < 7200) { const v = ph.step(0.25, route.gradient(s)); s += v * 0.25; t += 0.25; }
     $('rcEst').textContent = fmtDur(t);
+    // pacer ghost for riders with no best lap yet: a steady PACER_W round the loop through the same road physics
+    { const pp = new Physics(); pp.P = PACER_W; pp.v = 2.5; let d = 0, tt = 0; const pts = [0];
+      while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { const v = pp.step(0.25, route.gradient(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round(d * 10)); }
+      pts.push(Math.round(route.length * 10)); pacerTrace = { lapTime: tt, dt: 0.5, pts, pacer: true }; }
     drawRoutePreview($('rcMap'), $('rcProfile'), route);
   } catch (e) { console.error('route preview', e); }
   homeRefresh();
@@ -467,6 +491,69 @@ function placeRider(dt, speed) {
   return state.lean;
 }
 
+// ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
+const GP = new THREE.Vector3(), GA = new THREE.Vector3(), GB = new THREE.Vector3(), gq = { seg: null, d: 0, t: 0, y: 0 };
+const gst = { y: null, hdg: null, s: 0, chipT: 0 };
+function placeGhost(gs, dt) {
+  const { route, roadIdx, hf, ghost } = world;
+  route.at(gs, GP, true); route.at(gs + 3, GA); route.at(gs - 3, GB);
+  const dx = GA.x - GB.x, dz = GA.z - GB.z, l = Math.hypot(dx, dz) || 1, heading = Math.atan2(dx, dz);
+  const off = 0.95; GP.x += (dz / l) * off; GP.z += (-dx / l) * off;
+  const ry = GP.y;
+  const q = roadIdx.query(GP.x, GP.z, 0.5, (sg) => Math.abs((sg.ay + sg.by) * 0.5 - ry) < 1.5, gq);
+  const gy = q && Math.abs(q.y - GP.y) < 1.5 ? q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06) : Math.max(GP.y + 0.05, hf.sample(GP.x, GP.z) + 0.05);
+  const jump = gst.y == null || !(dt > 0) || Math.abs(gs - gst.s) > 30;
+  gst.y = jump ? gy : gst.y + (gy - gst.y) * Math.min(1, dt * 10);
+  if (jump) gst.hdg = heading;
+  else { let e = heading - gst.hdg; if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; gst.hdg += e * Math.min(1, dt * 7); }
+  gst.s = gs;
+  ghost.root.position.set(GP.x, gst.y, GP.z);
+  ghost.root.rotation.set(0, 0, 0);
+  ghost.root.rotateY(gst.hdg);
+  ghost.root.rotateX(-Math.atan(route.gradient(gs)) * 0.9);
+}
+const ghostEl = { chip: $('ghostChip'), label: $('gcLabel'), gap: $('gcGap') };
+function updateGhost(dt, moving) {
+  const g = world.ghost; if (!g) return;
+  const tr = rec && rec._ghost;
+  const lapT = rec ? state.time - rec._lapT : 0;
+  const want = state.mode !== 'title' && ghostOn && tr && lapT < tr.lapTime + 2 ? 1 : 0;
+  g.setFade(g.fade + (want - g.fade) * Math.min(1, dt * (want ? 1.5 : 2.5)));
+  if (tr && g.fade > 0.01) {
+    const d = ghostDist(tr, lapT), gs = world.route.wrapS(d);
+    placeGhost(gs, dt);
+    const cd = camera.position.distanceTo(g.root.position);
+    g.setNear(Math.min(1, Math.max(0, (cd - 2.5) / 4)));
+    const gv = Math.max(0, (ghostDist(tr, lapT + 0.5) - ghostDist(tr, lapT - 0.5)));
+    if (moving) g.update(dt, gv, 0, gv < 0.3 || lapT >= tr.lapTime ? 0 : Math.min(98, 62 + gv * 2.6), world.route.gradient(gs));
+  }
+  // HUD: time gap to the ghost at your current lap distance (negative = you're ahead)
+  if (ghostNoteT > 0) ghostNoteT -= dt;
+  gst.chipT -= dt;
+  const show = state.mode !== 'title' && ghostOn && !!tr;
+  ghostEl.chip.classList.toggle('hidden', !show);
+  if (!show || gst.chipT > 0) return;
+  gst.chipT = 0.25;
+  ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${PACER_W} W` : `Best lap · ${fmtTime(tr.lapTime)}`;
+  const lapD = state.dist - (rec ? rec.laps * world.route.length : 0);
+  const tg = ghostTime(tr, lapD);
+  let txt = '', cls = '';
+  if (ghostNoteT > 0) { txt = '★'; cls = 'ahead'; }
+  else if (tg == null) { txt = 'finished'; cls = 'behind'; }
+  else if (lapT < 1 && lapD < 2) { txt = 'ready'; }
+  else { const gap = lapT - tg; txt = (gap <= 0 ? '−' : '+') + Math.abs(gap).toFixed(1) + 's'; cls = gap <= 0 ? 'ahead' : 'behind'; }
+  ghostEl.gap.textContent = txt;
+  ghostEl.chip.classList.toggle('ahead', cls === 'ahead'); ghostEl.chip.classList.toggle('behind', cls === 'behind');
+}
+function setGhostOn(on) {
+  ghostOn = on;
+  try { localStorage.setItem('hb.ghostOn', on ? '1' : '0'); } catch (e) { /* ignore */ }
+  const b = $('ghostBtn'); b.setAttribute('aria-pressed', String(on)); b.querySelector('span').textContent = on ? 'Ghost rider: on' : 'Ghost rider: off';
+  gst.chipT = 0;
+}
+$('ghostBtn').addEventListener('click', () => setGhostOn(!ghostOn));
+setGhostOn(ghostOn);
+
 function startRide() {
   if (state.mode !== 'title') return;
   ui.title.classList.add('hidden');
@@ -533,6 +620,7 @@ document.addEventListener('keydown', (e) => {
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
+  if (e.key === 'g' && (state.mode === 'ride' || state.mode === 'paused')) setGhostOn(!ghostOn);
   if (e.key === 'Escape' && camMenu.isOpen()) { camMenu.close(); return; }
   if (e.key === 'Escape' || e.key === 'p') { if (state.mode === 'ride') $('pauseBtn').click(); else if (state.mode === 'paused') $('resumeBtn').click(); }
 });
@@ -593,6 +681,7 @@ function frame(now, manual) {
       m.material.opacity += (on * 0.9 - m.material.opacity) * Math.min(1, dt * 3); m.visible = m.material.opacity > 0.02;
       if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
+    updateGhost(dt, true);
     world.hud.update(dt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
@@ -600,8 +689,10 @@ function frame(now, manual) {
     center.copy(rider.root.position);
     chase.orbitUpdate(dt, center, titleT);
     rider.update(dt, 0, 0, 0);
+    updateGhost(dt, false);
   } else if (state.mode === 'paused') {
     devices.updateGrade(0);
+    updateGhost(dt, false);
     rider.update(dt, 0, state.lean, 0);
   }
   camera.updateMatrixWorld();

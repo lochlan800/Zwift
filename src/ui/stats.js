@@ -24,6 +24,19 @@ function writeLocal(rides) {
   try { localStorage.setItem(LS_KEY, JSON.stringify(rides.slice(0, MAX_RIDES))); } catch (e) { /* storage blocked: keep in memory */ }
 }
 
+const GHOST_KEY = 'hb.ghost.v1';
+function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
+// ghost from storage is untrusted: a positive lap time and a non-decreasing list of lap distances in decimetres
+function cleanGhost(g) {
+  if (!g || typeof g !== 'object' || !Array.isArray(g.pts) || g.pts.length < 20 || g.pts.length > 40000) return null;
+  const lapTime = num(g.lapTime), dt = num(g.dt);
+  if (!(lapTime > 30) || !(dt >= 0.1 && dt <= 5)) return null;
+  const pts = []; let last = 0;
+  for (const p of g.pts) { const n = Math.round(num(p, NaN)); if (!Number.isFinite(n) || n < last) return null; pts.push(n); last = n; }
+  return { lapTime, dt, pts, date: num(g.date) };
+}
+
 export function createStatsStore(onChange) {
   let rides = readLocal().sort((a, b) => b.start - a.start);
   let col = null;                        // db collection for this viewer, once known
@@ -74,7 +87,39 @@ export function createStatsStore(onChange) {
     } catch (e) { /* signed out / not granted / offline: local stats only */ }
   })();
 
+  // best-lap ghost: one trace (lap distance every `dt` seconds), kept locally and in the viewer's private store
+  let ghost = cleanGhost(readJSON(GHOST_KEY));
+  let ghostWrite = Promise.resolve(), ghostDoc = null;
+  (async () => {
+    try {
+      const c = window.claude && window.claude.use ? window.claude : null;
+      if (!c) return;
+      const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
+      const uid = db && user ? await user.id() : null;
+      if (!uid) return;
+      const doc = db.collection('data/users/' + uid).doc('ghost');
+      ghostDoc = doc;
+      const snap = await doc.get();
+      const remote = snap && snap.exists ? cleanGhost(snap.data()) : null;
+      if (remote && (!ghost || remote.lapTime < ghost.lapTime - 0.05)) { ghost = remote; writeJSON(GHOST_KEY, ghost); emit(); }
+      else if (ghost && (!remote || ghost.lapTime < remote.lapTime - 0.05)) pushGhost();
+    } catch (e) { /* local only */ }
+  })();
+  function pushGhost() {
+    if (!ghostDoc || !ghost) return;
+    const g = ghost;
+    ghostWrite = ghostWrite.then(() => ghostDoc.set({ kind: 'ghost', lapTime: g.lapTime, dt: g.dt, pts: g.pts, date: g.date })).catch(() => {});
+  }
+
   return {
+    ghost: () => ghost,
+    // offer a finished lap; kept only if it beats the stored best. Returns true when it became the new ghost.
+    offerLap(lapTime, dt, ptsMetres) {
+      const g = cleanGhost({ lapTime, dt, pts: ptsMetres.map((d) => Math.round(d * 10)), date: Date.now() });
+      if (!g || (ghost && g.lapTime >= ghost.lapTime)) return false;
+      ghost = g; writeJSON(GHOST_KEY, ghost); pushGhost(); emit();
+      return true;
+    },
     all: () => rides,
     // save (or update) a ride in progress or just finished; ignores rides under 100 m
     save(r) {
