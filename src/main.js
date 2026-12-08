@@ -653,6 +653,13 @@ function frame(now, manual) {
     // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
     if (devices.connected) {
       const pedalling = (devices.get('power') ?? 0) > 15 || (devices.get('cadence') ?? 0) > 15 || (src === 'speed' && (devices.get('speed') ?? 0) > 0.8);
+      // stop pedalling and the rider eases to a halt within ~8-10 s (even downhill) instead of free-wheeling for ages:
+      // after a 1 s grace the brake builds up over 2 s, and cancels any downhill pull so you always come to a stop
+      state.coastT = pedalling ? 0 : (state.coastT || 0) + dt;
+      if (!pedalling && state.coastT > 1 && physics.v > 0) {
+        const brake = Math.min(1, (state.coastT - 1) / 2) * (0.9 + Math.max(0, -state.grade) * 9.81);
+        physics.v = Math.max(0, physics.v - brake * dt); v = physics.v;
+      }
       if (pedalling) state.held = false;
       else if (physics.v < 0.8) state.held = true;
       if (state.held) { physics.v = 0; v = 0; }
