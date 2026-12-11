@@ -123,7 +123,13 @@ function trackRide(dt, v, P) {
   const L = world.route.length, laps = Math.floor(state.dist / L);
   // lap trace for the ghost: lap distance every GHOST_DT seconds of lap time (the clock waits while held, so does this)
   { const lt = state.time - rec._lapT, ld = Math.min(L, state.dist - rec.laps * L);
-    while (rec._trace.length * GHOST_DT <= lt) rec._trace.push(Math.max(rec._trace.length ? rec._trace[rec._trace.length - 1] : 0, ld)); }
+    // slow frames can span several samples: interpolate between this frame and the last one
+    const pt = rec._pt != null && rec._pt <= lt ? rec._pt : lt, pd = rec._pd != null && rec._pt != null && rec._pt <= lt ? rec._pd : ld;
+    while (rec._trace.length * GHOST_DT <= lt) {
+      const ts = rec._trace.length * GHOST_DT, a = lt > pt ? Math.max(0, Math.min(1, (ts - pt) / (lt - pt))) : 1;
+      rec._trace.push(Math.max(rec._trace.length ? rec._trace[rec._trace.length - 1] : 0, pd + (ld - pd) * a));
+    }
+    rec._pt = lt; rec._pd = ld; }
   if (laps > rec.laps) {
     const lt = state.time - rec._lapT;
     // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
@@ -132,7 +138,7 @@ function trackRide(dt, v, P) {
       if (statsStore.offerLap(lt, GHOST_DT, pts)) showToast('New best lap ' + fmtTime(lt) + ' — your ghost will ride it');
     }
     rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
-    rec._trace = []; rec._ghost = pickGhost();
+    rec._trace = []; rec._pt = null; rec._pd = null; rec._ghost = pickGhost();
   }
   if (state.time - rec._saveT > 30) { rec._saveT = state.time; saveRide(); }   // checkpoint, so a closed tab keeps the ride
 }
@@ -563,6 +569,7 @@ function startRide() {
   state.s = 0; state.dist = 0; state.time = 0;
   world.physics.v = devices.connected ? 0 : 2.5;
   state.held = devices.connected;
+  rideClockFrom = performance.now();
   rec = newRide();
   setCamMode(savedCamMode());
   world.chase.initialized = false;
@@ -608,7 +615,7 @@ $('pauseBtn').addEventListener('click', () => {
   saveRide();
   world.audio?.pause(); // [audio hook]
 });
-$('resumeBtn').addEventListener('click', () => { ui.pause.classList.add('hidden'); state.mode = 'ride'; world.audio?.resume(); }); // [audio hook]
+$('resumeBtn').addEventListener('click', () => { ui.pause.classList.add('hidden'); state.mode = 'ride'; rideClockFrom = performance.now(); world.audio?.resume(); }); // [audio hook]
 $('exitBtn').addEventListener('click', () => {
   ui.pause.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
@@ -630,12 +637,21 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
-let lastHeld = null;
+let lastHeld = null, rideClockFrom = 0;
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
   if (contextLost || state.mode === 'loading') return;
-  const dt = Math.max(0, Math.min(0.05, dtMs / 1000));
+  // Two clocks. The ride itself (physics, distance, ride time, laps) runs on real elapsed time, so on a slow device
+  // 5 minutes of riding is still 5 minutes and your watts cover the right distance; only a stall of over 3 s
+  // (tab in the background, a debugger) is dropped. Animation and the world's own simulations take smaller steps
+  // (at most 0.1 s, or 0.05 s for the world systems), which keeps their springs and smoothing stable at low frame rates.
+  const rawDt = Math.max(0, dtMs / 1000);
+  let rdt = Math.min(3, rawDt);
+  // the first frame after Ride / Resume only counts the time since the button was pressed
+  if (rideClockFrom && state.mode === 'ride') { rdt = Math.min(rdt, Math.max(0, (now - rideClockFrom) / 1000)); rideClockFrom = 0; }
+  const vdt = Math.min(0.1, rawDt);
+  const dt = Math.min(0.05, rawDt);
   U.uTime.value += dt;
   const { route, physics, rider, chase } = world;
   if (state.mode === 'ride') {
@@ -644,21 +660,21 @@ function frame(now, manual) {
     const src = devices.source;
     if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
       physics.P = devices.get('power') ?? 0; physics.minV = 0;
-      v = physics.step(dt, state.grade);
+      v = physics.step(rdt, state.grade);
     } else if (src === 'speed') {        // speed sensor only: match the wheel speed
       const target = devices.get('speed') ?? 0;
-      physics.v += (target - physics.v) * Math.min(1, dt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
-    } else { physics.P = 220; physics.minV = 0.5; v = physics.step(dt, state.grade); }
+      physics.v += (target - physics.v) * Math.min(1, rdt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
+    } else { physics.P = 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
     // with a trainer connected the rider only sets off once you pedal: standing still (start of the ride, or after
     // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
     if (devices.connected) {
       const pedalling = (devices.get('power') ?? 0) > 15 || (devices.get('cadence') ?? 0) > 15 || (src === 'speed' && (devices.get('speed') ?? 0) > 0.8);
       // stop pedalling and the rider eases to a halt within ~8-10 s (even downhill) instead of free-wheeling for ages:
       // after a 1 s grace the brake builds up over 2 s, and cancels any downhill pull so you always come to a stop
-      state.coastT = pedalling ? 0 : (state.coastT || 0) + dt;
+      state.coastT = pedalling ? 0 : (state.coastT || 0) + rdt;
       if (!pedalling && state.coastT > 1 && physics.v > 0) {
         const brake = Math.min(1, (state.coastT - 1) / 2) * (0.9 + Math.max(0, -state.grade) * 9.81);
-        physics.v = Math.max(0, physics.v - brake * dt); v = physics.v;
+        physics.v = Math.max(0, physics.v - brake * rdt); v = physics.v;
       }
       if (pedalling) state.held = false;
       else if (physics.v < 0.8) state.held = true;
@@ -666,18 +682,18 @@ function frame(now, manual) {
     } else state.held = false;
     devices.updateGrade(state.grade);
     state.speed = v;
-    state.s = route.wrapS(state.s + v * dt);
-    state.dist += v * dt;
-    if (!state.held) state.time += dt;
+    state.s = route.wrapS(state.s + v * rdt);
+    state.dist += v * rdt;
+    if (!state.held) state.time += rdt;
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
-    const lean = placeRider(dt, v);
-    trackRide(dt, v, physics.P);
-    world.audio?.update(dt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
+    const lean = placeRider(vdt, v);
+    trackRide(rdt, v, physics.P);
+    world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     const cadIn = devices.connected ? devices.get('cadence') : null;
-    rider.update(dt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
+    rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.climb ? world.climb.climbs : null;
-    chase.update(dt, rider.root.position, state.s, v);
+    chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
     if (!world.droneMark) {
       const g = new THREE.ConeGeometry(0.35, 0.7, 3); g.rotateX(Math.PI);
@@ -688,8 +704,8 @@ function frame(now, manual) {
       m.material.opacity += (on * 0.9 - m.material.opacity) * Math.min(1, dt * 3); m.visible = m.material.opacity > 0.02;
       if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
-    updateGhost(dt, true);
-    world.hud.update(dt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
+    updateGhost(vdt, true);
+    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;
