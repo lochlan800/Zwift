@@ -1,0 +1,195 @@
+# Making a new course: the process
+
+You send a course map and say which course. Claude builds the ride, checks it, shows you **one** approval pack, and publishes once you say yes.
+
+This document is the playbook Claude follows each time. It was put together from a review of how Horbury Loop and Thornes Park XC were actually built (four reviewers: corrections, app, data pipeline, tracing). Each section names the lesson behind it.
+
+---
+
+## 1. What you send
+
+| You send | Example | Needed? |
+|---|---|---|
+| The course map: race flyer, event map, screenshot with the route drawn on it, or a GPX file | the Thornes Park flyer | yes |
+| Which course on it, if it shows more than one | "the large lap", "the 3-lap race" | if there's a choice |
+| Where it is: place name or postcode | "Thornes Park, WF2 8TY" | yes, if it's not printed on the map |
+| Anything a map can't show | "the climb goes up along the tree line, not straight across" | optional, but it saves a round |
+
+That's all. Claude doesn't need corner coordinates, control points or LiDAR tile names from you.
+
+**Your map stays reference only.** It is kept in a private working folder and never copied into the game, its pictures or its code. This applies to flyers, your photos and screenshots alike.
+
+---
+
+## 2. The stages
+
+```
+ intake ─► area data ─► trace ─► build ─► gates ─► approval pack ─► (your one check) ─► publish
+             │                     ▲         │
+             └─ LiDAR you download │         └─ any fail: Claude fixes and re-runs before you see anything
+                (only if needed)   └─ your corrections come back as "overrides" and re-run from here
+```
+
+### 2.1 Intake
+1. Claude makes a course id (`^[a-z][a-z0-9-]{1,31}$`, for example `pontefract-xc`). It is permanent, because ghosts and stats are stored under it.
+2. Claude saves every input to `courses/<id>/inputs/`. That folder is git-ignored and never shipped.
+   - *Lesson: the Thornes flyer and the screenshots were scattered across scratch folders.*
+3. Claude reads the map's legend and records what it says in the course spec as **claims**:
+   - the letter sequence for each lap;
+   - the stated distances;
+   - the lap count;
+   - the route colours;
+   - start and finish;
+   - arrows, if there are any.
+
+   The geometry is then checked against these claims, so they aren't trusted blindly.
+
+### 2.2 Area data
+1. **LiDAR** (1 m DTM and First Return DSM, Defra composite 2022).
+   - `python3 -I tools/osgrid.py --points courses/<id>/trace.json --have <zip dir>` lists the 5 km OS tiles the course needs and the exact zip names.
+   - Claude first tries the Defra service politely. If it refuses (it has been refusing automated requests with HTTP 429), you get the list of zip names and download them from https://environment.data.gov.uk/survey.
+   - This is the only step that may need you before the approval pack. Claude asks for it straight after intake, so it isn't left until the end.
+   - *Lesson: getting the data was the biggest cost last time.*
+2. **Map data.** Buildings, roads, paths, water and land use come from Overture Maps, or OpenStreetMap through Overpass if Overture is unreachable. No action from you.
+3. **Area bundle.** The world is cut to a **corridor** round the course (about ±600 m of detail, with a wider low-detail backdrop) rather than a big rectangle.
+   - A 2 km lap needs roughly 3 × 3 km.
+   - Size budget: about 213 KB per km² of world.
+   - Courses close together share one area bundle. Horbury and Thornes share `wakefield`.
+
+### 2.3 Trace: the map becomes a line on the ground
+1. **Extract.** Find the map panel, the route colours (from the legend), the dashes, the letter discs, the start/finish markers and any arrows. Join them into a route graph in map pixels.
+   - Prototype on the real Thornes flyer: median **1.8 m** from hand-read corners, with no manual input.
+2. **Order of travel.** List every way round that visits the letters in order and uses each drawn line once.
+   - Rule out any that **cross themselves** at a junction visited twice.
+   - Rank the rest by how close they come to the stated lap length.
+   - If two are within 2 %, that becomes a question in the approval pack.
+   - *Lesson: this would have caught Thornes correction #1, "turn right at B", automatically.*
+3. **Georeference.** Match the map against the LiDAR tree canopy (for photo maps) or against roads and paths (for drawn maps), with no hand-picked points.
+   - Accept only if the local residual is ≤ 6 m, the scale differs by ≤ 2 % between x and y, and rotation is within ±1°.
+   - Fallback: three or more named landmarks with a least-squares fit and residuals shown. **Never two points silently.**
+   - *Lesson: the two-point hand fit put the Thornes course area about 15 m too far west. That error caused correction #3, "far side of the avenue".*
+4. **Snap to rideable ground.** Use mapped paths, tracks and roads, plus an open-ground lattice for cross-country, kept close to the drawn line.
+   - Buildings, water and walls are forbidden except at mapped crossings.
+   - The line may not jump to the other side of a tree row or hedge from the side it was drawn on.
+   - Road courses follow the road graph in the direction of travel, keep left, and respect one-way streets.
+   - Letters are hard via points, and a junction visited twice is a single shared point.
+   - *Lesson: B was stored as two points 15 m apart.*
+
+### 2.4 Build
+- **The line.** Fillets the corners to the surface's minimum radius, resamples every 2 m and takes heights from the DTM.
+- **Clearing.**
+  - Trees standing on the riding line are removed and overhanging crowns trimmed.
+  - Walls get gaps where the course goes through them.
+  - Bridges stay level decks.
+- **Dressing.**
+  - Cross-country courses get tape, start/finish arches and checkpoint marks.
+  - Road courses get traffic, and the rider swings round it. Traffic never slows the rider.
+  - Sponsor boards and banners use only made-up brands.
+- **App spec.** Writes `src/courses/<id>.json` (section 3.1) with `"picker": {"hidden": true}`. Until approval the course appears only with `?dev=1`.
+
+### 2.5 Gates: automatic checks before you see anything
+Every gate runs on the built line exactly as the game sees it. A **fail** is fixed and re-run by Claude. A **warn** is listed in the approval pack with the reason.
+
+| Gate | Pass | Warn | Fail |
+|---|---|---|---|
+| Sustained grade (50 m) | XC ≤ 15 %, road ≤ 10 % | XC ≤ 20 %, road ≤ 15 % | above |
+| Peak grade (10 m) | XC ≤ 22 %, road ≤ 15 % | XC ≤ 28 % | above |
+| Self-crossing (not at a declared junction) | 0 | – | any |
+| Junction visited twice: spread between visits | ≤ 2 m | ≤ 6 m | above |
+| Close parallel passes (different parts of the lap side by side) | none | taped apart | – |
+| Distance from the drawn line (p95 / max) | ≤ 10 m / ≤ 25 m | ≤ 40 m with a reason | above, unless overridden |
+| Side of trees/hedges, compared with the map | ≥ 60 % agree | 40–60 % | < 40 % |
+| Obstacles: buildings, water without a bridge | 0 | – | any |
+| Trees removed | ≤ 2 per 100 m | ≤ 5 | above |
+| Corner radius | XC ≥ 6 m, road ≥ 10 m | XC ≥ 4 m | below |
+| Length vs the map's stated length | ≤ 5 % | ≤ 10 % | above |
+| Georeference residual | ≤ 6 m | ≤ 10 m | above |
+| World conflicts: buildings on the road, trees on bridges, chalk off the road | 0 | – | any |
+| Lap test | min speed ≥ 6 km/h, no stalls | ≥ 4 km/h | stall |
+
+**Lap test riders.** The lap test never assumes a body weight. It sweeps a grid of test riders: 50, 75 and 100 kg, each at 150, 250 and 350 W. This is test-only and never written to anyone's settings. It reports the worst case, so a 350 W rider never crawls and a light rider never stalls.
+- *Lesson: Thornes stalled at 1.8 km/h on Lowe Hill, and that was only found after publishing.*
+
+### 2.6 The approval pack: your one check
+A single private page with:
+1. **Your own map with the traced line drawn back onto it:**
+   - numbered dots every 250 m;
+   - arrows showing the direction of travel;
+   - the map's letters circled;
+   - any stretch more than 10 m from the drawn line highlighted, with the reason.
+2. **A top-down hillshade and tree-canopy map** of the course, coloured by gradient.
+3. **Ride-along screenshots** every ~150 m, plus one at each letter, each junction, and anywhere the line leaves the drawing by more than 20 m. Each one is captioned with the distance and gradient.
+   - *Lesson: this view is what showed the Lowe Hill climb was wrong. No map can show that; only someone who knows the course can.*
+4. **The lap-test results** across the test riders, with the elevation profile.
+5. **At most three questions**, each tied to one picture. For example: "At B, the loop is anticlockwise (chosen) or clockwise?"
+
+You reply **yes**, or mark what's wrong: draw on a screenshot, or say it in words. Corrections are stored as **overrides with reasons** (via points, a side of the trees, allow a steep bit), so they survive re-runs. Claude re-runs from the trace stage and the gates, then publishes. A second pack is shown only if a correction changed something the first one didn't cover.
+
+### 2.7 Publish
+- Set `picker.hidden` to false.
+- Bump the course's `layout` if its riding line changed since the last publish, so old best laps and ghosts stop counting.
+- Build, run the regression tests (`npm test`, the lap tests and the pick-flow test), then publish.
+- The new area bundle is published alongside the page as artifact files. The page fetches it only when that ride is picked.
+
+---
+
+## 3. File formats
+
+### 3.1 App course spec: `src/courses/<id>.json` (built into the game)
+```json
+{
+  "id": "thornes", "name": "Thornes Park XC", "region": "Wakefield, West Yorkshire",
+  "kind": "xc",                    // road | xc | mtb | gravel
+  "topology": "loop",              // loop | p2p
+  "laps": 0,                       // 0 = lap repeats while you ride; n = an n-lap race with a finish
+  "surface": { "crr": 0.022, "cornerMu": 0.55 },        // rolling resistance; tyre grip for corner speed (null = no limit)
+  "world": { "bundle": "wakefield", "line": "xc" },      // area bundle + line in it; optional from/to (metres) for part of a line
+  "layout": 4,                     // bump when the riding line changes
+  "storage": null,                 // legacy key override (Horbury only)
+  "dressing": { "riderAvoidsTraffic": false, "xcCourse": true },
+  "hud": { "lapCounter": true },
+  "picker": { "label": "Thornes Park XC", "blurb": "a cross-country lap round Thornes Park", "sub": "Grass",
+              "badge": "Cross country", "icon": "xc", "order": 2, "hidden": false, "desc": "…" },
+  "stats": { "lengthM": 2041 },
+  "source": { "flyer": "race flyer (reference only, never shipped)", "approved": "2026-12-16" }
+}
+```
+Storage keys come from the id and layout: ghost `hb.ghost.<id>.v<layout>` locally and `ghost-<id>-<layout>` in your private store. `src/courses/registry.js` validates every spec and refuses duplicate ids or keys. Unit tests: `npm test`.
+
+### 3.2 Pipeline course record: `courses/<id>/course.json` (in git; inputs beside it are not)
+```json
+{
+  "id": "thornes", "kind": "xc", "topology": "loop",
+  "area": { "name": "wakefield", "place": "Thornes Park, Wakefield", "postcode": "WF2 8TY" },
+  "inputs": ["inputs/flyer.jpeg"],                       // reference only, never copied
+  "legend": { "laps": [ { "name": "large", "sequence": ["Start","A","B","C","D","E"], "colours": ["white","orange"], "stated_m": 2000 } ],
+              "chosen_lap": "large", "arrows": false },
+  "georef": { "method": "canopy", "affine": [[1.5422, -0.0087, 431901.7], [0.0013, -1.5332, 420190.0]],
+              "residual_median_m": 5.2, "anisotropy": 0.006, "control_points": [] },
+  "line": { "mode": "trace", "snap": "open_ground", "width_m": 5, "corner_radius_m": 7 },
+  "overrides": [ { "type": "via", "points": [[432470, 419760]], "reason": "climbs Lowe Hill along the tree line", "source": "user" } ],
+  "trace": { "points_en": "trace.json", "len_m": 2041, "junctions": [ { "name": "B", "visits": 2 } ] },
+  "gates": "gates.json",
+  "approval": { "status": "approved", "date": "2026-12-16" }
+}
+```
+`line.mode` is `trace` (from a map or GPX), `waypoints` (road routing between points) or `corners` (a hand-placed polyline, the Thornes v1–v4 method kept as a fallback).
+
+---
+
+## 4. What's built and what isn't
+| Piece | Status |
+|---|---|
+| Course registry in the app (specs, picker, keys, stats per course) | **done** (`src/courses/`) |
+| Point-to-point rides, fixed-lap races, finish screen | **done** |
+| LiDAR tile list and exact zip names for anywhere in England | **done** (`tools/osgrid.py`) |
+| Gates on a built line (grades, crossings, junctions, corners, length, lap-test grid) | in progress (`tools/course/gates.py`, `tools/qa/laptest.js`) |
+| Map line extraction, order of travel, canopy georeferencing | prototyped on the Thornes flyer; moving into `tools/course/` |
+| Snapping to rideable ground with the side-of-trees rule | designed, not built |
+| Approval pack page | to build (reuses the screenshot and overlay tools) |
+| Area bundles fetched on pick; corridor cropping | to build (the app already waits for a pick, so this fits) |
+| Area build for anywhere in England (no Wakefield constants) | to build: `build_features.py` still has Wakefield offsets in five places |
+| Horbury-only scenery (town centre, Storrs Hill, Quarry Hill, café, bus names) only in its own area | to build |
+
+## 5. Open question from the review (for the user)
+Drawn back onto the flyer through the new automatic fit, the east half of Thornes (the C–D loop, which you haven't corrected) sits about **10–15 m west of the flyer's dashes**. It was traced with the old two-point fit that drifted west. It may be worth a look next time you ride it. Nothing has been changed.

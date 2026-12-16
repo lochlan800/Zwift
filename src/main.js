@@ -24,7 +24,7 @@ import { createPeople } from './world/people.js';
 import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
-import { Route, Physics } from './ride/route.js';
+import { Route, Physics, sliceLine } from './ride/route.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
@@ -70,13 +70,6 @@ let C = REG.get(COURSE);   // the picked course's registry entry (null until pic
 const raceLaps = () => { const n = DEV ? parseInt(new URLSearchParams(location.search).get('laps'), 10) : NaN; return C.topology === 'loop' && n > 0 ? n : C.laps; };
 const isP2P = () => !!C && C.topology === 'p2p';
 const lapWord = () => (isP2P() ? 'time' : 'lap');
-// part of a line (world.from / world.to, metres along it), for a course that rides only a stretch of a longer one
-function sliceLine(def, from, to) {
-  if (!from && to == null) return def;
-  const out = []; let d = 0;
-  def.pts.forEach((p, i) => { if (i) d += Math.hypot(p[0] - def.pts[i - 1][0], p[2] - def.pts[i - 1][2]); if (d >= from && (to == null || d <= to)) out.push(p); });
-  return { ...def, pts: out, marks: undefined };
-}
 // the rider's body weight (entered on the home page; see "your weight" below) - never assumed
 const BIKE_KG = 9, KG_MIN = 30, KG_MAX = 200;
 let bodyKg = (() => { try { const v = parseFloat(localStorage.getItem('hb.weight')); if (v >= KG_MIN && v <= KG_MAX) return v; } catch (e) { /* ignore */ } return null; })();

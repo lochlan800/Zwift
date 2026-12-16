@@ -3,3 +3,4 @@ data/raw/
 *.tif
 .DS_Store
 __pycache__/
+courses/*/inputs/

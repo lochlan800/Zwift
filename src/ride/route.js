@@ -90,15 +90,24 @@ export class Route {
   }
 }
 
+// part of a line (world.from / world.to, metres along it), for a course that rides only a stretch of a longer one
+export function sliceLine(def, from, to) {
+  if (!from && to == null) return def;
+  const out = []; let d = 0;
+  def.pts.forEach((p, i) => { if (i) d += Math.hypot(p[0] - def.pts[i - 1][0], p[2] - def.pts[i - 1][2]); if (d >= from && (to == null || d <= to)) out.push(p); });
+  return { ...def, pts: out, marks: undefined };
+}
+
 // Constant-power cyclist physics (SPEC): 220 W, 83 kg system, CdA 0.32, Crr 0.004
 export class Physics {
   constructor() { this.P = 220; this.m = 83; this.CdA = 0.32; this.Crr = 0.004; this.rho = 1.225; this.v = 0.0; this.minV = 0.5; }
   step(dt, grade) {
     const g = 9.81, th = Math.atan(grade);
     // "lowest gear": below this speed the pedal force stops growing (P / v would be unbounded at a standstill). It eases
-    // from 1.5 m/s on the flat and gentle road climbs down to 0.5 m/s on 20 % ramps, as a rider shifts down, so the
-    // steep grass on Lowe Hill can be ridden (slowly) instead of stalling the rider in place.
-    const vF = Math.min(1.5, Math.max(0.5, 1.5 - (grade - 0.06) * 8));
+    // from 1.5 m/s on the flat and gentle climbs down to 0.5 m/s from 12 % up, as a rider shifts down, so a pedalling
+    // rider always keeps crawling up a steep hill instead of stalling in place (the lap test checks a heavy rider at
+    // 150 W on every course). It only matters below walking pace: above 1.5 m/s the drive is simply P / v.
+    const vF = Math.min(1.5, Math.max(0.5, 1.5 - (grade - 0.04) * 12));
     let t = dt;
     while (t > 0) {
       const h = Math.min(t, 1 / 120); t -= h;
