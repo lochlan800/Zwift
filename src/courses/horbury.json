@@ -1,0 +1,44 @@
+{
+  "id": "horbury",
+  "name": "Horbury Loop",
+  "region": "Wakefield, West Yorkshire",
+  "kind": "road",
+  "topology": "loop",
+  "laps": 0,
+  "surface": {
+    "crr": 0.004,
+    "cornerMu": null
+  },
+  "world": {
+    "bundle": "wakefield",
+    "line": "route"
+  },
+  "layout": 1,
+  "storage": {
+    "ghostKey": "hb.ghost.v1",
+    "ghostDoc": "ghost"
+  },
+  "dressing": {
+    "riderAvoidsTraffic": true,
+    "xcCourse": false
+  },
+  "hud": {
+    "lapCounter": false
+  },
+  "picker": {
+    "label": "Horbury Loop",
+    "sub": "Road",
+    "badge": "Road loop",
+    "icon": "road",
+    "order": 1,
+    "hidden": false,
+    "desc": "Cycle a real road loop through Horbury, Wakefield, rebuilt in 3D from 1&nbsp;m LiDAR and open map data.",
+    "blurb": "a road loop through Horbury"
+  },
+  "stats": {
+    "lengthM": 8787
+  },
+  "source": {
+    "note": "OpenStreetMap road line traced round Horbury, built before the course pipeline existed"
+  }
+}

@@ -3,13 +3,14 @@
 // in the viewer's own private store (data/users/<id>/...), so stats follow the rider across devices.
 // Nothing here is shared with other viewers.
 
+import { ID_RE } from '../courses/registry.js';
+
 const LS_KEY = 'hb.rides.v1';
 const MAX_RIDES = 400;
 
-// course layout versions: bump one when that course's line changes, so laps and ghosts ridden on the old line stop
-// counting as bests (rides themselves stay in the history). Thornes Park 2: right turn at the top of the first climb;
-// 3: up Lowe Hill from the bottom corner and down the footpath to B; 4: A to B up the far side of the tree avenue.
-export const LAYOUT = { horbury: 1, thornes: 4 };
+// Each ride records its course id and that course's layout version (src/courses/<id>.json "layout"): bump the layout
+// when a course's line changes, so laps and ghosts ridden on the old line stop counting as bests (the rides
+// themselves stay in the history). The functions below take the course registry (src/courses/registry.js).
 
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 // records from storage are untrusted: keep only known numeric fields
@@ -19,7 +20,7 @@ function clean(r) {
     id: r.id, start: num(r.start), time: Math.max(0, num(r.time)), dist: Math.max(0, num(r.dist)), elev: Math.max(0, num(r.elev)),
     kj: Math.max(0, num(r.kj)), maxV: Math.max(0, num(r.maxV)), avgW: Math.max(0, num(r.avgW)), laps: Math.max(0, Math.floor(num(r.laps))),
     bestLap: r.bestLap == null ? null : Math.max(0, num(r.bestLap)) || null,
-    course: r.course === 'thornes' ? 'thornes' : 'horbury',
+    course: typeof r.course === 'string' && ID_RE.test(r.course) ? r.course : 'horbury',   // rides from before courses existed were Horbury
     layout: Math.max(1, Math.floor(num(r.layout, 1))),
   };
 }
@@ -31,8 +32,6 @@ function writeLocal(rides) {
   try { localStorage.setItem(LS_KEY, JSON.stringify(rides.slice(0, MAX_RIDES))); } catch (e) { /* storage blocked: keep in memory */ }
 }
 
-// one best-lap ghost per course (the Horbury one keeps its original key)
-const ghostKey = (course) => course === 'thornes' ? 'hb.ghost.thornes.v' + LAYOUT.thornes : 'hb.ghost.v1';
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
 // ghost from storage is untrusted: a positive lap time and a non-decreasing list of lap distances in decimetres
@@ -122,9 +121,10 @@ export function createStatsStore(onChange) {
 
   return {
     // the course being ridden (picked on the home page): loads its best-lap ghost, locally and from the viewer's store
+    // (course = a registry entry: its ghostKey/ghostDoc already carry the layout version)
     setCourse(course) {
-      if (GHOST_KEY) return;
-      GHOST_KEY = ghostKey(course); GHOST_DOC = course === 'thornes' ? 'ghost-thornes-' + LAYOUT.thornes : 'ghost';
+      if (GHOST_KEY || !course) return;
+      GHOST_KEY = course.ghostKey; GHOST_DOC = course.ghostDoc;
       ghost = cleanGhost(readJSON(GHOST_KEY));
       loadGhost();
     },
@@ -149,13 +149,14 @@ export function createStatsStore(onChange) {
 const DAY = 86400000;
 function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }   // Monday
 
-export function summarize(rides) {
+export function summarize(rides, reg) {
   const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, laps: 0 };
-  const R = { bestLap: null, bestLapXC: null, longest: null, fastest: null, topSpeed: null, climb: null };
+  const R = { bestLapBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null };
   for (const r of rides) {
     T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.laps += r.laps;
-    const bk = r.course === 'thornes' ? 'bestLapXC' : 'bestLap';   // laps only compare within the same course
-    if (r.bestLap && r.layout === LAYOUT[r.course] && (!R[bk] || r.bestLap < R[bk].v)) R[bk] = { v: r.bestLap, r };
+    // laps only compare within the same course, on its current line
+    const b = R.bestLapBy[r.course];
+    if (r.bestLap && reg && r.layout === reg.layout(r.course) && (!b || r.bestLap < b.v)) R.bestLapBy[r.course] = { v: r.bestLap, r };
     if (!R.longest || r.dist > R.longest.v) R.longest = { v: r.dist, r };
     const avg = r.time > 60 ? r.dist / r.time : 0;
     if (r.dist >= 1000 && (!R.fastest || avg > R.fastest.v)) R.fastest = { v: avg, r };
@@ -204,12 +205,12 @@ const ICON = {
 const ic = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
 // ------------------------------------------------------------------ home summary (side cards + profile chip)
-export function renderHome(el, rides, routeLen, course = 'horbury') {
-  const S = summarize(rides);
+export function renderHome(el, rides, reg, course) {
+  const S = summarize(rides, reg);
   el.level.textContent = S.level;
   el.levelSub.textContent = `Level ${S.level} · ${fmtKm(S.T.dist, S.T.dist < 100000 ? 1 : 0)} km`;
   el.ring.style.setProperty('--p', S.levelP.toFixed(3));
-  const bl = course === 'thornes' ? S.R.bestLapXC : S.R.bestLap;
+  const bl = course ? S.R.bestLapBy[course] : null;
   el.best.textContent = bl ? fmtDur(bl.v) : '—';
   // this week card
   const maxD = Math.max(1, ...S.days.map((d) => d.dist));
@@ -236,14 +237,16 @@ export function renderHome(el, rides, routeLen, course = 'horbury') {
 }
 
 // ------------------------------------------------------------------ full stats screen
-export function renderStats(root, rides, routeLen) {
-  const S = summarize(rides);
+export function renderStats(root, rides, reg) {
+  const S = summarize(rides, reg);
   const T = S.T;
   const avgSpd = T.time > 0 ? T.dist / T.time * 3.6 : 0;
   const tiles = [
     ['dist', fmtKm(T.dist), 'km', 'Distance'], ['time', fmtHours(T.time), '', 'Ride time'], ['elev', Math.round(T.elev).toLocaleString(), 'm', 'Climbing'],
-    ['rides', T.rides, '', 'Rides'], ['kj', Math.round(T.kj).toLocaleString(), 'kJ', 'Energy'], ['laps', T.laps, '', 'Laps of Horbury'],
+    ['rides', T.rides, '', 'Rides'], ['kj', Math.round(T.kj).toLocaleString(), 'kJ', 'Energy'], ['laps', T.laps, '', 'Laps'],
   ];
+  const courseRecs = reg ? reg.list.filter((c) => !c.picker.hidden || S.R.bestLapBy[c.id]) : [];
+  const cname = (id) => { const c = reg && reg.get(id); return c ? c.name : id; };
   const rec = (k, label, val, r) => `<div class="pr${val ? '' : ' none'}">${ic(k)}<div class="pr-t"><span>${label}</span><b>${val || '—'}</b>`
     + `${r ? `<small>${esc(fmtDate(r.start, { day: 'numeric', month: 'short', year: 'numeric' }))}</small>` : '<small>Not set yet</small>'}</div></div>`;
   // weekly chart (single series: one hue, no legend; title names it; hover/focus tooltip per bar)
@@ -263,7 +266,7 @@ export function renderStats(root, rides, routeLen) {
       + (h > 0.5 ? `<path class="mk${i === n - 1 ? ' cur' : ''}" d="M${x.toFixed(1)},${(H - padB).toFixed(1)}V${(yy + Math.min(4, h)).toFixed(1)}q0,-${Math.min(4, h).toFixed(1)} ${Math.min(4, bw / 2)},-${Math.min(4, h).toFixed(1)}H${(x + bw - Math.min(4, bw / 2)).toFixed(1)}q${Math.min(4, bw / 2)},0 ${Math.min(4, bw / 2)},${Math.min(4, h).toFixed(1)}V${(H - padB).toFixed(1)}Z"/>` : '')
       + ((i % 2 === 1 || n <= 8) ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" class="ax" text-anchor="middle">${esc(fmtDate(w.start))}</text>` : '') + '</g>';
   });
-  const recent = rides.slice(0, 25).map((r) => `<tr><td>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${fmtKm(r.dist, 2)}</td>`
+  const recent = rides.slice(0, 25).map((r) => `<tr><td>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
     + `<td>${fmtDur(r.time)}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`).join('');
   const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td></tr>`).join('');
 
@@ -283,8 +286,7 @@ export function renderStats(root, rides, routeLen) {
     <div class="st-cols">
       <section class="st-sec"><h3>Personal records</h3>
         <div class="prs">
-          ${rec('trophy', 'Fastest lap of Horbury', S.R.bestLap && fmtDur(S.R.bestLap.v), S.R.bestLap && S.R.bestLap.r)}
-          ${rec('trophy', 'Fastest lap of Thornes Park XC', S.R.bestLapXC && fmtDur(S.R.bestLapXC.v), S.R.bestLapXC && S.R.bestLapXC.r)}
+          ${courseRecs.map((c) => { const b = S.R.bestLapBy[c.id]; return rec('trophy', `${c.topology === 'p2p' ? 'Best time' : 'Fastest lap'}, ${c.name}`, b && fmtDur(b.v), b && b.r); }).join('')}
           ${rec('flag', 'Longest ride', S.R.longest && `${fmtKm(S.R.longest.v, 2)} km`, S.R.longest && S.R.longest.r)}
           ${rec('gauge', 'Fastest average', S.R.fastest && `${(S.R.fastest.v * 3.6).toFixed(1)} km/h`, S.R.fastest && S.R.fastest.r)}
           ${rec('bolt', 'Top speed', S.R.topSpeed && S.R.topSpeed.v > 0 && `${(S.R.topSpeed.v * 3.6).toFixed(1)} km/h`, S.R.topSpeed && S.R.topSpeed.v > 0 && S.R.topSpeed.r)}
@@ -298,7 +300,7 @@ export function renderStats(root, rides, routeLen) {
       </section>
     </div>
     <section class="st-sec"><h3>Recent rides</h3>
-      ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>km</th><th>Time</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
+      ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
         : '<p class="empty-s">Your rides will be listed here.</p>'}
     </section>
     <p class="st-note">Stats are saved on this device${window.claude ? ' and, when you are signed in, to your private Claude storage so they follow you between devices' : ''}. Only you can see them.</p>

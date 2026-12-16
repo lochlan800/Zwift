@@ -1,0 +1,42 @@
+{
+  "id": "thornes",
+  "name": "Thornes Park XC",
+  "region": "Wakefield, West Yorkshire",
+  "kind": "xc",
+  "topology": "loop",
+  "laps": 0,
+  "surface": {
+    "crr": 0.022,
+    "cornerMu": 0.55
+  },
+  "world": {
+    "bundle": "wakefield",
+    "line": "xc"
+  },
+  "layout": 4,
+  "storage": null,
+  "dressing": {
+    "riderAvoidsTraffic": false,
+    "xcCourse": true
+  },
+  "hud": {
+    "lapCounter": true
+  },
+  "picker": {
+    "label": "Thornes Park XC",
+    "sub": "Grass",
+    "badge": "Cross country",
+    "icon": "xc",
+    "order": 2,
+    "hidden": false,
+    "desc": "Race the large cross-country lap round Thornes Park, Wakefield: open grass, woodland edges and tight corners, rebuilt from 1&nbsp;m LiDAR. The lap repeats for as long as you ride.",
+    "blurb": "a cross-country lap round Thornes Park"
+  },
+  "stats": {
+    "lengthM": 2041
+  },
+  "source": {
+    "flyer": "race flyer (reference only, never shipped)",
+    "approved": "2026-12-16"
+  }
+}

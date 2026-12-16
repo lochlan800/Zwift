@@ -29,7 +29,9 @@ import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createDevices, SUPPORT_TEXT } from './devices/ble.js';
-import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur, LAYOUT } from './ui/stats.js';
+import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
+import { REG } from './courses/index.js';
+import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
@@ -43,23 +45,26 @@ const cfg = detectTier();
 const NODYN = new URLSearchParams(location.search).has('nodyn');
 const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
 // ---------------------------------------------------------------- course (picked on the home page each visit; switching reloads)
-// Both courses live in the same LiDAR world. crr: rolling resistance - tarmac for the road loop, soft park grass with
-// cyclocross-style tyres for the cross-country course (also sent to a smart trainer so it feels heavier).
-const COURSES = {
-  horbury: { name: 'Horbury Loop', badge: 'Road loop', kind: 'Road', crr: 0.004,
-    desc: 'Cycle a real road loop through Horbury, Wakefield, rebuilt in 3D from 1&nbsp;m LiDAR and open map data.' },
-  thornes: { name: 'Thornes Park XC', badge: 'Cross country', kind: 'Grass', crr: 0.022,
-    desc: 'Race the large cross-country lap round Thornes Park, Wakefield: open grass, woodland edges and tight corners, rebuilt from 1&nbsp;m LiDAR. The lap repeats for as long as you ride.' },
-};
-const HOME_DESC = 'Two real Wakefield rides rebuilt in 3D from 1&nbsp;m LiDAR: a road loop through Horbury and a cross-country lap round Thornes Park. Choose one to load it.';
+// Courses come from the registry (src/courses/<id>.json): name, surface (crr = rolling resistance, also sent to a
+// smart trainer so grass feels heavier), the line in the world data, storage keys and per-course behaviour.
+// ?dev=1 also lists courses still waiting for approval (picker.hidden).
+const DEV = new URLSearchParams(location.search).has('dev');
+const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+const HOME_DESC = (() => {
+  const list = REG.visible(DEV), n = list.length;
+  const towns = [...new Set(list.map((c) => c.region.split(',')[0].trim()).filter(Boolean))];
+  const b = list.map((c) => c.picker.blurb || c.name);
+  const what = n > 1 ? b.slice(0, -1).join(', ') + ' and ' + b[n - 1] : b[0] || '';
+  return `${NUM[n] || n} real ${towns.length === 1 ? towns[0] + ' ' : ''}ride${n === 1 ? '' : 's'} rebuilt in 3D from 1&nbsp;m LiDAR${n && n <= 4 ? ': ' + what : ''}. Choose one to load it.`;
+})();
 // Nothing loads until a ride is picked. A ?course= in the address, or a pick carried over the reload that switches
 // course (one-shot, so a plain refresh comes back to the choice), counts as picked.
 let COURSE = (() => {
-  try { const q = new URLSearchParams(location.search).get('course'); if (COURSES[q]) return q; } catch (e) { /* ignore */ }
-  try { const v = sessionStorage.getItem('hb.go'); sessionStorage.removeItem('hb.go'); if (COURSES[v]) return v; } catch (e) { /* storage blocked */ }
+  try { const q = new URLSearchParams(location.search).get('course'); if (REG.get(q)) return q; } catch (e) { /* ignore */ }
+  try { const v = sessionStorage.getItem('hb.go'); sessionStorage.removeItem('hb.go'); if (REG.get(v)) return v; } catch (e) { /* storage blocked */ }
   return null;
 })();
-let XC = COURSE === 'thornes';
+let C = REG.get(COURSE);   // the picked course's registry entry (null until picked)
 // the rider's body weight (entered on the home page; see "your weight" below) - never assumed
 const BIKE_KG = 9, KG_MIN = 30, KG_MAX = 200;
 let bodyKg = (() => { try { const v = parseFloat(localStorage.getItem('hb.weight')); if (v >= KG_MIN && v <= KG_MAX) return v; } catch (e) { /* ignore */ } return null; })();
@@ -124,31 +129,44 @@ const homeEl = {
   weekBars: $('hsWeekBars'), streak: $('hsStreak'), lifeKm: $('hsLifeKm'), lifeTime: $('hsLifeTime'), lifeElev: $('hsLifeElev'),
   lifeRides: $('hsLifeRides'), last: $('hsLast'),
 };
-function homeRefresh() { try { renderHome(homeEl, statsStore.all(), undefined, COURSE); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
+function homeRefresh() { try { renderHome(homeEl, statsStore.all(), REG, COURSE); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
 const statsStore = createStatsStore(() => homeRefresh());
-if (COURSE) statsStore.setCourse(COURSE);
+if (C) statsStore.setCourse(C);
 // course picker: you choose the ride each time; the world for it only starts loading once it's picked
+// (built from the registry; index.html carries the same buttons for the first paint)
+const ICONS = {
+  road: '<path d="M4 20c3-9 6-2 8-9s5-4 8-7"/><circle cx="4" cy="20" r="1.6"/>',
+  xc: '<path d="M3 19h18M6 19l3-7 3 4 3-6 3 9"/><path d="M15 6v4M15 6l3 1-3 1"/>',
+  p2p: '<path d="M4 19c4-1 3-7 8-8s4-6 8-7"/><circle cx="4" cy="19" r="1.6"/><path d="M20 4v5M20 4l-3 1 3 1"/>',
+};
+const escH = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+$('coursePick').innerHTML = REG.visible(DEV).concat(C && C.picker.hidden && !DEV ? [C] : []).map((c) => `<button class="cp-opt" role="radio" aria-checked="false" data-course="${c.id}">`
+  + `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[c.topology === 'p2p' ? 'p2p' : c.picker.icon] || ICONS.road}</svg>`
+  + `<span><b>${escH(c.picker.label)}</b><small>${escH(pickerSub(c))}${c.picker.hidden ? ' · draft' : ''}</small></span>`
+  + '<svg class="cp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>').join('');
 const courseOpts = [...document.querySelectorAll('#coursePick .cp-opt')];
 function showCourse() {
-  const c = COURSE && COURSES[COURSE];
+  const c = C;
   ui.title.classList.toggle('nopick', !c);
-  $('homeDesc').innerHTML = c ? c.desc : HOME_DESC;
-  if (c) { $('rcName').textContent = c.name; $('rcBadge').textContent = c.badge; }
+  $('homeDesc').innerHTML = c ? c.picker.desc : HOME_DESC;
+  if (c) { $('rcName').textContent = c.name; $('rcBadge').textContent = c.picker.badge; }
   updateRideBtn();
   courseOpts.forEach((o, i) => { const on = o.dataset.course === COURSE; o.setAttribute('aria-checked', String(on)); o.tabIndex = on || (!c && i === 0) ? 0 : -1; });
-  // cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
-  $('mElev').classList.toggle('hidden', XC); $('mLap').classList.toggle('hidden', !XC);
+  // e.g. cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
+  const lc = !!(c && c.hud.lapCounter);
+  $('mElev').classList.toggle('hidden', lc); $('mLap').classList.toggle('hidden', !lc);
 }
 function updateRideBtn() {
   ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : 'Ride';
 }
 function chooseCourse(id) {
-  if (!COURSES[id]) return;
+  const pick = REG.get(id);
+  if (!pick) return;
   if (!COURSE) {                       // first pick: build this ride's world now
-    COURSE = id; XC = id === 'thornes';
-    statsStore.setCourse(id); showCourse(); homeRefresh();
+    COURSE = id; C = pick;
+    statsStore.setCourse(C); showCourse(); homeRefresh();
     ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
-    progress(0.02, `Loading ${COURSES[id].name}…`);
+    progress(0.02, `Loading ${C.name}…`);
     startBuild();
     return;
   }
@@ -156,7 +174,7 @@ function chooseCourse(id) {
   // the world is built around one course, so switching reloads straight into the other ride
   for (const o of courseOpts) { o.disabled = true; o.setAttribute('aria-checked', String(o.dataset.course === id)); }
   ui.ride.disabled = true; ui.ride.classList.remove('ready'); ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
-  progress(0.02, `Loading ${COURSES[id].name}…`);
+  progress(0.02, `Loading ${pick.name}…`);
   let viaUrl = false;
   try { viaUrl = new URLSearchParams(location.search).has('course'); } catch (e) { /* ignore */ }
   if (!viaUrl) { try { sessionStorage.setItem('hb.go', id); viaUrl = sessionStorage.getItem('hb.go') !== id; } catch (e) { viaUrl = true; } }
@@ -185,7 +203,7 @@ let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; 
 // (a stored lap must end at this lap's length: one ridden on an older line of the course is not raced)
 function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.length) < 2 ? g : pacerTrace; }
 function newRide() {
-  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: LAYOUT[COURSE], start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
     laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: [], _ghost: pickGhost() };
 }
 function saveRide() { if (rec) statsStore.save({ ...rec, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }
@@ -217,7 +235,7 @@ function trackRide(dt, v, P) {
 }
 function openStats() {
   ui.stats.classList.remove('hidden');
-  renderStats(ui.stats, statsStore.all());
+  renderStats(ui.stats, statsStore.all(), REG);
   $('statsBack').addEventListener('click', closeStats);
   $('statsBack').focus({ preventScroll: true });
 }
@@ -267,7 +285,7 @@ for (const b of document.querySelectorAll('.wt-step')) b.addEventListener('click
 // home route card lap estimate at the rider's 220 W, and the pacer ghost (a steady PACER_W) for riders with no best
 // lap yet - both through the same physics, at your weight
 function routeEstimates() {
-  const route = world.route, crr = COURSES[COURSE].crr;
+  const route = world.route, crr = C.surface.crr;
   if (bodyKg == null) { $('rcEst').textContent = '–'; pacerTrace = null; return; }   // shown once you've entered your weight
   const ph = new Physics(); ph.Crr = crr; ph.m = riderMass(); ph.v = 2.5; let s = 0, t = 0;
   while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
@@ -498,10 +516,13 @@ async function build() {
   world.grass = grass;
 
   progress(0.94, 'Fitting the bike');
-  const routeDef = (XC && features.xc) || features.route;
+  // this course's line in the world data (features.courses.<line>, or the older top-level keys route / xc)
+  const routeDef = (features.courses && Object.prototype.hasOwnProperty.call(features.courses, C.world.line) && features.courses[C.world.line])
+    || (Object.prototype.hasOwnProperty.call(features, C.world.line) && features[C.world.line]);
+  if (!routeDef || !Array.isArray(routeDef.pts) || routeDef.pts.length < 2) { fatal('Course data missing', `The map data for ${C.name} isn't in this build.`); throw new Error('no line ' + C.world.line); }
   world.routeDef = routeDef;
   const route = new Route(routeDef);
-  if (XC) route.buildCornerLimits(0.55);   // grass: corner speed limited by tyre grip, with braking into each bend
+  if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
   world.route = route;
   try { world.traffic = createTraffic(scene, features, hf, cfg, { tc }); } catch (e) { console.error('traffic failed', e); }
   try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic }); } catch (e) { console.error('people failed', e); }
@@ -513,13 +534,13 @@ async function build() {
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
-  world.physics = new Physics(); world.physics.Crr = COURSES[COURSE].crr; if (bodyKg != null) world.physics.m = riderMass();
-  devices.crr = COURSES[COURSE].crr;
-  world.hud = new Hud(route, routeDef.name || COURSES[COURSE].name);
-  ui.routeInfo.textContent = `${routeDef.name || COURSES[COURSE].name} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
+  world.physics = new Physics(); world.physics.Crr = C.surface.crr; if (bodyKg != null) world.physics.m = riderMass();
+  devices.crr = C.surface.crr;
+  world.hud = new Hud(route, routeDef.name || C.name);
+  ui.routeInfo.textContent = `${routeDef.name || C.name} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
   // home page route card: map, profile, distance, climbing and a physics-simulated lap time at the rider's power
   try {
-    $('rcName').textContent = routeDef.name || COURSES[COURSE].name;
+    $('rcName').textContent = routeDef.name || C.name;
     $('rcDist').textContent = (route.length / 1000).toFixed(1);
     $('rcClimb').textContent = Math.round(route.climb);
     routeEstimates();
@@ -541,7 +562,7 @@ async function build() {
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
-  if (XC && features.xc) { try { world.xc = createXcCourse({ scene, route: world.route, def: features.xc, hf, cfg }); } catch (e) { console.error('xc course failed', e); } }
+  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg }); } catch (e) { console.error('xc course failed', e); } }
   try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   resize();
   placeRider(0, 0);
@@ -575,7 +596,7 @@ function placeRider(dt, speed) {
   const wantOff = world.routeDef.side ? 0 : roadW >= 4.5 ? Math.min(1.4, roadW * 0.5 - 1.0) : Math.max(0, roadW * 0.5 - 0.9);
   state.off = dt > 0 ? state.off + (wantOff - state.off) * Math.min(1, dt * 1.5) : wantOff;
   // traffic: swing out round slower vehicles (shift < 0 = towards the centre), max ~1.3 m/s sideways
-  const tc = !XC && world.traffic && world.traffic.riderCtl;   // off-road there's no traffic to swing round
+  const tc = C.dressing.riderAvoidsTraffic && world.traffic && world.traffic.riderCtl;   // e.g. off-road there's no traffic to swing round
   const shiftT = tc ? tc.shift : 0;
   // smooth, committed steering: a damped spring with limited sideways speed (1.2 m/s) and acceleration (1.6 m/s^2), so each
   // move eases in, travels at a steady rate and eases out instead of starting and stopping abruptly
@@ -813,7 +834,7 @@ function frame(now, manual) {
     state.elev = route.smoothY(state.s);
     const lean = placeRider(vdt, v);
     trackRide(rdt, v, physics.P);
-    if (XC && rec && rec.laps + 1 !== shownLap) { shownLap = rec.laps + 1; $('hLap').textContent = String(shownLap); }
+    if (C.hud.lapCounter && rec && rec.laps + 1 !== shownLap) { shownLap = rec.laps + 1; $('hLap').textContent = String(shownLap); }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     const cadIn = devices.connected ? devices.get('cadence') : null;
     rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
