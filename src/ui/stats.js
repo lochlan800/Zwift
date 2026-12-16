@@ -333,9 +333,11 @@ export function drawRoutePreview(svgMap, svgProf, route) {
   const MW = 200, MH = 140, pad = 12, sc = Math.min((MW - 2 * pad) / (x1 - x0), (MH - 2 * pad) / (z1 - z0));
   const ox = (MW - (x1 - x0) * sc) / 2, oz = (MH - (z1 - z0) * sc) / 2;
   const pts = P.map(([x, z]) => [(ox + (x - x0) * sc).toFixed(1), (oz + (z - z0) * sc).toFixed(1)]);
-  const d = 'M' + pts.map((p) => p.join(',')).join('L') + 'Z';
+  const d = 'M' + pts.map((p) => p.join(',')).join('L') + (route.closed ? 'Z' : '');
+  const e = pts[pts.length - 1];
   svgMap.setAttribute('viewBox', `0 0 ${MW} ${MH}`);
   svgMap.innerHTML = `<path d="${d}" class="rm-glow"/><path d="${d}" class="rm-line"/><path d="${d}" class="rm-dash"/>`
+    + (route.closed ? '' : `<rect x="${(e[0] - 5).toFixed(1)}" y="${(e[1] - 5).toFixed(1)}" width="10" height="10" rx="2" class="rm-fin"/>`)
     + `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="5.5" class="rm-start"/><circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="11" class="rm-pulse"/>`;
   // elevation profile
   const PW = 400, PH = 64, M = 160, ys = [];

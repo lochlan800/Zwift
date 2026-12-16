@@ -118,10 +118,12 @@ class MiniMap {
       g.lineWidth = 3 * dpr; g.beginPath();
       const [ua, va] = this._m(xa, za), [ub, vb] = this._m(xb, zb); g.moveTo(ua, va); g.lineTo(ub, vb); g.stroke();
     }
-    // start / finish chequered flag
-    const [fx, fz] = this.pts[0]; const [fu, fv] = this._m(fx, fz); const q = 3 * dpr;
-    for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { g.fillStyle = (a + b) % 2 ? '#111' : '#fff'; g.fillRect(fu - q + a * q, fv - q + b * q, q, q); }
-    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr; g.strokeRect(fu - q, fv - q, 2 * q, 2 * q);
+    // chequered flag at the start/finish of a loop, or at the finish of a point-to-point (with a dot at its start)
+    const q = 3 * dpr, flag = ([fx, fz]) => { const [fu, fv] = this._m(fx, fz);
+      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { g.fillStyle = (a + b) % 2 ? '#111' : '#fff'; g.fillRect(fu - q + a * q, fv - q + b * q, q, q); }
+      g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr; g.strokeRect(fu - q, fv - q, 2 * q, 2 * q); };
+    if (this.route.closed) flag(this.pts[0]);
+    else { const [u0, v0] = this._m(this.pts[0][0], this.pts[0][1]); g.beginPath(); g.arc(u0, v0, 3.2 * dpr, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); flag(this.pts[this.pts.length - 1]); }
     // north arrow
     g.fillStyle = 'rgba(220,230,245,0.75)'; g.font = `700 ${9 * dpr}px system-ui, sans-serif`; g.textAlign = 'center';
     g.fillText('N', W - 10 * dpr, 13 * dpr);
@@ -144,9 +146,10 @@ class MiniMap {
     for (const [x, z, ps] of this.pts) { if (ps > sw) break; const [u, v] = this._m(x, z); started ? g.lineTo(u, v) : (g.moveTo(u, v), started = true); }
     const p = this._p; this.route.at(sw, p); const [ru, rv] = this._m(p.x, p.z);
     if (started) { g.lineTo(ru, rv); g.strokeStyle = 'rgba(255,143,46,0.95)'; g.lineWidth = 3.6 * dpr; g.stroke(); }
-    // heading
-    this.route.at(sw + 15, p); const [hu, hv] = this._m(p.x, p.z);
-    const a = Math.atan2(hv - rv, hu - ru);
+    // heading (near the end of a point-to-point, look back along the line instead of past its end)
+    const back = !this.route.closed && sw + 15 > L;
+    this.route.at(back ? sw - 15 : sw + 15, p); const [hu, hv] = this._m(p.x, p.z);
+    const a = back ? Math.atan2(rv - hv, ru - hu) : Math.atan2(hv - rv, hu - ru);
     g.save(); g.translate(ru, rv); g.rotate(a);
     g.beginPath(); g.moveTo(11 * dpr, 0); g.lineTo(3 * dpr, -4.5 * dpr); g.lineTo(3 * dpr, 4.5 * dpr); g.closePath();
     g.fillStyle = '#fff'; g.fill();

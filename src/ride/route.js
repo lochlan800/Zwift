@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 
-// Closed-loop route with arc-length parameterisation.
+// Route with arc-length parameterisation: a loop (closed) or a start-to-finish line (open, point to point).
+// opts.closed comes from the course spec; without it a line whose ends are within 25 m counts as a loop.
 export class Route {
-  constructor(route) {
+  constructor(route, opts = {}) {
     let pts = route.pts.filter((p, i, a) => i === 0 || Math.hypot(p[0] - a[i - 1][0], p[2] - a[i - 1][2]) > 0.05);
     const first = pts[0], lastP = pts[pts.length - 1];
-    const closed = Math.hypot(first[0] - lastP[0], first[2] - lastP[2]) < 25;
+    const closed = typeof opts.closed === 'boolean' ? opts.closed : Math.hypot(first[0] - lastP[0], first[2] - lastP[2]) < 25;
     if (closed && Math.hypot(first[0] - lastP[0], first[2] - lastP[2]) < 0.05) pts = pts.slice(0, -1);
     this.closed = closed;
     const n = pts.length;
@@ -79,13 +80,13 @@ export class Route {
       const k = Math.abs(dh) / 5;                       // curvature (1 / radius)
       vm[i] = k > 1e-4 ? Math.min(30, Math.sqrt(mu * 9.81 / k)) : 30;
     }
-    for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n; vm[i] = Math.min(vm[i], Math.sqrt(vm[j] * vm[j] + 2 * 2.5 * step)); }
+    for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) { const j = this.closed ? (i + 1) % n : Math.min(n - 1, i + 1); vm[i] = Math.min(vm[i], Math.sqrt(vm[j] * vm[j] + 2 * 2.5 * step)); }
     this._vm = vm; this._vmStep = step;
   }
   vmax(s) {
     if (!this._vm) return Infinity;
     const n = this._vm.length, f = this.wrapS(s) / this._vmStep, i = Math.floor(f) % n, t = f - Math.floor(f);
-    return this._vm[i] + (this._vm[(i + 1) % n] - this._vm[i]) * t;
+    return this._vm[i] + (this._vm[this.closed ? (i + 1) % n : Math.min(n - 1, i + 1)] - this._vm[i]) * t;
   }
 }
 

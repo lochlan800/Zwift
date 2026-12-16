@@ -1,0 +1,17 @@
+{
+  "id": "horbury-sprint",
+  "name": "Horbury Sprint",
+  "region": "Wakefield, West Yorkshire",
+  "kind": "road",
+  "topology": "p2p",
+  "surface": { "crr": 0.004, "cornerMu": null },
+  "world": { "bundle": "wakefield", "line": "route", "from": 0, "to": 3000 },
+  "layout": 1,
+  "dressing": { "riderAvoidsTraffic": true, "xcCourse": false },
+  "picker": {
+    "label": "Horbury Sprint", "sub": "Road", "badge": "Point to point", "icon": "p2p", "order": 90, "hidden": true,
+    "desc": "Test course (only listed with ?dev=1): the first 3&nbsp;km of the Horbury loop, start to finish, to check point-to-point rides."
+  },
+  "stats": { "lengthM": 3000 },
+  "source": { "note": "test course for point-to-point rides; reuses the Horbury line" }
+}

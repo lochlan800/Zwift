@@ -65,13 +65,25 @@ let COURSE = (() => {
   return null;
 })();
 let C = REG.get(COURSE);   // the picked course's registry entry (null until picked)
+// how the ride ends: a loop with laps = 0 goes on for as long as you ride; a point-to-point finishes at the end of the
+// line, a race at the end of its last lap (?dev=1&laps=N tries a loop as an N-lap race)
+const raceLaps = () => { const n = DEV ? parseInt(new URLSearchParams(location.search).get('laps'), 10) : NaN; return C.topology === 'loop' && n > 0 ? n : C.laps; };
+const isP2P = () => !!C && C.topology === 'p2p';
+const lapWord = () => (isP2P() ? 'time' : 'lap');
+// part of a line (world.from / world.to, metres along it), for a course that rides only a stretch of a longer one
+function sliceLine(def, from, to) {
+  if (!from && to == null) return def;
+  const out = []; let d = 0;
+  def.pts.forEach((p, i) => { if (i) d += Math.hypot(p[0] - def.pts[i - 1][0], p[2] - def.pts[i - 1][2]); if (d >= from && (to == null || d <= to)) out.push(p); });
+  return { ...def, pts: out, marks: undefined };
+}
 // the rider's body weight (entered on the home page; see "your weight" below) - never assumed
 const BIKE_KG = 9, KG_MIN = 30, KG_MAX = 200;
 let bodyKg = (() => { try { const v = parseFloat(localStorage.getItem('hb.weight')); if (v >= KG_MIN && v <= KG_MAX) return v; } catch (e) { /* ignore */ } return null; })();
 const riderMass = () => bodyKg + BIKE_KG;
 const ui = {
   title: $('title'), hud: $('hud'), pause: $('pause'), ride: $('rideBtn'), fill: $('loadFill'), text: $('loadText'),
-  loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'), stats: $('stats'),
+  loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'), stats: $('stats'), finish: $('finish'),
 };
 
 function fatal(title, msg) {
@@ -153,7 +165,9 @@ function showCourse() {
   updateRideBtn();
   courseOpts.forEach((o, i) => { const on = o.dataset.course === COURSE; o.setAttribute('aria-checked', String(on)); o.tabIndex = on || (!c && i === 0) ? 0 : -1; });
   // e.g. cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
-  const lc = !!(c && c.hud.lapCounter);
+  const lc = !!(c && (c.hud.lapCounter || raceLaps() > 0) && !isP2P());
+  $('rcEst').nextElementSibling.textContent = isP2P() ? 'est. time' : 'est. lap time';
+  $('rcBest').nextElementSibling.textContent = `your best ${lapWord()}`;
   $('mElev').classList.toggle('hidden', lc); $('mLap').classList.toggle('hidden', !lc);
 }
 function updateRideBtn() {
@@ -226,7 +240,7 @@ function trackRide(dt, v, P) {
     // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
     if (laps === rec.laps + 1 && Math.abs(rec._trace.length - Math.ceil(lt / GHOST_DT)) <= 2 && rec._trace[0] < 5) {
       const pts = rec._trace.slice(0, Math.max(1, Math.ceil(lt / GHOST_DT))); pts.push(L);
-      if (statsStore.offerLap(lt, GHOST_DT, pts)) showToast('New best lap ' + fmtTime(lt) + ' — your ghost will ride it');
+      if (statsStore.offerLap(lt, GHOST_DT, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
     }
     rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
     rec._trace = []; rec._pt = null; rec._pd = null; rec._ghost = pickGhost();
@@ -517,11 +531,13 @@ async function build() {
 
   progress(0.94, 'Fitting the bike');
   // this course's line in the world data (features.courses.<line>, or the older top-level keys route / xc)
-  const routeDef = (features.courses && Object.prototype.hasOwnProperty.call(features.courses, C.world.line) && features.courses[C.world.line])
+  let routeDef = (features.courses && Object.prototype.hasOwnProperty.call(features.courses, C.world.line) && features.courses[C.world.line])
     || (Object.prototype.hasOwnProperty.call(features, C.world.line) && features[C.world.line]);
   if (!routeDef || !Array.isArray(routeDef.pts) || routeDef.pts.length < 2) { fatal('Course data missing', `The map data for ${C.name} isn't in this build.`); throw new Error('no line ' + C.world.line); }
+  routeDef = sliceLine(routeDef, C.world.from, C.world.to);
   world.routeDef = routeDef;
-  const route = new Route(routeDef);
+  const route = new Route(routeDef, { closed: C.topology === 'loop' });
+  world.raceLen = isP2P() ? route.length : raceLaps() * route.length;   // 0 = no finish
   if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
   world.route = route;
   try { world.traffic = createTraffic(scene, features, hf, cfg, { tc }); } catch (e) { console.error('traffic failed', e); }
@@ -536,11 +552,11 @@ async function build() {
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
   world.physics = new Physics(); world.physics.Crr = C.surface.crr; if (bodyKg != null) world.physics.m = riderMass();
   devices.crr = C.surface.crr;
-  world.hud = new Hud(route, routeDef.name || C.name);
-  ui.routeInfo.textContent = `${routeDef.name || C.name} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
+  world.hud = new Hud(route, C.name);
+  ui.routeInfo.textContent = `${C.name} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
   // home page route card: map, profile, distance, climbing and a physics-simulated lap time at the rider's power
   try {
-    $('rcName').textContent = routeDef.name || C.name;
+    $('rcName').textContent = C.name;
     $('rcDist').textContent = (route.length / 1000).toFixed(1);
     $('rcClimb').textContent = Math.round(route.climb);
     routeEstimates();
@@ -681,7 +697,7 @@ function updateGhost(dt, moving) {
   ghostEl.chip.classList.toggle('hidden', !show);
   if (!show || gst.chipT > 0) return;
   gst.chipT = 0.25;
-  ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${PACER_W} W` : `Best lap · ${fmtTime(tr.lapTime)}`;
+  ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${PACER_W} W` : `Best ${lapWord()} · ${fmtTime(tr.lapTime)}`;
   const lapD = state.dist - (rec ? rec.laps * world.route.length : 0);
   const tg = ghostTime(tr, lapD);
   let txt = '', cls = '';
@@ -759,12 +775,33 @@ $('pauseBtn').addEventListener('click', () => {
   world.audio?.pause(); // [audio hook]
 });
 $('resumeBtn').addEventListener('click', () => { ui.pause.classList.add('hidden'); state.mode = 'ride'; rideClockFrom = performance.now(); world.audio?.resume(); }); // [audio hook]
-$('exitBtn').addEventListener('click', () => {
-  ui.pause.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
+function toTitle() {
+  ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
   saveRide(); rec = null; homeRefresh();
   state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
-});
+}
+$('exitBtn').addEventListener('click', toTitle);
+// end of a point-to-point, or of a race's last lap: the clock stops, the ride is saved and you get your result
+function finishRide() {
+  if (state.mode !== 'ride' || !rec) return;
+  state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
+  world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
+  camMenu.close(); world.audio?.pause();
+  saveRide();
+  const n = raceLaps(), best = statsStore.ghost();
+  $('finKicker').textContent = rec._newBest ? `New best ${lapWord()}` : 'Finished';
+  $('finTitle').textContent = C.name;
+  $('finTime').textContent = fmtTime(state.time);
+  $('finNote').textContent = rec._newBest ? 'Your ghost will ride this one next time.'
+    : best && !best.pacer && isP2P() ? `Your best: ${fmtTime(best.lapTime)}` : n > 0 && rec.bestLap ? `Fastest lap: ${fmtTime(rec.bestLap)}` : '';
+  $('finStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`
+    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div><div>Climbing<b>${Math.round(rec.elev)} m</b></div>`;
+  ui.finish.classList.remove('hidden');
+  $('finAgain').focus({ preventScroll: true });
+}
+$('finHome').addEventListener('click', toTitle);
+$('finAgain').addEventListener('click', () => { toTitle(); startRide(); });
 document.addEventListener('keydown', (e) => {
   if (!devEl.sheet.classList.contains('hidden')) { if (e.key === 'Escape') closeDevices(); return; }
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
@@ -827,14 +864,17 @@ function frame(now, manual) {
     } else state.held = false;
     devices.updateGrade(state.grade);
     state.speed = v;
+    // the finish of a point-to-point or of a race's last lap: stop exactly on the line, with the clock at that instant
+    let finished = false;
+    if (world.raceLen > 0 && v > 0 && state.dist + v * rdt >= world.raceLen) { rdt = Math.max(0, (world.raceLen - state.dist) / v); finished = true; }
     state.s = route.wrapS(state.s + v * rdt);
-    state.dist += v * rdt;
+    state.dist = finished ? world.raceLen : state.dist + v * rdt;
     if (!state.held) state.time += rdt;
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
     const lean = placeRider(vdt, v);
     trackRide(rdt, v, physics.P);
-    if (C.hud.lapCounter && rec && rec.laps + 1 !== shownLap) { shownLap = rec.laps + 1; $('hLap').textContent = String(shownLap); }
+    if (rec && rec.laps + 1 !== shownLap) { shownLap = rec.laps + 1; const n = raceLaps(); $('hLap').textContent = n > 0 ? `${Math.min(shownLap, n)}/${n}` : String(shownLap); }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     const cadIn = devices.connected ? devices.get('cadence') : null;
     rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
@@ -852,6 +892,7 @@ function frame(now, manual) {
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
     world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
+    if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;
@@ -859,7 +900,7 @@ function frame(now, manual) {
     chase.orbitUpdate(dt, center, titleT);
     rider.update(dt, 0, 0, 0);
     updateGhost(dt, false);
-  } else if (state.mode === 'paused') {
+  } else if (state.mode === 'paused' || state.mode === 'finished') {
     devices.updateGrade(0);
     updateGhost(dt, false);
     rider.update(dt, 0, state.lean, 0);

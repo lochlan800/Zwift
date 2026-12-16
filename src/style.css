@@ -65,6 +65,12 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 .minimap canvas { width: 100%; height: 100%; display: block; }
 .routename { position: absolute; left: 12px; top: 6px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 #pause { background: rgba(6, 10, 18, 0.45); }
+#finish { background: rgba(6, 10, 18, 0.5); }
+.fin-kicker { font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--accent2); margin-bottom: 4px; }
+.fin-card h2 { margin-bottom: 6px; }
+.fin-time { font-size: 52px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; margin: 6px 0 8px; }
+.fin-note { min-height: 1.2em; margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+#finAgain svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .pause-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; text-align: left; }
 .pause-stats div { background: rgba(255,255,255,.06); border-radius: 12px; padding: 8px 12px; font-size: 12px; color: var(--muted); }
 .pause-stats b { display: block; font-size: 20px; color: var(--ink); }
@@ -178,6 +184,7 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
 .rm-dash { fill: none; stroke: #fff; stroke-width: 1.2; stroke-dasharray: 2 9; stroke-linecap: round; opacity: .85; animation: dashMove 2.4s linear infinite; }
 @keyframes dashMove { to { stroke-dashoffset: -44; } }
 .rm-start { fill: #fff; stroke: var(--accent); stroke-width: 3; }
+.rm-fin { fill: #fff; stroke: #111; stroke-width: 2.5; stroke-dasharray: 2.5 2.5; }
 .rm-pulse { fill: none; stroke: var(--accent2); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ping 2s ease-out infinite; }
 @keyframes ping { from { opacity: .9; transform: scale(.4); } to { opacity: 0; transform: scale(1.3); } }
 .rc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

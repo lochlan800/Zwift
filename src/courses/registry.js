@@ -20,13 +20,15 @@ export function normalize(s) {
     topology,
     laps: topology === 'p2p' ? 1 : Math.max(0, Math.floor(Number(s.laps) || 0)),   // 0 = the lap repeats for as long as you ride
     surface: { crr: Number(sf.crr) > 0 ? Number(sf.crr) : 0.004, cornerMu: Number(sf.cornerMu) > 0 ? Number(sf.cornerMu) : null },
-    world: { bundle: String(w.bundle || 'wakefield'), line: String(w.line || s.id) },
+    // line = the course's line in the area's world data; from/to (metres along it) ride only part of that line
+    world: { bundle: String(w.bundle || 'wakefield'), line: String(w.line || s.id),
+      from: Number(w.from) > 0 ? Number(w.from) : 0, to: Number(w.to) > 0 ? Number(w.to) : null },
     layout,
     // storage keys: the default template, or a legacy override for a course whose keys predate the registry
     ghostKey: own(s.storage, 'ghostKey') ? String(s.storage.ghostKey) : `hb.ghost.${s.id}.v${layout}`,
     ghostDoc: own(s.storage, 'ghostDoc') ? String(s.storage.ghostDoc) : `ghost-${s.id}-${layout}`,
     dressing: { riderAvoidsTraffic: !!d.riderAvoidsTraffic, xcCourse: !!d.xcCourse },
-    hud: { lapCounter: !!h.lapCounter },
+    hud: { lapCounter: topology === 'loop' && (!!h.lapCounter || Number(s.laps) > 0) },
     picker: {
       label: String(p.label || s.name || s.id), blurb: String(p.blurb || ''), sub: String(p.sub || ''), badge: String(p.badge || ''), icon: String(p.icon || s.kind || 'road'),
       desc: String(p.desc || ''), order: Number(p.order) || 99, hidden: !!p.hidden,
