@@ -438,10 +438,15 @@ body.cine .bt-btn { opacity: .4; }
 .wt-val { flex: 1 1 auto; display: flex; align-items: baseline; justify-content: center; gap: 6px; height: 40px; border-radius: 12px;
   background: rgba(0, 0, 0, .22); border: 1px solid var(--glass-b); }
 .wt-val:focus-within { border-color: rgba(255, 180, 100, .7); }
-.wt-val input { width: 4.2ch; background: none; border: 0; outline: 0; color: var(--ink); font: inherit; font-size: 24px; font-weight: 800;
+.wt-val input { width: 4.6ch; background: none; border: 0; outline: 0; color: var(--ink); font: inherit; font-size: 24px; font-weight: 800;
   text-align: right; font-variant-numeric: tabular-nums; padding: 4px 0 0; -moz-appearance: textfield; appearance: textfield; }
 .wt-val input::-webkit-outer-spin-button, .wt-val input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .wt-val span { font-size: 13px; color: var(--muted); font-weight: 700; }
 .wt-hint { margin: 9px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
 .wt-hint b { color: var(--ink); font-weight: 700; }
+.wt-val input::placeholder { color: var(--muted); opacity: .6; }
+.wt-card.need { border-color: rgba(255, 180, 100, .6); box-shadow: 0 0 0 1px rgba(255, 158, 61, .18), 0 10px 30px rgba(255, 140, 40, .12); }
+.wt-card.need .wt-hint { color: var(--ink); opacity: .85; }
+.wt-card.flash { animation: wtflash .9s ease 2; }
+@keyframes wtflash { 0%, 100% { box-shadow: 0 0 0 1px rgba(255, 158, 61, .18); } 45% { box-shadow: 0 0 0 4px rgba(255, 158, 61, .55), 0 12px 40px rgba(255, 140, 40, .35); } }
 

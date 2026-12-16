@@ -89,14 +89,14 @@
           <p class="dev-hint" id="devHint">Ride with your own turbo trainer, power meter or heart-rate strap over Bluetooth.</p>
           <button class="dev-open" id="devOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><span>Pair devices</span></button>
         </div>
-        <div class="card wt-card">
-          <div class="card-h"><label for="wtIn">Your weight</label><span class="wt-st" id="wtSt">11 st 9 lb</span></div>
+        <div class="card wt-card need" id="wtCard">
+          <div class="card-h"><label for="wtIn">Your weight</label><span class="wt-st" id="wtSt">Needed to ride</span></div>
           <div class="wt-row">
             <button class="wt-step" data-d="-1" aria-label="1 kg lighter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
-            <div class="wt-val"><input id="wtIn" type="number" min="30" max="200" step="0.1" inputmode="decimal" value="74" /><span>kg</span></div>
+            <div class="wt-val"><input id="wtIn" type="number" min="30" max="200" step="0.1" inputmode="decimal" placeholder="––" aria-describedby="wtHint" /><span>kg</span></div>
             <button class="wt-step" data-d="1" aria-label="1 kg heavier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
           </div>
-          <p class="wt-hint">Heavier riders climb slower and roll faster downhill at the same watts. With the 9&nbsp;kg bike the physics moves <b id="wtTotal">83 kg</b>.</p>
+          <p class="wt-hint" id="wtHint">Enter your body weight in kg before you ride. It sets how hard the hills are: heavier riders climb slower and roll faster downhill at the same watts.</p>
         </div>
         <div class="card">
           <div class="card-h"><span>This week</span><span class="streak" id="hsStreak">Start a streak today</span></div>

@@ -60,6 +60,10 @@ let COURSE = (() => {
   return null;
 })();
 let XC = COURSE === 'thornes';
+// the rider's body weight (entered on the home page; see "your weight" below) - never assumed
+const BIKE_KG = 9, KG_MIN = 30, KG_MAX = 200;
+let bodyKg = (() => { try { const v = parseFloat(localStorage.getItem('hb.weight')); if (v >= KG_MIN && v <= KG_MAX) return v; } catch (e) { /* ignore */ } return null; })();
+const riderMass = () => bodyKg + BIKE_KG;
 const ui = {
   title: $('title'), hud: $('hud'), pause: $('pause'), ride: $('rideBtn'), fill: $('loadFill'), text: $('loadText'),
   loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'), stats: $('stats'),
@@ -130,10 +134,13 @@ function showCourse() {
   ui.title.classList.toggle('nopick', !c);
   $('homeDesc').innerHTML = c ? c.desc : HOME_DESC;
   if (c) { $('rcName').textContent = c.name; $('rcBadge').textContent = c.badge; }
-  ui.ride.querySelector('span').textContent = c ? 'Ride' : 'Choose a ride';
+  updateRideBtn();
   courseOpts.forEach((o, i) => { const on = o.dataset.course === COURSE; o.setAttribute('aria-checked', String(on)); o.tabIndex = on || (!c && i === 0) ? 0 : -1; });
   // cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
   $('mElev').classList.toggle('hidden', XC); $('mLap').classList.toggle('hidden', !XC);
+}
+function updateRideBtn() {
+  ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : 'Ride';
 }
 function chooseCourse(id) {
   if (!COURSES[id]) return;
@@ -167,6 +174,7 @@ courseOpts.forEach((o, i) => {
 });
 showCourse();
 if (COURSE) ui.loader.classList.remove('hidden');
+queueMicrotask(() => showWeight());
 homeRefresh();
 let rec = null;            // the ride being recorded
 const PACER_W = 200, GHOST_DT = 0.5;
@@ -223,15 +231,18 @@ const devices = createDevices();
 
 // ---------------------------------------------------------------- your weight (home page)
 // Body mass plus the bike is the mass the physics moves: gravity on hills and rolling resistance scale with it, so a
-// heavier rider climbs slower and descends faster at the same watts. Kept on this device.
-const BIKE_KG = 9, KG_MIN = 30, KG_MAX = 200;
-let bodyKg = (() => { try { const v = parseFloat(localStorage.getItem('hb.weight')); if (v >= KG_MIN && v <= KG_MAX) return v; } catch (e) { /* ignore */ } return 74; })();
-const riderMass = () => bodyKg + BIKE_KG;
+// heavier rider climbs slower and descends faster at the same watts. Nobody's weight is assumed: the rider enters it
+// (kept on this device) and can't set off until they have.
 function showWeight() {
-  $('wtIn').value = String(Math.round(bodyKg * 10) / 10);
-  const lb = Math.round(bodyKg / 0.45359237), st = Math.floor(lb / 14);
-  $('wtSt').textContent = `${st} st ${lb - st * 14} lb`;
-  $('wtTotal').textContent = `${Math.round(riderMass() * 10) / 10} kg`;
+  const has = bodyKg != null;
+  $('wtIn').value = has ? String(Math.round(bodyKg * 10) / 10) : '';
+  const lb = has ? Math.round(bodyKg / 0.45359237) : 0, st = Math.floor(lb / 14);
+  $('wtSt').textContent = has ? `${st} st ${lb - st * 14} lb` : 'Needed to ride';
+  $('wtHint').innerHTML = has
+    ? `Heavier riders climb slower and roll faster downhill at the same watts. With the 9&nbsp;kg bike the physics moves <b>${Math.round(riderMass() * 10) / 10} kg</b>. Kept on this device.`
+    : 'Enter your body weight in kg before you ride. It sets how hard the hills are: heavier riders climb slower and roll faster downhill at the same watts.';
+  $('wtCard').classList.toggle('need', !has);
+  updateRideBtn();
 }
 function setWeight(v) {
   if (Number.isFinite(v)) {
@@ -242,15 +253,22 @@ function setWeight(v) {
   }
   showWeight();
 }
-$('wtIn').addEventListener('change', () => setWeight(parseFloat($('wtIn').value)));
+// Ride pressed before a weight is in: bring the weight box into view and put the cursor in it
+function askWeight() {
+  const c = $('wtCard');
+  c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash');
+  setTimeout(() => $('wtIn').focus({ preventScroll: true }), 350);
+}
+$('wtIn').addEventListener('change', () => { const v = parseFloat($('wtIn').value); if (Number.isFinite(v)) setWeight(v); else showWeight(); });
 // Enter just confirms the number (it must not reach the "Enter starts the ride" shortcut)
 $('wtIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); $('wtIn').blur(); } });
-for (const b of document.querySelectorAll('.wt-step')) b.addEventListener('click', () => setWeight(bodyKg + +b.dataset.d));
-showWeight();
+for (const b of document.querySelectorAll('.wt-step')) b.addEventListener('click', () => { if (bodyKg == null) $('wtIn').focus(); else setWeight(bodyKg + +b.dataset.d); });
 // home route card lap estimate at the rider's 220 W, and the pacer ghost (a steady PACER_W) for riders with no best
 // lap yet - both through the same physics, at your weight
 function routeEstimates() {
   const route = world.route, crr = COURSES[COURSE].crr;
+  if (bodyKg == null) { $('rcEst').textContent = '–'; pacerTrace = null; return; }   // shown once you've entered your weight
   const ph = new Physics(); ph.Crr = crr; ph.m = riderMass(); ph.v = 2.5; let s = 0, t = 0;
   while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
   $('rcEst').textContent = fmtDur(t);
@@ -495,7 +513,7 @@ async function build() {
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
-  world.physics = new Physics(); world.physics.Crr = COURSES[COURSE].crr; world.physics.m = riderMass();
+  world.physics = new Physics(); world.physics.Crr = COURSES[COURSE].crr; if (bodyKg != null) world.physics.m = riderMass();
   devices.crr = COURSES[COURSE].crr;
   world.hud = new Hud(route, routeDef.name || COURSES[COURSE].name);
   ui.routeInfo.textContent = `${routeDef.name || COURSES[COURSE].name} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
@@ -664,6 +682,8 @@ setGhostOn(ghostOn);
 
 function startRide() {
   if (state.mode !== 'title') return;
+  if (bodyKg == null) { askWeight(); return; }
+  world.physics.m = riderMass();
   ui.title.classList.add('hidden');
   ui.hud.classList.remove('hidden');
   world.hud.reset(); world.hud.resize();
