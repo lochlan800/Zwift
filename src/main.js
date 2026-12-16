@@ -29,7 +29,7 @@ import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createDevices, SUPPORT_TEXT } from './devices/ble.js';
-import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
+import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur, LAYOUT } from './ui/stats.js';
 import { createPost } from './render/post.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
@@ -155,9 +155,10 @@ let pacerTrace = null, ghostNote = null, ghostNoteT = 0;
 function showToast(msg) { ghostNote = msg; ghostNoteT = 6; }
 let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; } catch (e) { return true; } })();
 // the trace the ghost replays this lap: your best lap, or the pacer until you have one
-function pickGhost() { return statsStore.ghost() || pacerTrace; }
+// (a stored lap must end at this lap's length: one ridden on an older line of the course is not raced)
+function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.length) < 2 ? g : pacerTrace; }
 function newRide() {
-  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: LAYOUT[COURSE], start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
     laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: [], _ghost: pickGhost() };
 }
 function saveRide() { if (rec) statsStore.save({ ...rec, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }

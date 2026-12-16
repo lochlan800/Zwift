@@ -22,11 +22,12 @@ NAME = "Thornes Park XC"
 WIDTH = 5.0
 # (E, N, label) corners on the OS grid
 # Traced from the flyer, then each corner nudged (<= 12 m) onto open ground with the 2022 LiDAR: least course under tree
-# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. 22% of the line under canopy -> 12% (the
-# rest is the tree belts the course has to cross).
+# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. 23% of the line under canopy -> 13% (the
+# rest is the tree belts the course has to cross). At the top of the first climb the lap turns right and goes round
+# the south-west loop anticlockwise (out west, down, back up to B), so it never crosses itself.
 CORNERS = [
-    (432346, 420009, "Start"), (432465, 419966, ""), (432577, 419921, "A"), (432580, 419857, ""), (432587, 419800, ""),
-    (432596, 419756, ""), (432505, 419697, ""), (432433, 419763, ""), (432610, 419795, "B"), (432671, 419806, ""),
+    (432346, 420009, "Start"), (432465, 419966, ""), (432577, 419921, "A"), (432580, 419857, ""), (432589, 419797, ""),
+    (432433, 419763, ""), (432506, 419696, ""), (432598, 419759, ""), (432613, 419793, "B"), (432670, 419805, ""),
     (432670, 419921, "C"), (432725, 419949, ""), (432815, 419899, ""), (432860, 419843, ""), (432878, 419921, "D"),
     (432763, 419974, ""), (432636, 419938, ""), (432595, 419953, ""), (432473, 420017, ""), (432346, 420056, "E"),
 ]
@@ -77,7 +78,7 @@ def main():
          + B.ground(xz[:, 0] - nx * 1.2, xz[:, 1] - nz * 1.2)) / 4
     y = B.ma_smooth(y, 3, closed=True)
     pts = [[B.r1(x), round(float(yy), 2), B.r1(z)] for (x, z), yy in zip(xz, y)]
-    # where the lap crosses itself (just west of B) the second pass sits 2 cm higher so the strips don't flicker
+    # if the lap ever passes over itself, the second pass sits 2 cm higher so the strips do not flicker
     S = np.r_[0, np.cumsum(np.hypot(*np.diff(xz, axis=0).T))]
     for i in range(len(xz)):
         d = np.hypot(xz[:i, 0] - xz[i, 0], xz[:i, 1] - xz[i, 1])

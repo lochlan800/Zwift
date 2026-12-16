@@ -6,6 +6,10 @@
 const LS_KEY = 'hb.rides.v1';
 const MAX_RIDES = 400;
 
+// course layout versions: bump one when that course's line changes, so laps and ghosts ridden on the old line stop
+// counting as bests (rides themselves stay in the history). Thornes Park 2: the lap turns right at the top of the first climb.
+export const LAYOUT = { horbury: 1, thornes: 2 };
+
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 // records from storage are untrusted: keep only known numeric fields
 function clean(r) {
@@ -15,6 +19,7 @@ function clean(r) {
     kj: Math.max(0, num(r.kj)), maxV: Math.max(0, num(r.maxV)), avgW: Math.max(0, num(r.avgW)), laps: Math.max(0, Math.floor(num(r.laps))),
     bestLap: r.bestLap == null ? null : Math.max(0, num(r.bestLap)) || null,
     course: r.course === 'thornes' ? 'thornes' : 'horbury',
+    layout: Math.max(1, Math.floor(num(r.layout, 1))),
   };
 }
 
@@ -26,7 +31,7 @@ function writeLocal(rides) {
 }
 
 // one best-lap ghost per course (the Horbury one keeps its original key)
-const ghostKey = (course) => course === 'thornes' ? 'hb.ghost.thornes.v1' : 'hb.ghost.v1';
+const ghostKey = (course) => course === 'thornes' ? 'hb.ghost.thornes.v' + LAYOUT.thornes : 'hb.ghost.v1';
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
 // ghost from storage is untrusted: a positive lap time and a non-decreasing list of lap distances in decimetres
@@ -40,7 +45,7 @@ function cleanGhost(g) {
 }
 
 export function createStatsStore(onChange, course = 'horbury') {
-  const GHOST_KEY = ghostKey(course), GHOST_DOC = course === 'thornes' ? 'ghost-thornes' : 'ghost';
+  const GHOST_KEY = ghostKey(course), GHOST_DOC = course === 'thornes' ? 'ghost-thornes-' + LAYOUT.thornes : 'ghost';
   let rides = readLocal().sort((a, b) => b.start - a.start);
   let col = null;                        // db collection for this viewer, once known
   const writing = new Map();             // id -> promise chain (one write at a time per document)
@@ -142,7 +147,7 @@ export function summarize(rides) {
   for (const r of rides) {
     T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.laps += r.laps;
     const bk = r.course === 'thornes' ? 'bestLapXC' : 'bestLap';   // laps only compare within the same course
-    if (r.bestLap && (!R[bk] || r.bestLap < R[bk].v)) R[bk] = { v: r.bestLap, r };
+    if (r.bestLap && r.layout === LAYOUT[r.course] && (!R[bk] || r.bestLap < R[bk].v)) R[bk] = { v: r.bestLap, r };
     if (!R.longest || r.dist > R.longest.v) R.longest = { v: r.dist, r };
     const avg = r.time > 60 ? r.dist / r.time : 0;
     if (r.dist >= 1000 && (!R.fastest || avg > R.fastest.v)) R.fastest = { v: avg, r };
