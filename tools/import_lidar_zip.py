@@ -8,6 +8,8 @@ The zips are treated as data only: members are read with zipfile, never extracte
 cache tile that fetch_lidar.py needs and the downloads fully cover is written as
 data/raw/tiles/{dtm,dsm}_{E}_{N}.tif (float32, same georeferencing tags as the WCS tiles); existing tiles are kept.
 
+Needs tifffile and imagecodecs (the Defra GeoTIFFs are LZW-compressed): pip install tifffile imagecodecs
+
 Usage:  python3 -I tools/import_lidar_zip.py path/to/*.zip   (product is taken from each file name: dtm / dsm or
         'first return'; pass --dtm or --dsm before a file to force it), then python3 -I tools/fetch_lidar.py
 """

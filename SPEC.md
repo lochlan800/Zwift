@@ -25,6 +25,7 @@ Deliverable: a **single self-contained HTML file** (`dist/index.html`) built wit
   `base/land_cover`, `base/land`, `base/infrastructure`.
 - Overpass/OSM tile servers are NOT reachable. DuckDB extensions are NOT downloadable.
 - Python available: numpy, PIL, tifffile, pyproj, pyarrow, shapely may need `pip install`.
+  Defra Survey Data Download GeoTIFFs are LZW-compressed: also `pip install imagecodecs`.
 
 ## Area & coordinate frame
 - British National Grid (EPSG:27700) bbox: **E 426500 – 432500, N 416000 – 420800** (6.0 × 4.8 km).
