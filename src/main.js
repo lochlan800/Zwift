@@ -687,7 +687,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
-let lastHeld = null, rideClockFrom = 0;
+let lastHeld = null, rideClockFrom = 0, shownLap = 0;
+// cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
+if (XC) { $('mElev').classList.add('hidden'); $('mLap').classList.remove('hidden'); }
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
@@ -741,6 +743,7 @@ function frame(now, manual) {
     state.elev = route.smoothY(state.s);
     const lean = placeRider(vdt, v);
     trackRide(rdt, v, physics.P);
+    if (XC && rec && rec.laps + 1 !== shownLap) { shownLap = rec.laps + 1; $('hLap').textContent = String(shownLap); }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     const cadIn = devices.connected ? devices.get('cadence') : null;
     rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
