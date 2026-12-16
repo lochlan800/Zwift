@@ -107,8 +107,11 @@ class Lidar:
 
     def sample(self, arr, x, z):
         x = np.asarray(x, float); z = np.asarray(z, float)
-        return ndi.map_coordinates(arr, [np.clip(z + 2400 - 0.5, 0, arr.shape[0] - 1), np.clip(x + 3000 - 0.5, 0, arr.shape[1] - 1)],
-                                   order=1, mode="nearest")
+        scalar = x.ndim == 0 and z.ndim == 0
+        x, z = np.atleast_1d(x), np.atleast_1d(z)
+        r = ndi.map_coordinates(arr, [np.clip(z + 2400 - 0.5, 0, arr.shape[0] - 1), np.clip(x + 3000 - 0.5, 0, arr.shape[1] - 1)],
+                                order=1, mode="nearest")
+        return r[0] if scalar else r
 
     def ground(self, x, z):
         return self.sample(self.dtm, x, z)

@@ -21,11 +21,14 @@ OUT = os.path.join(B.HERE, "..", "src", "data", "features.json")
 NAME = "Thornes Park XC"
 WIDTH = 5.0
 # (E, N, label) corners on the OS grid
+# Traced from the flyer, then each corner nudged (<= 12 m) onto open ground with the 2022 LiDAR: least course under tree
+# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. 22% of the line under canopy -> 12% (the
+# rest is the tree belts the course has to cross).
 CORNERS = [
-    (432346, 420009, "Start"), (432465, 419966, ""), (432589, 419921, "A"), (432592, 419857, ""), (432598, 419803, ""),
-    (432603, 419758, ""), (432495, 419694, ""), (432424, 419770, ""), (432613, 419795, "B"), (432678, 419797, ""),
-    (432678, 419924, "C"), (432719, 419939, ""), (432813, 419896, ""), (432861, 419842, ""), (432878, 419921, "D"),
-    (432760, 419976, ""), (432626, 419943, ""), (432600, 419957, ""), (432473, 420017, ""), (432346, 420056, "E"),
+    (432346, 420009, "Start"), (432465, 419966, ""), (432577, 419921, "A"), (432580, 419857, ""), (432587, 419800, ""),
+    (432596, 419756, ""), (432505, 419697, ""), (432433, 419763, ""), (432610, 419795, "B"), (432671, 419806, ""),
+    (432670, 419921, "C"), (432725, 419949, ""), (432815, 419899, ""), (432860, 419843, ""), (432878, 419921, "D"),
+    (432763, 419974, ""), (432636, 419938, ""), (432595, 419953, ""), (432473, 420017, ""), (432346, 420056, "E"),
 ]
 SHIFT = (0.0, 0.0)   # global (dE, dN) fine registration, metres
 RADIUS = 7.0         # corner fillet radius (tight XC bends), reduced where the straights are short
@@ -90,6 +93,18 @@ def main():
     zone = course.buffer(WIDTH / 2 + 1.5)
     n0 = len(f["trees"])
     f["trees"] = [t for t in f["trees"] if not zone.contains(Point(t[0], t[2]))]
+    # trees beside the course keep their height, but crowns are cut back to overhang the tape by at most 0.5 m
+    # (a conifer's low skirt would sweep the riders); one that would end up too slim goes instead
+    bx0, bz0, bx1, bz1 = course.bounds
+    keep, slim = [], 0
+    for t in f["trees"]:
+        if bx0 - 12 < t[0] < bx1 + 12 and bz0 - 12 < t[2] < bz1 + 12:
+            room = course.distance(Point(t[0], t[2])) - WIDTH / 2 + 0.5
+            if room < t[4]:
+                if room < max(2.2, 0.55 * t[4]): continue
+                t = t[:4] + [round(room, 1)] + t[5:]; slim += 1
+        keep.append(t)
+    f["trees"] = keep
     gap = course.buffer(WIDTH / 2 + 0.8)
     walls, cut = [], 0
     for w in f.get("walls", []):
@@ -105,7 +120,7 @@ def main():
     json.dump(f, open(OUT, "w"), separators=(",", ":"))
     g = np.gradient(B.ma_smooth(y, 5, closed=True), 2.0)
     print(f"{NAME}: {L:.0f} m lap, {len(pts)} pts, climb {climb:.0f} m per lap, y {y.min():.1f}-{y.max():.1f} m, "
-          f"steepest {g.max() * 100:.1f}% / {g.min() * 100:.1f}%; trees removed {n0 - len(f['trees'])}, wall points cut {cut}")
+          f"steepest {g.max() * 100:.1f}% / {g.min() * 100:.1f}%; trees removed {n0 - len(f["trees"])}, crowns cut back {slim}, wall points cut {cut}")
 
 
 if __name__ == "__main__":

@@ -126,9 +126,14 @@ export function createXcCourse({ scene, route, def, hf, cfg }) {
     g.font = '900 92px system-ui, Arial, sans-serif'; g.fillText('START · FINISH', w / 2, h * 0.42);
     g.font = '700 30px system-ui, Arial, sans-serif'; g.fillStyle = '#cfe0ff'; g.fillText('THORNES PARK CROSS COUNTRY', w / 2, h * 0.8);
   });
-  const banMat = patchMaterial(new THREE.MeshStandardMaterial({ map: banTex, roughness: 0.7, side: THREE.DoubleSide }), { key: 'xcBanner' });
-  const ban = new THREE.Mesh(new THREE.PlaneGeometry(span * 1.25, span * 1.25 * 192 / 1024), banMat);
-  ban.position.set(0, span - 0.55, 0); ban.castShadow = true; arch.add(ban);
+  // two single-sided panels back to back, so the print reads the right way round from either direction
+  const banMat = patchMaterial(new THREE.MeshStandardMaterial({ map: banTex, roughness: 0.7 }), { key: 'xcBanner' });
+  const banGeo = new THREE.PlaneGeometry(span * 1.25, span * 1.25 * 192 / 1024);
+  for (const face of [0, 1]) {
+    const ban = new THREE.Mesh(banGeo, banMat);
+    ban.position.set(0, span - 0.55, face ? -0.012 : 0.012); ban.rotation.y = face * Math.PI;
+    ban.castShadow = !face; arch.add(ban);
+  }
   scene.add(arch);
   // chequered line across the course on the grass
   {
