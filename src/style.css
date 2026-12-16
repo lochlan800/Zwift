@@ -393,3 +393,22 @@ body.cine .bt-btn { opacity: .4; }
 .ghost-toggle i { width: 9px; height: 9px; border-radius: 50%; background: #a9dcff; box-shadow: 0 0 8px rgba(169, 220, 255, 0.8); }
 .ghost-toggle[aria-pressed="false"] i { background: transparent; box-shadow: none; border: 1px solid var(--muted); }
 @media (max-width: 560px) { .ghost-chip { bottom: calc(92px + var(--sab)); font-size: 12px; padding: 6px 11px 6px 9px; } }
+
+/* course picker (home page): two cards; switching course reloads the world around the new start */
+.course-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+.cp-opt { display: flex; align-items: center; gap: 11px; text-align: left; padding: 11px 14px; border-radius: 16px; cursor: pointer; color: var(--ink);
+  background: rgba(14, 20, 32, 0.5); border: 1px solid var(--glass-b); font: inherit; transition: background .2s, border-color .2s, transform .12s;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.cp-opt:hover { background: rgba(30, 40, 60, 0.62); }
+.cp-opt:active { transform: scale(.98); }
+.cp-opt:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.cp-opt svg { flex: 0 0 auto; width: 30px; height: 30px; padding: 5px; border-radius: 10px; fill: none; stroke: var(--muted); stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; background: rgba(255, 255, 255, .05); }
+.cp-opt svg circle { fill: var(--muted); stroke: none; }
+.cp-opt b { display: block; font-size: 14.5px; font-weight: 800; }
+.cp-opt small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.cp-opt[aria-checked="true"] { background: linear-gradient(160deg, rgba(255, 158, 61, .16), rgba(255, 158, 61, .05)); border-color: rgba(255, 180, 100, .55); }
+.cp-opt[aria-checked="true"] svg { stroke: var(--accent2); background: rgba(255, 158, 61, .14); }
+.cp-opt[aria-checked="true"] svg circle { fill: var(--accent2); }
+.cp-opt[disabled] { opacity: .55; cursor: progress; }
+@media (max-width: 560px) { .cp-opt { padding: 9px 10px; gap: 8px; } .cp-opt svg { width: 26px; height: 26px; padding: 4px; } .cp-opt b { font-size: 13px; } .cp-opt small { font-size: 10.5px; } }

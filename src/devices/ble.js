@@ -209,9 +209,9 @@ class Sensor {
     this.cp = null; this.canControl = false; this._set('idle');
   }
 
-  setGrade(grade) {
+  setGrade(grade, crr = 0.004) {
     if (!this.cp || this.state !== 'connected') return Promise.resolve(false);
-    const pkt = simParamsPacket(grade);
+    const pkt = simParamsPacket(grade, { crr });
     return this._q(() => this.cp.writeValueWithResponse(pkt)).then(() => true, () => false);
   }
 }
@@ -233,6 +233,7 @@ export function createDevices() {
   const hrm = new Sensor('hr', onData, emit);
   let difficulty = 0.5, lastGrade = null, lastGradeT = 0;
   const api = {
+    crr: 0.004,                       // rolling resistance sent with each gradient (set per course)
     trainer, hrm, live,
     support: bluetoothSupport,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
@@ -274,7 +275,7 @@ export function createDevices() {
       const t = now();
       if (lastGrade !== null && (Math.abs(g - lastGrade) < 0.0015 || t - lastGradeT < 1000) && t - lastGradeT < 10000) return;
       lastGrade = g; lastGradeT = t;
-      trainer.setGrade(g);
+      trainer.setGrade(g, api.crr);   // rolling resistance of the course surface (tarmac / grass)
     },
   };
   return api;

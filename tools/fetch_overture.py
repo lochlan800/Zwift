@@ -7,7 +7,7 @@ from pyproj import Transformer
 
 REL = "2026-11-18.0"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw", "overture")
-EMIN, EMAX, NMIN, NMAX = 426500, 432500, 416000, 420800
+EMIN, EMAX, NMIN, NMAX = 426500, 433700, 416000, 420800   # extended east to take in Thornes Park
 M = 100
 TYPES = [("buildings", "building"), ("transportation", "segment"), ("transportation", "connector"),
          ("base", "water"), ("base", "land_use"), ("base", "land_cover"),

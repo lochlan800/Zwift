@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build src/data/features.json + src/data/landcover.bin from Overture parquet (+ LiDAR if present).
 Run: python3 tools/build_features.py   (after tools/fetch_overture.py)
-Frame: x = E-429500, z = 418400-N, y = AOD metres.  Grid 1501x1201 @4 m, row 0 = north.
+Frame: x = E-429500, z = 418400-N, y = AOD metres.  Grid COLS x ROWS @4 m (1801x1201 since the eastward extension), row 0 = north.
 """
 import os, sys, json, math, hashlib, heapq, collections
 import numpy as np
@@ -21,9 +21,10 @@ OV = os.path.join(ROOT, "data", "raw", "overture")
 RAW = os.path.join(ROOT, "data", "raw")
 OUT = os.path.join(ROOT, "src", "data")
 E0, N0 = 429500, 418400
-EMIN, EMAX, NMIN, NMAX = 426500, 432500, 416000, 420800
+EMIN, EMAX, NMIN, NMAX = 426500, 433700, 416000, 420800   # extended east (Dec 2026) to take in Thornes Park
 XMIN, XMAX, ZMIN, ZMAX = EMIN - E0, EMAX - E0, N0 - NMAX, N0 - NMIN   # -3000..3000, -2400..2400
-COLS, ROWS, RES = 1501, 1201, 4
+RES = 4
+COLS, ROWS = (EMAX - EMIN) // RES + 1, (NMAX - NMIN) // RES + 1
 AREA = box(XMIN, ZMIN, XMAX, ZMAX)
 T = Transformer.from_crs(4326, 27700, always_xy=True)
 
@@ -106,7 +107,7 @@ class Lidar:
 
     def sample(self, arr, x, z):
         x = np.asarray(x, float); z = np.asarray(z, float)
-        return ndi.map_coordinates(arr, [np.clip(z + 2400 - 0.5, 0, 4799), np.clip(x + 3000 - 0.5, 0, 5999)],
+        return ndi.map_coordinates(arr, [np.clip(z + 2400 - 0.5, 0, arr.shape[0] - 1), np.clip(x + 3000 - 0.5, 0, arr.shape[1] - 1)],
                                    order=1, mode="nearest")
 
     def ground(self, x, z):
@@ -272,7 +273,7 @@ def finish_buildings(bl):
             minx, minz, maxx, maxz = p.bounds
             u0, v0 = int(math.floor(minx + 3000)) - 1, int(math.floor(minz + 2400)) - 1
             u1, v1 = int(math.ceil(maxx + 3000)) + 1, int(math.ceil(maxz + 2400)) + 1
-            u0, v0 = max(u0, 0), max(v0, 0); u1, v1 = min(u1, 6000), min(v1, 4800)
+            u0, v0 = max(u0, 0), max(v0, 0); u1, v1 = min(u1, EMAX - EMIN), min(v1, NMAX - NMIN)
             def mask(poly):
                 im = Image.new("L", (u1 - u0, v1 - v0), 0)
                 if poly.is_empty: return np.zeros((v1 - v0, u1 - u0), bool)
@@ -762,8 +763,15 @@ def build_trees(buildings, roads, rail, wpoly, cap=45000):
         first = np.where(below.any(1), below.argmax(1), len(steps) - 1)
         acc += steps[first]
     rad = np.clip(acc / 8.0, 1.0, 6.5)
-    if len(pts) > cap:
-        sel = np.argsort(-(hv * rad))[:cap]; pts, hv, rad = pts[sel], hv[sel], rad[sel]
+    # the original Horbury area (x < 3000) keeps its own cap so extending the map east doesn't change its trees;
+    # the eastern strip gets a cap in proportion to its width
+    old = pts[:, 0] < 6000
+    sel = []
+    for m, c in ((old, cap), (~old, int(cap * (EMAX - 432500) / 6000))):
+        ix = np.nonzero(m)[0]
+        if len(ix) > c: ix = ix[np.argsort(-(hv[ix] * rad[ix]), kind="stable")[:c]]
+        sel.append(ix)
+    sel = np.concatenate(sel); pts, hv, rad = pts[sel], hv[sel], rad[sel]
     x = pts[:, 0] - 3000; z = pts[:, 1] - 2400
     y = LID.ground(x, z)
     return [[r1(a), r1(b), r1(c), r1(d), r1(e)] for a, b, c, d, e in zip(x, y, z, hv, rad)]

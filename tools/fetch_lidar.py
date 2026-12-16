@@ -38,11 +38,11 @@ TILES = RAW / "tiles"
 SRC_DATA = ROOT / "src" / "data"
 
 # --- Area / grid constants (SPEC.md) ---------------------------------------
-EMIN, EMAX = 426500, 432500
+EMIN, EMAX = 426500, 433700     # extended east (Dec 2026) to take in Thornes Park
 NMIN, NMAX = 416000, 420800
 E0, N0 = 429500, 418400          # local scene origin
 RES = 4
-COLS, ROWS = 1501, 1201          # 4 m grid nodes
+COLS, ROWS = (EMAX - EMIN) // 4 + 1, (NMAX - NMIN) // 4 + 1   # 4 m grid nodes
 H_SCALE = 0.01
 TILE = 1000
 NODATA_THRESH = -100.0
@@ -65,8 +65,8 @@ PRODUCTS = {
     ),
 }
 
-MAX_WORKERS = 3
-RETRIES = 4                      # retries after the first attempt
+MAX_WORKERS = 1                  # the WCS rate-limits (HTTP 429): one request at a time
+RETRIES = 9                      # retries after the first attempt (patient: the service rate-limits)
 CA_BUNDLE = "/root/.ccr/ca-bundle.crt"
 
 
@@ -123,7 +123,7 @@ def fetch_tile(product, e0, n0, w, h):
         except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
             last = exc
             if attempt < RETRIES:
-                time.sleep(2 ** (attempt + 1))
+                time.sleep(min(240, 15 * 2 ** attempt))
     raise RuntimeError(f"{product} tile E{e0} N{n0} failed after {RETRIES + 1} attempts: {last}")
 
 
@@ -288,7 +288,7 @@ def main():
         dc = np.abs(np.diff(a, axis=1))
         dr = np.abs(np.diff(a, axis=0))
         # diff index k sits between cells k and k+1; tile edges are 1000 m multiples from EMIN/NMAX
-        xb = [1000 * k - 1 for k in range(1, 6)]
+        xb = [1000 * k - 1 for k in range(1, (EMAX - EMIN + 999) // 1000)]
         yb = [int(NMAX - (NMIN + 1000 * k)) - 1 for k in range(1, 5)]
         xb_mask = np.zeros(dc.shape[1], bool); xb_mask[xb] = True
         yb_mask = np.zeros(dr.shape[0], bool); yb_mask[yb] = True

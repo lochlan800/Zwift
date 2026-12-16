@@ -4,7 +4,7 @@ import { PHOTO, PHOTO_GLSL } from './phototex.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
 
 // type codes used by the road shader
-export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14 };
+export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15 };
 
 const KIND = {
   primary: { t: RT.MAJOR, w: 7.3, lift: 0.07, pave: true },
@@ -17,6 +17,8 @@ const KIND = {
   footway: { t: RT.FOOT, w: 2.0, lift: 0.045, pave: false },
   cycleway: { t: RT.CYCLE, w: 2.5, lift: 0.045, pave: false },
   path: { t: RT.PATH, w: 1.6, lift: 0.035, pave: false },
+  // cross-country course across park grass (Thornes Park): a worn strip, no kerbs, follows the LiDAR ground closely
+  xc: { t: RT.XC, w: 5.0, lift: 0.03, pave: false },
 };
 const URBAN = new Set([3, 5, 10, 6, 8, 9]);
 const RANK = { primary: 5, secondary: 4, tertiary: 3, unclassified: 2, residential: 1, service: 0.5 };
@@ -418,6 +420,26 @@ void roadSurface(vec3 w) {
     rAlb = asph * (t == ${RT.CYCLE} ? vec3(1.35, 0.85, 0.8) : vec3(1.1));
   } else if (t == ${RT.PATH}) {
     rAlb = mix(lin3(vec3(0.27, 0.225, 0.16)), lin3(vec3(0.14, 0.18, 0.065)), clamp(smoothstep(0.3, 0.65, n3.g) * 0.75 + 0.15, 0.0, 1.0)) * (0.75 + 0.4 * n4.a); rRough = 0.97; rBump = n4.a; // worn path: grass, leaf litter, little bare earth
+  } else if (t == ${RT.XC}) {
+    // cross-country course on park grass: flattened, trampled grass that fades into the mown sward at the edges, and a
+    // muddy racing line (with twin tyre ruts) that wanders across the width the way riders cut the corners
+    float av = abs(v) / hw;
+    vec4 nA = texture2D(uNoise, w.xz / 7.0), nB = texture2D(uNoise, w.xz / 1.3);
+    float line = (nA.r - 0.5) * hw * 0.8 + sin(u / 31.0 + nA.g * 2.0) * hw * 0.22;
+    float lq = (v - line) / (0.5 + 0.55 * nA.g);
+    float mud = exp(-lq * lq) * smoothstep(0.2, 0.62, nA.b + 0.22 * n2.r);
+    float rq1 = (v - line - 0.32) / 0.11, rq2 = (v - line + 0.32) / 0.11;
+    float ruts = (exp(-rq1 * rq1) + exp(-rq2 * rq2)) * smoothstep(0.3, 0.7, nA.g) * (0.6 + 0.4 * n4.r);
+    vec3 sward = mix(lin3(vec3(0.21, 0.30, 0.09)), lin3(vec3(0.265, 0.355, 0.11)), n3.b * 0.5 + n2.g * 0.3) * (0.95 + 0.08 * n4.b) * 0.88;
+    vec3 worn = mix(lin3(vec3(0.27, 0.31, 0.12)), lin3(vec3(0.34, 0.33, 0.18)), nB.g) * (0.84 + 0.26 * n4.a);
+    vec3 soil = mix(lin3(vec3(0.22, 0.165, 0.105)), lin3(vec3(0.14, 0.105, 0.07)), nB.r * 0.7 + n3.g * 0.3);
+    float wear = 1.0 - smoothstep(0.3, 1.0, av + (nB.b - 0.5) * 0.4);
+    rAlb = mix(sward, worn, wear * 0.85);
+    float m = clamp(mud * 0.95 + ruts * 0.55, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.92, av));
+    rAlb = mix(rAlb, soil * (0.85 + 0.3 * n5.a), m);
+    float sheen = m * smoothstep(0.45, 0.8, nB.a * 0.7 + nA.b * 0.3);   // wet, smeared mud catches the light
+    rRough = mix(0.97, 0.5, sheen);
+    rBump = mix(nB.a * 0.8 + n5.a * 0.2, n5.a, m);
   } else if (t == ${RT.PAVE}) {
     // paving flags 0.6 x 0.9
     vec2 fl = vec2(u / 0.9, (abs(v) - hw) / 0.6);

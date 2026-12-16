@@ -14,6 +14,7 @@ function clean(r) {
     id: r.id, start: num(r.start), time: Math.max(0, num(r.time)), dist: Math.max(0, num(r.dist)), elev: Math.max(0, num(r.elev)),
     kj: Math.max(0, num(r.kj)), maxV: Math.max(0, num(r.maxV)), avgW: Math.max(0, num(r.avgW)), laps: Math.max(0, Math.floor(num(r.laps))),
     bestLap: r.bestLap == null ? null : Math.max(0, num(r.bestLap)) || null,
+    course: r.course === 'thornes' ? 'thornes' : 'horbury',
   };
 }
 
@@ -24,7 +25,8 @@ function writeLocal(rides) {
   try { localStorage.setItem(LS_KEY, JSON.stringify(rides.slice(0, MAX_RIDES))); } catch (e) { /* storage blocked: keep in memory */ }
 }
 
-const GHOST_KEY = 'hb.ghost.v1';
+// one best-lap ghost per course (the Horbury one keeps its original key)
+const ghostKey = (course) => course === 'thornes' ? 'hb.ghost.thornes.v1' : 'hb.ghost.v1';
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
 // ghost from storage is untrusted: a positive lap time and a non-decreasing list of lap distances in decimetres
@@ -37,7 +39,8 @@ function cleanGhost(g) {
   return { lapTime, dt, pts, date: num(g.date) };
 }
 
-export function createStatsStore(onChange) {
+export function createStatsStore(onChange, course = 'horbury') {
+  const GHOST_KEY = ghostKey(course), GHOST_DOC = course === 'thornes' ? 'ghost-thornes' : 'ghost';
   let rides = readLocal().sort((a, b) => b.start - a.start);
   let col = null;                        // db collection for this viewer, once known
   const writing = new Map();             // id -> promise chain (one write at a time per document)
@@ -97,7 +100,7 @@ export function createStatsStore(onChange) {
       const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
       const uid = db && user ? await user.id() : null;
       if (!uid) return;
-      const doc = db.collection('data/users/' + uid).doc('ghost');
+      const doc = db.collection('data/users/' + uid).doc(GHOST_DOC);
       ghostDoc = doc;
       const snap = await doc.get();
       const remote = snap && snap.exists ? cleanGhost(snap.data()) : null;
@@ -135,10 +138,11 @@ function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const wd 
 
 export function summarize(rides) {
   const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, laps: 0 };
-  const R = { bestLap: null, longest: null, fastest: null, topSpeed: null, climb: null };
+  const R = { bestLap: null, bestLapXC: null, longest: null, fastest: null, topSpeed: null, climb: null };
   for (const r of rides) {
     T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.laps += r.laps;
-    if (r.bestLap && (!R.bestLap || r.bestLap < R.bestLap.v)) R.bestLap = { v: r.bestLap, r };
+    const bk = r.course === 'thornes' ? 'bestLapXC' : 'bestLap';   // laps only compare within the same course
+    if (r.bestLap && (!R[bk] || r.bestLap < R[bk].v)) R[bk] = { v: r.bestLap, r };
     if (!R.longest || r.dist > R.longest.v) R.longest = { v: r.dist, r };
     const avg = r.time > 60 ? r.dist / r.time : 0;
     if (r.dist >= 1000 && (!R.fastest || avg > R.fastest.v)) R.fastest = { v: avg, r };
@@ -187,12 +191,13 @@ const ICON = {
 const ic = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
 // ------------------------------------------------------------------ home summary (side cards + profile chip)
-export function renderHome(el, rides, routeLen) {
+export function renderHome(el, rides, routeLen, course = 'horbury') {
   const S = summarize(rides);
   el.level.textContent = S.level;
   el.levelSub.textContent = `Level ${S.level} · ${fmtKm(S.T.dist, S.T.dist < 100000 ? 1 : 0)} km`;
   el.ring.style.setProperty('--p', S.levelP.toFixed(3));
-  el.best.textContent = S.R.bestLap ? fmtDur(S.R.bestLap.v) : '—';
+  const bl = course === 'thornes' ? S.R.bestLapXC : S.R.bestLap;
+  el.best.textContent = bl ? fmtDur(bl.v) : '—';
   // this week card
   const maxD = Math.max(1, ...S.days.map((d) => d.dist));
   const today = Math.floor((Date.now() - S.days[0].start) / DAY);
@@ -266,6 +271,7 @@ export function renderStats(root, rides, routeLen) {
       <section class="st-sec"><h3>Personal records</h3>
         <div class="prs">
           ${rec('trophy', 'Fastest lap of Horbury', S.R.bestLap && fmtDur(S.R.bestLap.v), S.R.bestLap && S.R.bestLap.r)}
+          ${rec('trophy', 'Fastest lap of Thornes Park XC', S.R.bestLapXC && fmtDur(S.R.bestLapXC.v), S.R.bestLapXC && S.R.bestLapXC.r)}
           ${rec('flag', 'Longest ride', S.R.longest && `${fmtKm(S.R.longest.v, 2)} km`, S.R.longest && S.R.longest.r)}
           ${rec('gauge', 'Fastest average', S.R.fastest && `${(S.R.fastest.v * 3.6).toFixed(1)} km/h`, S.R.fastest && S.R.fastest.r)}
           ${rec('bolt', 'Top speed', S.R.topSpeed && S.R.topSpeed.v > 0 && `${(S.R.topSpeed.v * 3.6).toFixed(1)} km/h`, S.R.topSpeed && S.R.topSpeed.v > 0 && S.R.topSpeed.r)}

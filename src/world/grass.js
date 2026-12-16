@@ -210,7 +210,10 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
         const hit = roadIdx.query(x, z, VERGE_BAND + 0.4, null, tmp);
         if (hit) {
           const out = tmp.d - tmp.seg.hw;            // metres beyond the road/pavement edge
-          if (out < 0.4) p = 0;                       // never on carriageway / pavement
+          if (tmp.seg.ref.k === 'xc') {
+            // cross-country course: bare, trampled middle; short flattened grass creeping in from the edges
+            if (out < -1.0) p = 0; else if (out < 0.4) { p = (p || 0.6) * (0.25 + 0.75 * (out + 1.0) / 1.4); h *= 0.6; }
+          } else if (out < 0.4) p = 0;                // never on carriageway / pavement
           else if (!tmp.seg.ref._pave && cls !== 4 && cls !== 10 && cls !== 5 && cls !== 3 && cls !== 6 && cls !== 9) {
             // rural verge: long rough grass between road and field
             p = Math.max(p, 1.0 - (out - 0.4) / (VERGE_BAND + 0.4) * 0.9); type = 1; h = 0.55;

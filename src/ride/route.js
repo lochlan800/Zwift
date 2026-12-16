@@ -65,6 +65,28 @@ export class Route {
     return this.ys[i] + (this.ys[j] - this.ys[i]) * t;
   }
   gradient(s) { return (this.smoothY(s + 10) - this.smoothY(s - 10)) / 20; }
+  // Cornering: the fastest you can take each bend on this surface (v = sqrt(mu g r)), with the braking needed to get
+  // down to it beforehand (2.5 m/s^2, a firm but controlled brake on grass). Used by the off-road course; roads keep
+  // no limit (vmax = Infinity).
+  buildCornerLimits(mu = 0.55, step = 2) {
+    const n = Math.max(4, Math.ceil(this.length / step)), vm = new Float32Array(n);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const s = i * step;
+      this.at(s - 5, a); this.at(s, b); this.at(s + 5, c);
+      let dh = Math.atan2(c.x - b.x, c.z - b.z) - Math.atan2(b.x - a.x, b.z - a.z);
+      if (dh > Math.PI) dh -= Math.PI * 2; if (dh < -Math.PI) dh += Math.PI * 2;
+      const k = Math.abs(dh) / 5;                       // curvature (1 / radius)
+      vm[i] = k > 1e-4 ? Math.min(30, Math.sqrt(mu * 9.81 / k)) : 30;
+    }
+    for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n; vm[i] = Math.min(vm[i], Math.sqrt(vm[j] * vm[j] + 2 * 2.5 * step)); }
+    this._vm = vm; this._vmStep = step;
+  }
+  vmax(s) {
+    if (!this._vm) return Infinity;
+    const n = this._vm.length, f = this.wrapS(s) / this._vmStep, i = Math.floor(f) % n, t = f - Math.floor(f);
+    return this._vm[i] + (this._vm[(i + 1) % n] - this._vm[i]) * t;
+  }
 }
 
 // Constant-power cyclist physics (SPEC): 220 W, 83 kg system, CdA 0.32, Crr 0.004

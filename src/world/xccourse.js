@@ -1,0 +1,189 @@
+// Cross-country course dressing (Thornes Park): what a taped-out league course looks like on race day.
+//  - red/white course tape strung between stakes along both edges (one merged mesh, flutters in the wind)
+//  - stakes (one instanced mesh)
+//  - an inflatable start/finish arch with a banner, and a chequered line across the grass
+//  - corner flags on the outside of the lettered turns (A-E)
+// Everything is static, built once; a handful of draw calls.
+import * as THREE from 'three';
+import { patchMaterial } from './shared.js';
+
+const TAPE_H = 0.86, STAKE_H = 1.02, STEP = 5.5;
+
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+export function createXcCourse({ scene, route, def, hf, cfg }) {
+  const hw = 2.5, off = hw + 0.55;
+  const L = route.length;
+  const P = new THREE.Vector3(), A = new THREE.Vector3(), Bv = new THREE.Vector3();
+  const groundY = (x, z, yRoute) => Math.max(hf.sample(x, z), yRoute - 0.6);
+  // course points for "is this spot on the course?" tests (the lap crosses itself near B)
+  const cp = def.pts;
+  const nearCourse = (x, z, r) => { const r2 = r * r; for (let i = 0; i < cp.length; i += 1) { const dx = cp[i][0] - x, dz = cp[i][2] - z; if (dx * dx + dz * dz < r2) return true; } return false; };
+  const frame = (s) => {
+    route.at(s, P); route.at(s + 1.5, A); route.at(s - 1.5, Bv);
+    const dx = A.x - Bv.x, dz = A.z - Bv.z, l = Math.hypot(dx, dz) || 1;
+    return { x: P.x, y: P.y, z: P.z, tx: dx / l, tz: dz / l, lx: dz / l, lz: -dx / l };
+  };
+
+  // ---------------------------------------------------------------- stakes + tape
+  const stakes = [];          // [x, y, z]
+  const runs = [[], []];      // per side: current run of stake positions
+  const allRuns = [];
+  const startClear = 7;       // keep the start/finish arch area open
+  for (let s = 0; s < L; s += STEP) {
+    const f = frame(s);
+    const nearStart = s < startClear || s > L - startClear;
+    for (let side = 0; side < 2; side++) {
+      const sg = side ? -1 : 1;
+      const x = f.x + f.lx * off * sg, z = f.z + f.lz * off * sg;
+      // skip where the stake would stand on another part of the lap (the crossing west of B, the junction near C)
+      const ok = !nearStart && !nearCourse(x, z, hw + 0.25);
+      if (ok) {
+        const y = groundY(x, z, f.y);
+        stakes.push([x, y, z]); runs[side].push([x, y, z]);
+      } else if (runs[side].length) { allRuns.push(runs[side]); runs[side] = []; }
+    }
+  }
+  for (const r of runs) if (r.length) allRuns.push(r);
+
+  const stakeGeo = new THREE.CylinderGeometry(0.018, 0.024, STAKE_H, 5, 1); stakeGeo.translate(0, STAKE_H / 2 - 0.05, 0);
+  const stakeMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.6, metalness: 0.35 }), { key: 'xcStake' });
+  const stakeMesh = new THREE.InstancedMesh(stakeGeo, stakeMat, Math.max(1, stakes.length));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
+  stakes.forEach((p, i) => {
+    const lean = new THREE.Euler(((i * 7919) % 13 - 6) * 0.006, 0, ((i * 104729) % 11 - 5) * 0.007);
+    q.setFromEuler(lean); m4.compose(pv.set(p[0], p[1], p[2]), q, sc); stakeMesh.setMatrixAt(i, m4);
+  });
+  stakeMesh.count = stakes.length; stakeMesh.castShadow = cfg.tier !== 'low'; stakeMesh.receiveShadow = true; stakeMesh.name = 'xcStakes';
+  scene.add(stakeMesh);
+
+  // tape: a 5 cm vertical ribbon from stake to stake with a little sag, red/white bands every 0.25 m
+  const pos = [], uv = [], nrm = [], idx = [], sway = [];
+  let vi = 0;
+  for (const run of allRuns) {
+    let u = 0;
+    for (let i = 0; i + 1 < run.length; i++) {
+      const a = run[i], b = run[i + 1];
+      const d = Math.hypot(b[0] - a[0], b[2] - a[2]); if (d > STEP * 2.2) { u = 0; continue; }
+      const nx = (b[2] - a[2]) / d, nz = -(b[0] - a[0]) / d;
+      const K = 4;
+      for (let k = 0; k <= K; k++) {
+        const t = k / K, sag = Math.sin(Math.PI * t) * 0.045 * d / STEP;
+        const x = a[0] + (b[0] - a[0]) * t, z = a[2] + (b[2] - a[2]) * t, y = a[1] + (b[1] - a[1]) * t + TAPE_H - sag;
+        for (const h of [-0.025, 0.025]) { pos.push(x, y + h, z); nrm.push(nx, 0, nz); uv.push((u + d * t) / 0.5, h > 0 ? 1 : 0); sway.push(Math.sin(Math.PI * t)); }
+        if (k < K) { const o = vi + k * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
+      }
+      vi += (K + 1) * 2; u += d;
+    }
+  }
+  const tapeGeo = new THREE.BufferGeometry();
+  tapeGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  tapeGeo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  tapeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  tapeGeo.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1));
+  tapeGeo.setIndex(idx);
+  const tapeTex = canvasTex(64, 8, (g, w, h) => { g.fillStyle = '#d42a24'; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f1ea'; g.fillRect(w / 2, 0, w / 2, h); });
+  tapeTex.wrapS = THREE.RepeatWrapping; tapeTex.magFilter = THREE.LinearFilter;
+  const tapeMat = patchMaterial(new THREE.MeshStandardMaterial({ map: tapeTex, roughness: 0.45, metalness: 0, side: THREE.DoubleSide }), {
+    key: 'xcTape',
+    vertexPars: 'attribute float aSway; uniform float uTime;',
+    // a gentle flutter: the slack middle of each span moves most
+    vertex: { begin_vertex: '$\n float ph = position.x * 0.9 + position.z * 0.7; transformed.y += aSway * (0.012 * sin(uTime * 7.0 + ph * 3.0) + 0.006 * sin(uTime * 13.0 + ph)); transformed.xz += normal.xz * aSway * 0.03 * sin(uTime * 5.0 + ph * 2.0);' },
+  });
+  const tapeMesh = new THREE.Mesh(tapeGeo, tapeMat);
+  tapeMesh.castShadow = cfg.tier === 'high'; tapeMesh.receiveShadow = true; tapeMesh.name = 'xcTape';
+  scene.add(tapeMesh);
+
+  // ---------------------------------------------------------------- start / finish
+  const S0 = frame(0);
+  const arch = new THREE.Group(); arch.name = 'xcArch';
+  const yaw = Math.atan2(S0.tx, S0.tz);
+  arch.position.set(S0.x, S0.y, S0.z); arch.rotation.y = yaw;
+  // inflatable arch: a half torus spanning the course, blue with an orange crown band
+  const span = hw + 0.9;
+  const torus = new THREE.TorusGeometry(span, 0.42, 14, 40, Math.PI);
+  const archTex = canvasTex(512, 64, (g, w, h) => {
+    g.fillStyle = '#1d4f91'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f39a2b'; g.fillRect(w * 0.36, 0, w * 0.28, h);
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(0, h * 0.46, w, h * 0.08);
+  });
+  const archMat = patchMaterial(new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.55, metalness: 0 }), { key: 'xcArch' });
+  const archMesh = new THREE.Mesh(torus, archMat);
+  // torus lies in its xy plane: x across the course, y up
+  archMesh.position.y = 0.05; archMesh.castShadow = true; archMesh.receiveShadow = true;
+  arch.add(archMesh);
+  // banner on both faces under the crown
+  const banTex = canvasTex(1024, 192, (g, w, h) => {
+    g.fillStyle = '#0f2a52'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f39a2b'; g.fillRect(0, h - 14, w, 14);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 92px system-ui, Arial, sans-serif'; g.fillText('START · FINISH', w / 2, h * 0.42);
+    g.font = '700 30px system-ui, Arial, sans-serif'; g.fillStyle = '#cfe0ff'; g.fillText('THORNES PARK CROSS COUNTRY', w / 2, h * 0.8);
+  });
+  const banMat = patchMaterial(new THREE.MeshStandardMaterial({ map: banTex, roughness: 0.7, side: THREE.DoubleSide }), { key: 'xcBanner' });
+  const ban = new THREE.Mesh(new THREE.PlaneGeometry(span * 1.25, span * 1.25 * 192 / 1024), banMat);
+  ban.position.set(0, span - 0.55, 0); ban.castShadow = true; arch.add(ban);
+  scene.add(arch);
+  // chequered line across the course on the grass
+  {
+    const tex = canvasTex(256, 32, (g, w, h) => { const n = 16, m = 2; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { g.fillStyle = (i + j) % 2 ? '#f2f2ee' : '#16181c'; g.fillRect(i * w / n, j * h / m, w / n, h / m); } });
+    const g = new THREE.PlaneGeometry(hw * 2 + 0.2, 0.6, 12, 1); g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const lx = p.getX(i), lz = p.getZ(i);
+      const wx = S0.x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, wz = S0.z - Math.sin(yaw) * lx + Math.cos(yaw) * lz;
+      p.setY(i, Math.max(hf.sample(wx, wz), S0.y - 0.3) + 0.06 - S0.y);
+    }
+    g.computeVertexNormals();
+    const mat = patchMaterial(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { key: 'xcLine' });
+    const line = new THREE.Mesh(g, mat); line.position.set(S0.x, S0.y, S0.z); line.rotation.y = yaw; line.receiveShadow = true; line.name = 'xcLine';
+    scene.add(line);
+  }
+
+  // ---------------------------------------------------------------- corner flags (outside of each lettered turn)
+  const marks = def.marks || [];
+  const flagGeo = new THREE.BufferGeometry();
+  {
+    const fp = [], fc = [];
+    const pole = (x, y, z, col) => {
+      const H = 1.9, r = 0.022, segs = 5;
+      for (let k = 0; k < segs; k++) {
+        const a0 = k / segs * Math.PI * 2, a1 = (k + 1) / segs * Math.PI * 2;
+        const p0 = [x + Math.cos(a0) * r, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
+        fp.push(p0[0], y, p0[1], p1[0], y, p1[1], p1[0], y + H, p1[1], p0[0], y, p0[1], p1[0], y + H, p1[1], p0[0], y + H, p0[1]);
+        for (let v = 0; v < 6; v++) fc.push(0.85, 0.85, 0.82);
+      }
+      // pennant
+      fp.push(x, y + H, z, x, y + H - 0.42, z, x + 0.62, y + H - 0.21, z + 0.12);
+      for (let v = 0; v < 3; v++) fc.push(...col);
+    };
+    const cols = [[0.95, 0.75, 0.1], [0.85, 0.12, 0.1]];
+    marks.forEach((m, i) => {
+      if (m.l === 'Start') return;
+      // nearest course point, then out to the side the corner bends away from
+      let bi = 0, bd = 1e9; for (let k = 0; k < cp.length; k++) { const d = (cp[k][0] - m.x) ** 2 + (cp[k][2] - m.z) ** 2; if (d < bd) { bd = d; bi = k; } }
+      const f = frame(route.s ? route.s[bi] : bi * 2);
+      const a = cp[(bi - 6 + cp.length) % cp.length], b = cp[(bi + 6) % cp.length];
+      const turn = (f.tx * (b[2] - a[2]) - f.tz * (b[0] - a[0])) > 0 ? 1 : -1;
+      for (const k of [-1, 1]) {
+        const x = f.x + f.lx * (off + 0.3) * turn + f.tx * k * 1.6, z = f.z + f.lz * (off + 0.3) * turn + f.tz * k * 1.6;
+        pole(x, groundY(x, z, f.y) - 0.05, z, cols[(i + (k > 0 ? 1 : 0)) % 2]);
+      }
+    });
+    flagGeo.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+    flagGeo.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
+    flagGeo.computeVertexNormals();
+  }
+  const flagMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }), { key: 'xcFlags' });
+  const flags = new THREE.Mesh(flagGeo, flagMat); flags.castShadow = true; flags.name = 'xcFlags';
+  scene.add(flags);
+
+  console.info(`xc course: ${stakes.length} stakes, ${allRuns.length} tape runs, ${marks.length} marks`);
+  return { stakes: stakes.length, tapeRuns: allRuns.length, update() { /* animated in the shader via uTime */ } };
+}
