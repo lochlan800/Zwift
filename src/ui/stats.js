@@ -45,8 +45,8 @@ function cleanGhost(g) {
   return { lapTime, dt, pts, date: num(g.date) };
 }
 
-export function createStatsStore(onChange, course = 'horbury') {
-  const GHOST_KEY = ghostKey(course), GHOST_DOC = course === 'thornes' ? 'ghost-thornes-' + LAYOUT.thornes : 'ghost';
+export function createStatsStore(onChange) {
+  let GHOST_KEY = null, GHOST_DOC = null;   // set once a course is picked (see setCourse)
   let rides = readLocal().sort((a, b) => b.start - a.start);
   let col = null;                        // db collection for this viewer, once known
   const writing = new Map();             // id -> promise chain (one write at a time per document)
@@ -97,9 +97,9 @@ export function createStatsStore(onChange, course = 'horbury') {
   })();
 
   // best-lap ghost: one trace (lap distance every `dt` seconds), kept locally and in the viewer's private store
-  let ghost = cleanGhost(readJSON(GHOST_KEY));
+  let ghost = null;
   let ghostWrite = Promise.resolve(), ghostDoc = null;
-  (async () => {
+  const loadGhost = async () => {
     try {
       const c = window.claude && window.claude.use ? window.claude : null;
       if (!c) return;
@@ -113,7 +113,7 @@ export function createStatsStore(onChange, course = 'horbury') {
       if (remote && (!ghost || remote.lapTime < ghost.lapTime - 0.05)) { ghost = remote; writeJSON(GHOST_KEY, ghost); emit(); }
       else if (ghost && (!remote || ghost.lapTime < remote.lapTime - 0.05)) pushGhost();
     } catch (e) { /* local only */ }
-  })();
+  };
   function pushGhost() {
     if (!ghostDoc || !ghost) return;
     const g = ghost;
@@ -121,11 +121,18 @@ export function createStatsStore(onChange, course = 'horbury') {
   }
 
   return {
+    // the course being ridden (picked on the home page): loads its best-lap ghost, locally and from the viewer's store
+    setCourse(course) {
+      if (GHOST_KEY) return;
+      GHOST_KEY = ghostKey(course); GHOST_DOC = course === 'thornes' ? 'ghost-thornes-' + LAYOUT.thornes : 'ghost';
+      ghost = cleanGhost(readJSON(GHOST_KEY));
+      loadGhost();
+    },
     ghost: () => ghost,
     // offer a finished lap; kept only if it beats the stored best. Returns true when it became the new ghost.
     offerLap(lapTime, dt, ptsMetres) {
       const g = cleanGhost({ lapTime, dt, pts: ptsMetres.map((d) => Math.round(d * 10)), date: Date.now() });
-      if (!g || (ghost && g.lapTime >= ghost.lapTime)) return false;
+      if (!GHOST_KEY || !g || (ghost && g.lapTime >= ghost.lapTime)) return false;
       ghost = g; writeJSON(GHOST_KEY, ghost); pushGhost(); emit();
       return true;
     },

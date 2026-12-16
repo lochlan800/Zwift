@@ -14,7 +14,7 @@
 
   <div class="vig"></div><div class="lb lb-t"></div><div class="lb lb-b"></div><div id="camFade"></div>
 
-  <section id="title" class="screen home">
+  <section id="title" class="screen home nopick">
     <header class="home-top">
       <div class="brand">
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="12" cy="32" r="8.5"/><circle cx="36" cy="32" r="8.5"/><path d="M12 32l8-15h11l5 15M20 17l5.5 15M17 12h7"/></svg>
@@ -30,16 +30,19 @@
       <div class="home-hero">
         <div class="kicker">Virtual ride · West Yorkshire</div>
         <h1>Horbury <span>Ride</span></h1>
-        <p class="desc" id="homeDesc">Cycle a real road loop through Horbury, Wakefield, rebuilt in 3D from 1&nbsp;m LiDAR and open map data.</p>
+        <p class="desc" id="homeDesc">Two real Wakefield rides rebuilt in 3D from 1&nbsp;m LiDAR: a road loop through Horbury and a cross-country lap round Thornes Park. Choose one to load it.</p>
 
-        <div class="course-pick" role="radiogroup" aria-label="Choose your course" id="coursePick">
-          <button class="cp-opt" role="radio" aria-checked="true" data-course="horbury">
+        <div class="cp-label" id="cpLabel">Choose your ride</div>
+        <div class="course-pick" role="radiogroup" aria-labelledby="cpLabel" id="coursePick">
+          <button class="cp-opt" role="radio" aria-checked="false" data-course="horbury">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c3-9 6-2 8-9s5-4 8-7"/><circle cx="4" cy="20" r="1.6"/></svg>
             <span><b>Horbury Loop</b><small>Road · 8.8 km</small></span>
+            <svg class="cp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
           </button>
           <button class="cp-opt" role="radio" aria-checked="false" data-course="thornes">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M6 19l3-7 3 4 3-6 3 9"/><path d="M15 6v4M15 6l3 1-3 1"/></svg>
             <span><b>Thornes Park XC</b><small>Grass · 2.0 km lap</small></span>
+            <svg class="cp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
           </button>
         </div>
 
@@ -60,14 +63,14 @@
           <svg class="rc-profile" id="rcProfile" aria-label="Elevation profile"></svg>
         </div>
 
-        <div class="loader" id="loader">
+        <div class="loader hidden" id="loader">
           <div class="bar"><div class="fill" id="loadFill"></div></div>
-          <div class="loadtext" id="loadText">Preparing…</div>
+          <div class="loadtext" id="loadText">Loading…</div>
         </div>
         <div class="home-actions">
           <button id="rideBtn" class="ride-btn" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-            <span>Ride</span>
+            <span>Choose a ride</span>
           </button>
           <button id="statsBtn" class="stats-btn">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
@@ -85,6 +88,15 @@
           </div>
           <p class="dev-hint" id="devHint">Ride with your own turbo trainer, power meter or heart-rate strap over Bluetooth.</p>
           <button class="dev-open" id="devOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><span>Pair devices</span></button>
+        </div>
+        <div class="card wt-card">
+          <div class="card-h"><label for="wtIn">Your weight</label><span class="wt-st" id="wtSt">11 st 9 lb</span></div>
+          <div class="wt-row">
+            <button class="wt-step" data-d="-1" aria-label="1 kg lighter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+            <div class="wt-val"><input id="wtIn" type="number" min="30" max="200" step="0.1" inputmode="decimal" value="74" /><span>kg</span></div>
+            <button class="wt-step" data-d="1" aria-label="1 kg heavier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+          </div>
+          <p class="wt-hint">Heavier riders climb slower and roll faster downhill at the same watts. With the 9&nbsp;kg bike the physics moves <b id="wtTotal">83 kg</b>.</p>
         </div>
         <div class="card">
           <div class="card-h"><span>This week</span><span class="streak" id="hsStreak">Start a streak today</span></div>
@@ -146,7 +158,7 @@
       </div>
       <div class="dv-how">
         <b>How your rider moves</b>
-        <p id="dvHow">Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.</p>
+        <p id="dvHow">Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: your weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.</p>
       </div>
       <p class="dv-tip">Tip: wake the trainer by pedalling, and close other apps (Zwift, TrainerRoad, the maker’s app) that may already be connected to it.</p>
     </div>

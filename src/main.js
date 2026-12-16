@@ -42,7 +42,7 @@ const $ = (id) => document.getElementById(id);
 const cfg = detectTier();
 const NODYN = new URLSearchParams(location.search).has('nodyn');
 const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
-// ---------------------------------------------------------------- course (picked on the home page; switching reloads)
+// ---------------------------------------------------------------- course (picked on the home page each visit; switching reloads)
 // Both courses live in the same LiDAR world. crr: rolling resistance - tarmac for the road loop, soft park grass with
 // cyclocross-style tyres for the cross-country course (also sent to a smart trainer so it feels heavier).
 const COURSES = {
@@ -51,12 +51,15 @@ const COURSES = {
   thornes: { name: 'Thornes Park XC', badge: 'Cross country', kind: 'Grass', crr: 0.022,
     desc: 'Race the large cross-country lap round Thornes Park, Wakefield: open grass, woodland edges and tight corners, rebuilt from 1&nbsp;m LiDAR. The lap repeats for as long as you ride.' },
 };
-const COURSE = (() => {
+const HOME_DESC = 'Two real Wakefield rides rebuilt in 3D from 1&nbsp;m LiDAR: a road loop through Horbury and a cross-country lap round Thornes Park. Choose one to load it.';
+// Nothing loads until a ride is picked. A ?course= in the address, or a pick carried over the reload that switches
+// course (one-shot, so a plain refresh comes back to the choice), counts as picked.
+let COURSE = (() => {
   try { const q = new URLSearchParams(location.search).get('course'); if (COURSES[q]) return q; } catch (e) { /* ignore */ }
-  try { const v = localStorage.getItem('hb.course'); if (COURSES[v]) return v; } catch (e) { /* storage blocked */ }
-  return 'horbury';
+  try { const v = sessionStorage.getItem('hb.go'); sessionStorage.removeItem('hb.go'); if (COURSES[v]) return v; } catch (e) { /* storage blocked */ }
+  return null;
 })();
-const XC = COURSE === 'thornes';
+let XC = COURSE === 'thornes';
 const ui = {
   title: $('title'), hud: $('hud'), pause: $('pause'), ride: $('rideBtn'), fill: $('loadFill'), text: $('loadText'),
   loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'), stats: $('stats'),
@@ -118,36 +121,52 @@ const homeEl = {
   lifeRides: $('hsLifeRides'), last: $('hsLast'),
 };
 function homeRefresh() { try { renderHome(homeEl, statsStore.all(), undefined, COURSE); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
-const statsStore = createStatsStore(() => homeRefresh(), COURSE);
-// course picker: the world is built around one course, so switching saves the choice and reloads
-{
-  const c = COURSES[COURSE];
-  $('homeDesc').innerHTML = c.desc; $('rcName').textContent = c.name; $('rcBadge').textContent = c.badge;
-  const opts = [...document.querySelectorAll('#coursePick .cp-opt')];
-  const pick = (id) => {
-    if (id === COURSE || !COURSES[id] || (state.mode !== 'title' && state.mode !== 'loading')) return;
-    for (const o of opts) { o.disabled = true; o.setAttribute('aria-checked', String(o.dataset.course === id)); }
-    ui.ride.disabled = true; ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
-    progress(0.02, `Loading ${COURSES[id].name}…`);
-    let viaUrl = false;
-    try { viaUrl = new URLSearchParams(location.search).has('course'); } catch (e) { /* ignore */ }
-    if (!viaUrl) { try { localStorage.setItem('hb.course', id); viaUrl = localStorage.getItem('hb.course') !== id; } catch (e) { viaUrl = true; } }
-    setTimeout(() => {
-      if (!viaUrl) { location.reload(); return; }
-      const u = new URL(location.href); u.searchParams.set('course', id); location.replace(u.toString());   // storage blocked: carry it in the URL
-    }, 60);
-  };
-  opts.forEach((o, i) => {
-    const on = o.dataset.course === COURSE;
-    o.setAttribute('aria-checked', String(on)); o.tabIndex = on ? 0 : -1;
-    o.addEventListener('click', () => pick(o.dataset.course));
-    o.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      e.preventDefault(); const n = opts[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? opts.length - 1 : 1)) % opts.length];
-      n.focus(); pick(n.dataset.course);
-    });
-  });
+const statsStore = createStatsStore(() => homeRefresh());
+if (COURSE) statsStore.setCourse(COURSE);
+// course picker: you choose the ride each time; the world for it only starts loading once it's picked
+const courseOpts = [...document.querySelectorAll('#coursePick .cp-opt')];
+function showCourse() {
+  const c = COURSE && COURSES[COURSE];
+  ui.title.classList.toggle('nopick', !c);
+  $('homeDesc').innerHTML = c ? c.desc : HOME_DESC;
+  if (c) { $('rcName').textContent = c.name; $('rcBadge').textContent = c.badge; }
+  ui.ride.querySelector('span').textContent = c ? 'Ride' : 'Choose a ride';
+  courseOpts.forEach((o, i) => { const on = o.dataset.course === COURSE; o.setAttribute('aria-checked', String(on)); o.tabIndex = on || (!c && i === 0) ? 0 : -1; });
+  // cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
+  $('mElev').classList.toggle('hidden', XC); $('mLap').classList.toggle('hidden', !XC);
 }
+function chooseCourse(id) {
+  if (!COURSES[id]) return;
+  if (!COURSE) {                       // first pick: build this ride's world now
+    COURSE = id; XC = id === 'thornes';
+    statsStore.setCourse(id); showCourse(); homeRefresh();
+    ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
+    progress(0.02, `Loading ${COURSES[id].name}…`);
+    startBuild();
+    return;
+  }
+  if (id === COURSE || (state.mode !== 'title' && state.mode !== 'loading')) return;
+  // the world is built around one course, so switching reloads straight into the other ride
+  for (const o of courseOpts) { o.disabled = true; o.setAttribute('aria-checked', String(o.dataset.course === id)); }
+  ui.ride.disabled = true; ui.ride.classList.remove('ready'); ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
+  progress(0.02, `Loading ${COURSES[id].name}…`);
+  let viaUrl = false;
+  try { viaUrl = new URLSearchParams(location.search).has('course'); } catch (e) { /* ignore */ }
+  if (!viaUrl) { try { sessionStorage.setItem('hb.go', id); viaUrl = sessionStorage.getItem('hb.go') !== id; } catch (e) { viaUrl = true; } }
+  setTimeout(() => {
+    if (!viaUrl) { location.reload(); return; }
+    const u = new URL(location.href); u.searchParams.set('course', id); location.replace(u.toString());   // storage blocked: carry it in the URL
+  }, 60);
+}
+courseOpts.forEach((o, i) => {
+  o.addEventListener('click', () => chooseCourse(o.dataset.course));
+  o.addEventListener('keydown', (e) => {   // arrows move between the rides; Enter or Space picks one
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault(); courseOpts[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? courseOpts.length - 1 : 1)) % courseOpts.length].focus();
+  });
+});
+showCourse();
+if (COURSE) ui.loader.classList.remove('hidden');
 homeRefresh();
 let rec = null;            // the ride being recorded
 const PACER_W = 200, GHOST_DT = 0.5;
@@ -201,6 +220,44 @@ window.addEventListener('pagehide', () => { if (rec && (state.mode === 'ride' ||
 
 // ---------------------------------------------------------------- Bluetooth trainer / power meter / heart rate
 const devices = createDevices();
+
+// ---------------------------------------------------------------- your weight (home page)
+// Body mass plus the bike is the mass the physics moves: gravity on hills and rolling resistance scale with it, so a
+// heavier rider climbs slower and descends faster at the same watts. Kept on this device.
+const BIKE_KG = 9, KG_MIN = 30, KG_MAX = 200;
+let bodyKg = (() => { try { const v = parseFloat(localStorage.getItem('hb.weight')); if (v >= KG_MIN && v <= KG_MAX) return v; } catch (e) { /* ignore */ } return 74; })();
+const riderMass = () => bodyKg + BIKE_KG;
+function showWeight() {
+  $('wtIn').value = String(Math.round(bodyKg * 10) / 10);
+  const lb = Math.round(bodyKg / 0.45359237), st = Math.floor(lb / 14);
+  $('wtSt').textContent = `${st} st ${lb - st * 14} lb`;
+  $('wtTotal').textContent = `${Math.round(riderMass() * 10) / 10} kg`;
+}
+function setWeight(v) {
+  if (Number.isFinite(v)) {
+    bodyKg = Math.round(Math.max(KG_MIN, Math.min(KG_MAX, v)) * 10) / 10;
+    try { localStorage.setItem('hb.weight', String(bodyKg)); } catch (e) { /* ignore */ }
+    if (world.physics) world.physics.m = riderMass();
+    if (world.route) routeEstimates();   // lap estimate and the pacer ride at your weight too
+  }
+  showWeight();
+}
+$('wtIn').addEventListener('change', () => setWeight(parseFloat($('wtIn').value)));
+// Enter just confirms the number (it must not reach the "Enter starts the ride" shortcut)
+$('wtIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); $('wtIn').blur(); } });
+for (const b of document.querySelectorAll('.wt-step')) b.addEventListener('click', () => setWeight(bodyKg + +b.dataset.d));
+showWeight();
+// home route card lap estimate at the rider's 220 W, and the pacer ghost (a steady PACER_W) for riders with no best
+// lap yet - both through the same physics, at your weight
+function routeEstimates() {
+  const route = world.route, crr = COURSES[COURSE].crr;
+  const ph = new Physics(); ph.Crr = crr; ph.m = riderMass(); ph.v = 2.5; let s = 0, t = 0;
+  while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
+  $('rcEst').textContent = fmtDur(t);
+  const pp = new Physics(); pp.Crr = crr; pp.m = riderMass(); pp.P = PACER_W; pp.v = 2.5; let d = 0, tt = 0; const pts = [0];
+  while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { let v = pp.step(0.25, route.gradient(d)); v = pp.v = Math.min(v, route.vmax(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round(d * 10)); }
+  pts.push(Math.round(route.length * 10)); pacerTrace = { lapTime: tt, dt: 0.5, pts, pacer: true };
+}
 const devEl = { sheet: $('devices'), warn: $('dvWarn'), diff: $('dvDiff'), diffR: $('dvDiffR'), diffV: $('dvDiffV'), how: $('dvHow') };
 try { const d = parseFloat(localStorage.getItem('hb.difficulty')); if (Number.isFinite(d)) devices.difficulty = d; } catch (e) { /* ignore */ }
 devEl.diffR.value = Math.round(devices.difficulty * 100); devEl.diffV.textContent = devEl.diffR.value + '%';
@@ -237,8 +294,8 @@ function updateDeviceUI() {
   devEl.how.textContent = devices.source === 'speed'
     ? 'Your speed sensor drives the rider: the bike on screen matches your wheel speed. Add a power meter or smart trainer for road physics on hills.'
     : devices.connected
-      ? `Your real watts drive the bike through road physics: rider weight, gradient, rolling resistance and air drag, so you slow on climbs and speed up downhill.${devices.canControl ? ' Your trainer also gets harder on the hills.' : ''}`
-      : 'Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.';
+      ? `Your real watts drive the bike through road physics: your weight (set on the home page), gradient, rolling resistance and air drag, so you slow on climbs and speed up downhill.${devices.canControl ? ' Your trainer also gets harder on the hills.' : ''}`
+      : 'Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: your weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.';
 }
 devices.onChange(updateDeviceUI);
 updateDeviceUI();
@@ -438,7 +495,7 @@ async function build() {
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
-  world.physics = new Physics(); world.physics.Crr = COURSES[COURSE].crr;
+  world.physics = new Physics(); world.physics.Crr = COURSES[COURSE].crr; world.physics.m = riderMass();
   devices.crr = COURSES[COURSE].crr;
   world.hud = new Hud(route, routeDef.name || COURSES[COURSE].name);
   ui.routeInfo.textContent = `${routeDef.name || COURSES[COURSE].name} · ${(route.length / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
@@ -447,13 +504,7 @@ async function build() {
     $('rcName').textContent = routeDef.name || COURSES[COURSE].name;
     $('rcDist').textContent = (route.length / 1000).toFixed(1);
     $('rcClimb').textContent = Math.round(route.climb);
-    const ph = new Physics(); ph.Crr = COURSES[COURSE].crr; ph.v = 2.5; let s = 0, t = 0;
-    while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
-    $('rcEst').textContent = fmtDur(t);
-    // pacer ghost for riders with no best lap yet: a steady PACER_W round the loop through the same road physics
-    { const pp = new Physics(); pp.Crr = COURSES[COURSE].crr; pp.P = PACER_W; pp.v = 2.5; let d = 0, tt = 0; const pts = [0];
-      while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { let v = pp.step(0.25, route.gradient(d)); v = pp.v = Math.min(v, route.vmax(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round(d * 10)); }
-      pts.push(Math.round(route.length * 10)); pacerTrace = { lapTime: tt, dt: 0.5, pts, pacer: true }; }
+    routeEstimates();
     drawRoutePreview($('rcMap'), $('rcProfile'), route);
   } catch (e) { console.error('route preview', e); }
   homeRefresh();
@@ -615,7 +666,7 @@ function startRide() {
   if (state.mode !== 'title') return;
   ui.title.classList.add('hidden');
   ui.hud.classList.remove('hidden');
-  world.hud.resize();
+  world.hud.reset(); world.hud.resize();
   state.mode = 'ride';
   state.s = 0; state.dist = 0; state.time = 0;
   world.physics.v = devices.connected ? 0 : 2.5;
@@ -689,8 +740,6 @@ const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
 let lastHeld = null, rideClockFrom = 0, shownLap = 0;
-// cross-country: laps matter more than altitude on a 25 m-high park, so the HUD swaps elevation for a lap counter
-if (XC) { $('mElev').classList.add('hidden'); $('mLap').classList.remove('hidden'); }
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
@@ -827,4 +876,9 @@ window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
   return out; }, getPost: () => post, get dynres() { return dynres; }, setCamMode(m) { setCamMode(m); world.chase.initialized = false; }, camMenu, setWeather(n, s) { setWeather(n, s == null ? 0 : s); }, getWeather, onWeatherEvent, get weather() { return world.weather; }, devices, sim(n, ms) { const t0 = lastT; for (let i = 0; i < n; i++) frame(lastT + ms, true); lastT = t0; }, setS(s) { state.s = s; state.dist = s; state.time = s / 6.4; placeRider(0, 0); world.chase.initialized = false; }, cfg };
 
 requestAnimationFrame(frame);
-build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });
+let building = false;
+function startBuild() {
+  if (building) return; building = true;
+  build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });
+}
+if (COURSE) startBuild();

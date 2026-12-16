@@ -411,4 +411,37 @@ body.cine .bt-btn { opacity: .4; }
 .cp-opt[aria-checked="true"] svg { stroke: var(--accent2); background: rgba(255, 158, 61, .14); }
 .cp-opt[aria-checked="true"] svg circle { fill: var(--accent2); }
 .cp-opt[disabled] { opacity: .55; cursor: progress; }
+/* before a ride is picked: a "choose your ride" label, roomier cards with a go arrow, no course card yet */
+.cp-label { font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 0 0 8px; }
+.cp-opt .cp-go { display: none; }
+.home.nopick .route-card { display: none; }
+.home.nopick .course-pick { margin-bottom: 18px; }
+.home.nopick .cp-opt { padding: 16px 16px; border-color: rgba(255, 180, 100, .3); }
+.home.nopick .cp-opt:hover { border-color: rgba(255, 180, 100, .7); background: linear-gradient(160deg, rgba(255, 158, 61, .14), rgba(255, 158, 61, .04)); }
+.home.nopick .cp-opt svg { stroke: var(--accent2); background: rgba(255, 158, 61, .12); }
+.home.nopick .cp-opt svg circle { fill: var(--accent2); }
+.home.nopick .cp-opt > span { flex: 1 1 auto; }
+.home.nopick .cp-opt .cp-go { display: block; flex: 0 0 auto; width: 20px; height: 20px; padding: 0; background: none; stroke: var(--ink); opacity: .7; transition: transform .2s, opacity .2s; }
+.home.nopick .cp-opt:hover .cp-go { transform: translateX(3px); opacity: 1; }
 @media (max-width: 560px) { .cp-opt { padding: 9px 10px; gap: 8px; } .cp-opt svg { width: 26px; height: 26px; padding: 4px; } .cp-opt b { font-size: 13px; } .cp-opt small { font-size: 10.5px; } }
+
+/* your weight (home page) */
+.wt-card .card-h label { cursor: pointer; }
+.wt-st { color: var(--accent2); font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+.wt-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.wt-step { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; cursor: pointer;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--glass-b); color: var(--ink); transition: background .2s, transform .12s; }
+.wt-step:hover { background: rgba(255, 158, 61, .16); }
+.wt-step:active { transform: scale(.94); }
+.wt-step:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.wt-step svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.wt-val { flex: 1 1 auto; display: flex; align-items: baseline; justify-content: center; gap: 6px; height: 40px; border-radius: 12px;
+  background: rgba(0, 0, 0, .22); border: 1px solid var(--glass-b); }
+.wt-val:focus-within { border-color: rgba(255, 180, 100, .7); }
+.wt-val input { width: 4.2ch; background: none; border: 0; outline: 0; color: var(--ink); font: inherit; font-size: 24px; font-weight: 800;
+  text-align: right; font-variant-numeric: tabular-nums; padding: 4px 0 0; -moz-appearance: textfield; appearance: textfield; }
+.wt-val input::-webkit-outer-spin-button, .wt-val input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.wt-val span { font-size: 13px; color: var(--muted); font-weight: 700; }
+.wt-hint { margin: 9px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.wt-hint b { color: var(--ink); font-weight: 700; }
+

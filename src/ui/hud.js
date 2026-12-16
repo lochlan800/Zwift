@@ -53,9 +53,14 @@ export class Hud {
     g.lineWidth = 2 * this.dpr; g.strokeStyle = '#ff8f2e'; g.stroke();
   }
   _set(k, v) { if (this.last[k] !== v) { this.last[k] = v; this.el[k].textContent = v; } }
+  // a new ride starts with a clean map and profile (nothing left over from the last ride's lap)
+  reset() { this._lastS = 0; this._prevS = 0; this.acc = 1; this.map.reset(); }
   update(dt, st) {
+    // crossing the line clears the ridden trail on this very frame rather than at the next HUD tick
+    const L = this.route.length, wrapped = this._prevS != null && st.s < this._prevS - L / 2;
+    this._prevS = st.s;
     this.acc += dt;
-    if (this.acc < 0.12) return;
+    if (this.acc < 0.12 && !wrapped) return;
     this.acc = 0;
     this._set('speed', (st.speed * 3.6).toFixed(1));
     this._set('power', String(Math.round(st.power)));
@@ -108,7 +113,8 @@ class MiniMap {
     for (let i = 1; i < this.pts.length; i++) {
       const [xa, za, sa] = this.pts[i - 1], [xb, zb] = this.pts[i];
       const gr = this.route.gradient(sa) * 100;
-      g.strokeStyle = gr > 6 ? '#ff5a3c' : gr > 3 ? '#ffae3a' : gr < -3 ? '#7fd4ff' : '#e9f1ff';
+      // (no orange here: orange on this map only ever means the part of this lap already ridden)
+      g.strokeStyle = gr > 6 ? '#ff4a63' : gr > 3 ? '#ffe15a' : gr < -3 ? '#7fd4ff' : '#e9f1ff';
       g.lineWidth = 3 * dpr; g.beginPath();
       const [ua, va] = this._m(xa, za), [ub, vb] = this._m(xb, zb); g.moveTo(ua, va); g.lineTo(ub, vb); g.stroke();
     }
@@ -123,6 +129,7 @@ class MiniMap {
     this.bg = bg;
     this.draw(this._lastS || 0, true);
   }
+  reset() { this._lastS = 0; this.draw(0, true); }
   draw(s, force) {
     if (!this.ctx || !this.bg) return;
     if (!force && Math.abs(s - (this._lastS ?? -1e9)) < 2) return;
@@ -136,7 +143,7 @@ class MiniMap {
     let started = false;
     for (const [x, z, ps] of this.pts) { if (ps > sw) break; const [u, v] = this._m(x, z); started ? g.lineTo(u, v) : (g.moveTo(u, v), started = true); }
     const p = this._p; this.route.at(sw, p); const [ru, rv] = this._m(p.x, p.z);
-    if (started) { g.lineTo(ru, rv); g.strokeStyle = 'rgba(255,143,46,0.9)'; g.lineWidth = 3.4 * dpr; g.stroke(); }
+    if (started) { g.lineTo(ru, rv); g.strokeStyle = 'rgba(255,143,46,0.95)'; g.lineWidth = 3.6 * dpr; g.stroke(); }
     // heading
     this.route.at(sw + 15, p); const [hu, hv] = this._m(p.x, p.z);
     const a = Math.atan2(hv - rv, hu - ru);

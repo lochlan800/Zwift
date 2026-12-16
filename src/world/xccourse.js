@@ -118,21 +118,29 @@ export function createXcCourse({ scene, route, def, hf, cfg }) {
   // torus lies in its xy plane: x across the course, y up
   archMesh.position.y = 0.05; archMesh.castShadow = true; archMesh.receiveShadow = true;
   arch.add(archMesh);
-  // banner on both faces under the crown
+  // banner strapped across the front and back of the crown. It sits just proud of the tube (radius 0.42), so the arch
+  // never cuts into the lettering, and its lower edge stays well above a rider's head.
+  const fit = (g, text, weight, px, maxW) => {   // largest font up to px that keeps the line inside maxW
+    g.font = `${weight} ${px}px system-ui, Arial, sans-serif`;
+    const tw = g.measureText(text).width;
+    if (tw > maxW) g.font = `${weight} ${Math.floor(px * maxW / tw)}px system-ui, Arial, sans-serif`;
+  };
   const banTex = canvasTex(1024, 192, (g, w, h) => {
     g.fillStyle = '#0f2a52'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f39a2b'; g.fillRect(0, h - 14, w, 14);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, 0, w, 4);
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '900 92px system-ui, Arial, sans-serif'; g.fillText('START · FINISH', w / 2, h * 0.42);
-    g.font = '700 30px system-ui, Arial, sans-serif'; g.fillStyle = '#cfe0ff'; g.fillText('THORNES PARK CROSS COUNTRY', w / 2, h * 0.8);
+    fit(g, 'START · FINISH', 900, 88, w * 0.86); g.fillText('START · FINISH', w / 2, h * 0.41);
+    g.fillStyle = '#cfe0ff'; fit(g, 'THORNES PARK CROSS COUNTRY', 700, 28, w * 0.7); g.fillText('THORNES PARK CROSS COUNTRY', w / 2, h * 0.79);
   });
   // two single-sided panels back to back, so the print reads the right way round from either direction
   const banMat = patchMaterial(new THREE.MeshStandardMaterial({ map: banTex, roughness: 0.7 }), { key: 'xcBanner' });
-  const banGeo = new THREE.PlaneGeometry(span * 1.25, span * 1.25 * 192 / 1024);
+  const banW = span * 1.45, banH = banW * 192 / 1024;
+  const banGeo = new THREE.PlaneGeometry(banW, banH);
   for (const face of [0, 1]) {
     const ban = new THREE.Mesh(banGeo, banMat);
-    ban.position.set(0, span - 0.55, face ? -0.012 : 0.012); ban.rotation.y = face * Math.PI;
-    ban.castShadow = !face; arch.add(ban);
+    ban.position.set(0, span - 0.1, face ? -0.47 : 0.47); ban.rotation.y = face * Math.PI;
+    ban.castShadow = !face; ban.receiveShadow = true; arch.add(ban);
   }
   scene.add(arch);
   // chequered line across the course on the grass
