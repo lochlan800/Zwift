@@ -22,17 +22,19 @@ NAME = "Thornes Park XC"
 WIDTH = 5.0
 # (E, N, label) corners on the OS grid
 # Traced from the flyer, then each corner nudged (<= 12 m) onto open ground with the 2022 LiDAR: least course under tree
-# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. At the top of the first climb the lap turns
-# right and goes round the south-west loop anticlockwise (out west, down to the bottom corner). From the bottom corner it
-# climbs Lowe Hill along its tree line to the shoulder (~61 m, below the steep motte top) and comes down the footpath to
-# B, as riders who know the course describe it; the flyer only sketches that part as a straight line.
+# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. As riders who know the course describe it:
+#  - at A the lap swings round the end of the first clump of trees and climbs the far (east) side of the tree avenue, then
+#    takes the footpath through the trees to the B junction at the top and turns right (west);
+#  - it goes round the south-west loop anticlockwise to the bottom corner, climbs Lowe Hill along its tree line to the
+#    shoulder (~61 m, below the steep motte top) and comes down the footpath to B again, turning east this time.
+# The flyer only sketches the Lowe Hill part as a straight line.
 CORNERS = [
-    (432346, 420009, "Start"), (432465, 419966, ""), (432577, 419921, "A"), (432580, 419857, ""), (432589, 419797, ""),
-    (432433, 419763, ""), (432506, 419696, ""), (432529, 419667, ""), (432552, 419651, ""), (432589, 419661, ""),
-    (432626, 419683, ""), (432640, 419691, ""), (432630, 419722, ""), (432619, 419748, ""), (432613, 419793, "B"),
-    (432670, 419805, ""), (432670, 419921, "C"), (432725, 419949, ""), (432815, 419899, ""), (432860, 419843, ""),
-    (432878, 419921, "D"), (432763, 419974, ""), (432636, 419938, ""), (432595, 419953, ""), (432473, 420017, ""),
-    (432346, 420056, "E"),
+    (432346, 420009, "Start"), (432465, 419966, ""), (432595, 419924, "A"), (432635, 419925, ""), (432628, 419889, ""),
+    (432611, 419859, ""), (432616, 419828, ""), (432605, 419800, ""), (432433, 419763, ""), (432506, 419696, ""),
+    (432529, 419667, ""), (432552, 419651, ""), (432589, 419661, ""), (432626, 419683, ""), (432640, 419691, ""),
+    (432630, 419722, ""), (432619, 419748, ""), (432617, 419791, "B"), (432670, 419805, ""), (432670, 419921, "C"),
+    (432725, 419949, ""), (432815, 419899, ""), (432860, 419843, ""), (432878, 419921, "D"), (432763, 419974, ""),
+    (432636, 419938, ""), (432595, 419953, ""), (432473, 420017, ""), (432346, 420056, "E"),
 ]
 SHIFT = (0.0, 0.0)   # global (dE, dN) fine registration, metres
 RADIUS = 7.0         # corner fillet radius (tight XC bends), reduced where the straights are short

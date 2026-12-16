@@ -8,8 +8,8 @@ const MAX_RIDES = 400;
 
 // course layout versions: bump one when that course's line changes, so laps and ghosts ridden on the old line stop
 // counting as bests (rides themselves stay in the history). Thornes Park 2: right turn at the top of the first climb;
-// 3: up Lowe Hill from the bottom corner and down the footpath to B.
-export const LAYOUT = { horbury: 1, thornes: 3 };
+// 3: up Lowe Hill from the bottom corner and down the footpath to B; 4: A to B up the far side of the tree avenue.
+export const LAYOUT = { horbury: 1, thornes: 4 };
 
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 // records from storage are untrusted: keep only known numeric fields
