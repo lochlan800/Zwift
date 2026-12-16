@@ -94,12 +94,16 @@ export class Physics {
   constructor() { this.P = 220; this.m = 83; this.CdA = 0.32; this.Crr = 0.004; this.rho = 1.225; this.v = 0.0; this.minV = 0.5; }
   step(dt, grade) {
     const g = 9.81, th = Math.atan(grade);
+    // "lowest gear": below this speed the pedal force stops growing (P / v would be unbounded at a standstill). It eases
+    // from 1.5 m/s on the flat and gentle road climbs down to 0.5 m/s on 20 % ramps, as a rider shifts down, so the
+    // steep grass on Lowe Hill can be ridden (slowly) instead of stalling the rider in place.
+    const vF = Math.min(1.5, Math.max(0.5, 1.5 - (grade - 0.06) * 8));
     let t = dt;
     while (t > 0) {
       const h = Math.min(t, 1 / 120); t -= h;
       const v = this.v;
       const F = 0.5 * this.rho * this.CdA * v * v + this.Crr * this.m * g * Math.cos(th) + this.m * g * Math.sin(th);
-      const drive = this.P / Math.max(v, 1.5);
+      const drive = this.P / Math.max(v, vF);
       this.v = Math.max(this.minV, v + ((drive - F) / (this.m + 1.2)) * h);
     }
     return this.v;

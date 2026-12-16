@@ -22,14 +22,17 @@ NAME = "Thornes Park XC"
 WIDTH = 5.0
 # (E, N, label) corners on the OS grid
 # Traced from the flyer, then each corner nudged (<= 12 m) onto open ground with the 2022 LiDAR: least course under tree
-# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. 23% of the line under canopy -> 13% (the
-# rest is the tree belts the course has to cross). At the top of the first climb the lap turns right and goes round
-# the south-west loop anticlockwise (out west, down, back up to B), so it never crosses itself.
+# canopy (nDSM > 2.5 m) and alongside paved drives, for the least movement. At the top of the first climb the lap turns
+# right and goes round the south-west loop anticlockwise (out west, down to the bottom corner). From the bottom corner it
+# climbs Lowe Hill along its tree line to the shoulder (~61 m, below the steep motte top) and comes down the footpath to
+# B, as riders who know the course describe it; the flyer only sketches that part as a straight line.
 CORNERS = [
     (432346, 420009, "Start"), (432465, 419966, ""), (432577, 419921, "A"), (432580, 419857, ""), (432589, 419797, ""),
-    (432433, 419763, ""), (432506, 419696, ""), (432598, 419759, ""), (432613, 419793, "B"), (432670, 419805, ""),
-    (432670, 419921, "C"), (432725, 419949, ""), (432815, 419899, ""), (432860, 419843, ""), (432878, 419921, "D"),
-    (432763, 419974, ""), (432636, 419938, ""), (432595, 419953, ""), (432473, 420017, ""), (432346, 420056, "E"),
+    (432433, 419763, ""), (432506, 419696, ""), (432529, 419667, ""), (432552, 419651, ""), (432589, 419661, ""),
+    (432626, 419683, ""), (432640, 419691, ""), (432630, 419722, ""), (432619, 419748, ""), (432613, 419793, "B"),
+    (432670, 419805, ""), (432670, 419921, "C"), (432725, 419949, ""), (432815, 419899, ""), (432860, 419843, ""),
+    (432878, 419921, "D"), (432763, 419974, ""), (432636, 419938, ""), (432595, 419953, ""), (432473, 420017, ""),
+    (432346, 420056, "E"),
 ]
 SHIFT = (0.0, 0.0)   # global (dE, dN) fine registration, metres
 RADIUS = 7.0         # corner fillet radius (tight XC bends), reduced where the straights are short
