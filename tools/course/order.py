@@ -144,6 +144,7 @@ def order(r, name_px, sequence, stated_m, mpp, start_marker='green', limit=20000
                             'junctions_twice': [label(n) for n in c['junctions_twice']], 'path': describe(c['trail'])} for c in ranked[:8]],
             'best': {'trail_px': pts_of(ranked[0]['trail']), 'length_m': round(ranked[0]['length_m'], 1),
                      'junctions_twice': [{'name': label(n), 'px': G.nodes[n]['p'].tolist()} for n in ranked[0]['junctions_twice']]} if ranked else None,
+            'letters': {L: {'px': G.nodes[n]['p'].tolist()} for n, L in name.items()},
             'question': (len(ranked) > 1 and ranked[0]['score'] - ranked[1]['score'] < 0.02)}
 
 
@@ -167,6 +168,8 @@ def main(argv=None):
         P = np.array(res['best']['trail_px']); EN = np.c_[P, np.ones(len(P))] @ A.T
         res['best']['trail_en'] = np.round(EN, 2).tolist()
         for j in res['best']['junctions_twice']: j['en'] = np.round(A @ [*j['px'], 1], 1).tolist()
+    for v in res['letters'].values(): v['en'] = np.round(A @ [*v['px'], 1], 1).tolist()
+    res['sequence'] = a.sequence.split(','); res['stated_m'] = a.stated_m
     if a.out: json.dump(res, open(a.out, 'w'), indent=1)
     return 0 if res['best'] and not res['best'] is None and not res['candidates'][0]['crossings'] else 1
 

@@ -106,14 +106,26 @@ def near_passes(x, z, s, closed, apart_along=60.0, within=8.0):
     return out
 
 
-def min_radius(x, z, s, chord=6.0):
-    step = s[1] - s[0]; k = max(1, int(round(chord / step)))
-    P = np.c_[x, z]; n = len(P)
-    a, b, c = P[np.arange(n) - k], P, P[(np.arange(n) + k) % n]
-    ab, bc, ca = np.hypot(*(a - b).T), np.hypot(*(b - c).T), np.hypot(*(c - a).T)
-    area2 = np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
-    R = np.where(area2 > 1e-6, ab * bc * ca / np.maximum(area2, 1e-9), np.inf)
+def corner_radius(x, z, s, half=5.0, closed=True):
+    """radius at every sample the way the game measures it for cornering speed (Route.buildCornerLimits): heading
+    change from the 5 m before to the 5 m after, R = 5 / |change|. Ends of an open line read as straight."""
+    step = s[1] - s[0]; k = max(1, int(round(half / step))); n = len(x); i = np.arange(n)
+    ia, ic = ((i - k) % n, (i + k) % n) if closed else (np.clip(i - k, 0, n - 1), np.clip(i + k, 0, n - 1))
+    h1 = np.arctan2(x - x[ia], z - z[ia]); h2 = np.arctan2(x[ic] - x, z[ic] - z)
+    dh = np.abs((h2 - h1 + np.pi) % (2 * np.pi) - np.pi)
+    R = np.where(dh > 1e-6, half / np.maximum(dh, 1e-9), np.inf)
+    if not closed: R[:k] = R[-k:] = np.inf
     return R
+
+
+def bend(x, z, m, near, far, closed=True):
+    """total heading change (degrees, 0..180) of the line around sample m: the direction it runs from `far` to `near`
+    samples before m, against the direction from `near` to `far` samples after (the whole bend, however rounded)"""
+    n = len(x)
+    ix = (lambda j: j % n) if closed else (lambda j: min(max(j, 0), n - 1))
+    a, b, c, d = ix(m - far), ix(m - near), ix(m + near), ix(m + far)
+    u = np.array([x[b] - x[a], z[b] - z[a]]); v = np.array([x[d] - x[c], z[d] - z[c]])
+    return math.degrees(math.acos(max(-1.0, min(1.0, float(u @ v) / (np.hypot(*u) * np.hypot(*v) + 1e-9)))))
 
 
 def judge(value, lim, lower_is_better=True):
@@ -156,27 +168,46 @@ def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, j
     # parts of the lap that come back close to each other (a junction visited twice, or two runs side by side)
     NP = near_passes(x, z, s, closed, within=width + 3)
     for jname, (jx, jz) in [(j, marks[j]) for j in junctions if j in marks]:
-        # spread between the visits at a junction: closest approach of two passes > 60 m apart along the lap
+        # each visit to a declared junction: groups of samples within 25 m of it, more than 30 m apart along the lap
         d = np.hypot(x - jx, z - jz); idx = np.where(d < 25)[0]
         groups = np.split(idx, np.where(np.diff(s[idx]) > 30)[0] + 1) if len(idx) else []
         if closed and len(groups) > 1 and s[groups[0][0]] < 1 and s[groups[-1][-1]] > L - 30:
             groups = [np.r_[groups[-1], groups[0]]] + groups[1:-1]
         if len(groups) >= 2:
-            A, B = groups[0], groups[1]
-            gap = float(np.min(np.hypot(x[A][:, None] - x[B][None], z[A][:, None] - z[B][None])))
-            G.append((f'Junction {jname} visited twice: spread', judge(gap, (2, 6)), f'{gap:.1f} m',
-                      'the two passes should share one point' if gap > 2 else 'shared point'))
+            # every visit should go through the junction. A pass that goes straight over stays on the point; one that
+            # turns there rounds its bend, which takes it R (1 / cos(turn / 2) - 1) off the point at the radius limit
+            # (about 2.5 m for a right angle on XC, 9 m for a hairpin), so two passes that turn at opposite corners
+            # of a crossroads sit apart. Judge how far each visit strays beyond what its own bend needs: within a
+            # trail width it still runs over the junction; up to four widths it has turned off early (trees or the
+            # ground round the corner off before the point), which the approval pack asks about; beyond that the
+            # pass has missed the junction.
+            worst, parts = 0.0, []
+            for g in groups[:4]:
+                m = int(g[np.argmin(d[g])])
+                turn = bend(x, z, m, 15, 25, closed)                # 2 m samples: 30-50 m either side (a rounded bend is long)
+                allow = lim['radius'][0] * (1 / math.cos(math.radians(min(turn, 150)) / 2) - 1)
+                worst = max(worst, d[m] - allow)
+                parts.append(f'{s[m]:.0f} m ' + (f'turns {turn:.0f} deg, {d[m]:.1f} m off (its bend needs {allow:.1f})'
+                                                 if turn > 30 else f'goes over, {d[m]:.1f} m off'))
+            G.append((f'Junction {jname} visited {len(groups)}x', judge(worst, (width, 4 * width)), f'{max(worst, 0):.1f} m',
+                      '; '.join(parts)))
         else:
             G.append((f'Junction {jname}', 'warn', f'{len(groups)} visit(s)', 'declared as a junction but visited once'))
     side = [p for p in NP if p[1] - p[0] > 20]
     G.append(('Close parallel passes (> 20 m)', 'warn' if side else 'pass', str(len(side)),
               '; '.join(f'{a:.0f}-{b:.0f} m runs {g:.1f} m from {o:.0f} m' for a, b, o, g in side[:4]) or 'none'))
 
-    s1, x1, _, z1, _ = resample(R['pts'], 1.0, closed)          # 3-point radius on 3 m chords either side
-    R6 = min_radius(x1, z1, s1, chord=3.0)
-    if not closed: R6 = R6[3:-3]; s1 = s1[3:-3]
-    i = int(np.argmin(R6)); rmin = float(R6[i])
-    G.append(('Corner radius', judge(rmin, lim['radius'], lower_is_better=False), f'{rmin:.1f} m', f'tightest at {s1[i]:.0f} m'))
+    s1, x1, _, z1, _ = resample(R['pts'], 1.0, closed)
+    R5 = corner_radius(x1, z1, s1, 5.0, closed)
+    i = int(np.argmin(R5)); rmin = float(R5[i])
+    if kind == 'road':
+        # a road line follows mapped roads, so a tight corner is a real junction or a jog in the riding line, and the
+        # game puts no cornering limit on roads: worth a look, never a reason to reject the course
+        st = judge(rmin, lim['radius'], lower_is_better=False)
+        G.append(('Corner radius', 'warn' if st == 'fail' else st, f'{rmin:.1f} m', f'tightest at {s1[i]:.0f} m (road: check it on the map)'))
+    else:
+        G.append(('Corner radius', judge(rmin, lim['radius'], lower_is_better=False), f'{rmin:.1f} m',
+                  f'tightest at {s1[i]:.0f} m (taken at up to {math.sqrt(0.55 * 9.81 * rmin) * 3.6:.0f} km/h on grass)'))
 
     if stated_m:
         e = abs(L - stated_m) / stated_m * 100
@@ -234,8 +265,12 @@ def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, j
         lt = json.load(open(lap_test))
         worst = min(r['minKmh'] for r in lt['riders'])
         stalls = sum(r.get('stalls', 0) for r in lt['riders'])
-        G.append(('Lap test (test-rider grid)', 'fail' if stalls or worst < 4 else 'warn' if worst < 6 else 'pass',
-                  f'min {worst:.1f} km/h', f'{len(lt["riders"])} riders, {stalls} stalls'))
+        # the lap test's own rule (tools/qa/laptest.mjs): any stall, or a 350 W rider under 6 km/h, is a fault; a
+        # light-power rider crawling up a real steep hill is physics and only warns
+        strong = min((r['minKmh'] for r in lt['riders'] if r['W'] >= 350), default=99)
+        st = lt.get('verdict', 'FAIL' if stalls or strong < 6 else 'WARN' if worst < 4 else 'PASS').lower()
+        G.append(('Lap test (test-rider grid)', st, f'min {worst:.1f} km/h',
+                  f'{len(lt["riders"])} riders, {stalls} stalls, slowest 350 W rider {strong:.1f} km/h'))
     return {'line': line, 'kind': kind, 'topology': topology, 'length_m': round(L, 1), 'width_m': width,
             'gates': [{'gate': a, 'status': b, 'value': c, 'detail': d} for a, b, c, d in G]}
 

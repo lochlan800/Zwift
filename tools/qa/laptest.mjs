@@ -3,6 +3,7 @@
 // saved for, a real rider's weight. Reports time, slowest and fastest speed, stalls and corner-limit hits per rider.
 //
 //   node tools/qa/laptest.mjs --course thornes [--features src/data/features.json] [--json out.json]
+//   node tools/qa/laptest.mjs --spec draft/spec.json --features draft/features.json   (a draft course, not yet in src/)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Route, Physics, sliceLine } from '../../src/ride/route.js';
@@ -10,9 +11,9 @@ import { normalize } from '../../src/courses/registry.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
-const id = arg('course');
-if (!id) { console.error('usage: node tools/qa/laptest.mjs --course <id> [--features F] [--json OUT]'); process.exit(2); }
-const C = normalize(JSON.parse(readFileSync(`${ROOT}src/courses/${id}.json`, 'utf8')));
+const specPath = arg('spec') || (arg('course') && `${ROOT}src/courses/${arg('course')}.json`);
+if (!specPath) { console.error('usage: node tools/qa/laptest.mjs (--course <id> | --spec <file>) [--features F] [--json OUT]'); process.exit(2); }
+const C = normalize(JSON.parse(readFileSync(specPath, 'utf8'))), id = C.id;
 const F = JSON.parse(readFileSync(arg('features', `${ROOT}src/data/features.json`), 'utf8'));
 const def = (F.courses && Object.prototype.hasOwnProperty.call(F.courses, C.world.line) && F.courses[C.world.line]) || F[C.world.line];
 if (!def) { console.error(`no line "${C.world.line}" in features`); process.exit(2); }
