@@ -148,7 +148,15 @@ node tools/qa/laptest.mjs           --spec draft/<id>.json --features draft/feat
 python3 -I tools/course/gates.py    --features draft/features.json --line <id> --kind xc --stated-m 2000 --junction B \
                                     --lap-test laptest.json --json gates.json
 ```
-A user correction from the approval pack comes back as a `--via` point (or several in a row along one stretch), and the chain re-runs from `snap.py`.
+Then the approval pack:
+```
+python3 -I tools/course/preview.py  --spec draft/<id>.json --data draft/data --out draft/preview
+node tools/qa/rideshots.cjs         --page draft/preview/index.html --course <id> --every 150 --out draft/shots
+python3 -I tools/course/pack.py     --flyer flyer.jpg --georef georef.json --order order.json --trace trace.json \
+                                    --data draft/data --line <id> --build build.json --gates gates.json \
+                                    --laptest laptest.json --shots draft/shots --title "<place> course check" --out draft/pack
+```
+`draft/pack/index.html` is published as a private page (with `files.json` as its files and the `db` capability). The page saves to three collections: `answers/<question id>` (`choice` yes/no, `note`), `fixes/<id>` (a pin: `e`, `n` OS grid metres, `note`, `map`) and `verdict/main` (`choice` publish/changes, `note`). Claude reads them back; each pin becomes `--via "E,N:note"` and the chain re-runs from `snap.py`, then a new pack goes out. A "publish" verdict with no open pins means: copy the draft line into `src/data/features.json`, set `picker.hidden` to false in the spec, move it into `src/courses/`, run the regression rides and publish the game.
 
 ## 3. File formats
 
@@ -205,7 +213,7 @@ Storage keys come from the id and layout: ghost `hb.ghost.<id>.v<layout>` locall
 | Snapping to rideable ground, corner easing, user corrections as via points | **done** (`tools/course/snap.py`); the side-of-trees comparison is still to add |
 | Builder: line, heights, tree and wall clearing, draft spec | **done** (`tools/course/build.py`) |
 | End-to-end dry run on the Thornes flyer (draft `thornes-auto`, never shipped) | **done**: 2047 m, no gate fails; warns for the 17.6 % Lowe Hill climb, the early right turn at B (15 m off, like the approved line) and a 100 kg / 150 W test rider at 2.7 km/h |
-| Approval pack page | to build (reuses the screenshot and overlay tools) |
+| Approval pack page | **done** (`tools/course/preview.py`, `tools/qa/rideshots.cjs`, `tools/course/pack.py` + `pack.html`): your map with the line, the ground from above, ride-along shots, checks, test riders, up to three questions; answers, map pins and the verdict save to the page's database |
 | Area bundles fetched on pick; corridor cropping | to build (the app already waits for a pick, so this fits) |
 | Area build for anywhere in England (no Wakefield constants) | to build: `build_features.py` still has Wakefield offsets in five places |
 | Horbury-only scenery (town centre, Storrs Hill, Quarry Hill, café, bus names) only in its own area | to build |

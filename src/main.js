@@ -439,7 +439,7 @@ async function build() {
     console.info('trees moved off roads', moved);
   }
   const routeIdx = new SegmentIndex(24);
-  for (const R of [features.route, features.xc]) { if (!R) continue; const rp = R.pts; for (let i = 0; i + 1 < rp.length; i++) routeIdx.add(rp[i][0], rp[i][1], rp[i][2], rp[i + 1][0], rp[i + 1][1], rp[i + 1][2], 0, null); }
+  for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) { if (!R || !R.pts) continue; const rp = R.pts; for (let i = 0; i + 1 < rp.length; i++) routeIdx.add(rp[i][0], rp[i][1], rp[i][2], rp[i + 1][0], rp[i + 1][1], rp[i + 1][2], 0, null); }
 
   progress(0.14, 'Building sky');
   await nextFrame();

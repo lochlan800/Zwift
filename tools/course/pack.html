@@ -1,0 +1,303 @@
+<title>{{TITLE}}</title>
+<meta name="claude:search" content="A course check page for a cycling game: the planned riding line drawn over the rider's own course map, a top-down map of the ground, ride-along screenshots, automatic checks and a few questions. The viewer answers, taps either map to pin a fix with a note, and approves or asks for changes. Works like a proof sheet or sign-off form for a race route.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1420;--band:#101c2c;--card:#16253a;--edge:#26384f;--ink:#eef3fb;--mute:#a3b3c8;--line:#28e2ff;--acc:#ff8f2e;--ok:#5bd08a;--warn:#ffc24a;--bad:#ff5d6c}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2{font-family:Outfit,Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px)}
+p{margin:0 0 .8em}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--band)}
+.muted{color:var(--mute)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:clamp(20px,3vw,44px);align-items:start}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.kick{color:var(--acc);font-weight:600;font-size:14px;margin-bottom:.6em}
+.lede{font-size:18px}
+.lede b{color:var(--line)}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:22px 0 14px}
+.fig{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:12px 14px}
+.fig b{display:block;font:700 clamp(24px,3vw,30px)/1.1 Outfit,Inter,sans-serif}
+.fig span{color:var(--mute);font-size:13px}
+.fig.acc b{color:var(--acc)}
+.applied{font-size:14px;color:var(--mute)}
+.map{position:relative;margin:0;border-radius:14px;overflow:hidden;border:1px solid var(--edge);background:#000;cursor:crosshair;touch-action:manipulation}
+.map img{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none}
+.cap{font-size:14px;color:var(--mute);margin-top:10px}
+.cap i{font-style:normal;color:var(--line);font-weight:600}
+.cap em{font-style:normal;color:var(--acc);font-weight:600}
+.pin{position:absolute;width:32px;height:32px;min-height:0;margin:-16px 0 0 -16px;border-radius:50%;background:#fff;color:#0b1420;border:3px solid var(--acc);font:700 13px/26px Inter,sans-serif;text-align:center;padding:0;cursor:pointer;box-shadow:0 2px 8px #0008}
+.pop{position:absolute;width:250px;background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:10px;box-shadow:0 10px 30px #000a;cursor:default;z-index:2}
+.pop p{font-size:13px;color:var(--mute);margin:0 0 6px}
+.pop .row{display:flex;gap:8px;margin-top:8px}
+textarea,input{width:100%;font:16px/1.4 Inter,sans-serif;color:var(--ink);background:#0d1826;border:1px solid var(--edge);border-radius:10px;padding:10px}
+textarea{min-height:64px;resize:vertical}
+button{font:600 15px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--edge);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{border-color:#3d5577}
+button:focus-visible,textarea:focus-visible,input:focus-visible,.strip:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+button.go{background:var(--acc);border-color:var(--acc);color:#1a0d00}
+button[aria-pressed=true]{background:var(--line);border-color:var(--line);color:#04202a}
+.qs{display:grid;gap:14px}
+.q{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:16px}
+.qn{width:44px;height:44px;border-radius:50%;background:var(--acc);color:#1a0d00;font:700 20px/44px Outfit,sans-serif;text-align:center;margin:0}
+.opts{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.pins-list{display:grid;gap:8px;margin:12px 0}
+.pl{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:8px 10px}
+.pl .pin{position:static;margin:0}
+.pl small{display:block;color:var(--mute)}
+@media(max-width:600px){.pl{grid-template-columns:32px minmax(0,1fr)}.pl .nav{grid-column:2}}
+.head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.nav{display:flex;gap:8px}
+.strip{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:10px}
+.strip figure{flex:0 0 min(86%,620px);scroll-snap-align:start;margin:0}
+.strip img{width:100%;border-radius:12px;display:block;border:1px solid var(--edge)}
+.strip figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.checks li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--edge)}
+.chip{font-size:13px;font-weight:600;border-radius:999px;padding:3px 0;text-align:center;align-self:start}
+.chip.pass{background:#173a2a;color:var(--ok)}.chip.warn{background:#3d3112;color:var(--warn)}.chip.fail{background:#43171d;color:var(--bad)}
+.checks b{font-weight:600}
+.num{display:inline-block;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#1a0d00;font:700 12px/22px Inter,sans-serif;text-align:center;margin-right:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--edge)}
+th{color:var(--mute);font-weight:500;font-size:13px}
+.verdict{background:linear-gradient(180deg,#14243a,#0f1b2b)}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 14px}
+.btns button{min-height:52px;font-size:16px}
+#vState,#saveState{font-weight:600;color:var(--line)}
+pre{white-space:pre-wrap;background:#0d1826;border:1px solid var(--edge);border-radius:10px;padding:12px;font-size:14px;overflow-x:auto}
+footer{font-size:13px}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <p class="kick">Course check · a draft, not in the game yet</p>
+      <h1>{{NAME}}</h1>
+      <p class="lede">The <b>blue line</b> is the way the game will ride. Does it follow your map?</p>
+      <div class="figs" id="figs"></div>
+      <p class="applied" id="applied"></p>
+    </div>
+    <div>
+      <figure class="map" data-view="flyer"><img src="overlay.jpg" alt="Your course map with the planned line drawn over it"><div class="pins"></div></figure>
+      <p class="cap"><i>Blue</i>: the line the game will ride. Arrows show the direction, a white dot every 250 m, yellow rings round the letters, <em>orange numbers</em> are things to look at (listed under Checks). Tap anywhere on the map to pin a fix.</p>
+    </div>
+  </div>
+</header>
+
+<section class="band alt" id="ask">
+  <div class="wrap">
+    <h2 id="askTitle">Questions</h2>
+    <div class="qs" id="qs"></div>
+  </div>
+</section>
+
+<section class="band" id="fix">
+  <div class="wrap">
+    <h2>Your pins</h2>
+    <p class="muted" id="pinHint">Tap either map where the line should go, then say what should happen there. Each pin's exact position comes back to me.</p>
+    <div class="pins-list" id="pinList"></div>
+    <p id="saveState"></p>
+    <div id="offline" hidden>
+      <p class="muted">Saving isn't available in this view. Send me this in the chat instead:</p>
+      <pre id="offText"></pre>
+      <button id="copy">Copy</button>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="ground">
+  <div class="wrap">
+    <h2>From above</h2>
+    <figure class="map" data-view="above"><img src="above.jpg" alt="Top-down map of the ground with the planned line"><div class="pins"></div></figure>
+    <p class="cap">The ground as the LiDAR sees it: grass, trees in dark green, paths in pale lines, buildings in grey. The dashed white line is the line as drawn on your map; <i>blue</i> is the line the game will ride. You can pin fixes here too.</p>
+  </div>
+</section>
+
+<section class="band" id="ride">
+  <div class="wrap">
+    <div class="head"><h2>Riding it</h2><div class="nav"><button id="prev" aria-label="Previous picture">‹ Back</button><button id="next" aria-label="Next picture">Next ›</button></div></div>
+    <div class="strip" id="strip" tabindex="0" aria-label="Ride-along pictures"></div>
+  </div>
+</section>
+
+<section class="band alt" id="checks">
+  <div class="wrap two">
+    <div><h2>Checks</h2><ul class="checks" id="checkList"></ul></div>
+    <div>
+      <h2>Test riders</h2>
+      <p class="muted">Made-up riders, used only to test the lap. In the game, your own speed comes from the weight you enter.</p>
+      <div class="scroll"><table id="riders"><thead><tr><th>Rider</th><th>Lap</th><th>Slowest point</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+</section>
+
+<section class="band verdict" id="go">
+  <div class="wrap">
+    <h2>Your answer</h2>
+    <div class="btns"><button class="go" id="vYes">Looks right: put it in the game</button><button id="vNo">Needs changes</button></div>
+    <textarea id="vNote" placeholder="Anything else? (optional)"></textarea>
+    <p id="vState"></p>
+    <p class="muted">Or just reply in the chat: “yes”, or what to change.</p>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap muted">Terrain and trees: Environment Agency LiDAR (© Environment Agency, Open Government Licence v3.0). Paths and buildings: © OpenStreetMap contributors, via Overture Maps. Your map is shown here only so you can check the line; it is never used in the game.</div>
+</footer>
+
+<script type="application/json" id="data">{{DATA}}</script>
+<script>
+{
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ap = (m, x, y) => [m[0][0] * x + m[0][1] * y + m[0][2], m[1][0] * x + m[1][1] * y + m[1][2]];
+
+  // ---- figures, checks, riders, shots, questions (all from the data block)
+  const c = D.counts;
+  const figs = [[D.km.toFixed(2) + ' km', 'one lap'], [D.climb + ' m', 'climbing a lap'],
+    ...(D.lap75 ? [[D.lap75, 'lap for a 75 kg test rider at 250 W']] : []),
+    [c.fail ? c.fail + ' failed' : 'None failed', c.warn + ' to look at', c.fail ? '' : 'acc']];
+  $('figs').innerHTML = figs.map(([b, s, k]) => `<div class="fig ${k || ''}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  if (D.fixes.length) $('applied').textContent = 'Already includes your earlier corrections: ' + D.fixes.join('; ') + '.';
+  const word = { pass: 'Pass', warn: 'Look', fail: 'Fail' };
+  $('checkList').innerHTML = D.checks.map((r) => `<li><span class="chip ${esc(r.status)}">${word[r.status] || esc(r.status)}</span><div>${r.n ? `<span class="num">${r.n}</span>` : ''}<b>${esc(r.title)}</b><br><span class="muted">${esc(r.text)}</span></div></li>`).join('');
+  $('riders').tBodies[0].innerHTML = D.riders.map((r) => `<tr><td>${esc(r.r)}</td><td>${esc(r.t)}</td><td>${esc(r.slow)}${r.stall ? ' (stalled)' : ''}</td></tr>`).join('');
+  $('strip').innerHTML = D.shots.map((s) => `<figure><img loading="lazy" src="${esc(s.file)}" alt="The game at ${esc(s.cap)}"><figcaption>${esc(s.cap)}</figcaption></figure>`).join('') || '<p class="muted">No ride-along pictures in this pack.</p>';
+  const step = (d) => { const st = $('strip'); st.scrollBy({ left: d * st.clientWidth * 0.8, behavior: 'smooth' }); };
+  $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+  $('strip').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); } if (e.key === 'ArrowRight') { step(1); e.preventDefault(); } });
+  const nQ = D.questions.length;
+  $('askTitle').textContent = ['No questions', 'One question', 'Two questions', 'Three questions'][nQ] || 'Questions';
+  $('qs').innerHTML = D.questions.map((q, i) => `<article class="q" data-q="${esc(q.id)}"><p class="qn">${i + 1}</p><div><p>${esc(q.text)}</p><div class="opts"><button data-c="yes" aria-pressed="false">${esc(q.yes)}</button><button data-c="no" aria-pressed="false">${esc(q.no)}</button></div><textarea id="qnote-${esc(q.id)}" placeholder="What should it do instead? (optional)" hidden></textarea></div></article>`).join('');
+
+  // ---- saving: the artifact's db when this view has it, else a text summary for the chat
+  let db = null; const answers = {}; let verdict = null; const pins = new Map(); const pending = new Set(); const chains = new Map();
+  const write = (key, fn) => { const next = (chains.get(key) || Promise.resolve()).then(() => db && fn()).catch((e) => status('Not saved (' + (e && e.code || 'error') + '). Tell me in the chat instead.')); chains.set(key, next); return next; };
+  const status = (t) => { $('saveState').textContent = t; };
+  const saved = () => status('Saved. When you\u2019re done, tell me in the chat and I\u2019ll read your answers and pins.');
+
+  function offlineText() {
+    const L = [];
+    D.questions.forEach((q, i) => { const a = answers[q.id]; if (a) L.push(`Q${i + 1}: ${a.choice === 'yes' ? q.yes : q.no}${a.note ? ' \u2014 ' + a.note : ''}`); });
+    [...pins.values()].sort((a, b) => a.made - b.made).forEach((p, i) => L.push(`Pin ${i + 1}: E ${p.e}, N ${p.n}${p.note ? ' \u2014 ' + p.note : ''}`));
+    if (verdict) L.push(verdict.choice === 'publish' ? 'Looks right: put it in the game' : 'Needs changes' + (verdict.note ? ' \u2014 ' + verdict.note : ''));
+    $('offText').textContent = L.join('\n') || 'Answer the questions or pin a fix, and it will appear here.';
+  }
+  $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('offText').textContent); $('copy').textContent = 'Copied'; } catch (e) { $('copy').textContent = 'Select the text to copy'; } };
+  const changed = () => { if (!db) offlineText(); };
+
+  // ---- questions
+  $('qs').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-c]'); if (!b) return;
+    const art = b.closest('.q'), id = art.dataset.q, note = art.querySelector('textarea');
+    answers[id] = { choice: b.dataset.c, note: note.value.trim(), at: Date.now() };
+    showAnswer(id); changed();
+    write('a/' + id, () => db.doc('answers/' + id).set(answers[id]).then(saved));
+  });
+  let qt = null;
+  $('qs').addEventListener('input', (e) => {
+    const t = e.target; if (t.tagName !== 'TEXTAREA') return; const id = t.closest('.q').dataset.q;
+    answers[id] = { ...(answers[id] || { choice: 'no' }), note: t.value.trim(), at: Date.now() }; changed();
+    clearTimeout(qt); qt = setTimeout(() => write('a/' + id, () => db.doc('answers/' + id).set(answers[id]).then(saved)), 700);
+  });
+  function showAnswer(id) {
+    const art = document.querySelector(`.q[data-q="${CSS.escape(id)}"]`); if (!art) return; const a = answers[id];
+    art.querySelectorAll('button[data-c]').forEach((b) => b.setAttribute('aria-pressed', String(!!a && b.dataset.c === a.choice)));
+    const t = art.querySelector('textarea'); t.hidden = !(a && (a.choice === 'no' || a.note));
+    if (a && document.activeElement !== t && t.value !== (a.note || '')) t.value = a.note || '';
+  }
+
+  // ---- pins on either map
+  const figsEls = [...document.querySelectorAll('.map')];
+  const numbered = () => [...pins.entries()].sort((a, b) => a[1].made - b[1].made);
+  function renderPins() {
+    const list = numbered();
+    figsEls.forEach((fig) => {
+      const V = D.views[fig.dataset.view];
+      fig.querySelector('.pins').innerHTML = list.map(([id, p], i) => {
+        const [u, v] = ap(V.inv, p.e, p.n); if (u < 0 || v < 0 || u > V.size[0] || v > V.size[1]) return '';
+        return `<button class="pin" data-id="${esc(id)}" style="left:${(u / V.size[0] * 100).toFixed(2)}%;top:${(v / V.size[1] * 100).toFixed(2)}%" aria-label="Pin ${i + 1}">${i + 1}</button>`;
+      }).join('');
+    });
+    $('pinList').innerHTML = list.map(([id, p], i) => `<div class="pl"><span class="pin">${i + 1}</span><div><b>${p.note ? esc(p.note) : '<span class="muted">No note yet</span>'}</b><small>OS grid E ${esc(p.e)}, N ${esc(p.n)}</small></div><div class="nav"><button data-edit="${esc(id)}">Note</button><button data-del="${esc(id)}" aria-label="Remove pin ${i + 1}">Remove</button></div></div>`).join('');
+    $('pinHint').hidden = list.length > 0;
+    changed();
+  }
+  function closePops() { document.querySelectorAll('.pop').forEach((p) => p.remove()); }
+  function openPop(id, fig) {
+    closePops(); const p = pins.get(id); if (!p) return;
+    fig = fig || figsEls.find((f) => f.querySelector(`.pin[data-id="${CSS.escape(id)}"]`)) || figsEls[0];
+    const V = D.views[fig.dataset.view], [u, v] = ap(V.inv, p.e, p.n), r = fig.getBoundingClientRect();
+    const x = u / V.size[0] * r.width, y = v / V.size[1] * r.height;
+    const pop = document.createElement('div'); pop.className = 'pop';
+    pop.innerHTML = `<p>Pin ${numbered().findIndex(([k]) => k === id) + 1}: what should the line do here?</p><textarea id="pop-${esc(id)}" placeholder="e.g. go along the trees, not across the grass"></textarea><div class="row"><button class="go" data-save>Save</button><button data-remove>Remove</button></div>`;
+    pop.style.left = Math.max(6, Math.min(r.width - 256, x - 125)) + 'px';
+    pop.style.top = (y + 22 + 170 > r.height ? Math.max(6, y - 190) : y + 22) + 'px';
+    fig.appendChild(pop);
+    const ta = pop.querySelector('textarea'); ta.value = p.note || ''; ta.focus({ preventScroll: true });
+    pop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target.closest('[data-save]')) { setNote(id, ta.value.trim()); closePops(); }
+      if (e.target.closest('[data-remove]')) { removePin(id); closePops(); }
+    });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); setNote(id, ta.value.trim()); closePops(); } if (e.key === 'Escape') closePops(); });
+  }
+  const savePin = (id) => { pending.add(id); write('p/' + id, () => db.collection('fixes').doc(id).set(pins.get(id)).then(() => { pending.delete(id); saved(); })); };
+  function setNote(id, note) { const p = pins.get(id); if (!p || p.note === note) return; p.note = note; renderPins(); savePin(id); }
+  function removePin(id) { pins.delete(id); renderPins(); write('p/' + id, () => db.collection('fixes').doc(id).delete().then(saved)); }
+  figsEls.forEach((fig) => fig.addEventListener('click', (e) => {
+    if (e.target.closest('.pop')) return;
+    const pinB = e.target.closest('.pin'); if (pinB) { openPop(pinB.dataset.id, fig); return; }
+    if (document.querySelector('.pop')) { closePops(); return; }
+    const img = fig.querySelector('img'), r = img.getBoundingClientRect(), V = D.views[fig.dataset.view];
+    const [E, N] = ap(V.fwd, (e.clientX - r.left) / r.width * V.size[0], (e.clientY - r.top) / r.height * V.size[1]);
+    const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    pins.set(id, { e: Math.round(E), n: Math.round(N), note: '', map: fig.dataset.view, made: Date.now() });
+    renderPins(); savePin(id); openPop(id, fig);
+  }));
+  $('pinList').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+    if (del) removePin(del.dataset.del);
+    if (ed) { const fig = figsEls.find((f) => f.querySelector(`.pin[data-id="${CSS.escape(ed.dataset.edit)}"]`)) || figsEls[0]; fig.scrollIntoView({ block: 'center' }); openPop(ed.dataset.edit, fig); }
+  });
+
+  // ---- verdict
+  const showVerdict = () => {
+    $('vYes').setAttribute('aria-pressed', String(verdict?.choice === 'publish')); $('vNo').setAttribute('aria-pressed', String(verdict?.choice === 'changes'));
+    $('vState').textContent = !verdict ? '' : verdict.choice === 'publish' ? 'Thanks: tell me in the chat and I\u2019ll put it in the game.' : 'Thanks: tell me in the chat and I\u2019ll make your changes and send a new check.';
+    if (verdict && document.activeElement !== $('vNote') && $('vNote').value !== (verdict.note || '')) $('vNote').value = verdict.note || '';
+  };
+  const setVerdict = (choice) => { verdict = { choice, note: $('vNote').value.trim(), at: Date.now() }; showVerdict(); changed(); write('v', () => db.doc('verdict/main').set(verdict).then(saved)); };
+  $('vYes').onclick = () => setVerdict('publish'); $('vNo').onclick = () => setVerdict('changes');
+  let vt = null;
+  $('vNote').addEventListener('input', () => { if (!verdict) return; verdict.note = $('vNote').value.trim(); changed(); clearTimeout(vt); vt = setTimeout(() => write('v', () => db.doc('verdict/main').set(verdict).then(saved)), 700); });
+
+  renderPins(); offlineText();
+  const slow = setTimeout(() => { if (!db) { $('offline').hidden = false; } }, 10000);
+  (async () => {
+    db = window.claude && window.claude.use ? await window.claude.use('db').catch(() => null) : null;
+    if (!db) { clearTimeout(slow); $('offline').hidden = false; offlineText(); return; }
+    clearTimeout(slow); $('offline').hidden = true;
+    db.collection('fixes').onSnapshot((snap) => {
+      const seen = new Set();
+      snap.docs.forEach((d) => { seen.add(d.id); const v = d.data(); if (v && !pending.has(d.id)) pins.set(d.id, { ...v }); });
+      [...pins.keys()].forEach((k) => { if (!seen.has(k) && !pending.has(k) && !snap.metadata?.fromCache) pins.delete(k); });
+      if (!document.querySelector('.pop')) renderPins();
+    }, (e) => status('Couldn\u2019t load saved pins (' + (e && e.code) + ').'));
+    db.collection('answers').onSnapshot((snap) => { snap.docs.forEach((d) => { const v = d.data(); if (v) { answers[d.id] = { ...v }; showAnswer(d.id); } }); });
+    db.doc('verdict/main').onSnapshot((snap) => { if (snap.exists) { verdict = { ...snap.data() }; showVerdict(); } });
+  })();
+}
+</script>
