@@ -1,24 +1,22 @@
 import * as THREE from 'three';
-import { patchMaterial, U } from './shared.js';
-import { edgeAt, setPose, depthMaterialFor } from './lifeutil.js';
-import { dogGeometry, DOG_PARS, DOG_NORMAL, DOG_BEGIN } from './bodies.js';
+import { U } from './shared.js';
+import { edgeAt } from './lifeutil.js';
 import { mulberry32 } from './heightfield.js';
 
 // ---------------------------------------------------------------------------------------------
 // People out and about, and their dogs. This file decides who is where: they walk the pavements on both sides of the real road
 // edges, some stand chatting or look at their phone, some cross at the zebra crossings (traffic stops for them).
-// How they look and move is in src/people (humans.js draws them, crowd.js picks clothes, walk and where they look).
+// How they look and move is in src/people (humans.js draws them, crowd.js picks clothes, walk and where they look; dogs.js draws the dogs).
 // ---------------------------------------------------------------------------------------------
 
 export const WALKERS = { low: 18, medium: 34, high: 56 };
-const DOGS = [['#7a5a35', '#e6dcc4'], ['#1a1a1a', '#6b6b6b'], ['#c9a46a', '#efe3c8'], ['#3b2a1f', '#8c6a45'], ['#e4ded2', '#bfb6a4']];
-const col3 = (h) => new THREE.Color(h);
+export const DOGS = { low: 3, medium: 6, high: 10 };
 
 export function createPeople(scene, graph, features, cfg, ctx = {}) {
-  const traffic = ctx.traffic || null, { humans, crowd } = ctx;
+  const traffic = ctx.traffic || null, { humans, crowd, dogs } = ctx;
   const crossings = (traffic && traffic.crossings) || ctx.crossings || [];
   const nWalk = WALKERS[cfg.tier];
-  const nDog = cfg.tier === 'low' ? 3 : cfg.tier === 'medium' ? 6 : 10;
+  const nDog = DOGS[cfg.tier];
   const nCross = crossings.length * 2;
   const N = nWalk + nCross;
   const rnd = mulberry32(777);
@@ -33,30 +31,19 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
     let a = grid.get(k); if (!a) { a = []; grid.set(k, a); } a.push(e);
   }
 
-  // dogs: one instanced mesh, legs moved in the vertex shader; the lead is a strip from hand to collar that sags in the middle
-  const dogMesh = (() => {
-    const geo = dogGeometry(), mesh = new THREE.InstancedMesh(geo, null, nDog); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); const attrs = {};
-    for (const [k, n] of [['aMisc', 4], ['aShirt', 3], ['aTrou', 3]]) { attrs[k] = new THREE.InstancedBufferAttribute(new Float32Array(nDog * n), n); attrs[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, attrs[k]); }
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
-    patchMaterial(mat, { key: 'dogs', vertexPars: DOG_PARS, vertex: { beginnormal_vertex: DOG_NORMAL, begin_vertex: DOG_BEGIN }, fragmentPars: 'flat varying vec3 vMatCol; flat varying float vRough;',
-      fragment: { color_fragment: 'diffuseColor.rgb *= vMatCol;', roughnessmap_fragment: 'float roughnessFactor = vRough;' } });
-    mesh.material = mat; mesh.customDepthMaterial = depthMaterialFor(DOG_PARS, DOG_BEGIN, DOG_NORMAL, {});
-    mesh.frustumCulled = false; mesh.castShadow = cfg.tier !== 'low'; mesh.receiveShadow = true; mesh.count = 0; mesh.name = 'dogs'; scene.add(mesh); return { mesh, attrs };
-  })();
+  // the lead is a strip from hand to collar that sags as much as it has length to spare
   const lead = (() => {
     const geo = new THREE.InstancedBufferGeometry(), p = [], ix = [], n = 10; for (let i = 0; i <= n; i++) { p.push(-1, 0, i / n, 1, 0, i / n); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); }
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setIndex(ix); const A = new THREE.InstancedBufferAttribute(new Float32Array(nDog * 3), 3), B = new THREE.InstancedBufferAttribute(new Float32Array(nDog * 3), 3); geo.setAttribute('aA', A); geo.setAttribute('aB', B); geo.instanceCount = 0;
-    const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: `attribute vec3 aA; attribute vec3 aB; void main() { float t = position.z; vec3 p = mix(aA, aB, t); p.y -= 0.16 * 4.0 * t * (1.0 - t); vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0);
-      vec4 q = viewMatrix * vec4(p, 1.0), e = viewMatrix * vec4(p + (aB - aA), 1.0); vec2 d = normalize((e.xy - q.xy) + 1e-5); q.xy += vec2(-d.y, d.x) * position.x * 0.0055; gl_Position = projectionMatrix * q; }`, fragmentShader: 'void main() { gl_FragColor = vec4(0.03, 0.027, 0.025, 1.0); }' });
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setIndex(ix); const A = new THREE.InstancedBufferAttribute(new Float32Array(nDog * 4), 4), B = new THREE.InstancedBufferAttribute(new Float32Array(nDog * 3), 3); geo.setAttribute('aA', A); geo.setAttribute('aB', B); geo.instanceCount = 0;
+    const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: `attribute vec4 aA; attribute vec3 aB; void main() { float t = position.z; vec3 p = mix(aA.xyz, aB, t); p.y -= aA.w * 4.0 * t * (1.0 - t); vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      vec4 q = viewMatrix * vec4(p, 1.0), e = viewMatrix * vec4(p + (aB - aA.xyz), 1.0); vec2 d = normalize((e.xy - q.xy) + 1e-5); q.xy += vec2(-d.y, d.x) * position.x * 0.0065; gl_Position = projectionMatrix * q; }`, fragmentShader: 'void main() { gl_FragColor = vec4(0.03, 0.027, 0.025, 1.0); }' });
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'leads'; scene.add(mesh); return { mesh, geo, A, B };
   })();
 
   const peds = [];
   for (let i = 0; i < N; i++) {
-    peds.push({ on: false, cross: i >= nWalk, a: null, e: null, dir: 1, s: 0, side: 1, off: 0, sp: 1.3, x: 0, y: 0, z: 0, yaw: 0, stand: 0, dog: -1, state: 0, t: 0, cx: 0, ax: 0, az: 0, bx: 0, bz: 0, ci: 0, tx: 0, tz: 1, v: 0 });
+    peds.push({ on: false, cross: i >= nWalk, a: null, e: null, dir: 1, s: 0, side: 1, off: 0, sp: 1.3, x: 0, y: 0, z: 0, yaw: 0, stand: 0, dog: null, state: 0, t: 0, cx: 0, ax: 0, az: 0, bx: 0, bz: 0, ci: 0, tx: 0, tz: 1, v: 0 });
   }
-  const dogs = [];
-  for (let i = 0; i < nDog; i++) dogs.push({ on: false, owner: -1, ph: rnd() * 6.28, x: 0, y: 0, z: 0, yaw: 0, scale: 1, c1: col3('#7a5a35'), c2: col3('#e6dcc4') });
   const out = { x: 0, y: 0, z: 0, tx: 0, tz: 1, sl: 0, cap: 99, i: 0 };
   // height of what is under foot, measured from the middle of the road: pavement where there is one, the side road's surface where it stops
   const lift = ctx.lift || (() => 0.06), ground = ctx.ground || ((x, z, y) => y + 0.06), STEP = 0.7;
@@ -65,7 +52,8 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
 
   // a new person: body, clothes and walk come from the cast
   function enter(p) { p.sp = 1.05 + rnd() * 0.45; p.v = 0; p.up = null; p.a = humans ? humans.claim() : null; if (p.a) crowd.walker(p.a, p.idx, seed++, clock); }
-  function leave(p) { p.on = false; if (p.a) humans.release(p.a); p.a = null; if (p.dog >= 0) { dogs[p.dog].on = false; p.dog = -1; } }
+  function leave(p) { p.on = false; if (p.a) humans.release(p.a); p.a = null; if (p.dog) { dogs.release(p.dog); p.dog = null; } }
+  function giveDog(p) { const g = dogs && dogs.claim(); if (!g) return; p.dog = g; g.fresh = true; g.ahead = 0.45 + rnd() * 0.4; g.side = 0.40 + rnd() * 0.14; }      // on the left: the lead is in the left hand
   const offsetFor = (e) => e.w * 0.5 + (e.road._verge || 0) + (e.road._pave || 2) * (0.35 + rnd() * 0.3);
   const sideFor = (e) => e.road._paveSide || (rnd() < 0.5 ? 1 : -1); // side in the road polyline frame (+ = left of polyline direction)
 
@@ -110,18 +98,15 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
     const x = out.x + out.tz * p.dir * p.side * p.off, z = out.z - out.tx * p.dir * p.side * p.off;
     const d = Math.hypot(x - cx, z - cz);
     if (d < (seed ? 12 : R_SPAWN[0] * 0.8)) return false;
-    enter(p); p.on = true; p.stand = 0; p.state = 0; p.dog = -1; p.fy = undefined;
+    enter(p); p.on = true; p.stand = 0; p.state = 0; p.dog = null; p.fy = undefined;
     // chatting pair in the centre (second person is the next free walker slot)
     if (e.road._tc && rnd() < 0.3) {
       p.stand = 1; p.t = 0; p.fy = Math.atan2(out.tx, out.tz);
       const q = peds.find((o) => !o.on && !o.cross && o !== p);
-      if (q) { q.e = e; q.dir = p.dir; q.side = p.side; q.off = p.off; q.s = Math.min(e.len - 0.3, p.s + 0.95); enter(q); q.on = true; q.stand = 1; q.dog = -1; q.fy = p.fy + Math.PI; q.t = 0; if (p.a) crowd.standing(p.a, 'talk'); if (q.a) crowd.standing(q.a, 'listen'); }
+      if (q) { q.e = e; q.dir = p.dir; q.side = p.side; q.off = p.off; q.s = Math.min(e.len - 0.3, p.s + 0.95); enter(q); q.on = true; q.stand = 1; q.dog = null; q.fy = p.fy + Math.PI; q.t = 0; if (p.a) crowd.standing(p.a, 'talk'); if (q.a) crowd.standing(q.a, 'listen'); }
     }
-    else if (e.road._tc && rnd() < 0.12) { p.stand = 1; p.t = 0; p.fy = rnd() * 6.283; if (p.a) crowd.standing(p.a, 'text'); }
-    else if (rnd() < nDog / Math.max(1, nWalk) * 1.4) {
-      const di = dogs.findIndex((g) => !g.on);
-      if (di >= 0) { const g = dogs[di]; g.on = true; g.owner = p.idx; p.dog = di; const dc = DOGS[(rnd() * DOGS.length) | 0]; g.c1.set(dc[0]); g.c2.set(dc[1]); g.breed = (rnd() * 3) | 0; g.scale = g.breed === 1 ? 0.72 + rnd() * 0.1 : g.breed === 2 ? 0.85 + rnd() * 0.1 : 1.0 + rnd() * 0.12; }
-    }
+    else if (e.road._tc && rnd() < 0.12) { p.stand = 1; p.t = 0; p.fy = rnd() * 6.283; if (p.a) crowd.standing(p.a, 'text'); if (rnd() < 0.4) giveDog(p); }
+    else if (rnd() < nDog / Math.max(1, nWalk) * 1.4) giveDog(p);
     return true;
   }
   peds.forEach((p, i) => { p.idx = i; });
@@ -195,7 +180,7 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
     const jumped = !lastCam.initd || lastCam.distanceTo(camPos) > 150;
     lastCam.copy(camPos); lastCam.initd = true;
     camP.copy(camPos);
-    if (jumped) { for (const q of peds) if (!q.cross && q.on) leave(q); for (const g of dogs) g.on = false; }
+    if (jumped) { for (const q of peds) if (!q.cross && q.on) leave(q); }
     if (dt > 0.1) dt = 0.1;
     if (paused) dt = 0;
     if (!crossInit && crossings.length) {
@@ -230,24 +215,29 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
       if (p.cross) { const c = crossings[p.ci], dx = c.x - camP.x, dz = c.z - camP.z, far = dx * dx + dz * dz > 260 * 260; if (far) { if (p.a) { humans.release(p.a); p.a = null; } continue; } if (!p.a && humans) { p.a = humans.claim(); if (p.a) crowd.walker(p.a, p.idx, seed++, clock); } }
       if (p.a) { crowd.stroll(p.a, clock, p.x, p.y, p.z, p.yaw, paused ? 0 : p.v); live++; }
     }
-    // dogs trot a little ahead of their owner and to the left, on the lead
-    const dA = dogMesh.mesh.instanceMatrix.array, aD = dogMesh.attrs;
-    for (let i = 0; i < nDog; i++) {
-      const g = dogs[i]; if (!g.on) continue;
-      const o = peds[g.owner];
-      if (!o.on || o.dog !== i) { g.on = false; continue; }
-      g.x = o.x + o.tx * 1.05 + o.tz * 0.32; g.z = o.z + o.tz * 1.05 - o.tx * 0.32; g.yaw = o.yaw;
-      edgeAt(o.e, o.dir, Math.min(o.e.len, o.s + 1.05), out); g.up = settle(g.owned === o ? g.up : null, footing(o.e, o.side, out.i, g.x, out.y, g.z), dt); g.owned = o; g.y = out.y + g.up; if (dt > 0) g.ph += o.sp * dt * 4.8;
-      setPose(dA, dl * 16, g.x, g.y, g.z, g.yaw, 0);
-      const o4 = dl * 4, o3 = dl * 3;
-      aD.aMisc.array[o4] = g.ph; aD.aMisc.array[o4 + 1] = 1; aD.aMisc.array[o4 + 2] = g.scale; aD.aMisc.array[o4 + 3] = g.breed || 0;
-      aD.aShirt.array[o3] = g.c1.r; aD.aShirt.array[o3 + 1] = g.c1.g; aD.aShirt.array[o3 + 2] = g.c1.b;
-      aD.aTrou.array[o3] = g.c2.r; aD.aTrou.array[o3 + 1] = g.c2.g; aD.aTrou.array[o3 + 2] = g.c2.b;
-      if (o.a && humans.hand(o.a, 'L', hand)) { lead.A.setXYZ(dl, hand.x, hand.y, hand.z); lead.B.setXYZ(dl, g.x + Math.sin(g.yaw) * 0.27 * g.scale, g.y + 0.56 * g.scale, g.z + Math.cos(g.yaw) * 0.27 * g.scale); } else { lead.A.setXYZ(dl, g.x, g.y, g.z); lead.B.setXYZ(dl, g.x, g.y, g.z); }
-      dl++;
-    }
-    dogMesh.mesh.count = dl; dogMesh.mesh.instanceMatrix.needsUpdate = true; for (const k in aD) aD[k].needsUpdate = true;
-    lead.geo.instanceCount = dl; lead.mesh.visible = dl > 0; lead.A.needsUpdate = true; lead.B.needsUpdate = true;
+    if (dogs) for (const p of peds) if (p.on && p.dog) heel(p, dt);
   }
-  return { update, count: () => live, dogCount: () => dogMesh.mesh.count, peds, dogs };
+
+  // a dog goes a little ahead of its owner, to the left, now further, now nearer; it runs on to catch up at corners and stands when they stand
+  const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+  function heel(o, dt) {
+    const g = o.dog, still = o.stand || o.v < 0.05, fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), t = clock + g.hash * 50;
+    const ahead = still ? g.ahead * 0.7 : g.ahead + 0.25 * Math.sin(t * 0.23) + o.v / 3.5, side = g.side + (still ? 0.1 : 0.07 * Math.sin(t * 0.31)), x = o.x + fx * ahead + fz * side, z = o.z + fz * ahead - fx * side;
+    if (g.fresh) { g.x = x; g.z = z; g.yaw = o.yaw + (still ? rnd() * 1.6 - 0.8 : 0); g.v = still ? 0 : o.v; g.up = null; g.slope = 0; g.fresh = false; }
+    else if (dt > 0) {
+      let dx = x - g.x, dz = z - g.z; const far = Math.hypot(dx, dz), v = Math.min(2.4, far * (1 - Math.exp(-3.5 * dt)) / dt), m = far > 1e-6 ? v * dt / far : 0; if (far > 6) { g.fresh = true; return; } dx *= m; dz *= m; g.x += dx; g.z += dz; g.v += ((v < 0.06 ? 0 : v) - g.v) * Math.min(1, dt * 7);
+      if (v > 0.25) g.yaw += Math.max(-3.5 * dt, Math.min(3.5 * dt, wrap(Math.atan2(dx, dz) - g.yaw) * Math.min(1, dt * 8)));
+    }
+    edgeAt(o.e, o.dir, o.s + (g.x - o.x) * o.tx + (g.z - o.z) * o.tz, out); g.up = settle(g.up, footing(o.e, o.side, out.i, g.x, out.y, g.z), dt); g.y = out.y + g.up; g.slope += (out.sl * (Math.sin(g.yaw) * out.tx + Math.cos(g.yaw) * out.tz) - g.slope) * (dt > 0 ? Math.min(1, dt * 5) : 1);
+  }
+  // after people and dogs have taken their pose: hand to collar
+  function leads() {
+    let n = 0;
+    if (dogs) for (const p of peds) {
+      const g = p.on && p.dog; if (!g || g.y < -9000 || !p.a || !humans.hand(p.a, 'L', hand)) continue; const r = g.ring, d = Math.hypot(r[0] - hand.x, r[1] - hand.y, r[2] - hand.z); if (d > 3) continue;
+      lead.A.setXYZW(n, hand.x, hand.y, hand.z, Math.min(0.26, Math.sqrt(0.375 * d * Math.max(0.01, 1.3 - d)))); lead.B.setXYZ(n, r[0], r[1], r[2]); n++;
+    }
+    lead.geo.instanceCount = n; lead.mesh.visible = n > 0; if (n) { lead.A.needsUpdate = true; lead.B.needsUpdate = true; }
+  }
+  return { update, leads, count: () => live, dogCount: () => (dogs ? dogs.stats.shown : 0), peds };
 }

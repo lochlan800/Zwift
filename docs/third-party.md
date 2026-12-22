@@ -35,3 +35,15 @@ The library is under the MIT licence:
 > SOFTWARE.
 
 The same notice is inside the game's page itself (a comment in `index.html`), because the page is what people receive.
+
+## Dogs: the dog in dm_control
+
+The four dogs in `src/people/dogs.bin` are made from the skin and bones of the dog in
+[dm_control](https://github.com/google-deepmind/dm_control) (`dog_skin.skn`, version 1.0.54),
+Copyright 2020 The dm_control Authors, under the Apache License 2.0 (full text: `docs/licenses/apache-2.0.txt`).
+
+What was changed (see `tools/dogs`): the hound was reshaped into a Labrador, a lurcher, a German shepherd and a terrier, given
+eyeballs, collars, painted hair and new coat patterns, and brought down to fewer bones and triangles. The original picture is not
+used. The way they walk is worked out in `src/people/dogs.js` and does not come from dm_control.
+
+The notice and the whole licence are also inside the game's page (a comment in `index.html`), because the page is what people receive.

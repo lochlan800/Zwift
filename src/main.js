@@ -20,10 +20,12 @@ import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
 import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
-import { createPeople, WALKERS } from './world/people.js';
+import { createPeople, WALKERS, DOGS } from './world/people.js';
 import { createHumans } from './people/humans.js'; // PEOPLE: photo-real bodies for the crowd and the pavements
 import { createCrowd } from './people/crowd.js';
 import castB64 from './people/cast.bin?gz64';
+import { createDogs } from './people/dogs.js';
+import dogsB64 from './people/dogs.bin?gz64';
 import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
@@ -389,11 +391,11 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
-  const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)); castBytes.catch(() => {}); riderBytes.catch(() => {});   // unpack while the ground is being built
+  const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)); for (const b of [castBytes, riderBytes, dogBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
-  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License).';
+  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted.';
   progress(0.1, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);
@@ -559,10 +561,11 @@ async function build() {
     world.humans = await createHumans({ scene, renderer, cfg, bytes: await castBytes, cap: SPECTATORS[cfg.tier] + WALKERS[cfg.tier] + nCross, place: horbury ? 'Horbury' : '' });
     world.crowd = createCrowd(world.humans); world.peopleClock = 0;
   } catch (e) { console.error('humans failed', e); }
+  try { world.dogs = await createDogs({ scene, renderer, cfg, bytes: await dogBytes, cap: DOGS[cfg.tier] }); } catch (e) { console.error('dogs failed', e); }
   // the surface somebody walks on away from the pavements: a road or path if there is one, else the ground
   const pq = { seg: null, d: 0, t: 0, y: 0 }, lift = (r) => roadInfo(r)?.lift ?? 0.06;
   const ground = (x, z, y) => { const q = roadIdx.query(x, z, 0, (s) => Math.abs((s.ay + s.by) * 0.5 - y) < 1.5, pq); return q ? q.y + lift(q.seg.ref) : hf.sample(x, z) + 0.02; };
-  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, ground, lift }); } catch (e) { console.error('people failed', e); }
+  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);
@@ -944,6 +947,7 @@ function frame(now, manual) {
     if (world.traffic) world.traffic.update(dt, camera.position, rp, state.heading, state.speed, ps);
     if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps, world.peopleClock);
     if (world.humans) world.humans.update(world.peopleClock, camera);
+    if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps); }
   world.terrain.update(camera);
   world.trees.update(camera.position);
