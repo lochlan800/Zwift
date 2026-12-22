@@ -602,15 +602,17 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
           const q = roadIdx.query(x, z, -pw - 0.2, (s) => s.ref !== r, tmp);
           return q === null && !(bIdx && bIdx.find(x, z));
         };
+        // which points have a pavement on this side (walkers step down where it stops, people.js)
+        const kept = Uint8Array.from(p, (_, i) => (keep(i) ? 1 : 0)), paved = (i) => kept[i] === 1; (r._kept || (r._kept = {}))[side] = kept;
         const o0 = side > 0 ? hw + vg : -hw - vg - pw, o1 = side > 0 ? hw + vg + pw : -hw - vg;
         const mid = p[p.length >> 1], dCore = Math.hypot(mid[0] + 100, mid[2] - 150);
         const paveT = r._paveTarmac ? RT.FOOT : (r._tc || dCore < 750 || r._qh) ? RT.PAVE : RT.FOOT;
         // dropped kerbs at driveways (same deterministic cells as the garden-wall gaps in streetlife.js)
         const drive = (i) => !vg && !r._tc && r.k === 'residential' && isDriveway(F.L[i], side, r._w / 2);
         const pdy = (i, o) => lift + (vg ? 0.1 : 0.12) - (drive(i) && Math.abs(Math.abs(o) - hw) < 0.05 ? 0.08 : 0);
-        strip(B, p, F, o0, o1, pdy, paveT, hw + vg, null, keep);
-        wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => keep(i) && !drive(i));
-        wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => keep(i) && drive(i));
+        strip(B, p, F, o0, o1, pdy, paveT, hw + vg, null, paved);
+        wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => paved(i) && !drive(i));
+        wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => paved(i) && drive(i));
 
         // town centre: pave forecourts right up to the building line
         if (r._tc && bIdx) {
@@ -622,7 +624,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
               if (bIdx.find(x, z)) { d = s + 0.25; break; }
               if (roadIdx.query(x, z, 0, (q) => q.ref !== r, tmp)) break;
             }
-            if (d < 0 || !keep(i)) { prev = null; continue; }
+            if (d < 0 || !paved(i)) { prev = null; continue; }
             const y0 = p[i][1] + lift + 0.12;
             const ox = p[i][0] + F.nx[i] * side * (hw + pw + d), oz = p[i][2] + F.nz[i] * side * (hw + pw + d);
             const y1 = Math.max(y0, hf.sample(ox, oz) + 0.06);

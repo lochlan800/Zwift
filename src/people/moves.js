@@ -40,6 +40,15 @@ export function createMoves(H) {
     })),
     // the same flag at rest: held low in front, stick leaning out, the cloth hanging
     flagRest: (k) => made(k, 'flagRest', (rig, b) => makeHold(rig, H.clip(b + '_idle3', k), { name: 'flagRest', dur: 9, fps: 12, hands: (S, t, i) => (S === 'L' ? null : { g: [(-0.20 + 0.008 * Math.sin(t / 9 * S2)) * i.k, i.sh[1] - 0.36 * i.k, 0.24 * i.k], u: [0.75, -0.35, 0.6], v: [-0.42, 0.62, 0.55], fist: true, elbow: [-0.55, -1, -0.2] }) })),
+    // both arms thrown up in a V, bouncing with the shouting
+    armsUp: (k, n = 0) => made(k, 'armsUp' + n, (rig, b) => makeHold(rig, H.clip(b + (n ? '_cheer2' : '_cheer1'), k), { name: 'armsUp' + n, dur: n ? 2.6 : 2.0, fps: 24, hands: (S, t, i) => {
+      const a = t / (n ? 2.6 : 2.0) * S2 * (n ? 3 : 4) + (S === 'L' ? 0.35 : 0), s = Math.sin(a), w = 0.33 + 0.05 * Math.sin(a * 0.5 + (S === 'L' ? 1 : 0)); return { g: [(i.head[0] + side(S) * w * i.k), i.head[1] + (0.42 + 0.075 * s) * i.k, i.head[2] + (0.08 + 0.03 * s) * i.k], u: [side(S) * (0.24 + 0.06 * s), 1, 0.16 - 0.12 * s], v: [-side(S), 0.18, n ? 0.25 : 0], fist: n ? 0.8 : 0.2, elbow: [side(S), -0.55, -0.1] }; } })),
+    // clapping above the head
+    overClap: (k) => made(k, 'overClap', (rig, b) => makeHold(rig, H.clip(b + '_clap1', k), { name: 'overClap', dur: 2.0, fps: 30, hands: (S, t, i) => {
+      const o = Math.pow(0.5 - 0.5 * Math.cos(t / 2.0 * S2 * 4), 0.8); return { g: [i.head[0] + side(S) * (0.022 + 0.19 * o) * i.k, i.head[1] + (0.41 - 0.05 * o) * i.k, i.head[2] + 0.13 * i.k], u: [side(S) * (0.05 + 0.32 * o), 1, 0.12], v: [side(S) * 0.12, 0.1, -1], fist: 0.12, elbow: [side(S), -0.45, 0.15] }; } })),
+    // one fist punching the air (come on!), the other arm as recorded
+    pump: (k) => made(k, 'pump', (rig, b) => makeHold(rig, H.clip(b + '_cheer4', k), { name: 'pump', dur: 2.0, fps: 24, hands: (S, t, i) => {
+      if (S === 'L') return null; const a = t / 2.0 * S2 * 4, s = Math.sin(a); return { g: [i.head[0] - (0.25 - 0.03 * s) * i.k, i.head[1] + (0.23 + 0.17 * s) * i.k, i.head[2] + (0.17 - 0.05 * s) * i.k], u: [0.15, 1, 0.35 - 0.25 * s], v: [1, -0.1, 0.45], fist: true, elbow: [-1, -0.75, 0.05] }; } })),
     // leaning on the top rail of the barrier (1.08 m high, about half a metre in front)
     lean: (k) => made(k, 'lean', (rig, b) => makeHold(rig, H.clip(b + '_idle2', k), { name: 'lean', dur: 9, fps: 12, lean: 0.20, hands: (S, t, i) => ({ g: [side(S) * 0.27 * i.k, 1.13, 0.47], u: [side(S) * -0.35, -0.25, 1], v: [side(S) * -0.9, 0.1, -0.2], fist: 0.6, elbow: [side(S) * 0.8, -0.6, -0.5] }) })),
     // banging on the boards with flat hands, one after the other

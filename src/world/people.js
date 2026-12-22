@@ -57,10 +57,14 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
   }
   const dogs = [];
   for (let i = 0; i < nDog; i++) dogs.push({ on: false, owner: -1, ph: rnd() * 6.28, x: 0, y: 0, z: 0, yaw: 0, scale: 1, c1: col3('#7a5a35'), c2: col3('#e6dcc4') });
-  const out = { x: 0, y: 0, z: 0, tx: 0, tz: 1, sl: 0, cap: 99 };
+  const out = { x: 0, y: 0, z: 0, tx: 0, tz: 1, sl: 0, cap: 99, i: 0 };
+  // height of what is under foot, measured from the middle of the road: pavement where there is one, the side road's surface where it stops
+  const lift = ctx.lift || (() => 0.06), ground = ctx.ground || ((x, z, y) => y + 0.06), STEP = 0.7;
+  function footing(e, side, i, x, y, z) { const k = e.road._kept && e.road._kept[side], q = e.first + i; return k && k[q] && k[q + 1] ? lift(e.road) + 0.12 : ground(x, z, y) - y; }
+  const settle = (up, want, dt) => (up == null || !(dt > 0) ? want : up + Math.max(-STEP * dt, Math.min(STEP * dt, want - up)));
 
   // a new person: body, clothes and walk come from the cast
-  function enter(p) { p.sp = 1.05 + rnd() * 0.45; p.v = 0; p.a = humans ? humans.claim() : null; if (p.a) crowd.walker(p.a, p.idx, seed++, clock); }
+  function enter(p) { p.sp = 1.05 + rnd() * 0.45; p.v = 0; p.up = null; p.a = humans ? humans.claim() : null; if (p.a) crowd.walker(p.a, p.idx, seed++, clock); }
   function leave(p) { p.on = false; if (p.a) humans.release(p.a); p.a = null; if (p.dog >= 0) { dogs[p.dog].on = false; p.dog = -1; } }
   const offsetFor = (e) => e.w * 0.5 + (e.road._verge || 0) + (e.road._pave || 2) * (0.35 + rnd() * 0.3);
   const sideFor = (e) => e.road._paveSide || (rnd() < 0.5 ? 1 : -1); // side in the road polyline frame (+ = left of polyline direction)
@@ -122,11 +126,11 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
   }
   peds.forEach((p, i) => { p.idx = i; });
 
-  function walkerPos(p) {
+  function walkerPos(p, dt) {
     edgeAt(p.e, p.dir, p.s, out);
     p.tx = out.tx; p.tz = out.tz;
     const lat = p.dir * p.side * p.off;
-    p.x = out.x + out.tz * lat; p.z = out.z - out.tx * lat; p.y = out.y + 0.15;
+    p.x = out.x + out.tz * lat; p.z = out.z - out.tx * lat; p.up = settle(p.up, footing(p.e, p.side, out.i, p.x, out.y, p.z), dt); p.y = out.y + p.up;
     p.yaw = p.stand && p.fy !== undefined ? p.fy : Math.atan2(out.tx, out.tz);
   }
 
@@ -156,7 +160,7 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
     const sgn = k ? 1 : -1;
     p.ax = c.x + nx * half * sgn + c.tx * (k ? 1.2 : -1.2); p.az = c.z + nz * half * sgn + c.tz * (k ? 1.2 : -1.2);
     p.bx = c.x - nx * half * sgn + c.tx * (k ? 1.2 : -1.2); p.bz = c.z - nz * half * sgn + c.tz * (k ? 1.2 : -1.2);
-    p.x = p.ax; p.z = p.az; p.y = c.y + 0.12; p.yaw = Math.atan2(p.bx - p.ax, p.bz - p.az); p.cx = 0; p.stand = 1;
+    p.x = p.ax; p.z = p.az; p.up = null; p.y = c.y + 0.18; p.yaw = Math.atan2(p.bx - p.ax, p.bz - p.az); p.cx = 0; p.stand = 1;
   }
   function stepCrosser(p, dt, camP) {
     const c = crossings[p.ci];
@@ -176,6 +180,8 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
       p.v = 0; p.t -= dt;
       if (p.t <= 0) { const tx = p.ax, tz = p.az; p.ax = p.bx; p.az = p.bz; p.bx = tx; p.bz = tz; p.state = 0; p.t = 2 + rnd() * 6; p.yaw = Math.atan2(p.bx - p.ax, p.bz - p.az); }
     }
+    const road = Math.abs((p.x - c.x) * c.tz - (p.z - c.z) * c.tx) < c.w * 0.5;             // between the kerbs
+    p.up = settle(p.up, road ? ground(p.x, p.z, c.y) - c.y : lift(c.road) + 0.12, dt); p.y = c.y + p.up;
   }
 
   let crossInit = false;
@@ -212,7 +218,7 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
       if (p.cross) { if (dt > 0) stepCrosser(p, dt, camP); }
       else {
         if (dt > 0) stepWalker(p, dt);
-        walkerPos(p);
+        walkerPos(p, dt);
         const dx = p.x - camP.x, dz = p.z - camP.z;
         if ((dx * dx + dz * dz > R2) || (onN > maxWalk + 1 && dt > 0 && rnd() < 0.02 && dx * dx + dz * dz > 40 * 40)) { onN--; leave(p); continue; }
       }
@@ -230,7 +236,8 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
       const g = dogs[i]; if (!g.on) continue;
       const o = peds[g.owner];
       if (!o.on || o.dog !== i) { g.on = false; continue; }
-      g.x = o.x + o.tx * 1.05 + o.tz * 0.32; g.z = o.z + o.tz * 1.05 - o.tx * 0.32; g.y = o.y; g.yaw = o.yaw; if (dt > 0) g.ph += o.sp * dt * 4.8;
+      g.x = o.x + o.tx * 1.05 + o.tz * 0.32; g.z = o.z + o.tz * 1.05 - o.tx * 0.32; g.yaw = o.yaw;
+      edgeAt(o.e, o.dir, Math.min(o.e.len, o.s + 1.05), out); g.up = settle(g.owned === o ? g.up : null, footing(o.e, o.side, out.i, g.x, out.y, g.z), dt); g.owned = o; g.y = out.y + g.up; if (dt > 0) g.ph += o.sp * dt * 4.8;
       setPose(dA, dl * 16, g.x, g.y, g.z, g.yaw, 0);
       const o4 = dl * 4, o3 = dl * 3;
       aD.aMisc.array[o4] = g.ph; aD.aMisc.array[o4 + 1] = 1; aD.aMisc.array[o4 + 2] = g.scale; aD.aMisc.array[o4 + 3] = g.breed || 0;

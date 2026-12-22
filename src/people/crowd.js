@@ -64,21 +64,22 @@ export function createCrowd(H) {
 
   // ---------------------------------------------------------------- spectators
   //            how many in 100: standing free, at the front behind a barrier, children
-  const KIND = { clap: [25, 20, 30], cheer: [24, 17, 34], wave: [9, 7, 14], sign: [8, 8, 3], film: [12, 10, 2], bell: [7, 8, 6], flag: [6, 7, 9], lean: [0, 11, 0], bang: [0, 7, 0], watch: [6, 3, 2], cup: [5, 4, 0] };
+  const KIND = { clap: [18, 14, 20], cheer: [30, 24, 42], wave: [9, 7, 12], sign: [11, 11, 5], film: [9, 8, 2], bell: [7, 8, 7], flag: [8, 9, 12], lean: [0, 8, 0], bang: [0, 7, 0], watch: [4, 2, 0], cup: [4, 2, 0] };
   const kinds = [0, 1, 2].map((q) => { const o = []; for (const k in KIND) for (let i = 0; i < KIND[k][q]; i++) o.push(k); return o; });
   const EARLY = { sign: 14, flag: 12, film: 8, bell: 8 };
 
   function repertoire(kind, sk, r) {
     const n = NAME(sk), c = (x) => mv(H.clip(n + '_' + x, sk)), calm = () => mv(H.moves.calm(sk, r())), cheer = () => mv(H.moves.cheer(sk, r())), pk = mv(M.pockets(sk));
+    const big = () => { const q = r(); return mv(q < 0.3 ? M.armsUp(sk, 0) : q < 0.5 ? M.armsUp(sk, 1) : q < 0.75 ? M.overClap(sk) : M.pump(sk)); };          // arms in the air
     switch (kind) {
-      case 'clap': return { calm: [calm(), r() < 0.3 ? pk : calm()], up: [c(r() < 0.5 ? 'clap1' : 'clap2'), cheer(), c('clap1')], shout: 0.6 };
-      case 'cheer': return { calm: [calm(), calm()], up: [cheer(), c('cheer' + (1 + Math.floor(r() * (n === 'f' ? 4 : 5)))), cheer()], shout: 1 };
+      case 'clap': return { calm: [calm(), r() < 0.3 ? pk : calm()], up: [c(r() < 0.5 ? 'clap1' : 'clap2'), r() < 0.5 ? big() : cheer(), c('clap1')], shout: 0.6 };
+      case 'cheer': return { calm: [calm(), calm()], up: [big(), c('cheer' + (1 + Math.floor(r() * (n === 'f' ? 4 : 5)))), big()], shout: 1 };
       case 'wave': return { calm: [calm(), calm()], up: [c('wave1'), c('wave2'), cheer()], shout: 0.8 };
       case 'sign': return { calm: [mv(M.signDown(sk))], up: [mv(M.signUp(sk, 0)), mv(M.signUp(sk, 1))], shout: 0.8, prop: { kind: 'sign', hand: 'LR' } };
       case 'film': return { calm: [mv(M.text(sk), { R: true })], up: [mv(M.film(sk))], shout: 0.15, prop: { kind: 'phone', hand: 'R' } };
       case 'bell': return { calm: [mv(M.bellDown(sk))], up: [mv(M.bell(sk))], shout: 0.8, prop: { kind: 'bell', hand: 'R' } };
       case 'flag': return { calm: [mv(M.flagRest(sk))], up: [mv(M.flag(sk))], shout: 0.8, prop: { kind: 'flag', hand: 'R' } };
-      case 'lean': return { calm: [mv(M.lean(sk))], up: [c('clap2'), cheer(), mv(M.lean(sk))], shout: 0.7, still: true };
+      case 'lean': return { calm: [mv(M.lean(sk))], up: [r() < 0.4 ? mv(M.pump(sk)) : c('clap2'), cheer(), mv(M.lean(sk))], shout: 0.7, still: true };
       case 'bang': return { calm: [mv(M.lean(sk)), calm()], up: [mv(M.bang(sk)), mv(M.bang(sk)), cheer()], shout: 0.9, still: true };
       case 'cup': { const cup = M.cup(sk), g = { R: true }; return { calm: [mv(cup, g)], up: [mv(H.moves.withArm(sk, H.clip(n + '_cheer1', sk), cup, 'R'), g), mv(cup, g)], shout: 0.7, prop: { kind: 'cup', hand: 'R' } }; }
       default: return { calm: [pk, calm()], up: r() < 0.55 ? [c('clap1'), pk] : null, shout: 0.2 };                                                                           // happy just to watch
@@ -95,7 +96,7 @@ export function createCrowd(H) {
     const rep = repertoire(kind, sk, r), mate = p.mate && !rep.prop && !crew && kind !== 'lean' ? p.mate : null;
     if (mate) rep.calm = [mv(mate.first ? M.talk(sk) : M.listen(sk))];
     const k = a.mind = { t, cur: null, next: null, u: 0, tau: 1, g: 0, p: 0, gt: 0, gw: 0, gp: 0, r, rep, up: false, since: t, wait: 0, n: 0, yaw0: p.yaw, yawC: mate ? p.yaw + clamp(wrap(Math.atan2(mate.x - p.x, mate.z - p.z) - p.yaw), -0.95, 0.95) : p.yaw,
-      near: 27 + r() * 34 + (EARLY[kind] || 0), past: 5 + r() * 17, late: r() * 0.7, rate: 0.93 + r() * 0.16, quick: 0.16 + r() * 0.2, ph: r() * TAU, sp: 0.55 + r() * 0.5, holdT: 4 + r() * 6, wet: 0.2 + r() * 0.28, brolly: r() < 0.72 && !rep.prop && !p.kid, umb: false, dry: rep, change: t + 6 + r() * 14, patience: 3 + r() * 9 };
+      near: 31 + r() * 38 + (EARLY[kind] || 0), past: 5 + r() * 17, late: r() * 0.7, rate: 0.93 + r() * 0.16, quick: 0.16 + r() * 0.2, ph: r() * TAU, sp: 0.55 + r() * 0.5, holdT: 4 + r() * 6, wet: 0.2 + r() * 0.28, brolly: r() < 0.72 && !rep.prop && !p.kid, umb: false, dry: rep, change: t + 6 + r() * 14, patience: 3 + r() * 9 };
     a.prop = rep.prop || null; a.step = spectate; k.fresh = true; start(a, rep.calm[0], r() * 60);
   }
 

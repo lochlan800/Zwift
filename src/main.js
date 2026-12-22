@@ -559,7 +559,10 @@ async function build() {
     world.humans = await createHumans({ scene, renderer, cfg, bytes: await castBytes, cap: SPECTATORS[cfg.tier] + WALKERS[cfg.tier] + nCross, place: horbury ? 'Horbury' : '' });
     world.crowd = createCrowd(world.humans); world.peopleClock = 0;
   } catch (e) { console.error('humans failed', e); }
-  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('people failed', e); }
+  // the surface somebody walks on away from the pavements: a road or path if there is one, else the ground
+  const pq = { seg: null, d: 0, t: 0, y: 0 }, lift = (r) => roadInfo(r)?.lift ?? 0.06;
+  const ground = (x, z, y) => { const q = roadIdx.query(x, z, 0, (s) => Math.abs((s.ay + s.by) * 0.5 - y) < 1.5, pq); return q ? q.y + lift(q.seg.ref) : hf.sample(x, z) + 0.02; };
+  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, ground, lift }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);

@@ -68,7 +68,7 @@ export function buildGraph(features) {
       if (j === n - 1 || size[find(v)] > 1) {
         if (j - start >= 1) {
           const m = j - start + 1;
-          const e = { id: edges.length, a: nodeId(base[i] + start), b: nodeId(v), n: m, road: r, k: r.k, w: r._w || r.w || 5.5, name: r.n || '',
+          const e = { id: edges.length, a: nodeId(base[i] + start), b: nodeId(v), n: m, first: start, road: r, k: r.k, w: r._w || r.w || 5.5, name: r.n || '',
             lim: DRIVE[r.k].lim, rank: DRIVE[r.k].rank, x: new Float32Array(m), y: new Float32Array(m), z: new Float32Array(m), cum: new Float32Array(m),
             tx: new Float32Array(m), tz: new Float32Array(m), cap: new Float32Array(m), len: 0, bus: false };
           for (let q = 0; q < m; q++) {
@@ -124,7 +124,7 @@ export function edgeAt(e, dir, s, out = _o) {
   out.z = e.z[lo] + (e.z[hi] - e.z[lo]) * t;
   let tx = e.tx[lo] + (e.tx[hi] - e.tx[lo]) * t, tz = e.tz[lo] + (e.tz[hi] - e.tz[lo]) * t;
   const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-  out.sl = (e.y[hi] - e.y[lo]) / l * dir;
+  out.sl = (e.y[hi] - e.y[lo]) / l * dir; out.i = lo;
   out.cap = Math.min(e.cap[lo], e.cap[hi]);
   out.tx = tx * dir; out.tz = tz * dir;
   return out;
@@ -159,7 +159,7 @@ export function buildCrossings(tc) {
       }
       acc += l;
     }
-    out.push({ x, y, z, tx, tz, w: r._w || 7, pave: r._pave || 2, timer: 0 });
+    out.push({ x, y, z, tx, tz, w: r._w || 7, pave: r._pave || 2, timer: 0, road: r });
   }
   return out;
 }
