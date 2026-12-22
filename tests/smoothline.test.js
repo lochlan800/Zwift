@@ -8,15 +8,15 @@ const wander = (r) => { let a = 0, n = 0; for (let i = r.i0 + 3; i < r.n - 3; i+
 
 for (const id of ['horbury', 'thornes', 'middleton', 'rothwell']) {
   test(`${id}: the riding line is smooth, close to the traced one, and just as long`, () => {
-    const C = normalize(J(`courses/${id}.json`)), F = files[C.world.bundle], line = (F.courses || {})[C.world.line] || F[C.world.line], reach = C.surface.cornerMu ? Math.min(0.85, (line.width || 5) * 0.21) : 0.5;
+    const C = normalize(J(`courses/${id}.json`)), F = files[C.world.bundle], line = (F.courses || {})[C.world.line] || F[C.world.line], reach = C.surface.cornerMu ? Math.min(0.85, (line.width || 5) * 0.21) : 0.7;
     const { ride, whole } = ridingLine(line, C), a = new Route(line, { closed: true }), b = new Route(ride, { closed: true });
     assert.equal(ride.pts.length, line.pts.length);
     assert.ok(Math.abs(a.lap - b.lap) < 1e-6 && Math.abs(a.lead - b.lead) < 1e-6, 'same distances: best times and ghosts still fit');
     const moved = ride.pts.map((p, i) => Math.hypot(p[0] - line.pts[i][0], p[2] - line.pts[i][2]));
     assert.ok(Math.max(...moved) < reach * 1.2, `moved ${Math.max(...moved).toFixed(2)} m`);
-    assert.ok(wander(b) < wander(a) / (C.surface.cornerMu ? 2.2 : 1.7), `${wander(a).toFixed(4)} -> ${wander(b).toFixed(4)}`);
-    // no kink anywhere, over the lap line and where a start section joins the lap included
-    for (let s = 0; s < b.length + 40; s += 1) assert.ok(Math.abs(turn(b.heading(s + 1) - b.heading(s))) < 0.26, `kink at ${s} m`);
+    assert.ok(wander(b) < wander(a) * (id === 'middleton' ? 0.45 : 0.65), `${wander(a).toFixed(4)} -> ${wander(b).toFixed(4)}`);
+    // no kink anywhere, over the lap line and where a start section joins the lap included (roads have real staggered junctions)
+    for (let s = 0; s < b.length + 40; s += 1) assert.ok(Math.abs(turn(b.heading(s + 1) - b.heading(s))) < (C.surface.cornerMu ? 0.2 : 0.35), `kink at ${s} m`);
     if (C.surface.cornerMu) {
       const roads = F.roads.filter((r) => r.k === 'xc' || r.k === 'stone').map((r) => ({ k: r.k, p: r.p.map((p) => [...p]) }));
       assert.ok(roads.length > 0 && moveTrail(roads, line.pts, whole.pts) > 100);

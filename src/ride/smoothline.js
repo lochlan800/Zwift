@@ -41,29 +41,40 @@ function solveRow(px, pz, reach, turns) {
   return [x, z];
 }
 
+// how far each point may move: `tight` in the tightest turns (radius under about 7 m: a junction, where there is room), else `reach`
+function reachAt(P, n, reach, tight) {
+  const w = new Float64Array(n).fill(reach); if (!(tight > reach)) return w;
+  for (let i = 2; i + 2 < n; i++) {
+    const a = Math.atan2(P[i][0] - P[i - 2][0], P[i][2] - P[i - 2][2]), b = Math.atan2(P[i + 2][0] - P[i][0], P[i + 2][2] - P[i][2]), k = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) / 4, r = reach + (tight - reach) * Math.min(1, Math.max(0, (k - 0.07) / 0.07));
+    for (let j = Math.max(0, i - 4); j <= Math.min(n - 1, i + 4); j++) w[j] = Math.max(w[j], reach + (r - reach) * (1 - Math.abs(j - i) / 6));
+  }
+  return w;
+}
+
 const PAD = 90;                                                   // a line forgets what happens this many points away
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 // def: a course line { pts, lead } -> a copy with the smooth line in pts, and `keep`: the lengths of the traced line, so that
 // distances, best times and ghosts stay what they were. closed: the line is a loop. height(x, z): the ground, to follow it sideways
-export function smoothCourse(def, { closed, reach = 0.5, height = null, turns = 100 } = {}) {
+export function smoothCourse(def, { closed, reach = 0.5, tight = reach, height = null, turns = 100 } = {}) {
   const src = def.pts; let P = [], lead = 0; const from = [];
   src.forEach((p, i) => { if (!i || Math.hypot(p[0] - src[i - 1][0], p[2] - src[i - 1][2]) > 0.05) { P.push(p); } from.push(P.length - 1); if (closed && i === (def.lead || 0)) lead = P.length - 1; });
   const back = closed && Math.hypot(P[lead][0] - P[P.length - 1][0], P[lead][2] - P[P.length - 1][2]) < 0.05;   // the last point repeats the first one
   const n = back ? P.length - 1 : P.length, m = n - lead;
   if (m < 40) return def;
+  const R = reachAt(P, n, reach, tight);
   const X = new Float64Array(P.length), Z = new Float64Array(P.length);
   if (closed) {                                                    // round the loop: carry on past both ends, and keep the middle
     const pad = Math.min(PAD, m), N = m + 2 * pad, at = (i) => P[lead + (((i - pad) % m) + m) % m], px = Float64Array.from({ length: N }, (_, i) => at(i)[0]), pz = Float64Array.from({ length: N }, (_, i) => at(i)[2]);
-    const [x, z] = solveRow(px, pz, new Float64Array(N).fill(reach), turns);
+    const [x, z] = solveRow(px, pz, Float64Array.from({ length: N }, (_, i) => R[lead + (((i - pad) % m) + m) % m]), turns);
     for (let i = 0; i < m; i++) { X[lead + i] = x[i + pad]; Z[lead + i] = z[i + pad]; }
     if (back) { X[n] = X[lead]; Z[n] = Z[lead]; }
     if (lead > 3) {                                                // the start section runs into the finished loop
       const M = Math.min(60, m), N2 = lead + M, fixed = (i) => i >= lead, qx = Float64Array.from({ length: N2 }, (_, i) => (fixed(i) ? X[i] : P[i][0])), qz = Float64Array.from({ length: N2 }, (_, i) => (fixed(i) ? Z[i] : P[i][2]));
-      const [a, b] = solveRow(qx, qz, Float64Array.from({ length: N2 }, (_, i) => (fixed(i) ? 1e-4 : reach)), turns * 2);
+      const [a, b] = solveRow(qx, qz, Float64Array.from({ length: N2 }, (_, i) => (fixed(i) ? 1e-4 : R[i])), turns * 2);
       for (let i = 0; i < lead; i++) { X[i] = a[i]; Z[i] = b[i]; }
     } else for (let i = 0; i < lead; i++) { X[i] = P[i][0]; Z[i] = P[i][2]; }
-  } else { const [x, z] = solveRow(Float64Array.from(P, (p) => p[0]), Float64Array.from(P, (p) => p[2]), new Float64Array(n).fill(reach), turns); X.set(x); Z.set(z); }
+  } else { const [x, z] = solveRow(Float64Array.from(P, (p) => p[0]), Float64Array.from(P, (p) => p[2]), R, turns); X.set(x); Z.set(z); }
   const Q = P.map((p, i) => [X[i], height ? p[1] + Math.max(-0.4, Math.min(0.4, height(X[i], Z[i]) - height(p[0], p[2]))) : p[1], Z[i], ...p.slice(3)]);
   const len = (a, b) => { let d = 0; for (let i = a + 1; i <= b; i++) d += dist(P[i], P[i - 1]); return d; };
   return { ...def, pts: src.map((p, i) => Q[from[i]]), keep: { lead: len(0, lead), lap: len(lead, n - 1) + (closed ? dist(P[n - 1], P[lead]) : 0) } };
@@ -71,10 +82,10 @@ export function smoothCourse(def, { closed, reach = 0.5, height = null, turns = 
 
 // The line the game rides for a course (C = its spec): { ride: the part that is ridden, whole: the line it was cut from }.
 // Off the road the whole line is smoothed, so that the trail can go with it (moveTrail); on a road only the rider's own
-// path is, by half a metre at most, which stays well inside the lane. height(x, z): the ground
+// path is, by half a metre (0.7 m in the tightest junctions), which stays on the tarmac all the way round. height(x, z): the ground
 export function ridingLine(line, C, height = null) {
   const closed = C.topology === 'loop', { from, to } = C.world;
-  if (!C.surface.cornerMu) return { whole: line, ride: smoothCourse(sliceLine(line, from, to), { closed, reach: 0.5 }) };
+  if (!C.surface.cornerMu) return { whole: line, ride: smoothCourse(sliceLine(line, from, to), { closed, reach: 0.5, tight: 0.7 }) };
   const whole = smoothCourse(line, { closed, reach: Math.min(0.85, (line.width || 5) * 0.21), height });
   return { whole, ride: sliceLine(whole, from, to) };
 }
