@@ -15,13 +15,13 @@ import { readPack, cols16, cols8, dirTo, unpackLists } from './pack.js';
 const NB = 31, T_MAIN = NB * 3, T_LIGHT = T_MAIN + 1, T_DARK = T_MAIN + 2, T_RING = T_MAIN + 3, T_PF = T_MAIN + 4, T_PH = T_MAIN + 5, T_LIFT = T_MAIN + 6, T_MID = T_MAIN + 7, T_SLOPE = T_MAIN + 8, TEXELS = T_MAIN + 9, ROW = TEXELS * 4;
 const CHEST = 0, LOIN = 1, HIPS = 2, NECK1 = 3, NECK2 = 4, HEAD = 5, JAW = 6, EARS = [7, 8], TAIL = [9, 10, 11, 12];
 const LEGS = [{ hind: false, b: [13, 14, 15, 16, 17], s: 1 }, { hind: false, b: [18, 19, 20, 21, 22], s: -1 }, { hind: true, b: [23, 24, 25, 26], s: 1 }, { hind: true, b: [27, 28, 29, 30], s: -1 }];   // front left, front right, hind left, hind right
-// how each breed carries itself. step: length of a full stride (m) at 1.3 m/s, mid: where a paw is half way through its step (front: from where it stands, hind: from under the hip), down: part of the stride a paw is on the ground, at: when each paw lands; neck, head, tail: lean (radians); wag: how far the tail swings
+// how each breed carries itself. step: length of a full stride (m) at 1.3 m/s, mid: where a paw is half way through its step (front: from where it stands, hind: from under the hip), down: part of the stride a paw is on the ground, at: when each paw lands; neck, head, tail: lean (radians); wag: how far the tail swings; hair: how much its strokes show (short, smooth coat or thick one)
 const WALK = [0.25, 0.75, 0, 0.5], TROT = [0.5, 0, 0, 0.5];
 const HABIT = {
-  labrador: { step: 0.86, mid: [-0.070, 0.050], down: 0.62, at: WALK, lift: [0.050, 0.040], drop: 0.020, neck: 0.27, head: -0.17, tail: [0.42, 0.10, 0.02, -0.02], wag: 0.30, flop: 0.10, pant: 0.6 },
-  lurcher: { step: 0.90, mid: [-0.070, 0.050], down: 0.61, at: WALK, lift: [0.050, 0.042], drop: 0.022, neck: 0.42, head: -0.30, tail: [-0.22, -0.05, 0.12, 0.20], wag: 0.10, flop: 0.05, pant: 0.25 },
-  shepherd: { step: 0.95, mid: [-0.070, 0.050], down: 0.62, at: WALK, lift: [0.055, 0.045], drop: 0.026, neck: 0.36, head: -0.24, tail: [-0.30, -0.08, 0.10, 0.16], wag: 0.13, flop: 0.02, pant: 0.6 },
-  terrier: { step: 0.46, mid: [-0.070, 0.050], down: 0.50, at: TROT, lift: [0.034, 0.028], drop: 0.010, neck: 0.12, head: -0.08, tail: [1.15, 0.12, 0.10, 0.10], wag: 0.24, flop: 0.10, pant: 0.45 },
+  labrador: { hair: 0.45, step: 0.86, mid: [-0.070, 0.050], down: 0.62, at: WALK, lift: [0.050, 0.040], drop: 0.020, neck: 0.27, head: -0.17, tail: [0.42, 0.10, 0.02, -0.02], wag: 0.30, flop: 0.10, pant: 0.6 },
+  lurcher: { hair: 0.42, step: 0.90, mid: [-0.070, 0.050], down: 0.61, at: WALK, lift: [0.050, 0.042], drop: 0.022, neck: 0.42, head: -0.30, tail: [-0.22, -0.05, 0.12, 0.20], wag: 0.10, flop: 0.05, pant: 0.25 },
+  shepherd: { hair: 1.0, step: 0.95, mid: [-0.070, 0.050], down: 0.62, at: WALK, lift: [0.055, 0.045], drop: 0.026, neck: 0.36, head: -0.24, tail: [-0.30, -0.08, 0.10, 0.16], wag: 0.13, flop: 0.02, pant: 0.6 },
+  terrier: { hair: 0.8, step: 0.46, mid: [-0.070, 0.050], down: 0.50, at: TROT, lift: [0.034, 0.028], drop: 0.010, neck: 0.12, head: -0.08, tail: [1.15, 0.12, 0.10, 0.10], wag: 0.24, flop: 0.10, pant: 0.45 },
 };
 const COLLARS = ['#8c1f22', '#1c1b1d', '#2f4d8c', '#5a3a22', '#2e6b46', '#b4552a'];
 
@@ -87,22 +87,22 @@ export async function createDogs({ scene, renderer, cfg, bytes, cap, rnd = Math.
 attribute vec4 aBi; attribute vec4 aBw; vec4 ds0, ds1, ds2;
 void dogLoad() { ds0 = vec4(0.0); ds1 = vec4(0.0); ds2 = vec4(0.0); for (int i = 0; i < 4; i++) { float w = aBw[i]; if (w > 0.0) { int k = int(aBi[i] + 0.5) * 3; ds0 += w * dg(k); ds1 += w * dg(k + 1); ds2 += w * dg(k + 2); } } }
 `, PLACE = 'vec4 dp = vec4(position, 1.0); vec3 transformed = vec3(dot(ds0, dp), dot(ds1, dp), dot(ds2, dp));';
-  const VARY = 'flat varying vec4 vMain; flat varying vec4 vLight; flat varying vec4 vDark; flat varying vec3 vRing; flat varying float vPart; varying vec2 vTUv;\n';
+  const VARY = 'flat varying vec4 vMain; flat varying vec4 vLight; flat varying vec4 vDark; flat varying vec4 vRing; flat varying float vPart; varying vec2 vTUv;\n';
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   patchMaterial(mat, {
     key: 'dogs2' + (low ? 'L' : ''), uniforms: { uPal, uFur, uCoat }, vertexPars: SKIN + VARY + 'attribute float aPart;',
-    vertex: { beginnormal_vertex: 'dogLoad(); vec3 objectNormal = normalize(vec3(dot(ds0.xyz, normal), dot(ds1.xyz, normal), dot(ds2.xyz, normal)));', begin_vertex: `${PLACE} vMain = dg(${T_MAIN}); vLight = dg(${T_LIGHT}); vDark = dg(${T_DARK}); vRing = dg(${T_RING}).rgb; vPart = aPart; vTUv = uv;` },
+    vertex: { beginnormal_vertex: 'dogLoad(); vec3 objectNormal = normalize(vec3(dot(ds0.xyz, normal), dot(ds1.xyz, normal), dot(ds2.xyz, normal)));', begin_vertex: `${PLACE} vMain = dg(${T_MAIN}); vLight = dg(${T_LIGHT}); vDark = dg(${T_DARK}); vRing = dg(${T_RING}); vPart = aPart; vTUv = uv;` },
     fragmentPars: VARY + 'uniform sampler2D uFur; uniform mediump sampler2DArray uCoat; uniform float uWet; float dgGloss, dgFur, dgHair;',
     fragment: {
       map_fragment: /* glsl */`
       {
-        vec3 t = texture2D(uFur, vTUv).rgb, m = texture(uCoat, vec3(vTUv, vLight.a)).rgb, c; float g = max(t.r, 0.05), dk = clamp((1.0 - t.g / g) * 1.25, 0.0, 1.0), pk = clamp((1.0 - t.b / g) * 1.25, 0.0, 1.0), r = (g - 0.72) * 0.6, s = vMain.a; dgFur = 1.0 - max(dk, pk); dgHair = g;
+        vec3 t = texture2D(uFur, vTUv).rgb, m = texture(uCoat, vec3(vTUv, vLight.a)).rgb, c; float g = max(t.r, 0.05), dk = clamp((1.0 - t.g / g) * 1.25, 0.0, 1.0), pk = clamp((1.0 - t.b / g) * 1.25, 0.0, 1.0), s = vMain.a, r; if (vPart < 0.5) { float l = texture2D(uFur, vTUv, 3.5).r; g = l + (g - l) * vRing.a; } r = (g - 0.72) * 0.6; dgFur = 1.0 - max(dk, pk); dgHair = g;
         if (vPart < 0.5) {                                                              // coat: colours meet along the hair, then dark and bare skin
           c = mix(vMain.rgb, vLight.rgb, smoothstep(0.5 - s, 0.5 + s, m.r + r)); c = mix(c, vDark.rgb, smoothstep(0.5 - s, 0.5 + s, m.g + r)); c *= (0.5 + m.b) * pow(g / 0.72, 1.35) * (1.0 - 0.35 * uWet);
           c = mix(c, vec3(0.020, 0.017, 0.016) * (g / 0.72), dk); c = mix(c, vec3(0.42, 0.22, 0.18) * g, pk); dgGloss = mix(0.74, 0.42, dk);
         } else if (vPart < 1.5) { c = vec3(0.32, 0.15, 0.06) * pow(g, 1.5) * vDark.a; dgGloss = 0.10; dgFur = 0.0; }      // eyes
         else if (vPart < 2.5) { c = vec3(0.30, 0.085, 0.085); dgGloss = 0.40; dgFur = 0.0; }                          // mouth and tongue
-        else { c = vRing; dgGloss = 0.62; dgFur = 0.0; }
+        else { c = vRing.rgb; dgGloss = 0.62; dgFur = 0.0; }
         diffuseColor.rgb = c;
       }`,
       roughnessmap_fragment: 'float roughnessFactor = mix(dgGloss, 0.45, uWet * 0.5 * dgFur);',
@@ -194,9 +194,9 @@ void dogLoad() { ds0 = vec4(0.0); ds1 = vec4(0.0); ds2 = vec4(0.0); for (int i =
   const lin = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, rings = COLLARS.map(lin);
   /** a new dog; pick: { breed, coat } or nothing for any */
   function claim(pick = {}) {
-    const g = dogs.find((d) => !d.on); if (!g) return null; g.on = true; g.breed = pick.breed !== undefined ? byName[pick.breed] ?? pick.breed : (rnd() * breeds.length) | 0; const B = breeds[g.breed], C = B.h.coats, H = B.habit; g.coat = pick.coat !== undefined ? pick.coat : (rnd() * C.length) | 0;
-    g.hash = rnd(); g.scale = 0.95 + rnd() * 0.1; g.ph = rnd(); g.k = 0; g.v = 0; g.pant = rnd() < H.pant; g.happy = 0.5 + rnd() * 0.7; g.tilt = 0; g.shift = [rnd() * 0.05 - 0.02, rnd() * 0.05 - 0.02, rnd() * 0.07 - 0.03, rnd() * 0.07 - 0.03];
-    const c = C[g.coat], o = g.row * ROW, ring = rings[(rnd() * rings.length) | 0]; pal.set([...c[1], c[4], ...c[2], g.breed * 2 + c[0], ...c[3], 0.75 + rnd() * 0.6, ...ring, 0], o + T_MAIN * 4); return g;
+    const g = dogs.find((d) => !d.on); if (!g) return null; g.on = true; g.y = -1e4; g.breed = pick.breed !== undefined ? byName[pick.breed] ?? pick.breed : (rnd() * breeds.length) | 0; const B = breeds[g.breed], C = B.h.coats, H = B.habit; g.coat = pick.coat !== undefined ? pick.coat : (rnd() * C.length) | 0;
+    g.hash = rnd(); g.scale = 0.95 + rnd() * 0.1; g.size = B.size * g.scale; g.ph = rnd(); g.k = 0; g.v = 0; g.pant = rnd() < H.pant; g.happy = 0.5 + rnd() * 0.7; g.tilt = 0; g.shift = [rnd() * 0.05 - 0.02, rnd() * 0.05 - 0.02, rnd() * 0.07 - 0.03, rnd() * 0.07 - 0.03];
+    const c = C[g.coat], o = g.row * ROW, ring = rings[(rnd() * rings.length) | 0]; pal.set([...c[1], c[4], ...c[2], g.breed * 2 + c[0], ...c[3], 0.75 + rnd() * 0.6, ...ring, H.hair], o + T_MAIN * 4); return g;
   }
   function release(g) { if (g) g.on = false; }
 

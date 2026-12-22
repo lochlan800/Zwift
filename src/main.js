@@ -604,6 +604,7 @@ async function build() {
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
   if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
   try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '', humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
+  if (world.climb && world.climb.spec && world.people) world.people.keepClear(world.climb.spec.x, world.climb.spec.z, world.climb.info.spectators);
   // stretches with people along both sides: the side camera stays above their heads there
   world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];
   resize();
