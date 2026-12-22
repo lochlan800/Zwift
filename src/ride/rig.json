@@ -1,0 +1,9 @@
+{
+  "note": "The rider's joints, shared by the pose solver (rider.js) and the body builder (tools/rider). Metres and radians; +z forward, +y up, +x the rider's left.",
+  "crank": 0.1725, "bb": [0, 0.27, -0.09],
+  "hip": [0, 1.055, -0.23], "hipX": 0.0925, "phi": 0.80, "chestY": 0.235, "round": 0.20,
+  "thigh": 0.445, "shin": 0.42, "upper": 0.286, "fore": 0.271,
+  "shoulder": [0.2055, 0.2472, -0.0059], "head": [0, 0.3977, -0.0439], "headPitch": 0.02,
+  "wrist": [0.200, 0.985, 0.462], "grip": [0.16, -0.10, -0.62], "armBend": [0.22, -0.70, -0.68],
+  "stance": 0.095, "ankle": [0, 0.082, -0.118], "cleat": 0.014
+}

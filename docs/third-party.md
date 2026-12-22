@@ -29,7 +29,7 @@ fewer bones and triangles, smaller pictures, a natural half smile, recolourable 
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
-The same notice is inside the game's page itself (a comment at the top of the people data reader), because the page is what people receive.
+The same notice is inside the game's page itself (a comment in `index.html`), because the page is what people receive.
 
 ## Rider's head
 
