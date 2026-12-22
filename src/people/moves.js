@@ -1,0 +1,56 @@
+import { findElbows, makeHold } from './arms.js';
+
+// The crowd's repertoire. Everyone has a calm movement (nobody near) and an excited one (the rider is coming), plus something to hold for some.
+// Recorded movements are listed by name (women f_, men m_); the ones with things in the hands are made in arms.js.
+const CALM = { F: ['f_idle1', 'f_idle2', 'f_idle3', 'f_hips', 'f_idle1', 'f_idle3'], M: ['m_idle1', 'm_idle2', 'm_idle3', 'm_hips', 'm_hips', 'm_idle1'] };
+const CHEER = {
+  F: ['f_clap1', 'f_clap2', 'f_cheer1', 'f_cheer2', 'f_cheer3', 'f_cheer4', 'f_wave1', 'f_wave2', 'f_clap1', 'f_clap2'],
+  M: ['m_clap1', 'm_clap2', 'm_cheer1', 'm_cheer2', 'm_cheer3', 'm_cheer4', 'm_cheer5', 'm_wave1', 'm_wave2', 'm_clap2', 'm_clap1'],
+};
+export const WALKS = { F: ['f_walk1', 'f_walk2', 'f_walk3', 'f_walk4'], M: ['m_walk1', 'm_walk2', 'm_walk3', 'm_walk4'] };
+const S2 = Math.PI * 2;
+
+export function createMoves(H) {
+  const cache = new Map();
+  const base = (skel) => (skel[0] === 'F' ? 'f' : 'm');
+  for (const k of Object.keys(H.rigs)) findElbows(H.rigs[k], H.clip((k[0] === 'F' ? 'f' : 'm') + '_clap2', k));
+  const made = (skel, name, fn) => { const key = skel + '/' + name; let c = cache.get(key); if (!c) { c = fn(H.rigs[skel], base(skel)); cache.set(key, c); } return c; };
+  const side = (S) => (S === 'L' ? 1 : -1);
+
+  // a board gripped by its two edges: fingers forward, thumbs up
+  const board = (skel, name, body, dur, at) => made(skel, name, (rig, b) => makeHold(rig, H.clip(b + body, skel), {
+    name, dur, fps: 20, hands: (S, t, i) => { const p = at(t, i), c = Math.cos(p.roll || 0), s = Math.sin(p.roll || 0), w = side(S) * 0.325 * i.k; return { g: [p.x + w * c, p.y + w * s, p.z], u: [0, -Math.sin(p.tilt || 0), Math.cos(p.tilt || 0)], v: [-s, c, p.lean || 0], fist: true, elbow: [side(S) * 0.7, -1, p.back || -0.1] }; },
+  }));
+  const M = {
+    signUp: (k, n) => board(k, 'signUp' + n, n ? '_cheer4' : '_clap1', 2.4, (t, i) => { const a = t / 2.4 * S2 * (n ? 3 : 2); return { x: i.sh[0] * 0 + 0.04 * Math.sin(a / (n ? 3 : 2)), y: (i.head[1] + 0.47 * i.k) + 0.05 * i.k * Math.sin(a), z: 0.16 * i.k, roll: 0.10 * Math.sin(a * 0.5 + 0.7), lean: 0.12 }; }),
+    signDown: (k) => board(k, 'signDown', '_idle1', 9, (t, i) => ({ x: 0.01 * Math.sin(t / 9 * S2), y: (1.12 + 0.012 * Math.sin(t / 9 * S2 * 2)) * i.k, z: 0.30 * i.k, roll: 0.03 * Math.sin(t / 9 * S2), lean: -0.12, back: -0.5 })),
+    // filming on a phone, both hands near the face
+    film: (k) => made(k, 'film', (rig, b) => makeHold(rig, H.clip(b + '_idle2', k), {
+      name: 'film', dur: 8, fps: 15, hands: (S, t, i) => (S === 'R' ? { g: [-0.055 * i.k + 0.012 * Math.sin(t / 8 * S2), i.head[1] + 0.035 * i.k + 0.01 * Math.sin(t / 8 * S2 * 2), i.head[2] + 0.40 * i.k], u: [0.42, 0.75, 0.5], v: [0.55, 0.35, -0.75], fist: 0.55, elbow: [-0.45, -1, 0.1] }
+        : { g: [0.045 * i.k + 0.012 * Math.sin(t / 8 * S2), i.head[1] - 0.045 * i.k + 0.01 * Math.sin(t / 8 * S2 * 2), i.head[2] + 0.37 * i.k], u: [-0.6, 0.6, 0.5], v: [-0.2, 0.55, -0.8], fist: 0.5, elbow: [0.45, -1, 0.1] }),
+    })),
+    // cowbell: arm half raised, quick shakes of the wrist and forearm
+    bell: (k) => made(k, 'bell', (rig, b) => makeHold(rig, H.clip(b + (b === 'f' ? '_cheer3' : '_cheer5'), k), {
+      name: 'bell', dur: 2, fps: 30, hands: (S, t, i) => { if (S === 'L') return null; const a = t * S2 * 4; return { g: [-0.30 * i.k + 0.03 * Math.sin(a * 0.5), i.sh[1] + (0.17 + 0.055 * Math.sin(a)) * i.k, 0.32 * i.k], u: [0.25 + 0.25 * Math.sin(a), 0.1, 1], v: [0.15, 1, 0.30 * Math.sin(a) - 0.1], fist: true, elbow: [-0.6, -1, -0.2] }; },
+    })),
+    bellDown: (k) => made(k, 'bellDown', (rig, b) => makeHold(rig, H.clip(b + '_idle2', k), { name: 'bellDown', dur: 8, fps: 12, hands: (S, t, i) => (S === 'L' ? null : { g: [-0.27 * i.k, 0.80 * i.k, 0.05], u: [0, -1, 0.15], v: [0.1, 0.12, 1], fist: true, elbow: [-0.5, -0.3, -1] }) })),
+    // little flag waved from side to side above the head
+    flag: (k) => made(k, 'flag', (rig, b) => makeHold(rig, H.clip(b + (b === 'f' ? '_wave1' : '_cheer4'), k), {
+      name: 'flag', dur: 2.4, fps: 24, hands: (S, t, i) => { if (S === 'L') return null; const a = t / 2.4 * S2 * 2, s = Math.sin(a); return { g: [(-0.30 + 0.16 * s) * i.k, i.sh[1] + (0.40 - 0.05 * s * s) * i.k, 0.16 * i.k], u: [0.5, 0.15, 0.9], v: [0.55 * s + 0.05, 1, 0.05], fist: true, elbow: [-1, -0.7, -0.1] }; },
+    })),
+    // leaning on the top rail of the barrier (1.08 m high, about half a metre in front)
+    lean: (k) => made(k, 'lean', (rig, b) => makeHold(rig, H.clip(b + '_idle2', k), { name: 'lean', dur: 9, fps: 12, lean: 0.20, hands: (S, t, i) => ({ g: [side(S) * 0.27 * i.k, 1.13, 0.47], u: [side(S) * -0.35, -0.25, 1], v: [side(S) * -0.9, 0.1, -0.2], fist: 0.6, elbow: [side(S) * 0.8, -0.6, -0.5] }) })),
+    // banging on the boards with flat hands, one after the other
+    bang: (k) => made(k, 'bang', (rig, b) => makeHold(rig, H.clip(b + '_clap2', k), { name: 'bang', dur: 2, fps: 30, lean: 0.24, hands: (S, t, i) => { const a = t * S2 * 3 + (S === 'L' ? 0 : Math.PI), h = Math.max(0, Math.sin(a)); return { g: [side(S) * 0.21 * i.k, 0.93 + 0.13 * h, 0.52 - 0.10 * h], u: [side(S) * -0.12, -0.75 + 0.9 * h, 0.75], v: [side(S) * -1, 0.05, 0], fist: 0.15, elbow: [side(S) * 0.8, -0.35, -0.4] }; } })),
+    // hands in the pockets
+    pockets: (k) => made(k, 'pockets', (rig, b) => makeHold(rig, H.clip(b + '_idle1', k), { name: 'pockets', dur: 11, fps: 12, hands: (S, t, i) => ({ g: [side(S) * 0.150 * i.k, 0.865 * i.k, 0.045 * i.k], u: [side(S) * -0.30, -1, 0.12], v: [side(S) * -0.35, 0.10, 1], fist: 0.45, elbow: [side(S) * 0.9, -0.2, -0.9] }) })),
+    cup: (k) => H.clip(base(k) + '_cup', k), text: (k) => H.clip(base(k) + '_text', k), umbrella: (k) => H.clip(base(k) + '_umb', k), talk: (k) => H.clip(base(k) + '_talk', k), listen: (k) => H.clip(base(k) + '_listen', k),
+  };
+  const pick = (a, r) => a[Math.min(a.length - 1, Math.floor(r * a.length))];
+  const sx = (skel) => (skel[0] === 'F' ? 'F' : 'M');
+  return {
+    M, calm: (skel, r) => H.clip(pick(CALM[sx(skel)], r), skel), cheer: (skel, r) => H.clip(pick(CHEER[sx(skel)], r), skel), walk: (skel, r) => H.clip(pick(WALKS[sx(skel)], r), skel),
+    // walking with an umbrella: the legs of the walk, the arm of someone standing under one
+    walkUmbrella: (skel, r) => { const n = Math.floor(r * 3.99); return made(skel, 'walkUmb' + n, () => { const w = H.clip(WALKS[sx(skel)][n], skel), u = H.clip(base(skel) + '_umb', skel), q = w.q.slice(); for (let f = 0; f <= w.n; f++) for (let b = 6; b <= 12; b++) for (let a = 0; a < 4; a++) q[(f * 28 + b) * 4 + a] = u.q[b * 4 + a]; return { ...w, q, name: 'walkUmb' + n }; }); },
+  };
+}

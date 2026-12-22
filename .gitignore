@@ -5,3 +5,4 @@ data/areas/
 .DS_Store
 __pycache__/
 courses/*/inputs/
+lab/*.bin
