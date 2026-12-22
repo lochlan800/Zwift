@@ -48,6 +48,7 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
 1. **LiDAR** (1 m DTM and First Return DSM, Defra composite 2022).
    - `python3 -I tools/osgrid.py --points courses/<id>/trace.json --have <zip dir>` lists the 5 km OS tiles the course needs and the exact zip names.
    - Claude first tries the Defra service politely. If it refuses (it has been refusing automated requests with HTTP 429), you get the list of zip names and download them from https://environment.data.gov.uk/survey.
+   - The zips are 60-75 MB each and the chat takes files up to 30 MB. So Claude makes a private drop-box page for the area (`tools/course/lidarbox/make.py --features … --out page.html`, declared with `db`). You choose the zips there; the page cuts out just the area on your phone and saves about 3-5 MB a file. It carries on where it stopped if the signal drops, and says which files are still missing. Claude saves its `parts` and `chunks` collections to files, then `lidarbox/unpack.py --out DIR <saved files>` checks them and writes GeoTIFFs for `import_lidar_zip.py`. Heights are kept to 1 cm.
    - This is the only step that may need you before the approval pack. Claude asks for it straight after intake, so it isn't left until the end.
    - *Lesson: getting the data was the biggest cost last time.*
 2. **Map data.** Buildings, roads, paths, water and land use come from Overture Maps, or OpenStreetMap through Overpass if Overture is unreachable. No action from you.
@@ -219,6 +220,7 @@ Storage keys come from the id and layout: ghost `hb.ghost.<id>.v<layout>` locall
 | Course registry in the app (specs, picker, keys, stats per course) | **done** (`src/courses/`) |
 | Point-to-point rides, fixed-lap races, finish screen | **done** |
 | LiDAR tile list and exact zip names for anywhere in England | **done** (`tools/osgrid.py`) |
+| LiDAR zips over the chat's size limit | **done** (`tools/course/lidarbox/`, tested with the four real Wakefield zips: every height within 5 mm) |
 | Gates on a built line (grades, crossings, junctions, corners, length, lap-test grid) | **done** (`tools/course/gates.py`, `tools/qa/laptest.mjs`) |
 | Map line extraction, order of travel, canopy georeferencing | **done** (`tools/course/extract.py`, `order.py`, `georef.py`) |
 | Snapping to rideable ground, corner easing, user corrections as via points | **done** (`tools/course/snap.py`); the side-of-trees comparison is still to add |

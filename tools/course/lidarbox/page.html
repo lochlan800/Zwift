@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LiDAR drop box</title>
+<meta name="claude:search" content="A drop box for Environment Agency LiDAR zip files that are too big to attach to a chat. Choose the zips; the page opens them on the device, cuts out just the piece of ground a cycling course needs, draws it as a shaded relief map and saves that small piece.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#eef3ea);--soft:light-dark(#4d5d64,#a9b8bd);--sea:light-dark(#bfe3ee,#16333f);--land:light-dark(#e9e6cf,#1d3036);--line:light-dark(#cfcbb0,#2e464f);--brown:light-dark(#a8551b,#e59a5f);--btn:light-dark(#13242e,#eef3ea);--btni:light-dark(#fff,#0d1c24);--bad:light-dark(#b3261e,#ff9b90)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr);max-width:1240px;margin:auto}
+.map{position:relative;background:var(--sea);aspect-ratio:1/.82;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.side{padding:22px 18px 40px}
+h1{font-weight:800;font-size:clamp(30px,8vw,44px);line-height:1.05;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 16px;max-width:60ch}
+label.btn{display:flex;align-items:center;justify-content:center;min-height:58px;padding:10px 18px;background:var(--btn);color:var(--btni);font-weight:800;font-size:19px;border-radius:6px;cursor:pointer;text-align:center}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+label.btn{outline:3px solid var(--brown);outline-offset:3px}
+ul{list-style:none;margin:22px 0 0;padding:0;border-top:1px solid var(--line)}
+li{padding:12px 0 13px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}
+li b{font-weight:800}li span{font-weight:600;text-align:right}li small{grid-column:1/-1;font-size:13.5px;color:var(--soft);overflow-wrap:anywhere;line-height:1.35}
+li i{grid-column:1/-1;height:6px;background:var(--line);margin-top:7px;display:block}li i::after{content:"";display:block;height:100%;width:var(--p,0%);background:var(--brown);transition:width .2s}
+li.ok span{color:var(--brown)}li.ok i,li.wait i{display:none}li.bad span{color:var(--bad)}
+#tip,#msg{margin:18px 0 0;font-weight:600;white-space:pre-line}#msg{color:var(--bad)}#tip:empty,#msg:empty{display:none}
+#done{display:none;margin:0 0 18px;padding:16px 18px;background:var(--brown);color:var(--bg);border-radius:6px;font-size:19px;font-weight:600}
+.all #done{display:block}.all .ask{display:none}
+@media(min-width:860px){.wrap{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);min-height:100vh}.map{aspect-ratio:auto;min-height:100vh}.side{padding:44px 36px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div class="wrap" id="app">
+<div class="map"><canvas id="cv" role="img" aria-label="Map of the area, with the course drawn on it. The ground appears as each file is added."></canvas></div>
+<div class="side">
+<h1 id="h"></h1>
+<div id="done"></div>
+<div class="ask">
+<p id="lead"></p>
+<input type="file" id="pick" multiple><label class="btn" for="pick">Choose the zip files</label>
+</div>
+<p id="tip" role="status" aria-live="polite"></p><p id="msg" role="alert"></p>
+<ul id="list"></ul>
+</div></div>
+<script>
+{
+const CFG = /*CFG*/{}/*END*/;
+const $ = (i) => document.getElementById(i);
+const W = CFG.E1 - CFG.E0, H = CFG.N1 - CFG.N0, S = 4, gw = W / S, gh = H / S, NOD = -1000000;
+const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+const small = { dtm: new Float32Array(gw * gh).fill(NaN), dsm: new Float32Array(gw * gh).fill(NaN) };
+const slots = CFG.need.map((n) => ({ ...n, st: 'wait', txt: 'Not added yet', p: 0 }));
+let db = null;
+
+document.title = CFG.name + ' LiDAR drop box';
+$('h').textContent = CFG.name + ' LiDAR';
+$('lead').textContent = `Pick all ${NUM[slots.length] || slots.length} zips together, or one at a time. This page cuts out just the ${CFG.what} and sends that small piece, so the size limit doesn't matter.`;
+
+// ------------------------------------------------------------------ list
+for (const s of slots) {
+  const li = s.li = document.createElement('li');
+  for (const t of ['b', 'span', 'small', 'i']) li.append(document.createElement(t));
+  li.children[0].textContent = s.label; li.children[2].textContent = s.zip; $('list').append(li);
+}
+function show(s, st, txt, p) {
+  if (st) s.st = st; if (txt != null) s.txt = txt; if (p != null) s.p = p;
+  s.li.className = s.st; s.li.children[1].textContent = s.txt; s.li.children[3].style.setProperty('--p', Math.round(s.p * 100) + '%');
+  const left = slots.filter((x) => x.st !== 'ok').length;
+  $('app').classList.toggle('all', !left);
+  if (!left) $('done').textContent = `All ${NUM[slots.length] || slots.length} are in. Go back to the chat and say "done".`;
+}
+slots.forEach((s) => show(s));
+const say = (t) => { $('msg').textContent += ($('msg').textContent ? '\n' : '') + t; };
+const tick = () => new Promise((r) => setTimeout(r));
+
+// ------------------------------------------------------------------ map
+function draw() {
+  const cv = $('cv'), d = Math.min(2, devicePixelRatio || 1), cw = cv.clientWidth, ch = cv.clientHeight;
+  if (!cw || !ch) return;
+  cv.width = cw * d; cv.height = ch * d;
+  const c = cv.getContext('2d'), css = getComputedStyle(document.body), col = (v) => { const e = $('app'); e.style.color = `var(${v})`; const r = getComputedStyle(e).color; e.style.color = ''; return r; };
+  c.scale(d, d);
+  // the course fills most of the panel
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [x, y] of CFG.line) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const k = Math.max(cw / W, ch / H, Math.min(cw / ((x1 - x0) * 1.5), ch / ((y1 - y0) * 1.5)));
+  const lim = (v, a, b) => Math.min(Math.max(v, a), b);
+  const ox = lim(cw / 2 - (x0 + x1) / 2 * k, cw - W * k, 0), oy = lim(ch / 2 - (y0 + y1) / 2 * k, ch - H * k, 0);
+  const X = (x) => ox + x * k, Y = (y) => oy + y * k;
+  c.fillStyle = col('--land'); c.fillRect(X(0), Y(0), W * k, H * k);
+  const g = small.dtm, t = small.dsm;
+  let lo = 1e9, hi = -1e9;
+  for (const v of g) if (v === v) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (hi > lo) {
+    const im = new ImageData(gw, gh), a = im.data;
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const i = y * gw + x, v = g[i]; if (v !== v) continue;
+      const dx = (g[y * gw + Math.min(gw - 1, x + 1)] - g[y * gw + Math.max(0, x - 1)]) / (2 * S) || 0, dy = (g[Math.min(gh - 1, y + 1) * gw + x] - g[Math.max(0, y - 1) * gw + x]) / (2 * S) || 0;
+      const sh = Math.min(1.25, Math.max(0.35, (1 + dx * 2.6 + dy * 2.6) / Math.hypot(1, dx * 2, dy * 2))), f = (v - lo) / (hi - lo);
+      let r = 214 + 30 * f - 20, gr = 219 - 34 * f, b = 170 - 52 * f;
+      const tall = t[i] - v; if (tall > 2.5) { const m = Math.min(0.72, 0.35 + tall / 40); r += (58 - r) * m; gr += (112 - gr) * m; b += (62 - b) * m; }
+      a[i * 4] = r * sh; a[i * 4 + 1] = gr * sh; a[i * 4 + 2] = b * sh; a[i * 4 + 3] = 255;
+    }
+    const o = document.createElement('canvas'); o.width = gw; o.height = gh; o.getContext('2d').putImageData(im, 0, 0);
+    c.imageSmoothingQuality = 'high'; c.drawImage(o, X(0), Y(0), W * k, H * k);
+  }
+  c.lineJoin = c.lineCap = 'round';
+  const path = (a, b, close) => { c.beginPath(); for (let i = a; i < b; i++) c[i === a ? 'moveTo' : 'lineTo'](X(CFG.line[i][0]), Y(CFG.line[i][1])); if (close) c.lineTo(X(CFG.line[CFG.lead][0]), Y(CFG.line[CFG.lead][1])); };
+  const n = CFG.line.length;
+  for (const [w, lead, loop] of [[9, '#ffffff', '#ffffff'], [5.5, '#e0a400', '#1c3fa8']]) {
+    c.lineWidth = w; if (CFG.lead) { c.strokeStyle = lead; path(0, CFG.lead + 1); c.stroke(); } c.strokeStyle = loop; path(CFG.lead, n, true); c.stroke();
+  }
+  // name the pieces that are still missing
+  c.font = `600 15px ${css.fontFamily}`; c.textAlign = 'center'; c.fillStyle = col('--soft');
+  for (const s of slots) if (s.product === 'dtm' && s.st !== 'ok' && !s.drawn) {
+    const a = Math.max(X(s.box[0] - CFG.E0), 0), b = Math.min(X(s.box[2] - CFG.E0), cw), t0 = Math.max(Y(CFG.N1 - s.box[3]), 0);
+    if (b - a > 90) c.fillText(s.where ? s.where + ' missing' : 'Ground missing', (a + b) / 2, t0 + 26);
+  }
+}
+const ro = new ResizeObserver(draw); ro.observe($('cv'));
+const mo = new MutationObserver(draw); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+// ------------------------------------------------------------------ zip + GeoTIFF
+async function zipList(file) {
+  const base = Math.max(0, file.size - 66000), t = new DataView(await file.slice(base).arrayBuffer());
+  let p = t.byteLength - 22; while (p >= 0 && t.getUint32(p, true) !== 0x06054b50) p--;
+  if (p < 0) throw new Error('This zip looks incomplete. Please download it again.');
+  const size = t.getUint32(p + 12, true), off = t.getUint32(p + 16, true), c = new DataView(await file.slice(off, off + size).arrayBuffer()), out = [];
+  for (let q = 0; q + 46 <= c.byteLength && c.getUint32(q, true) === 0x02014b50;) {
+    const nl = c.getUint16(q + 28, true);
+    out.push({ method: c.getUint16(q + 10, true), csize: c.getUint32(q + 20, true), usize: c.getUint32(q + 24, true), off: c.getUint32(q + 42, true), name: new TextDecoder().decode(new Uint8Array(c.buffer, q + 46, nl)) });
+    q += 46 + nl + c.getUint16(q + 30, true) + c.getUint16(q + 32, true);
+  }
+  return out;
+}
+async function unzip(file, e, prog) {
+  const h = new DataView(await file.slice(e.off, e.off + 30).arrayBuffer()), a = e.off + 30 + h.getUint16(26, true) + h.getUint16(28, true), blob = file.slice(a, a + e.csize);
+  if (e.method === 0) return new Uint8Array(await blob.arrayBuffer());
+  if (e.method !== 8 || e.usize > 4e8) throw new Error('This zip is packed in a way the page can\'t open.');
+  const out = new Uint8Array(e.usize), r = blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  let o = 0;
+  for (;;) { const { done, value } = await r.read(); if (done) break; out.set(value, o); o += value.length; prog(o / e.usize); }
+  if (o !== e.usize) throw new Error('This zip looks incomplete. Please download it again.');
+  return out;
+}
+function readTiff(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  if (v.getUint16(0, true) !== 0x4949 || v.getUint16(2, true) !== 42) throw new Error('The map inside isn\'t in the expected format.');
+  const T = {}, SZ = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 11: 4, 12: 8 }, d = v.getUint32(4, true);
+  for (let i = 0, n = v.getUint16(d, true); i < n; i++) {
+    const p = d + 2 + i * 12, ty = v.getUint16(p + 2, true), c = v.getUint32(p + 4, true), s = SZ[ty]; if (!s || ty === 2 || ty === 5) continue;
+    const q = s * c <= 4 ? p + 8 : v.getUint32(p + 8, true), a = [];
+    for (let j = 0; j < c; j++) a.push(ty === 3 ? v.getUint16(q + j * 2, true) : ty === 4 ? v.getUint32(q + j * 4, true) : ty === 12 ? v.getFloat64(q + j * 8, true) : ty === 11 ? v.getFloat32(q + j * 4, true) : v.getUint8(q + j));
+    T[v.getUint16(p, true)] = a;
+  }
+  const one = (t, x) => (T[t] ? T[t][0] : x), tp = T[33922], ps = T[33550], comp = one(259, 1);
+  if (one(258) !== 32 || one(339, 1) !== 3 || one(277, 1) !== 1 || one(317, 1) !== 1 || (comp !== 1 && comp !== 5) || !tp || !ps) throw new Error('The map inside isn\'t in the expected format.');
+  if (Math.abs(ps[0] - 1) > 1e-6) throw new Error(`This is the ${ps[0]} m version. Please download the 1 m one.`);
+  const w = one(256), h = one(257), tiled = !!T[322];
+  return { w, h, comp, x0: tp[3] - tp[0], y0: tp[4] + tp[1], bw: tiled ? one(322) : w, bh: tiled ? one(323) : one(278, h), off: tiled ? T[324] : T[273], len: tiled ? T[325] : T[279] };
+}
+const LP = new Int32Array(4100), LL = new Int32Array(4100);
+function lzw(src, out) {   // TIFF LZW: each new code is the previous string plus one byte, so it already sits in the output
+  let bits = 0, nb = 0, p = 0, w = 9, next = 258, ps = -1, pl = 0, o = 0;
+  while (o < out.length) {
+    while (nb < w) { if (p >= src.length) return o; bits = (bits << 8) | src[p++]; nb += 8; }
+    const code = (bits >>> (nb - w)) & ((1 << w) - 1); nb -= w; bits &= (1 << nb) - 1;
+    if (code === 257) return o;
+    if (code === 256) { w = 9; next = 258; ps = -1; continue; }
+    if (ps >= 0 && next < 4096) { LP[next] = ps; LL[next] = pl + 1; next++; if (next === (1 << w) - 1 && w < 12) w++; }
+    const st = o;
+    if (code < 256) out[o++] = code;
+    else { if (code >= next) throw new Error('This file is damaged. Please download it again.'); let a = LP[code]; const e = Math.min(out.length, o + LL[code]); while (o < e) out[o++] = out[a++]; }
+    ps = st; pl = o - st;
+  }
+  return o;
+}
+async function cut(u, m, box, prog) {   // -> whole centimetres for box [E0, N0, E1, N1], rows from the north
+  const [e0, n0, e1, n1] = box, w = e1 - e0, h = n1 - n0, g = new Int32Array(w * h).fill(NOD), cx = e0 - m.x0, cy = m.y0 - n1, across = Math.ceil(m.w / m.bw);
+  const by = new Uint8Array(m.bw * m.bh * 4), f = new Float32Array(by.buffer);
+  const r0 = Math.floor(cy / m.bh), r1 = Math.floor((cy + h - 1) / m.bh), c0 = Math.floor(cx / m.bw), c1 = Math.floor((cx + w - 1) / m.bw);
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const i = r * across + c, s = u.subarray(m.off[i], m.off[i] + m.len[i]);
+      by.fill(0); if (m.comp === 5) lzw(s, by); else by.set(s);
+      for (let y = Math.max(cy, r * m.bh); y < Math.min(cy + h, (r + 1) * m.bh); y++) for (let x = Math.max(cx, c * m.bw); x < Math.min(cx + w, (c + 1) * m.bw); x++) {
+        const v = f[(y - r * m.bh) * m.bw + x - c * m.bw]; if (v > -500 && v < 5000) g[(y - cy) * w + x - cx] = Math.round(v * 100);
+      }
+    }
+    prog((r - r0 + 1) / (r1 - r0 + 1)); await tick();
+  }
+  return { g, w, h };
+}
+async function pack({ g, w, h }) {   // step from the cell on the left, as three byte planes, gzipped
+  const n = w * h, b = new Uint8Array(n * 3);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    const d = g[i] - (x ? g[i - 1] : y ? g[i - w] : 0), z = d < 0 ? -2 * d - 1 : 2 * d;
+    b[i] = z & 255; b[n + i] = (z >> 8) & 255; b[2 * n + i] = z >> 16;
+  }
+  return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+}
+const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
+
+// ------------------------------------------------------------------ saving
+async function put(path, data) {
+  for (let k = 0; ; k++) {
+    try { return await db.doc(path).set(data); } catch (e) {
+      if (k >= 7 || !['resource_exhausted', 'unavailable'].includes(e && e.code)) throw e;
+      await new Promise((r) => setTimeout(r, 700 * 2 ** Math.min(k, 4) + Math.random() * 400));
+    }
+  }
+}
+async function send(s, u, w, h) {
+  const CH = 183000, n = Math.ceil(u.length / CH), sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', u))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const was = await db.doc('parts/' + s.id).get().catch(() => null), old = was && was.exists ? was.data() : null;
+  let sent = old && old.sha === sha ? old.sent : 0;   // carry on where an interrupted send stopped
+  const head = { product: s.product, box: s.box, w, h, n, bytes: u.length, sha };
+  while (sent < n) {
+    const job = []; for (let i = sent; i < Math.min(n, sent + 3); i++) job.push(put(`chunks/${s.id}-${String(i).padStart(3, '0')}`, { part: s.id, i, d: b64(u.subarray(i * CH, (i + 1) * CH)) }));
+    await Promise.all(job); sent = Math.min(n, sent + 3);
+    show(s, null, `Sending ${Math.round(sent / n * 100)}%`, 0.4 + 0.6 * sent / n);
+    if (sent < n && sent % 12 === 0) await put('parts/' + s.id, { ...head, sent, done: false });
+  }
+  await put('parts/' + s.id, { ...head, sent: n, done: true });
+}
+
+// ------------------------------------------------------------------ one file
+async function take(file) {
+  let s = null;
+  try {
+    let name = file.name || '', u, m;
+    if (/\.tiff?$/i.test(name)) { u = new Uint8Array(await file.arrayBuffer()); } else {
+      const list = await zipList(file).catch((e) => { throw /incomplete/.test(e.message) ? e : new Error('This isn\'t a zip the page can read.'); });
+      const e = list.find((x) => /\.tiff?$/i.test(x.name)); if (!e) throw new Error('There\'s no height map in this zip.');
+      name = e.name + ' ' + name;
+      const code = (name.match(/[A-Z]{2}\d\d[ns][ew]/i) || [''])[0].toLowerCase();
+      if (/last|_lz_/i.test(name)) throw new Error('This is the "Last Return" version. Please download "LIDAR Composite First Return DSM".');
+      const prod = /dsm|first|_fz_/i.test(name) ? 'dsm' : /dtm/i.test(name) ? 'dtm' : null;
+      s = slots.find((x) => x.tile.toLowerCase() === code && x.product === prod);
+      if (code && prod && !s) throw new Error(`This one is ${code.slice(0, 4).toUpperCase() + code.slice(4)}, which isn't one of the files listed below.`);
+      if (s && s.st === 'ok') return;
+      if (s) show(s, 'busy', 'Opening', 0);
+      u = await unzip(file, e, (p) => s && show(s, null, `Opening ${Math.round(p * 100)}%`, p * 0.25));
+    }
+    m = readTiff(u);
+    const prod = /dsm|first|_fz_/i.test(name) ? 'dsm' : 'dtm';
+    const got = slots.find((x) => x.product === prod && x.box[0] >= m.x0 && x.box[2] <= m.x0 + m.w && x.box[3] <= m.y0 && x.box[1] >= m.y0 - m.h);
+    if (!got) throw new Error('This file covers a different place, so it isn\'t needed.');
+    if (s && s !== got) show(s, 'wait', 'Not added yet', 0); s = got; if (s.st === 'ok') return;
+    show(s, 'busy', 'Cutting out', 0.25);
+    const r = await cut(u, m, s.box, (p) => show(s, null, 'Cutting out', 0.25 + p * 0.12)); u = null;
+    const miss = r.g.reduce((a, v) => a + (v === NOD), 0) / r.g.length; s.miss = miss;
+    const sm = small[s.product], bx = (s.box[0] - CFG.E0) / S, by = (CFG.N1 - s.box[3]) / S;
+    for (let y = 0; y < r.h / S; y++) for (let x = 0; x < r.w / S; x++) { const v = r.g[(y * S + 2) * r.w + x * S + 2]; if (v !== NOD) sm[(by + y) * gw + bx + x] = v / 100; }
+    s.drawn = true; draw();
+    const z = await pack(r);
+    if (!db) throw new Error('The page can\'t save right now. Close it, open it again from the chat, and add this file again.');
+    show(s, null, 'Sending', 0.4); await send(s, z, r.w, r.h);
+    show(s, 'ok', 'Received', 1); draw();
+  } catch (e) {
+    const t = e && e.code ? 'It couldn\'t be sent. Check your signal, then add this file again; it carries on where it stopped.' : (e && e.message) || 'Something went wrong with this file.';
+    if (s) show(s, 'bad', 'Try again', 0);
+    say(`${file.name}: ${t}`);
+    console.error(e);
+  }
+}
+let queue = Promise.resolve();
+$('pick').addEventListener('change', () => {
+  const files = [...$('pick').files]; if (!files.length) return;
+  $('msg').textContent = ''; $('tip').textContent = 'Keep this page open until every file says Received.';
+  queue = queue.then(async () => { await ready; for (const f of files) await take(f); $('pick').value = ''; $('tip').textContent = ''; });
+});
+
+const ready = (async () => {
+  const c = window.claude; db = c && c.use ? await c.use('db') : null;
+  if (!db) { say('This page can\'t save anything yet. Make sure you\'re signed in, then open it again from the chat.'); return; }
+  const q = await db.collection('parts').get().catch(() => null);
+  if (q) for (const d of q.docs) { const s = slots.find((x) => x.id === d.id); if (s && d.data().done && s.st === 'wait') show(s, 'ok', 'Received', 1); }
+  draw();
+})();
+draw();
+}
+</script></body></html>
