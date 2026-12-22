@@ -58,17 +58,18 @@ export function readPerson(pk, c) {
   return { position, normal, uv, bi, bw, morph, lists: lists.map((l) => ({ solid: join(l.solid), hair: join(l.hair) })) };
 }
 // triangle lists, packed by tools/people/lods.mjs: one byte per triangle, which edge of the last few it hangs on and where its third corner comes from
-export function unpackLists(b, nc, sizes) {
+// pr (optional): for every point, the two ends of the edge it was hung on and the point across that edge (-1 = none); cars guess places from these
+export function unpackLists(b, nc, sizes, pr) {
   const out = new Uint16Array(sizes.reduce((s, x) => s + x, 0) * 3); let ci = 0, xi = nc, next = 0, last = 0, o = 0;
   const varint = () => { let v = 0, s = 0, k; do { k = b[xi++]; v |= (k & 127) << s; s += 7; } while (k & 128); return v; };
   const spell = () => { const v = varint(); if (!v) last = next++; else { const z = v - 1; last += z & 1 ? -((z + 1) >> 1) : z >> 1; } return last; };
   for (const n of sizes) {
-    const E = [], V = []; last = 0; const pushE = (x, y) => { E.unshift(x, y); if (E.length > 30) E.length = 30; }, pushV = (v) => { V.unshift(v); if (V.length > 13) V.length = 13; };
+    const E = [], O = [], V = []; last = 0; const pushE = (x, y, w) => { E.unshift(x, y); O.unshift(w); if (E.length > 30) { E.length = 30; O.length = 15; } }, pushV = (v) => { V.unshift(v); if (V.length > 13) V.length = 13; };
     for (let i = 0; i < n; i++) {
       const c = b[ci++]; let x, y, z;
-      if (c === 255) { x = spell(); y = spell(); z = spell(); pushV(x); pushV(y); pushV(z); pushE(y, x); }
-      else { const e = (c >> 4) * 2, f = c & 15; x = E[e]; y = E[e + 1]; if (f === 0) { z = next++; last = z; pushV(z); } else if (f === 15) { z = spell(); pushV(z); } else { z = V[f - 1]; last = z; } }
-      pushE(z, y); pushE(x, z); out[o++] = x; out[o++] = y; out[o++] = z;
+      if (c === 255) { x = spell(); y = spell(); z = spell(); pushV(x); pushV(y); pushV(z); pushE(y, x, z); }
+      else { const e = (c >> 4) * 2, f = c & 15; x = E[e]; y = E[e + 1]; if (f === 0) { z = next++; last = z; pushV(z); if (pr) { pr[z * 3] = x; pr[z * 3 + 1] = y; pr[z * 3 + 2] = O[c >> 4]; } } else if (f === 15) { z = spell(); pushV(z); } else { z = V[f - 1]; last = z; } }
+      pushE(z, y, x); pushE(x, z, y); out[o++] = x; out[o++] = y; out[o++] = z;
     }
   }
   return out;
