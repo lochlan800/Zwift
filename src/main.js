@@ -652,7 +652,9 @@ function placeRider(dt, speed) {
   const q = roadIdx.query(P.x, P.z, 0.5, (s) => Math.abs((s.ay + s.by) * 0.5 - ry) < 1.5, tmpQ);
   if (q && Math.abs(q.y - P.y) < 1.5) gy = q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06);
   else gy = Math.max(P.y + 0.05, hf.sample(P.x, P.z) + 0.05);
-  state.groundY = dt > 0 ? state.groundY + (gy - state.groundY) * Math.min(1, dt * 10) : gy;
+  // smooth only how far the surface lies above the route line: smoothing the height itself lags on a climb and sinks the tyres into the road
+  state.liftY = dt > 0 && state.liftY != null ? state.liftY + (gy - ry - state.liftY) * Math.min(1, dt * 10) : gy - ry;
+  state.groundY = ry + state.liftY;
   // smoothed heading (map-line kinks don't snap the bike round) plus a small steer into each sideways move
   if (state.hdg == null || !(dt > 0)) state.hdg = heading;
   else { let e = heading - state.hdg; if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; state.hdg += e * Math.min(1, dt * 7); }
@@ -669,14 +671,14 @@ function placeRider(dt, speed) {
   rider.root.position.set(P.x, state.groundY, P.z);
   rider.root.rotation.set(0, 0, 0);
   rider.root.rotateY(state.hdg + steer);
-  rider.root.rotateX(-Math.atan(state.grade) * 0.9);
+  rider.root.rotateX(-Math.atan(state.grade));
   state.heading = heading;
   return state.lean;
 }
 
 // ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
 const GP = new THREE.Vector3(), GA = new THREE.Vector3(), GB = new THREE.Vector3(), gq = { seg: null, d: 0, t: 0, y: 0 };
-const gst = { y: null, hdg: null, s: 0, chipT: 0 };
+const gst = { y: null, lift: 0, hdg: null, s: 0, chipT: 0 };
 function placeGhost(gs, dt) {
   const { route, roadIdx, hf, ghost } = world;
   route.at(gs, GP, true); route.at(gs + 3, GA); route.at(gs - 3, GB);
@@ -686,14 +688,14 @@ function placeGhost(gs, dt) {
   const q = roadIdx.query(GP.x, GP.z, 0.5, (sg) => Math.abs((sg.ay + sg.by) * 0.5 - ry) < 1.5, gq);
   const gy = q && Math.abs(q.y - GP.y) < 1.5 ? q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06) : Math.max(GP.y + 0.05, hf.sample(GP.x, GP.z) + 0.05);
   const jump = gst.y == null || !(dt > 0) || Math.abs(gs - gst.s) > 30;
-  gst.y = jump ? gy : gst.y + (gy - gst.y) * Math.min(1, dt * 10);
+  gst.lift = jump ? gy - ry : gst.lift + (gy - ry - gst.lift) * Math.min(1, dt * 10); gst.y = ry + gst.lift;
   if (jump) gst.hdg = heading;
   else { let e = heading - gst.hdg; if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; gst.hdg += e * Math.min(1, dt * 7); }
   gst.s = gs;
   ghost.root.position.set(GP.x, gst.y, GP.z);
   ghost.root.rotation.set(0, 0, 0);
   ghost.root.rotateY(gst.hdg);
-  ghost.root.rotateX(-Math.atan(route.gradient(gs)) * 0.9);
+  ghost.root.rotateX(-Math.atan(route.gradient(gs)));
 }
 const ghostEl = { chip: $('ghostChip'), label: $('gcLabel'), gap: $('gcGap') };
 function updateGhost(dt, moving) {
