@@ -7,6 +7,9 @@
  - clearing: trees standing on the course go, crowns beside it are cut back to overhang the tape by <= 0.5 m,
    walls and fences that cross it get a gap
 
+ - a park-path course (trace kind "gravel") gets no grass trail: the real path is drawn along the riding line, tarmac
+   ("footway") or crushed stone ("stone") as the map data says for each stretch, and the mapped copies underneath go
+
   python3 -I tools/course/build.py --trace trace.json --id thornes-auto --name "Thornes Park XC" \\
         --features src/data/features.json --out DRAFT_DIR/features.json
 
@@ -21,6 +24,53 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import build_features as B   # noqa: E402  (LiDAR sampling, resampling, smoothing helpers)
 
 r1 = lambda v: round(float(v), 1)
+
+
+def path_surfaces(xz):
+    """for each point (local metres): True where the nearest mapped path or drive is paved (Overture road_surface)"""
+    import pyarrow.parquet as pq, shapely
+    from pyproj import Transformer
+    tf = Transformer.from_crs(4326, 27700, always_xy=True); lines, paved = [], []
+    for s in pq.read_table(os.path.join(B.OV, 'segment.parquet'), columns=['class', 'geometry', 'road_surface']).to_pylist():
+        if s['class'] not in ('footway', 'path', 'track', 'cycleway', 'bridleway', 'service', 'steps'): continue
+        c = shapely.get_coordinates(shapely.from_wkb(s['geometry'])); e, n = tf.transform(c[:, 0], c[:, 1])
+        ln = LineString(np.c_[np.asarray(e) - B.E0, B.N0 - np.asarray(n)]); L = ln.length
+        rules = s.get('road_surface') or [{'value': 'unknown', 'between': None}]
+        lines.append(ln); paved.append((L, [((r['between'] or [0, 1]), r['value']) for r in rules]))
+    tree = shapely.STRtree(lines); out = []
+    for x, z in xz:
+        k = int(tree.nearest(Point(x, z))); L, rules = paved[k]; t = lines[k].project(Point(x, z)) / max(L, 1e-6)
+        v = next((v for (a, b), v in rules if a <= t <= b), 'unknown')
+        out.append(v == 'paved')
+    out = np.array(out)
+    for i in range(3):                                          # no specks: a stretch under about 20 m takes its neighbours'
+        out = np.convolve(np.r_[out[-5:], out, out[:5]].astype(float), np.ones(11) / 11, 'same')[5:-5] > 0.5
+    return out
+
+
+def lay_path(f, pts, closed, paved, width, name, cid):
+    """draw the real path along the riding line and take away the mapped copies under it"""
+    n = len(pts); idx = list(range(n)) + ([0] if closed else [])
+    line = LineString([(pts[i][0], pts[i][2]) for i in idx]); under = line.buffer(1.7); roads = []
+    for r in f['roads']:
+        if r.get('id') == cid: continue
+        if r['k'] not in ('footway', 'path', 'track', 'cycleway', 'bridleway') or len(r['p']) < 2: roads.append(r); continue
+        ln = LineString([(p[0], p[2]) for p in r['p']])
+        if not ln.intersects(under): roads.append(r); continue
+        d = np.r_[0, np.cumsum(np.hypot(*np.diff(np.array([(p[0], p[2]) for p in r['p']], float), axis=0).T))]
+        left = ln.difference(under)
+        for part in (left.geoms if hasattr(left, 'geoms') else [left]):
+            if part.is_empty or part.length < 3: continue
+            roads.append({**r, 'p': [[r1(x), round(float(np.interp(ln.project(Point(x, z)), d, [p[1] for p in r['p']])), 1), r1(z)] for x, z in part.coords]})
+    f['roads'] = roads
+    a = 0; spans = []
+    while a < len(idx) - 1:
+        b = a + 1
+        while b < len(idx) - 1 and paved[idx[b]] == paved[idx[a]]: b += 1
+        kind = 'footway' if paved[idx[a]] else 'stone'
+        f['roads'].append({'k': kind, 'w': width, 'n': name, 'id': cid, 'p': [pts[i] for i in idx[a:b + 1]]})
+        spans.append([kind, a * 2, b * 2]); a = b
+    return spans
 
 
 def build(f, trace, cid, name, width=5.0, surface='grass', alias=None, lead=None):
@@ -71,7 +121,11 @@ def build(f, trace, cid, name, width=5.0, surface='grass', alias=None, lead=None
     if alias: f[alias] = rec
     f['roads'] = [r for r in f['roads'] if not (r.get('k') == 'xc' and r.get('id', r.get('n')) in (cid, name))]
     # the strip on the ground: the lap, and the start section only as far as where it meets the lap
-    f['roads'].append({'k': 'xc', 'w': width, 'n': name, 'id': cid, 'p': pts[nlead:] + ([pts[nlead]] if closed or lead else [])})
+    spans = None
+    if trace.get('kind') == 'gravel':
+        if lead: raise SystemExit('a start section on a park-path course is not supported yet')
+        spans = lay_path(f, pts, closed, path_surfaces(xz), width, name, cid); rec['width'] = width
+    else: f['roads'].append({'k': 'xc', 'w': width, 'n': name, 'id': cid, 'p': pts[nlead:] + ([pts[nlead]] if closed or lead else [])})
     if lead:
         own = next((i for i in range(nlead) if np.hypot(xz[nlead:, 0] - xz[i, 0], xz[nlead:, 1] - xz[i, 1]).min() < 1.0), nlead)
         f['roads'].append({'k': 'xc', 'w': width, 'n': name, 'id': cid, 'p': pts[:own + 1]})
@@ -104,7 +158,7 @@ def build(f, trace, cid, name, width=5.0, surface='grass', alias=None, lead=None
     f['walls'] = walls
     g = np.gradient(B.ma_smooth(y[nlead:], 5, closed=closed or bool(lead)), 2.0)
     return {**({'lead_m': rec['leadLen'], 'lead_climb_m': round(float(np.clip(np.diff(y[:nlead + 1]), 0, None).sum()), 1)} if lead else {}), 'id': cid, 'length_m': round(float(L), 1), 'points': len(pts), 'climb_m': round(climb, 1),
-            'steepest_pct': [round(float(g.max() * 100), 1), round(float(g.min() * 100), 1)],
+            'steepest_pct': [round(float(g.max() * 100), 1), round(float(g.min() * 100), 1)], **({'surfaces': spans} if spans else {}),
             'trees_removed': removed, 'trees_removed_per_100m': round(removed / max(L, 1) * 100, 2), 'crowns_cut': slim, 'walls_cut': cut}
 
 
@@ -136,18 +190,18 @@ def join_lead(lead_en, loop_en, on=25.0, rmin=7.0):
 
 def draft_spec(trace, rep, cid, name, region, bundle, surface, blurb=None, banner=None):
     """src/courses/<id>.json for a course built from a trace: hidden (a draft) until the user approves it"""
-    kind = trace.get('kind', 'xc'); road = kind == 'road'; loop = bool(trace.get('closed', True))
+    kind = trace.get('kind', 'xc'); road = kind == 'road'; park = kind == 'gravel'; loop = bool(trace.get('closed', True))
     km = rep['length_m'] / 1000
-    what = ('road loop' if road else 'cross-country lap') if loop else ('point-to-point road ride' if road else 'point-to-point off-road ride')
+    what = ('road loop' if road else 'lap of the park paths' if park else 'cross-country lap') if loop else ('point-to-point road ride' if road else 'point-to-point off-road ride')
     return {
         'id': cid, 'name': name, 'region': region, 'kind': kind, 'topology': 'loop' if loop else 'p2p', 'laps': 0 if loop else 1,
-        'surface': {'crr': 0.004 if road else 0.012 if kind == 'gravel' else 0.022, 'cornerMu': None if road else 0.55},
+        'surface': {'crr': 0.004 if road else 0.008 if park else 0.022, 'cornerMu': None if road else 0.6 if park else 0.55},
         'world': {'bundle': bundle, 'line': cid}, 'layout': 1, 'storage': None,
-        'dressing': {'riderAvoidsTraffic': road, 'xcCourse': not road, **({} if road else {'crowd': True}), **({'banner': banner} if banner else {})},
+        'dressing': {'riderAvoidsTraffic': road, 'xcCourse': not road, **({} if road else {'crowd': True}), **({'tape': 'start'} if park else {}), **({'banner': banner} if banner else {})},
         'hud': {'lapCounter': loop},
-        'picker': {'label': name, 'sub': surface.capitalize() if not road else 'Road',
-                   'badge': ('Road' if road else 'Cross country') if loop else 'Point to point',
-                   'icon': 'p2p' if not loop else 'road' if road else 'xc', 'order': 50, 'hidden': True,
+        'picker': {'label': name, 'sub': 'Road' if road else 'Park paths' if park else surface.capitalize(),
+                   'badge': ('Road' if road else 'Park laps' if park else 'Cross country') if loop else 'Point to point',
+                   'icon': 'p2p' if not loop else 'road' if road else 'park' if park else 'xc', 'order': 50, 'hidden': True,
                    'desc': f'Ride the {km:.1f}&nbsp;km {what} at {name}, {region}, rebuilt from 1&nbsp;m LiDAR.'
                            + (f' You ride the {round(rep["lead_m"], -1):.0f}&nbsp;m start section once, then the lap repeats for as long as you like.' if rep.get('lead_m')
                               else ' The lap repeats for as long as you ride.' if loop else ''),
@@ -161,7 +215,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--trace', required=True); ap.add_argument('--id', required=True); ap.add_argument('--name', required=True)
     ap.add_argument('--lead', help='trace of a start section ridden once before the lap (snap.py --open; ends where it meets the lap)')
-    ap.add_argument('--width', type=float, default=5.0); ap.add_argument('--surface', default='grass')
+    ap.add_argument('--width', type=float, help='default: 5 m taped lane, 2.8 m on park paths'); ap.add_argument('--surface', default='grass')
     ap.add_argument('--alias', help='also write the line under this top-level key (legacy "xc")')
     ap.add_argument('--features', default=os.path.join(B.OUT, 'features.json'))
     ap.add_argument('--out', required=True, help='features.json to write (a draft copy until approved)')
@@ -173,7 +227,7 @@ def main(argv=None):
     if not B.LID.ok: raise SystemExit(f'needs the area LiDAR rasters ({B.RAW}/dtm_1m.npy)')
     f = json.load(open(a.features))
     tr = json.load(open(a.trace))
-    rep = build(f, tr, a.id, a.name, a.width, a.surface, a.alias, json.load(open(a.lead)) if a.lead else None)
+    rep = build(f, tr, a.id, a.name, a.width or (2.8 if tr.get('kind') == 'gravel' else 5.0), a.surface, a.alias, json.load(open(a.lead)) if a.lead else None)
     json.dump(f, open(a.out, 'w'), separators=(',', ':'))
     if a.spec_out:
         json.dump(draft_spec(tr, rep, a.id, a.name, a.region, a.bundle, a.surface, a.blurb, a.banner), open(a.spec_out, 'w'), indent=2)

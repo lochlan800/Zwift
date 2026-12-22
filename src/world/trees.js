@@ -598,7 +598,7 @@ const WIND_VERT = /* glsl */`
 function buildRoadTest(features, margin) {
   const RC = 32, rg = new Map(), segs = [];
   for (const r of features.roads || []) {
-    if (r.tu || r.k === 'footway' || r.k === 'path' || r.k === 'steps' || r.k === 'cycleway' || r.k === 'track') continue;
+    if (r.tu || r.k === 'footway' || r.k === 'path' || r.k === 'stone' || r.k === 'steps' || r.k === 'cycleway' || r.k === 'track') continue;
     const hw = (r.w || 6) / 2 + margin;
     for (let k = 0; k + 1 < r.p.length; k++) {
       const a = r.p[k], b = r.p[k + 1];
@@ -654,7 +654,7 @@ export function createTrees(features, hf, opts) {
   {
     const decks = [];
     for (const r of features.roads || []) {
-      if (!r.br || r.tu || r.p.length < 2 || r.k === 'footway' || r.k === 'path' || r.k === 'steps') continue;
+      if (!r.br || r.tu || r.p.length < 2 || r.k === 'footway' || r.k === 'path' || r.k === 'stone' || r.k === 'steps') continue;
       const hw = (r.w || 6) / 2 + 2.5;
       for (let k = 0; k + 1 < r.p.length; k++) decks.push(r.p[k], r.p[k + 1], hw);
     }

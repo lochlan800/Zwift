@@ -727,7 +727,20 @@ def build_route(edges, wps):
     return ride, centre, y, L2, names, dev, snapped, seq, info
 
 # ------------------------------------------------------------------ trees
-def build_trees(buildings, roads, rail, wpoly, cap=45000):
+def to_the_bank(x, z, ways):
+    """the LiDAR gives the top of a crown, which over a beck is often above the water: stand the trunk on the bank"""
+    lines = [(LineString([(p[0], p[-1]) for p in w["p"]]), max(0.6, (w.get("w") or 1.5) / 2)) for w in ways if len(w["p"]) > 1]
+    if not lines: return x, z, 0
+    tree = STRtree([l.buffer(h + 0.5) for l, h in lines]); x, z = x.copy(), z.copy(); n = 0
+    for i, k in zip(*tree.query([Point(a, b) for a, b in zip(x, z)], predicate="intersects")):
+        l, h = lines[k]; s = l.project(Point(x[i], z[i])); c, a, b = l.interpolate(s), l.interpolate(max(0, s - 1)), l.interpolate(min(l.length, s + 1))
+        tx, tz = b.x - a.x, b.y - a.y; L = math.hypot(tx, tz) or 1.0; nx, nz = -tz / L, tx / L
+        side = 1.0 if (x[i] - c.x) * nx + (z[i] - c.y) * nz >= 0 else -1.0
+        x[i], z[i] = c.x + nx * side * (h + 0.8), c.y + nz * side * (h + 0.8); n += 1
+    return x, z, n
+
+
+def build_trees(buildings, roads, rail, wpoly, cap=45000, ways=()):
     from scipy.spatial import cKDTree
     ndr = LID.ndsm.astype(np.float32); ndr[ndr < 0.5] = 0     # ignore <0.5 m noise
     nd = ndi.gaussian_filter(ndr, 1.0)
@@ -790,6 +803,8 @@ def build_trees(buildings, roads, rail, wpoly, cap=45000):
         sel.append(ix)
     sel = np.concatenate(sel); pts, hv, rad = pts[sel], hv[sel], rad[sel]
     x = pts[:, 0] - XO; z = pts[:, 1] - ZO
+    if CFG["id"] != "wakefield":                  # (Horbury's trees stay as they were published)
+        x, z, n = to_the_bank(x, z, ways); print(f"trees moved from streams to the bank: {n}")
     y = LID.ground(x, z)
     return [[r1(a), r1(b), r1(c), r1(d), r1(e)] for a, b, c, d, e in zip(x, y, z, hv, rad)]
 
@@ -941,7 +956,7 @@ def main():
     frail = finish_lines(rail)
     water, ways = build_water_out = finish_water(wpoly, wlines)
     walls = build_walls()
-    trees = build_trees(bl, roads, rail, wpoly) if LID.ok else []
+    trees = build_trees(bl, roads, rail, wpoly, ways=ways) if LID.ok else []
     # route
     edges = build_graph(segrecs)
     print("route graph edges:", len(edges))

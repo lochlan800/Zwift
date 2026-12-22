@@ -4,7 +4,7 @@ import { PHOTO, PHOTO_GLSL } from './phototex.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
 
 // type codes used by the road shader
-export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15 };
+export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16 };
 
 const KIND = {
   primary: { t: RT.MAJOR, w: 7.3, lift: 0.07, pave: true },
@@ -17,6 +17,8 @@ const KIND = {
   footway: { t: RT.FOOT, w: 2.0, lift: 0.045, pave: false },
   cycleway: { t: RT.CYCLE, w: 2.5, lift: 0.045, pave: false },
   path: { t: RT.PATH, w: 1.6, lift: 0.035, pave: false },
+  // crushed-stone park path (a rolled buff-grey limestone top with a scatter of loose chippings)
+  stone: { t: RT.STONE, w: 2.6, lift: 0.045, pave: false },
   // cross-country course across park grass (Thornes Park): a worn strip, no kerbs, follows the LiDAR ground closely
   xc: { t: RT.XC, w: 5.0, lift: 0.03, pave: false },
 };
@@ -420,6 +422,19 @@ void roadSurface(vec3 w) {
     rAlb = asph * (t == ${RT.CYCLE} ? vec3(1.35, 0.85, 0.8) : vec3(1.1));
   } else if (t == ${RT.PATH}) {
     rAlb = mix(lin3(vec3(0.27, 0.225, 0.16)), lin3(vec3(0.14, 0.18, 0.065)), clamp(smoothstep(0.3, 0.65, n3.g) * 0.75 + 0.15, 0.0, 1.0)) * (0.75 + 0.4 * n4.a); rRough = 0.97; rBump = n4.a; // worn path: grass, leaf litter, little bare earth
+  } else if (t == ${RT.STONE}) {
+    // rolled limestone fines: pale and compact where feet and wheels go, darker and looser at the edges, chippings on
+    // top that fade out with distance, a few damp hollows and grass creeping in over the last hand's width
+    float av = abs(v) / hw;
+    vec4 nB = texture2D(uNoise, w.xz / 1.3), nF = texture2D(uNoise, w.xz / 0.16);
+    float tread = 1.0 - smoothstep(0.35, 0.85, av + (nB.g - 0.5) * 0.35);
+    vec3 fines = mix(lin3(vec3(0.40, 0.375, 0.325)), lin3(vec3(0.50, 0.475, 0.42)), tread) * (0.88 + 0.2 * n4.b + 0.08 * n2.g);
+    float chip = smoothstep(0.62, 0.74, nF.r) * fa * (0.45 + 0.55 * (1.0 - tread)), dk = smoothstep(0.66, 0.78, nF.b) * fa;
+    rAlb = fines * (1.0 + 0.34 * chip - 0.3 * dk * (0.5 + 0.5 * (1.0 - tread)) + (n5.a - 0.5) * 0.22 * fa);
+    rAlb *= 1.0 - 0.24 * smoothstep(0.62, 0.8, n3.r + 0.12 * n4.r);
+    float verge = smoothstep(0.74, 1.0, av + (nB.b - 0.5) * 0.5);
+    rAlb = mix(rAlb, lin3(vec3(0.19, 0.25, 0.085)) * (0.8 + 0.35 * n5.a), verge * 0.85);
+    rRough = 0.95; rBump = mix(n5.a, nF.r, 0.5 * fa);
   } else if (t == ${RT.XC}) {
     // cross-country course on park grass: flattened, trampled grass that fades into the mown sward at the edges, and a
     // muddy racing line (with twin tyre ruts) that wanders across the width the way riders cut the corners

@@ -18,8 +18,8 @@ function canvasTex(w, h, draw, srgb = true) {
   return t;
 }
 
-export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd = false, bIdx = null, trees = [] }) {
-  const hw = 2.5, off = hw + 0.55;
+export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd = false, tape = 'all', bIdx = null, trees = [] }) {
+  const hw = (def.width || 5) / 2, off = hw + 0.55;       // def.width: a park path, narrower than a taped lane
   const L = route.length;
   const P = new THREE.Vector3(), A = new THREE.Vector3(), Bv = new THREE.Vector3();
   const groundY = (x, z, yRoute) => Math.max(hf.sample(x, z), yRoute - 0.6);
@@ -55,7 +55,7 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd 
   for (let s = 0; s < L; s += STEP) {
     const f = frame(s);
     const nearStart = s < startClear || (lead ? Math.abs(s - lead) < startClear || s > L - startClear : s > L - startClear);
-    const shared = s < lead && onLoop(f.x, f.z);
+    const shared = (s < lead && onLoop(f.x, f.z)) || (tape === 'start' && s > 58 && s < L - 44);   // open path: tape only round the start
     for (let side = 0; side < 2; side++) {
       const sg = side ? -1 : 1;
       const x = f.x + f.lx * off * sg, z = f.z + f.lz * off * sg;
@@ -125,7 +125,7 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd 
     const yaw = Math.atan2(S0.tx, S0.tz);
     arch.position.set(S0.x, S0.y, S0.z); arch.rotation.y = yaw;
     // inflatable arch: a half torus spanning the course, blue with an orange crown band
-    const span = hw + 0.9;
+    const span = Math.max(3.4, hw + 0.9);
     const torus = new THREE.TorusGeometry(span, 0.42, 14, 40, Math.PI);
     const archTex = canvasTex(512, 64, (g, w, h) => {
       g.fillStyle = '#1d4f91'; g.fillRect(0, 0, w, h);

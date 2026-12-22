@@ -31,7 +31,8 @@ export function createWater(features, hf) {
       let dx = b[0] - a[0], dz = b[2] - a[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       const y = p[i][1] + 0.02;
       pos.push(p[i][0] + dz * hw, y, p[i][2] - dx * hw, p[i][0] - dz * hw, y, p[i][2] + dx * hw);
-      uvA.push(0.6, 1, 0.6, -1);
+      const fl = w.k === 'river' || w.k === 'canal' ? 0.9 : 0.6;   // 0.6 marks a small stream for the shader
+      uvA.push(fl, 1, fl, -1);
       if (i > 0) { const k = n + i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
     }
     n += p.length * 2;
@@ -65,9 +66,11 @@ export function createWater(features, hf) {
         float t = uTime;
         vec2 p = vWorld.xz;
         vec2 flow = vec2(0.7, 0.3) * vF.x;
+        bool beck = abs(vF.x - 0.6) < 0.05;
         vec2 g = nrm(p / 9.0 + flow * t * 0.02 + vec2(t * 0.004, 0.0)) * 1.0 + nrm(p / 3.3 - flow * t * 0.03 + vec2(0.0, t * 0.011)) * 0.6
                + nrm(p / 1.1 + vec2(t * 0.02, -t * 0.015)) * 0.3;
         float fade = 1.0 - smoothstep(30.0, 400.0, dist);
+        if (beck) g = nrm(p / 1.7 + flow * t * 0.09) * 0.42 + nrm(p / 0.62 - flow * t * 0.05) * 0.2;   // short, low riffles
         vec3 N = normalize(vec3(g.x * 3.0 * fade, 1.0, g.y * 3.0 * fade));
         vec3 R = reflect(vdir, N);
         R.y = abs(R.y);
@@ -80,6 +83,24 @@ export function createWater(features, hf) {
         float spec = pow(max(dot(N, H), 0.0), 600.0) * 60.0 + pow(max(dot(N, H), 0.0), 60.0) * 0.6;
         float sh = texture2D(uShadowBake, gridUV(vWorld.xz)).r * texture2D(uShadowBake, gridUV(vWorld.xz)).g;
         vec3 body = mix(uShallow, uDeep, 0.6) * (0.6 + 0.4 * sh);
+        if (beck) {
+          // a shallow beck: you see the stony bed through brown, clear water; what it mirrors is mostly its own banks and
+          // the trees over it, with sky only when you look nearly straight down on to it
+          float av = abs(vF.y) + (texture2D(uNoise, p / 2.3).r - 0.5) * 0.35;
+          vec4 b1 = texture2D(uNoise, p / 0.8 + g * 0.25), b2 = texture2D(uNoise, p / 2.9);
+          vec3 bed = mix(vec3(0.026, 0.021, 0.010), vec3(0.062, 0.050, 0.026), smoothstep(0.35, 0.75, b1.r)) * (0.6 + 0.7 * b2.g);
+          vec3 amb = skyLUT(vec3(0.0, 1.0, 0.0));                       // follows the weather and the time of day
+          vec3 lit = uSunColor * 1.5 * sh + amb * 2.2;
+          body = bed * lit * mix(0.7, 1.35, smoothstep(0.45, 0.95, av));
+          vec3 bank = vec3(0.042, 0.056, 0.024) * (uSunColor * (0.5 + 0.7 * sh) + amb * 1.6);
+          refl = mix(bank, skyLUT(R) * 0.6, smoothstep(0.16, 0.50, R.y + (b2.b - 0.5) * 0.55 + g.x * 2.2));
+          F = 0.03 + 0.97 * pow(1.0 - cosT, 3.6);
+
+          spec *= 0.35;
+          // wet mud and stones at the water's edge
+          body = mix(body, vec3(0.085, 0.066, 0.040) * lit * (0.6 + 0.8 * b1.g), smoothstep(0.78, 0.98, av));
+          F *= 1.0 - 0.8 * smoothstep(0.78, 0.98, av);
+        }
         vec3 col = mix(body, refl, F) + uSunColor * spec * sh;
         col = applyAerial(col, vWorld);
         gl_FragColor = vec4(col, 1.0);

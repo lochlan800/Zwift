@@ -8,6 +8,8 @@ junction visited twice - one shared point for both passes - and the user's overr
 Cost per metre (off-road): surface (mapped path 0.8, open ground 1.0, paved road 2.0) x tree canopy off a path (x5)
 x slope (1 + (slope / 0.15)^2) x distance from the drawn line (1 + 6 (d / sigma)^2); buildings and water are
 impassable, a wall or fence costs 20 m to cross (the builder cuts a gap). Road courses use only the road layer.
+Park-path courses (--kind gravel) stay on the mapped paths and service drives (open ground x6, for a missing link), and
+the line is then pulled on to the paths' own centre lines, so the strip the game draws is where the path really is.
 
   python3 -I tools/course/snap.py --order order.json --georef georef.json --kind xc --out trace.json
           [--via "E,N:reason" ...] [--sigma 6]
@@ -98,6 +100,12 @@ class Lattice:
     def _cost(self):
         if self.kind == 'road':
             c = np.where(self.road_any, 1.0, np.inf)
+        elif self.kind == 'gravel':
+            c = np.full(self.shape, 6.0)
+            c = np.where(self.paved, 1.6, c)
+            c = np.where(self.path, 0.8, c)
+            c = c * np.where(self.canopy & ~self.path, 3.0, 1.0)
+            c = c + np.where(self.wall & ~self.path, 10.0, 0.0)
         else:
             c = np.ones(self.shape)
             c = np.where(self.path, 0.8, c)
@@ -174,6 +182,20 @@ def bend_angle(Q, m, near, far, closed=True):
     ix = (lambda j: j % n) if closed else (lambda j: min(max(j, 0), n - 1))
     u, v = Q[ix(m - near)] - Q[ix(m - far)], Q[ix(m + far)] - Q[ix(m + near)]
     return math.acos(max(-1.0, min(1.0, float(u @ v) / (math.hypot(*u) * math.hypot(*v) + 1e-9))))
+
+
+def pull_to_paths(P, features, meta, reach=3.0):
+    """move each point of a park-path line on to the nearest mapped path or drive within reach (metres), easing in and
+    out where the line leaves the paths. P is in OS metres."""
+    from shapely import STRtree, LineString, Point
+    lines = [LineString([(p[0] + meta['E0'], meta['N0'] - p[2]) for p in r['p']]) for r in features.get('roads', [])
+             if (r.get('k') in PATHS or r.get('k') == 'service') and len(r['p']) > 1]
+    tree = STRtree(lines); D = np.zeros_like(P); hit = np.zeros(len(P))
+    for i, p in enumerate(P):
+        q = Point(p); k = tree.query_nearest(q, max_distance=reach)
+        if len(k): c = lines[k[0]].interpolate(lines[k[0]].project(q)); D[i] = (c.x - p[0], c.y - p[1]); hit[i] = 1
+    w = ndi.uniform_filter1d(hit, 5, mode='wrap')
+    return P + D * w[:, None]
 
 
 def relax_corners(P, rmin, closed=True, iters=4000, pins=()):
@@ -305,11 +327,12 @@ def snap(order, georef, kind='xc', overrides=(), sigma=None, features=None, meta
     if not closed: path.append(cells[-1][0]); fixed.append(len(path) - 1)
     P = np.array([lat.en(c) for c in path])
     P = smooth_line(P, fixed, closed=closed)
+    if kind == 'gravel': P = smooth_line(pull_to_paths(P, features, meta), [], 2, closed=closed)
     pins = []
     for j in order['best'].get('junctions_twice', []):
         c = lat.nearest_open(np.array(j['en'], float), 4.0)
         if c: pins.append(lat.en(c))
-    P = relax_corners(P, 7.0 if kind != 'road' else 10.0, closed, pins=pins)   # a little above the gate (XC 6 m, road 10 m)
+    P = relax_corners(P, {'road': 10.0, 'gravel': 5.0}.get(kind, 7.0), closed, pins=pins)   # a little above the gate (XC 6 m, road 10 m, path 4.5 m)
     out, s2, L2 = densify(np.vstack([P, P[:1]]) if closed else P, 2.0)
     if closed: out = out[:-1]
     marks = {}

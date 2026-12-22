@@ -47,9 +47,11 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
 ### 2.2 Area data
 1. **LiDAR** (1 m DTM and First Return DSM, Defra composite 2022).
    - `python3 -I tools/osgrid.py --points courses/<id>/trace.json --have <zip dir>` lists the 5 km OS tiles the course needs and the exact zip names.
-   - Claude first tries the Defra service politely. If it refuses (it has been refusing automated requests with HTTP 429), you get the list of zip names and download them from https://environment.data.gov.uk/survey.
-   - The zips are 60-75 MB each and the chat takes files up to 30 MB. So Claude makes a private drop-box page for the area (`tools/course/lidarbox/make.py --features … --out page.html`, declared with `db`). You choose the zips there; the page cuts out just the area on your phone and saves about 3-5 MB a file. It carries on where it stopped if the signal drops, and says which files are still missing. Claude saves its `parts` and `chunks` collections to files, then `lidarbox/unpack.py --out DIR <saved files>` checks them and writes GeoTIFFs for `import_lidar_zip.py`. Heights are kept to 1 cm.
-   - This is the only step that may need you before the approval pack. Claude asks for it straight after intake, so it isn't left until the end.
+   - **`python3 -I tools/fetch_lidar_zip.py` downloads them** (with `HORBURY_AREA` set): the plain public links behind the tile names on https://environment.data.gov.uk/survey, one at a time. Nothing is needed from you. First used at Rothwell: four zips in under a minute.
+   - The coverage service that `fetch_lidar.py` talks to has been refusing requests (HTTP 429), so the zips come first.
+   - Fallback, if the site refuses the zips too: you get the list of names and download them yourself.
+   - For that fallback: the zips are 60-75 MB each and the chat takes files up to 30 MB. So Claude makes a private drop-box page for the area (`tools/course/lidarbox/make.py --features … --out page.html`, declared with `db`). You choose the zips there; the page cuts out just the area on your phone and saves about 3-5 MB a file. It carries on where it stopped if the signal drops, and says which files are still missing. Claude saves its `parts` and `chunks` collections to files, then `lidarbox/unpack.py --out DIR <saved files>` checks them and writes GeoTIFFs for `import_lidar_zip.py`. Heights are kept to 1 cm.
+   - If the fallback is needed, Claude asks for it straight after intake, so it isn't left until the end.
    - *Lesson: getting the data was the biggest cost last time.*
 2. **Map data.** Buildings, roads, paths, water and land use come from Overture Maps, or OpenStreetMap through Overpass if Overture is unreachable. No action from you.
 3. **Area bundle.** The world is cut to a **corridor** round the course (about ±600 m of detail, with a wider low-detail backdrop) rather than a big rectangle.
@@ -59,7 +61,9 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
 4. **A new area** is one small file, `tools/areas/<id>.json`: the box on the OS grid, the local origin, where to put the files, how many trees, and a height to check. Then, with `HORBURY_AREA=<id>` in front of each:
    ```
    python3 -I tools/fetch_overture.py        # buildings, roads, land use
-   python3 -I tools/fetch_lidar.py           # or import_lidar_zip.py *.zip first, when the service refuses
+   python3 -I tools/fetch_lidar_zip.py       # the LiDAR zips -> data/areas/<id>/zips
+   python3 -I tools/import_lidar_zip.py data/areas/<id>/zips/*.zip
+   python3 -I tools/fetch_lidar.py
    python3 -I tools/build_features.py
    ```
    Drafts go to `data/areas/<id>/out` (not committed). They move to `src/areas/<id>` only when the course is approved.
@@ -86,7 +90,9 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
    - *Lesson: B was stored as two points 15 m apart, which was never checked.*
 
 7. **Straight-edged flyers.** When the route is drawn as straight lines between corners, `corners.py` fits each edge to the ink from roughly read corner positions, which is tighter than following dashes. With `--georef` it writes the order files `snap.py` reads, and `snap.py` then visits every drawn corner.
-8. **A start section ridden once, then a lap that repeats** (Middleton): trace both, snap the start section with `--open`, and give it to `build.py --lead`. The lap line sits about 25 m past the point where they meet, so the arch leaves the way in clear.
+8. **Park paths** (Springhead Park): `snap.py --kind gravel` keeps to the mapped paths and drives and settles on their centre lines. `build.py` then draws the real path along the line, tarmac or crushed stone as the map data says for each stretch, instead of a grass trail, and the game tapes only the start area.
+9. **A drawn map** (a screenshot of an online map): `georef_roads.py` matches every mapped road to the picture's road colour, scale and shift only, since those maps are north-up. At Rothwell the roads landed within 1.4 px (1.3 m) for 90 % of their length. Mask anything private in the picture, such as the blue dot for where the person is, before making anything from it.
+10. **A start section ridden once, then a lap that repeats** (Middleton): trace both, snap the start section with `--open`, and give it to `build.py --lead`. The lap line sits about 25 m past the point where they meet, so the arch leaves the way in clear.
 
 ### 2.4 Build
 - **The line.** Fillets the corners to the surface's minimum radius, resamples every 2 m and takes heights from the DTM.

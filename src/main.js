@@ -142,6 +142,7 @@ if (C) statsStore.setCourse(C);
 const ICONS = {
   road: '<path d="M4 20c3-9 6-2 8-9s5-4 8-7"/><circle cx="4" cy="20" r="1.6"/>',
   xc: '<path d="M3 19h18M6 19l3-7 3 4 3-6 3 9"/><path d="M15 6v4M15 6l3 1-3 1"/>',
+  park: '<path d="M12 21v-6"/><path d="M12 15c-3.3 0-5.5-2.2-5.5-5.2S9 4 12 4s5.5 2.8 5.5 5.8S15.3 15 12 15z"/><path d="M4 21h16"/>',
   p2p: '<path d="M4 19c4-1 3-7 8-8s4-6 8-7"/><circle cx="4" cy="19" r="1.6"/><path d="M20 4v5M20 4l-3 1 3 1"/>',
 };
 const escH = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -582,7 +583,7 @@ async function build() {
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
-  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
+  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
   try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '' }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   // stretches with people along both sides: the side camera stays above their heads there
   world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];

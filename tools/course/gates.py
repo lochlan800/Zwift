@@ -25,7 +25,8 @@ LIMITS = {
     'xc':   {'grade50': (15, 20), 'grade10': (22, 28), 'radius': (6, 4), 'trees100': (2, 5)},
     'road': {'grade50': (10, 25), 'grade10': (15, 30), 'radius': (10, 4), 'trees100': (2, 5)},
 }
-LIMITS['mtb'] = LIMITS['gravel'] = LIMITS['xc']
+LIMITS['mtb'] = LIMITS['xc']
+LIMITS['gravel'] = {**LIMITS['xc'], 'grade50': (12, 18), 'radius': (4.5, 3)}      # park paths: the bends are where the path has them
 
 
 def resample(pts, step=2.0, closed=True):
@@ -161,7 +162,7 @@ def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, j
 def check(features, R, line, kind, topology, stated_m, width, junctions, lap_test):
     closed = topology == 'loop'
     lim = LIMITS.get(kind, LIMITS['road'])
-    width = width or (5.0 if kind != 'road' else 6.0)
+    width = width or R.get('width') or (5.0 if kind != 'road' else 6.0)
     s, x, y, z, L = resample(R['pts'], 2.0, closed)
     G = []   # (gate, status, value, detail)
 
@@ -228,7 +229,7 @@ def check(features, R, line, kind, topology, stated_m, width, junctions, lap_tes
         G.append(('Corner radius', 'warn' if st == 'fail' else st, f'{rmin:.1f} m', f'tightest at {s1[i]:.0f} m (road: check it on the map)'))
     else:
         G.append(('Corner radius', judge(rmin, lim['radius'], lower_is_better=False), f'{rmin:.1f} m',
-                  f'tightest at {s1[i]:.0f} m (taken at up to {math.sqrt(0.55 * 9.81 * rmin) * 3.6:.0f} km/h on grass)'))
+                  f'tightest at {s1[i]:.0f} m (taken at up to {math.sqrt(0.55 * 9.81 * rmin) * 3.6:.0f} km/h{" on grass" if kind == "xc" else ""})'))
 
     if stated_m:
         e = abs(L - stated_m) / stated_m * 100

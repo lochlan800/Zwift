@@ -210,8 +210,10 @@ def plain_checks(gates, lap, E, N, s, width, lead=None):
     return rows, notes
 
 
-def questions(gates, order, trace, E, N, s, width, stated):
+def questions(gates, order, trace, E, N, s, width, stated, ask=()):
     Q = []
+    for a in ask:                                              # something only the person can say, written by hand
+        qid, text, yes, no = a.split('|'); Q.append({'id': qid, 'km': '', 'text': text, 'yes': yes, 'no': no})
     for g in gates['gates']:
         if not g['gate'].startswith('Junction') or g['status'] == 'pass': continue
         j = g['gate'].split()[1]
@@ -250,6 +252,7 @@ def main(argv=None):
     for k in ('flyer', 'georef', 'order', 'lead-order', 'trace', 'data', 'line', 'build', 'gates', 'laptest', 'shots', 'out', 'title'):
         ap.add_argument('--' + k, required=k not in ('lead-order', 'order', 'laptest', 'shots'))
     ap.add_argument('--stated-m', type=float)
+    ap.add_argument('--ask', action='append', default=[], help='an extra question: "id|text|yes button|no button"')
     ap.add_argument('--dtm', default=AREA['raw'] / 'dtm_1m.npy'); ap.add_argument('--dsm', default=AREA['raw'] / 'dsm_1m.npy')
     a = ap.parse_args(argv)
     os.makedirs(os.path.join(a.out, 'shots'), exist_ok=True)
@@ -267,7 +270,7 @@ def main(argv=None):
     width = gates.get('width_m', 5.0)
     stated = a.stated_m or (order or {}).get('stated_m')
     rows, notes = plain_checks(gates, lap, E, N, s, width, lead)
-    Q = questions(gates, order, tr, E, N, s, width, stated)
+    Q = questions(gates, order, tr, E, N, s, width, stated, a.ask)
     letters = {k: v for k, v in tr['letters'].items() if k.lower() not in ('start', 'finish')}
     fv, iv, fsz = overlay(a.flyer, geo['affine_flyer'], E, N, s, letters, geo.get('panel'), notes, os.path.join(a.out, 'overlay.jpg'), lead=lead)
     drawn = [o['best']['trail_en'] for o in (order, json.load(open(a.lead_order)) if a.lead_order else None) if o]
