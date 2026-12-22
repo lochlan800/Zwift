@@ -245,10 +245,12 @@ vec4 foliageTri(vec3 w, vec3 n, vec2 org, float scale) {
   vec3 an = pow(abs(n), vec3(4.0)); an /= (an.x + an.y + an.z + 1e-4);
   vec2 sz = vec2(0.5, 0.4444);
   vec4 c = vec4(0.0);
-  vec2 u0 = w.zy / scale, u1 = w.xz / scale, u2 = w.xy / scale;
-  c += an.x * textureGrad(uFoliage, org + (0.22 + 0.56 * fract(u0)) * sz, dFdx(u0) * sz, dFdy(u0) * sz);
-  c += an.y * textureGrad(uFoliage, org + (0.22 + 0.56 * fract(u1)) * sz, dFdx(u1) * sz, dFdy(u1) * sz);
-  c += an.z * textureGrad(uFoliage, org + (0.22 + 0.56 * fract(u2)) * sz, dFdx(u2) * sz, dFdy(u2) * sz);
+  scale *= 0.68;   // only the dense heart of the leaf picture is used
+  // every other tile is shifted sideways and leans a little, so a long clipped hedge shows no rows of the same cluster
+  vec2 u0 = (w.zy + w.yz * vec2(0.31, 0.0)) / scale, u1 = w.xz / scale, u2 = (w.xy + w.yx * vec2(0.31, 0.0)) / scale;
+  c += an.x * textureGrad(uFoliage, org + (0.31 + 0.38 * fract(u0)) * sz, dFdx(u0) * sz, dFdy(u0) * sz);
+  c += an.y * textureGrad(uFoliage, org + (0.31 + 0.38 * fract(u1)) * sz, dFdx(u1) * sz, dFdy(u1) * sz);
+  c += an.z * textureGrad(uFoliage, org + (0.31 + 0.38 * fract(u2)) * sz, dFdx(u2) * sz, dFdy(u2) * sz);
   return c;
 }
 // photoreal leafy surface: returns linear albedo, coverage in .a (gaps show dark twigs/interior)
@@ -258,7 +260,8 @@ vec4 foliageSurface(vec3 w, vec2 org, float scale, vec3 tint) {
   vec4 b = foliageTri(w + vec3(0.37, 0.21, 0.53), n, org, scale * 0.42);
   float cov = clamp(a.a * 0.8 + b.a * 0.5, 0.0, 1.0);
   vec3 leaf = mix(a.rgb, b.rgb, 0.35 * b.a) * tint;
-  vec3 gap = vec3(0.012, 0.013, 0.007);
+  leaf *= 0.72 + 0.56 * clamp(foliageTri(w + 3.1, n, org, scale * 3.7).g * 5.0, 0.0, 1.0);   // broad light and dark patches
+  vec3 gap = vec3(0.020, 0.026, 0.011);
   return vec4(mix(gap, leaf, smoothstep(0.2, 0.55, cov)), cov);
 }`;
 
@@ -318,7 +321,7 @@ function buildDeciduous(sp, lod, tier) {
   // opaque dark cores so the crown never shows sky through it
   for (const L of lobes) blobs.push({ c: V(L.x, L.y, L.z), rx: L.rx * 0.66, ry: L.ry * 0.66, rz: L.rz * 0.66, detail: hi ? 1 : 0 });
   const inside = (p, k, skip) => { let n = 0; for (let i = 0; i < lobes.length; i++) { if (i === skip) continue; const L = lobes[i]; const q = ((p.x - L.x) / L.rx) ** 2 + ((p.y - L.y) / L.ry) ** 2 + ((p.z - L.z) / L.rz) ** 2; if (q < k * k) n++; } return n; };
-  const size = hi ? S.s0 : S.s1;
+  const size = hi ? S.s0 * 1.08 : S.s1 * 1.12;
   const per = Math.round(tier.cards / nLobe);
   for (let li = 0; li < lobes.length; li++) {
     const L = lobes[li];
@@ -385,7 +388,7 @@ function buildModel(sp, lod, tierName) {
   const hiDetail = tierName !== 'low';
   const t = sp === 5
     ? (lod === 0 ? { tiers: hiDetail ? 11 : 8, ring: 10 } : { tiers: 8, ring: 6 })
-    : (lod === 0 ? { cards: hiDetail ? 330 : 240 } : { cards: hiDetail ? 115 : 85 });
+    : (lod === 0 ? { cards: hiDetail ? 280 : 205 } : { cards: hiDetail ? 88 : 66 });
   return sp === 5 ? buildConifer(sp, lod, t) : buildDeciduous(sp, lod, t);
 }
 
@@ -781,8 +784,8 @@ export function createTrees(features, hf, opts) {
   function makeMat(lod) {
     const mat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1.0, metalness: 0, envMapIntensity: 0.5, color: 0xffffff, vertexColors: true });
     patchMaterial(mat, {
-      key: 'treesL' + lod, uniforms: { uNear, uD0 },
-      vertexPars: `attribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; varying float vIH; uniform vec3 uRiderPos; uniform float uTime; uniform float uNear; uniform vec2 uWind;`,
+      key: 'treesL' + lod, uniforms: { uNear, uD0, uFoliage: { value: leafTex } },
+      vertexPars: `attribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; varying vec2 vT; flat varying vec3 vTint; flat varying vec3 vCW; flat varying float vCR; flat varying float vIDist; flat varying float vIH; uniform vec3 uRiderPos; uniform float uTime; uniform float uNear; uniform float uD0; uniform vec2 uWind;`,
       vertex: {
         begin_vertex: `$
           vT = aT; vTint = aTint.rgb;
@@ -790,9 +793,12 @@ export function createTrees(features, hf, opts) {
           vCW = (modelMatrix * instanceMatrix * vec4(aC.x, ym, aC.z, 1.0)).xyz; vCR = sx;
           vIDist = distance(ip, cameraPosition);
           // per-tree switch threshold (same hash as the impostors) so each tree swaps LOD as a whole — no per-pixel dot pattern
-          vIH = fract(sin(dot(floor(ip.xz * 10.0) * 0.1, vec2(12.9898, 78.233))) * 43758.5453);`,
+          vIH = fract(sin(dot(floor(ip.xz * 10.0) * 0.1, vec2(12.9898, 78.233))) * 43758.5453);
+          // the other level of detail is showing all of this tree: drop it here instead of shading and discarding every
+          // leaf (near trees are in both lists, because the simpler one casts their shadows)
+          { float f0 = smoothstep(uD0 - 20.0, uD0 + 20.0, vIDist + (vIH - 0.5) * 12.0); if (${lod === 0 ? 'f0 >= 1.0' : 'f0 <= 0.0'}) transformed = vec3(0.0); }`,
       },
-      fragmentPars: `uniform sampler2D uNoise; ${GRID_GLSL} ${OCC_GLSL} varying vec2 vT; varying vec3 vTint; varying vec3 vCW; varying float vCR; varying float vIDist; varying float vIH; uniform float uNear; uniform float uD0; uniform vec3 uSkyAmb; float hbSun;`,
+      fragmentPars: `${FOLIAGE_GLSL} ${GRID_GLSL} ${OCC_GLSL} varying vec2 vT; flat varying vec3 vTint; flat varying vec3 vCW; flat varying float vCR; flat varying float vIDist; flat varying float vIH; uniform float uNear; uniform float uD0; uniform vec3 uSkyAmb; float hbSun;`,
       fragment: {
         opaque_fragment: '$\n gl_FragColor.a = 0.4;   // marks leaves for the contact-shading pass (render/post.js)',
         map_fragment: `$
@@ -821,16 +827,18 @@ export function createTrees(features, hf, opts) {
               } else {
                 vec3 fv = vAerialWorld - cameraPosition;
                 float tf = dot(fv, dr);
-                if (length(fv) < 2.0) discard;
-                if (tf > 0.0 && tf < Lr - 1.0 && length(fv - dr * tf) < 1.4) discard;
+                // (the heart of a crown goes wherever its leaf cards have gone, or it would hang there as a bare ball)
+                float isCore = step(0.25, vT.x);
+                if (length(fv) < 2.0 + isCore * (5.5 + 0.3 * vCR)) discard;
+                if (tf > 0.0 && tf < Lr - 1.0 && length(fv - dr * tf) < 1.4 + isCore * (4.0 + 0.6 * vCR)) discard;
               }
             }
           }
           diffuseColor.rgb *= mix(vec3(1.0), vTint, vT.x);
           // painterly value structure: deep blue-green interior, rich mid greens outside
           diffuseColor.rgb *= mix(vec3(0.46, 0.60, 0.46), vec3(1.0), smoothstep(0.12, 0.85, vT.y));
-          // the solid heart of a crown, seen through gaps: deep shade with a leafy mottle, not a plain green ball
-          if (vT.x > 0.25 && vT.x < 0.6) { vec3 cw = vAerialWorld; diffuseColor.rgb *= 0.22 + 0.75 * smoothstep(0.35, 0.75, 0.5 * texture2D(uNoise, cw.xy / 3.1).b + 0.5 * texture2D(uNoise, cw.zy / 2.3).b); }`,
+          // the solid heart of a crown, seen through gaps: shaded leaves, not a plain green ball
+          if (vT.x > 0.25 && vT.x < 0.6) diffuseColor.rgb = foliageSurface(vAerialWorld, vec2(0.0, 0.1111), 1.1, vTint * vec3(0.85, 0.88, 0.75)).rgb + vec3(0.010, 0.017, 0.005);`,
         // mip-aware alpha test: mipmapping averages leaf alpha down at distance, which made crown edges
         // break up into speckle; boosting alpha with mip level keeps far foliage solid and clean-edged
         alphatest_fragment: `
@@ -873,11 +881,11 @@ export function createTrees(features, hf, opts) {
   depthMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uTime: U.uTime, uWind: U.uWind, uMainCam, uRiderPos: U.uRiderPos });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; uniform vec3 uRiderPos; uniform vec3 uMainCam; uniform float uTime; uniform vec2 uWind; varying vec3 vCW; varying float vCR;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aT; attribute vec3 aC; attribute vec4 aTint; uniform vec3 uRiderPos; uniform vec3 uMainCam; uniform float uTime; uniform vec2 uWind; flat varying vec3 vCW; flat varying float vCR;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND_VERT.replace('cameraPosition', 'uMainCam') + '\n vCW = (modelMatrix * instanceMatrix * vec4(aC.x, ym, aC.z, 1.0)).xyz; vCR = sx;');
     // no shadows from foliage right next to the camera or on the camera-to-rider line (they would speckle the rider / road)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCW; varying float vCR; uniform vec3 uMainCam; uniform vec3 uRiderPos;')
+      .replace('#include <common>', '#include <common>\nflat varying vec3 vCW; flat varying float vCR; uniform vec3 uMainCam; uniform vec3 uRiderPos;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         {
           vec3 cv = vCW - uMainCam; float dc = length(cv);
@@ -929,7 +937,7 @@ export function createTrees(features, hf, opts) {
       attribute vec4 aA; attribute vec4 aB; attribute vec3 aD;
       uniform float uNear; uniform vec3 uSunDir; uniform float uTime; uniform vec2 uWind;
       ${GRID_GLSL}
-      varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; varying float vIH;
+      varying vec2 vUv; varying vec3 vWorld; flat varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; flat varying float vIH;
       void main() {
         vec3 base = aA.xyz; float h = aA.w; float r = aB.x;
         vIH = fract(sin(dot(floor(base.xz * 10.0) * 0.1, vec2(12.9898, 78.233))) * 43758.5453);
@@ -961,7 +969,7 @@ export function createTrees(features, hf, opts) {
       uniform sampler2D uImp; uniform float uSunI; uniform vec3 uSkyAmb;
       ${AERIAL_GLSL}
       ${DITHER}
-      varying vec2 vUv; varying vec3 vWorld; varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; varying float vIH;
+      varying vec2 vUv; varying vec3 vWorld; flat varying vec3 vTint; varying float vFade; varying vec3 vRight; varying vec3 vUp; varying vec3 vFwd; varying float vSun; varying float vSp; varying float vAz; varying float vElev; flat varying float vIH;
       void main() {
         // gradual mid->far swap: the impostor appears in leaf-cluster-sized blobs (object space, not screen
         // dots) while the 3D tree's clusters drop out, with a little overlap so the crown never thins

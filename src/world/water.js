@@ -52,7 +52,7 @@ export function createWater(features, hf) {
       void main() { vF = aF; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */`
       #include <common>
-      uniform sampler2D uNoise; uniform float uTime;
+      uniform sampler2D uNoise; uniform float uTime; uniform float uSunI;
       ${AERIAL_GLSL}
       ${GRID_GLSL}
       varying vec2 vF; varying vec3 vWorld;
@@ -66,6 +66,7 @@ export function createWater(features, hf) {
       void main() {
         vec3 vdir = vWorld - cameraPosition; float dist = length(vdir); vdir /= dist;
         float t = uTime;
+        vec3 sunC = uSunColor * clamp(uSunI / 8.0, 0.0, 1.0);   // dims under cloud and in the rain
         vec2 p = vWorld.xz;
         vec2 flow = vec2(0.7, 0.3) * vF.x;
         bool beck = abs(vF.x - 0.6) < 0.05;
@@ -81,12 +82,12 @@ export function createWater(features, hf) {
         vec3 amb0 = skyLUT(vec3(0.0, 1.0, 0.0)); amb0 = mix(vec3(dot(amb0, vec3(0.2126, 0.7152, 0.0722))), amb0, 0.4);
         // what a slow northern river mirrors: tree-lined banks low down, then a pale sky
         vec3 refl = paleSky(R);
-        refl = mix(vec3(0.040, 0.052, 0.024) * (uSunColor * 0.9 + amb0 * 1.6), refl, smoothstep(0.0, 0.62, R.y + (texture2D(uNoise, p / 23.0).r - 0.5) * 0.22));
+        refl = mix(vec3(0.040, 0.052, 0.024) * (sunC * 0.9 + amb0 * 1.6), refl, smoothstep(0.0, 0.62, R.y + (texture2D(uNoise, p / 23.0).r - 0.5) * 0.22));
         vec3 H = normalize(uSunDir - vdir);
         float spec = (pow(max(dot(N, H), 0.0), 600.0) * 60.0 + pow(max(dot(N, H), 0.0), 60.0) * 0.6) * (beck ? 1.0 : 0.3);
         float sh = texture2D(uShadowBake, gridUV(vWorld.xz)).r * texture2D(uShadowBake, gridUV(vWorld.xz)).g;
         // peaty olive-brown water, lit by the sun and the sky
-        vec3 body = mix(vec3(0.030, 0.028, 0.013), vec3(0.021, 0.023, 0.013), texture2D(uNoise, p / 31.0).g) * (uSunColor * 1.5 * sh + amb0 * 2.2);
+        vec3 body = mix(vec3(0.030, 0.028, 0.013), vec3(0.021, 0.023, 0.013), texture2D(uNoise, p / 31.0).g) * (sunC * 1.5 * sh + amb0 * 2.2);
         if (beck) {
           // a shallow beck: you see the stony bed through brown, clear water; what it mirrors is mostly its own banks and
           // the trees over it, with sky only when you look nearly straight down on to it
@@ -94,9 +95,9 @@ export function createWater(features, hf) {
           vec4 b1 = texture2D(uNoise, p / 0.8 + g * 0.25), b2 = texture2D(uNoise, p / 2.9);
           vec3 bed = mix(vec3(0.026, 0.021, 0.010), vec3(0.062, 0.050, 0.026), smoothstep(0.35, 0.75, b1.r)) * (0.6 + 0.7 * b2.g);
           vec3 amb = amb0;                                             // follows the weather and the time of day
-          vec3 lit = uSunColor * 1.5 * sh + amb * 2.2;
+          vec3 lit = sunC * 1.5 * sh + amb * 2.2;
           body = bed * lit * mix(0.7, 1.35, smoothstep(0.45, 0.95, av));
-          vec3 bank = vec3(0.042, 0.056, 0.024) * (uSunColor * (0.5 + 0.7 * sh) + amb * 1.6);
+          vec3 bank = vec3(0.042, 0.056, 0.024) * (sunC * (0.5 + 0.7 * sh) + amb * 1.6);
           refl = mix(bank, paleSky(R) * 0.6, smoothstep(0.16, 0.50, R.y + (b2.b - 0.5) * 0.55 + g.x * 2.2));
           F = 0.03 + 0.97 * pow(1.0 - cosT, 3.6);
 

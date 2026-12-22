@@ -734,7 +734,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
           vec3 inst = diffuseColor.rgb;
           vec3 tint = mix(vec3(0.78, 0.84, 0.68), vec3(1.12, 1.06, 0.84), m.g) * (0.8 + 0.3 * inst.g);
           // mix of small privet-like and broad bramble/elder leaves by position
-          vec4 fs = foliageSurface(w, m.b > 0.5 ? vec2(0.5, 0.5556) : vec2(0.0, 0.1111), 0.6, tint * vec3(0.55, 0.56, 0.5));
+          vec4 fs = foliageSurface(w, m.b > 0.5 ? vec2(0.5, 0.5556) : vec2(0.0, 0.1111), 0.6, tint * vec3(0.95, 0.92, 0.85));
           diffuseColor.rgb = fs.rgb;
         }`,
     },
@@ -773,7 +773,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   };
   const lowF = cfg.tier === 'low' ? 0.5 : 1;
   mk(unitBox, boundaryMat, walls, 3000 * lowF, R * 0.7, true);
-  mk(clippedHedgeGeometry(cfg.tier), leafMaterial('gleafH'), hedges, 2000 * lowF, R * 0.7, true);
+  mk(clippedHedgeGeometry(cfg.tier), leafMaterial('gleafH', true), hedges, 2000 * lowF, R * 0.7, true);
   mk(lampGeometry(), propMat, lamps, 600 * lowF, R, true);
   mk(carGeometry(), carMat, cars, 900 * lowF, R * 0.8, true);
   mk(signGeometry(), propMat, signs, 200, R * 0.6, false);

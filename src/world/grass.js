@@ -213,7 +213,7 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
         #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
           if (vShC.x > 0.0) sun *= texture(sunShadowMap[0], vec3(vShC.xy, vShC.z - 0.0004));
         #endif
-        vec3 col = alb * (uSunColor * uSunI * (ndl + tr) * sun * 0.3183 + uSkyAmb * 0.95 * mix(mix(0.6, 1.0, vT), 0.9, vFar));
+        vec3 col = alb * (uSunColor * uSunI * (ndl + tr) * sun * 0.3183 + uSkyAmb * vec3(1.2, 1.16, 0.92) * mix(mix(0.6, 1.0, vT), 0.9, vFar));
         col = applyAerial(col, vWorld);
         gl_FragColor = vec4(col, 0.4);   // like leaves: no contact shading between blades (render/post.js)
       }`,

@@ -281,7 +281,7 @@ export function createTerrain(hf, textures) {
     uHeight: { value: heightTex }, uNormalTex: { value: normalTex },
     uSplatA: { value: splatA }, uSkirt: { value: 6 },
   };
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 1.7 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.9 });
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   patchMaterial(mat, {
@@ -308,7 +308,8 @@ export function createTerrain(hf, textures) {
       lights_fragment_begin: lightsBegin,
       // grass and leaf litter have no sheen of their own: without this the standard material's grazing highlight turns
       // whole fields near-white when you ride towards a low sun (tarmac and yards, roughness ~0.8, keep theirs)
-      aomap_fragment: `reflectedLight.indirectDiffuse *= tAO; reflectedLight.indirectSpecular *= tAO;
+      aomap_fragment: `reflectedLight.indirectDiffuse *= tAO * mix(1.15, 1.75, smoothstep(0.82, 0.91, tRough));   // grass and earth in the shade: light bounces about under trees
+         reflectedLight.indirectSpecular *= tAO;
         { float veg = smoothstep(0.82, 0.91, tRough); reflectedLight.directSpecular *= 1.0 - 0.88 * veg; reflectedLight.indirectSpecular *= 1.0 - 0.5 * veg; }`,
     },
   });

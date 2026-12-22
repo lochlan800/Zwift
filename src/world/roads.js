@@ -669,7 +669,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     await slicer.tick();
   }
   const geo = B.build();
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, envMapIntensity: 1.1 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, envMapIntensity: 0.8 });
   patchMaterial(mat, {
     key: 'roads',
     vertexPars: 'attribute vec4 aRoad; attribute vec4 aMark; varying vec4 vRoad; varying float vMark; varying vec3 vGw;',
@@ -701,7 +701,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
           hbNw = Nw;
         }`,
-      aomap_fragment: '$\n reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection\n if (vRoad.w > ' + (RT.XC - 0.5).toFixed(1) + ') { reflectedLight.directSpecular *= 0.12; reflectedLight.indirectSpecular *= 0.5; } // grass trail: no sheen',
+      aomap_fragment: '$\n reflectedLight.indirectDiffuse *= vRoad.w > ' + (RT.XC - 0.5).toFixed(1) + ' ? 1.75 : 1.2;   // as the ground beside it (terrain.js)\n reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection\n if (vRoad.w > ' + (RT.XC - 0.5).toFixed(1) + ') { reflectedLight.directSpecular *= 0.12; reflectedLight.indirectSpecular *= 0.5; } // grass trail: no sheen',
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); // WEATHER: sky reflection in wet road / puddles',
     },
     uniforms: { ...ASPHALT, ...PHOTO },

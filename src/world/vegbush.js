@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './heightfield.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
-import { foliageTexture } from './trees.js';
+import { foliageTexture, FOLIAGE_GLSL } from './trees.js';
 
 // Small-scale versions of the tree crown builder: opaque dark core + many alpha-tested leaf cards on the surface.
 // Used for Storrs Hill scrub (hawthorn / elder / bramble) and clipped garden hedges (privet / beech).
@@ -113,9 +113,11 @@ export function clippedHedgeGeometry(tier = 'high') {
     { n: [0, 1, 0], p: [[-bx, by, -bz], [bx, by, -bz], [bx, by, bz], [-bx, by, bz]] },
     { n: [1, 0, 0], p: [[bx, 0, -bz], [bx, by, -bz], [bx, by, bz], [bx, 0, bz]] },
     { n: [-1, 0, 0], p: [[-bx, 0, bz], [-bx, by, bz], [-bx, by, -bz], [-bx, 0, -bz]] },
+    { n: [0, 0, 1], p: [[bx, 0, bz], [bx, by, bz], [-bx, by, bz], [-bx, 0, bz]] },
+    { n: [0, 0, -1], p: [[-bx, 0, -bz], [-bx, by, -bz], [bx, by, -bz], [bx, 0, -bz]] },
   ];
   for (const f of faces) {
-    const q = f.p; const c = [0.06, 0.085, 0.035];
+    const q = f.p, e = f.n[2] ? 0.55 : 1, c = [0.06 * e, 0.085 * e, 0.035 * e];   // the bare ends: a bit darker, they have no leaf cards
     B.tri(q[0], f.n, c); B.tri(q[1], f.n, c); B.tri(q[2], f.n, c); B.tri(q[0], f.n, c); B.tri(q[2], f.n, c); B.tri(q[3], f.n, c);
   }
   const hs = 0.14; // metres (half extent)
@@ -134,17 +136,25 @@ export function clippedHedgeGeometry(tier = 'high') {
   const tn = tier === 'high' ? 1 : 0.7, nI = Math.round(6 * tn), nJ = Math.round(8 * tn);
   for (let i = 0; i < nI; i++) for (let j = 0; j < nJ; j++) add([(-0.5 + (i + rnd()) / nI) * 0.96, 1.0 + rnd() * 0.02, (-0.5 + (j + rnd()) / nJ) * 1.0], [0, 1, 0.0], [1, 0, 0], [0, 0, 1]);
   // sides
-  for (const s of [-1, 1]) for (let j = 0; j < nJ; j++) for (let k = 0; k < 3; k++) add([s * (0.49 + rnd() * 0.02), (k + rnd()) / 3 * 0.98 + 0.04, (-0.5 + (j + rnd()) / nJ)], norm([s, 0.3, 0]), [0, 0, 1], [0, 1, 0]);
+  for (const s of [-1, 1]) for (let j = 0; j < nJ; j++) for (let k = 0; k < 4; k++) add([s * (0.49 + rnd() * 0.02), (k + rnd()) / 4 * 0.98 + 0.04, (-0.5 + (j + rnd()) / nJ)], norm([s, 0.3, 0]), [0, 0, 1], [0, 1, 0]);
   return B.geometry();
 }
 
 // alpha-tested leaf material (instanced; instance colour tints the vertex colours)
-export function leafMaterial(key) {
+// `hedge`: the box inside a clipped hedge is painted with dense leaves too (it used to be a plain dark block showing
+// between the leaf cards)
+export function leafMaterial(key, hedge = false) {
   const mat = new THREE.MeshStandardMaterial({ map: foliageTexture(), alphaTest: 0.42, vertexColors: true, side: THREE.DoubleSide, roughness: 1.0, metalness: 0, envMapIntensity: 0.5 });
   patchMaterial(mat, {
-    key, fragmentPars: OCC_GLSL,
+    key, fragmentPars: OCC_GLSL + (hedge ? FOLIAGE_GLSL : ''), uniforms: hedge ? { uFoliage: { value: foliageTexture() } } : {},
     // hard cut-outs (no screen-door veil): very close to the camera and on the camera-to-rider line
-    fragment: { opaque_fragment: '$\n gl_FragColor.a = 0.4;   // marks leaves for the contact-shading pass (render/post.js)', alphatest_fragment: `$
+    fragment: { ...(hedge ? { color_fragment: `$
+      {
+        vec2 fu = fwidth(vMapUv);
+        vec4 fs = foliageSurface(vAerialWorld, vec2(0.0, 0.1111), 0.62, vec3(1.0, 0.98, 0.9));
+        // the box is the only part with a constant uv; its vertex colour is taken out again, the hedge's own tint stays
+        if (fu.x + fu.y < 1e-6) diffuseColor = vec4(fs.rgb * vColor.rgb / vec3(0.06, 0.085, 0.035) * 0.8, 1.0);
+      }` } : {}), opaque_fragment: '$\n gl_FragColor.a = 0.4;   // marks leaves for the contact-shading pass (render/post.js)', alphatest_fragment: `$
       {
         vec3 cv = vAerialWorld - cameraPosition; float Lc = length(cv);
         vec3 cr = uRiderPos + vec3(0.0, 1.0, 0.0) - cameraPosition; float Lr = length(cr); vec3 dr = cr / max(Lr, 1e-3);
