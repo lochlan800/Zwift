@@ -8,7 +8,7 @@ fewer bones and triangles, smaller pictures, a natural half smile, recolourable 
 (see `tools/people`).
 
 The rider in `src/ride/rider.bin` (`Sports_Male_01`) comes from the same library: the body, face and skin. It was folded into a
-riding position, and wears cycling kit, helmet, glasses, gloves and shoes made for this game (see `tools/rider`).
+riding position, its calves, thighs and arms were reshaped (see `tools/rider/legs.py`), and it wears cycling kit, helmet, glasses, gloves and shoes made for this game (see `tools/rider`).
 
 The library is under the MIT licence:
 
