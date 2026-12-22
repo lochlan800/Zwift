@@ -1,0 +1,9 @@
+{
+  "id": "wakefield",
+  "name": "Horbury and Wakefield",
+  "E0": 429500, "N0": 418400,
+  "Emin": 426500, "Emax": 433700, "Nmin": 416000, "Nmax": 420800,
+  "raw": "data/raw", "out": "src/data",
+  "waypoints": "route_waypoints.json",
+  "checks": [["Horbury centre", 429400, 418280, 60, 80], ["River Calder", 429300, 417300, 20, 30]]
+}

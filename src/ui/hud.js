@@ -24,19 +24,25 @@ export class Hud {
     const g = this.bg.getContext('2d');
     const r = this.route, W = c.width, H = c.height, pad = 6 * dpr, top = 18 * dpr;
     const mn = r.minY - 2, mx = r.maxY + 2;
-    this._map = (s, y) => [pad + (s / r.length) * (W - 2 * pad), H - pad - ((y - mn) / (mx - mn)) * (H - pad - top)];
+    // the stretch the strip shows: the whole line, or just the lap once a start section (lead-in) has been ridden
+    const from = this._loopOnly ? r.lead : 0, span = r.length - from;
+    this._map = (s, y) => [pad + ((s - from) / span) * (W - 2 * pad), H - pad - ((y - mn) / (mx - mn)) * (H - pad - top)];
     const grd = g.createLinearGradient(0, top, 0, H);
     grd.addColorStop(0, 'rgba(255,190,90,0.85)'); grd.addColorStop(1, 'rgba(255,140,40,0.12)');
     g.beginPath();
     const N = 300;
-    for (let k = 0; k <= N; k++) { const s = (k / N) * r.length; const [x, y] = this._map(s, r.smoothY(s)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
+    for (let k = 0; k <= N; k++) { const s = from + (k / N) * span; const [x, y] = this._map(s, r.smoothY(s)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
     g.lineTo(W - pad, H); g.lineTo(pad, H); g.closePath();
     g.fillStyle = grd; g.fill();
     g.beginPath();
-    for (let k = 0; k <= N; k++) { const s = (k / N) * r.length; const [x, y] = this._map(s, r.smoothY(s)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
+    for (let k = 0; k <= N; k++) { const s = from + (k / N) * span; const [x, y] = this._map(s, r.smoothY(s)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
     g.strokeStyle = 'rgba(255,220,160,0.95)'; g.lineWidth = 1.5 * dpr; g.stroke();
     g.fillStyle = 'rgba(220,230,245,0.7)'; g.font = `${9 * dpr}px system-ui, sans-serif`; g.textAlign = 'right';
     g.fillText(`${Math.round(r.maxY)} m`, W - pad, top - 4 * dpr);
+    if (r.lead && !this._loopOnly) {   // a tick where the start section ends and the repeating lap begins
+      const [x] = this._map(r.lead, mn); g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(x - 0.5 * dpr, top - 2 * dpr, 1 * dpr, H - top);
+      g.textAlign = 'left'; g.fillStyle = 'rgba(220,230,245,0.7)'; g.fillText('lap', x + 3 * dpr, top + 6 * dpr);
+    }
     this.dpr = dpr;
     this.drawMarker(this._lastS || 0);
     this.map.resize();
@@ -44,6 +50,9 @@ export class Hud {
   drawMarker(s) {
     this._lastS = s;
     if (!this.bg) return;
+    const loopOnly = this.route.lead > 0 && s >= this.route.length;
+    if (loopOnly !== !!this._loopOnly) { this._loopOnly = loopOnly; this.resize(); return; }
+    s = this.route.wrapS(s);
     const g = this.ctx, c = this.canvas;
     g.clearRect(0, 0, c.width, c.height);
     g.drawImage(this.bg, 0, 0);
@@ -54,11 +63,11 @@ export class Hud {
   }
   _set(k, v) { if (this.last[k] !== v) { this.last[k] = v; this.el[k].textContent = v; } }
   // a new ride starts with a clean map and profile (nothing left over from the last ride's lap)
-  reset() { this._lastS = 0; this._prevS = 0; this.acc = 1; this.map.reset(); }
+  reset() { this._lastS = 0; this._prevS = 0; this.acc = 1; if (this._loopOnly) { this._loopOnly = false; if (this.bg) this.resize(); } this.map.reset(); }
   update(dt, st) {
     // crossing the line clears the ridden trail on this very frame rather than at the next HUD tick
-    const L = this.route.length, wrapped = this._prevS != null && st.s < this._prevS - L / 2;
-    this._prevS = st.s;
+    const ps = this.route.wrapS(st.s), wrapped = this._prevS != null && ps < this._prevS - this.route.lap / 2;
+    this._prevS = ps;
     this.acc += dt;
     if (this.acc < 0.12 && !wrapped) return;
     this.acc = 0;
@@ -122,8 +131,10 @@ class MiniMap {
     const q = 3 * dpr, flag = ([fx, fz]) => { const [fu, fv] = this._m(fx, fz);
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { g.fillStyle = (a + b) % 2 ? '#111' : '#fff'; g.fillRect(fu - q + a * q, fv - q + b * q, q, q); }
       g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr; g.strokeRect(fu - q, fv - q, 2 * q, 2 * q); };
-    if (this.route.closed) flag(this.pts[0]);
-    else { const [u0, v0] = this._m(this.pts[0][0], this.pts[0][1]); g.beginPath(); g.arc(u0, v0, 3.2 * dpr, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); flag(this.pts[this.pts.length - 1]); }
+    const dot = ([x, z]) => { const [u0, v0] = this._m(x, z); g.beginPath(); g.arc(u0, v0, 3.2 * dpr, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); };
+    if (this.route.lead) { dot(this.pts[0]); flag(this.pts.reduce((a, b) => (Math.abs(b[2] - this.route.lead) < Math.abs(a[2] - this.route.lead) ? b : a))); }
+    else if (this.route.closed) flag(this.pts[0]);
+    else { dot(this.pts[0]); flag(this.pts[this.pts.length - 1]); }
     // north arrow
     g.fillStyle = 'rgba(220,230,245,0.75)'; g.font = `700 ${9 * dpr}px system-ui, sans-serif`; g.textAlign = 'center';
     g.fillText('N', W - 10 * dpr, 13 * dpr);
@@ -140,10 +151,11 @@ class MiniMap {
     g.clearRect(0, 0, c.width, c.height);
     g.drawImage(this.bg, 0, 0);
     // ridden part, brighter overlay
-    const sw = ((s % L) + L) % L;
+    const sw = this.route.closed ? this.route.wrapS(s) : ((s % L) + L) % L, from = this.route.lead && s >= L ? this.route.lead : 0;   // (on later laps the trail starts at the lap line)
     g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath();
     let started = false;
-    for (const [x, z, ps] of this.pts) { if (ps > sw) break; const [u, v] = this._m(x, z); started ? g.lineTo(u, v) : (g.moveTo(u, v), started = true); }
+    if (from) { this.route.at(from, this._p); const [u, v] = this._m(this._p.x, this._p.z); g.moveTo(u, v); started = true; }
+    for (const [x, z, ps] of this.pts) { if (ps < from) continue; if (ps > sw) break; const [u, v] = this._m(x, z); started ? g.lineTo(u, v) : (g.moveTo(u, v), started = true); }
     const p = this._p; this.route.at(sw, p); const [ru, rv] = this._m(p.x, p.z);
     if (started) { g.lineTo(ru, rv); g.strokeStyle = 'rgba(255,143,46,0.95)'; g.lineWidth = 3.6 * dpr; g.stroke(); }
     // heading (near the end of a point-to-point, look back along the line instead of past its end)

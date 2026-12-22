@@ -333,7 +333,7 @@ export function drawRoutePreview(svgMap, svgProf, route) {
   const MW = 200, MH = 140, pad = 12, sc = Math.min((MW - 2 * pad) / (x1 - x0), (MH - 2 * pad) / (z1 - z0));
   const ox = (MW - (x1 - x0) * sc) / 2, oz = (MH - (z1 - z0) * sc) / 2;
   const pts = P.map(([x, z]) => [(ox + (x - x0) * sc).toFixed(1), (oz + (z - z0) * sc).toFixed(1)]);
-  const d = 'M' + pts.map((p) => p.join(',')).join('L') + (route.closed ? 'Z' : '');
+  const d = 'M' + pts.map((p) => p.join(',')).join('L') + (route.closed && !route.lead ? 'Z' : '');
   const e = pts[pts.length - 1];
   svgMap.setAttribute('viewBox', `0 0 ${MW} ${MH}`);
   svgMap.innerHTML = `<path d="${d}" class="rm-glow"/><path d="${d}" class="rm-line"/><path d="${d}" class="rm-dash"/>`

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Download Overture 2026-11-18.0 features covering the Horbury area -> data/raw/overture/<type>.parquet"""
+"""Download Overture 2026-11-18.0 features covering an area (tools/areas/<HORBURY_AREA>.json) -> <raw>/overture/<type>.parquet"""
 import os, sys, time
 import pyarrow.dataset as ds, pyarrow.fs as pafs, pyarrow.parquet as pq
 import pyarrow.compute as pc
 from pyproj import Transformer
 
 REL = "2026-11-18.0"
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw", "overture")
-EMIN, EMAX, NMIN, NMAX = 426500, 433700, 416000, 420800   # extended east to take in Thornes Park
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from area import AREA as CFG  # noqa: E402
+ROOT = os.path.join(CFG["raw"], "overture")
+EMIN, EMAX, NMIN, NMAX = CFG["Emin"], CFG["Emax"], CFG["Nmin"], CFG["Nmax"]
 M = 100
 TYPES = [("buildings", "building"), ("transportation", "segment"), ("transportation", "connector"),
          ("base", "water"), ("base", "land_use"), ("base", "land_cover"),

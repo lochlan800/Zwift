@@ -239,7 +239,7 @@ export function storrsVerge(st, hf, lc) {
 // ---------------------------------------------------------------- building age / historic character
 // Deterministic: old core (≈700 m around High Street) and terraces -> Victorian/older stone & brick;
 // big detached boxes far from the core -> 20th century brick (a minority roughcast).
-export function classifyAges(features, bIdx) {
+export function classifyAges(features, bIdx, core = [-100, 150]) {   // core: the old town centre (null: none in this area)
   const area = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; } return Math.abs(a / 2); };
   const stats = { old: 0, modern: 0, render: 0, mills: 0, churches: 0 };
   const mills = [];
@@ -253,7 +253,7 @@ export function classifyAges(features, bIdx) {
     if (!b.p || b.p.length < 3) continue;
     const n = b.p.length; let cx = 0, cz = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const q of b.p) { cx += q[0] / n; cz += q[1] / n; x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
-    const A = area(b.p), dCore = Math.hypot(cx + 100, cz - 150);
+    const A = area(b.p), dCore = core ? Math.hypot(cx - core[0], cz - core[1]) : Infinity;
     const ext = Math.max(x1 - x0, z1 - z0), wid = Math.max(1, A / Math.max(ext, 1)), aspect = ext / wid;
     const h = hash2(cx * 0.31, cz * 0.47), h2 = hash2(cz * 0.13, cx * 0.71);
     let old = dCore < 700 || b.k === 'terrace' || (aspect > 2.4 && A > 70 && A < 600 && b.k !== 'industrial') || (dCore < 1200 && h < 0.5);

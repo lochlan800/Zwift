@@ -17,7 +17,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from area import AREA   # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
 import gates as GT   # noqa: E402
 
 LINE = (40, 226, 255); CASE = (8, 20, 34); MARK = (255, 143, 46); WHITE = (255, 255, 255); LETTER = (255, 214, 64)
@@ -236,7 +237,7 @@ def main(argv=None):
     for k in ('flyer', 'georef', 'order', 'trace', 'data', 'line', 'build', 'gates', 'laptest', 'shots', 'out', 'title'):
         ap.add_argument('--' + k, required=k not in ('order', 'laptest', 'shots'))
     ap.add_argument('--stated-m', type=float)
-    ap.add_argument('--dtm', default=os.path.join(ROOT, 'data/raw/dtm_1m.npy')); ap.add_argument('--dsm', default=os.path.join(ROOT, 'data/raw/dsm_1m.npy'))
+    ap.add_argument('--dtm', default=AREA['raw'] / 'dtm_1m.npy'); ap.add_argument('--dsm', default=AREA['raw'] / 'dsm_1m.npy')
     a = ap.parse_args(argv)
     os.makedirs(os.path.join(a.out, 'shots'), exist_ok=True)
     meta = json.load(open(os.path.join(a.data, 'meta.json'))); feats = json.load(open(os.path.join(a.data, 'features.json')))

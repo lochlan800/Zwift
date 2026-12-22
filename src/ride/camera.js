@@ -238,6 +238,7 @@ export class ChaseCamera {
   // the climb festival (spectator crowds behind barriers on both verges) around route distance s
   _crowd(s) {
     const c = this.climbs; if (!c) return false;
+    s = this.route.wrapS(s);
     for (let i = 0; i < c.length; i++) if (c[i].sz !== undefined && s >= c[i].sz - 15 && s <= c[i].s1 + 45) return true;
     return false;
   }

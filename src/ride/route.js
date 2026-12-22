@@ -2,23 +2,36 @@ import * as THREE from 'three';
 
 // Route with arc-length parameterisation: a loop (closed) or a start-to-finish line (open, point to point).
 // opts.closed comes from the course spec; without it a line whose ends are within 25 m counts as a loop.
+// A loop can have a lead-in: a start section ridden once (def.lead = index of the first point of the loop proper). The
+// line is then start -> lap line -> round the loop -> lap line, and riding on wraps to the lap line, never to the start.
+//   length = everything drawn (lead-in + one lap), lead = metres of lead-in (0 without one), lap = metres of one lap.
+// Positions along such a line are kept by advance(): from the second lap on they run one lap further on
+// [lead + lap, lead + 2 lap), so looking back from the lap line sees the end of the loop and not the lead-in.
 export class Route {
   constructor(route, opts = {}) {
-    let pts = route.pts.filter((p, i, a) => i === 0 || Math.hypot(p[0] - a[i - 1][0], p[2] - a[i - 1][2]) > 0.05);
-    const first = pts[0], lastP = pts[pts.length - 1];
+    const leadAt = Number.isInteger(route.lead) && route.lead > 0 && route.lead < route.pts.length - 2 ? route.lead : 0;
+    let pts = [], i0 = 0;
+    route.pts.forEach((p, i, a) => {
+      if (i === 0 || Math.hypot(p[0] - a[i - 1][0], p[2] - a[i - 1][2]) > 0.05) pts.push(p);
+      if (i === leadAt) i0 = pts.length - 1;
+    });
+    const first = pts[i0], lastP = pts[pts.length - 1];
     const closed = typeof opts.closed === 'boolean' ? opts.closed : Math.hypot(first[0] - lastP[0], first[2] - lastP[2]) < 25;
     if (closed && Math.hypot(first[0] - lastP[0], first[2] - lastP[2]) < 0.05) pts = pts.slice(0, -1);
     this.closed = closed;
+    if (!closed) i0 = 0;
+    this.i0 = i0;
     const n = pts.length;
     this.n = n;
     this.x = new Float64Array(n); this.y = new Float64Array(n); this.z = new Float64Array(n); this.s = new Float64Array(n + 1);
     for (let i = 0; i < n; i++) { this.x[i] = pts[i][0]; this.y[i] = pts[i][1]; this.z[i] = pts[i][2]; }
     for (let i = 1; i <= n; i++) {
-      const j = i % n;
+      const j = i === n ? i0 : i;
       if (i === n && !closed) { this.s[n] = this.s[n - 1]; break; }
       this.s[i] = this.s[i - 1] + Math.hypot(this.x[j] - this.x[i - 1], this.y[j] - this.y[i - 1], this.z[j] - this.z[i - 1]);
     }
     this.length = closed ? this.s[n] : this.s[n - 1];
+    this.lead = this.s[i0]; this.lap = this.length - this.lead;
     // smoothed elevation for gradient display (+-12 m)
     this.ys = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -29,11 +42,30 @@ export class Route {
     this._seg = 0;
     let mn = Infinity, mx = -Infinity; for (const v of this.y) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
     this.minY = mn; this.maxY = mx;
-    let climb = 0; for (let i = 1; i < n; i++) climb += Math.max(0, this.ys[i] - this.ys[i - 1]);
-    this.climb = climb;
+    const up = (a, b) => { let c = 0; for (let i = a + 1; i < b; i++) c += Math.max(0, this.ys[i] - this.ys[i - 1]); return c; };
+    this.climb = up(i0, n); this.leadClimb = up(0, i0 + 1);   // climbing in one lap, and in the lead-in
   }
-  _wrap(i) { const n = this.n; return this.closed ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i)); }
-  wrapS(s) { const L = this.length; return this.closed ? ((s % L) + L) % L : Math.max(0, Math.min(L - 1e-6, s)); }
+  _wrap(i) {
+    const n = this.n, k = this.i0;
+    if (this.closed && k) return i < 0 ? 0 : i < n ? i : k + (i - k) % (n - k);
+    return this.closed ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i));
+  }
+  // any position -> the place on the line it stands for, [0, length)
+  wrapS(s) {
+    const L = this.length, k = this.lead;
+    if (this.closed && k) return s < 0 ? 0 : s < L ? s : k + (s - k) % this.lap;
+    return this.closed ? ((s % L) + L) % L : Math.max(0, Math.min(L - 1e-6, s));
+  }
+  // ride ds further on from s (see the note on lead-ins above)
+  advance(s, ds) {
+    if (!(this.closed && this.lead)) return this.wrapS(s + ds);
+    s += ds;
+    const end = this.lead + 2 * this.lap;
+    return s < end ? Math.max(0, s) : this.lead + this.lap + (s - end) % this.lap;
+  }
+  // whole laps done after riding dist metres from the start, and the distance into the current lap (negative = still
+  // on the lead-in)
+  lapsAt(dist) { return Math.max(0, Math.floor((dist - this.lead) / this.lap)); }
   _find(s) {
     // monotone search starting from cached segment
     const S = this.s, n = this.n;
@@ -65,28 +97,34 @@ export class Route {
     const t = (s - this.s[i]) / Math.max(1e-6, this.s[i + 1] - this.s[i]);
     return this.ys[i] + (this.ys[j] - this.ys[i]) * t;
   }
-  gradient(s) { return (this.smoothY(s + 10) - this.smoothY(s - 10)) / 20; }
+  gradient(s) {
+    // measured over +-10 m, less at the ends of a line that has ends
+    const a = this.closed && !this.lead ? s - 10 : Math.max(0, s - 10), b = this.closed ? s + 10 : Math.min(this.length, s + 10);
+    return (this.smoothY(b) - this.smoothY(a)) / Math.max(1, b - a);
+  }
   // Cornering: the fastest you can take each bend on this surface (v = sqrt(mu g r)), with the braking needed to get
   // down to it beforehand (2.5 m/s^2, a firm but controlled brake on grass). Used by the off-road course; roads keep
   // no limit (vmax = Infinity).
   buildCornerLimits(mu = 0.55, step = 2) {
     const n = Math.max(4, Math.ceil(this.length / step)), vm = new Float32Array(n);
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    for (let i = 0; i < n; i++) {
-      const s = i * step;
+    const one = (s) => {
       this.at(s - 5, a); this.at(s, b); this.at(s + 5, c);
       let dh = Math.atan2(c.x - b.x, c.z - b.z) - Math.atan2(b.x - a.x, b.z - a.z);
       if (dh > Math.PI) dh -= Math.PI * 2; if (dh < -Math.PI) dh += Math.PI * 2;
       const k = Math.abs(dh) / 5;                       // curvature (1 / radius)
-      vm[i] = k > 1e-4 ? Math.min(30, Math.sqrt(mu * 9.81 / k)) : 30;
-    }
-    for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) { const j = this.closed ? (i + 1) % n : Math.min(n - 1, i + 1); vm[i] = Math.min(vm[i], Math.sqrt(vm[j] * vm[j] + 2 * 2.5 * step)); }
+      return k > 1e-4 ? Math.min(30, Math.sqrt(mu * 9.81 / k)) : 30;
+    };
+    // (just past the lap line of a course with a lead-in, take the tighter of arriving from the lead-in or off the loop)
+    for (let i = 0; i < n; i++) { const s = i * step; vm[i] = this.lead && s >= this.lead && s < this.lead + 8 ? Math.min(one(s), one(s + this.lap)) : one(s); }
+    this._vmLoop = Math.ceil(this.lead / step) % n;   // where the end of the line carries on (0 without a lead-in)
+    for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) { const j = this.closed ? (i + 1 < n ? i + 1 : this._vmLoop) : Math.min(n - 1, i + 1); vm[i] = Math.min(vm[i], Math.sqrt(vm[j] * vm[j] + 2 * 2.5 * step)); }
     this._vm = vm; this._vmStep = step;
   }
   vmax(s) {
     if (!this._vm) return Infinity;
     const n = this._vm.length, f = this.wrapS(s) / this._vmStep, i = Math.floor(f) % n, t = f - Math.floor(f);
-    return this._vm[i] + (this._vm[this.closed ? (i + 1) % n : Math.min(n - 1, i + 1)] - this._vm[i]) * t;
+    return this._vm[i] + (this._vm[this.closed ? (i + 1 < n ? i + 1 : this._vmLoop) : Math.min(n - 1, i + 1)] - this._vm[i]) * t;
   }
 }
 
@@ -95,7 +133,7 @@ export function sliceLine(def, from, to) {
   if (!from && to == null) return def;
   const out = []; let d = 0;
   def.pts.forEach((p, i) => { if (i) d += Math.hypot(p[0] - def.pts[i - 1][0], p[2] - def.pts[i - 1][2]); if (d >= from && (to == null || d <= to)) out.push(p); });
-  return { ...def, pts: out, marks: undefined };
+  return { ...def, pts: out, marks: undefined, lead: undefined };
 }
 
 // Constant-power cyclist physics (SPEC): 220 W, 83 kg system, CdA 0.32, Crr 0.004

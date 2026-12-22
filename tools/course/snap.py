@@ -19,6 +19,8 @@ import numpy as np
 from scipy import ndimage as ndi
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from area import AREA   # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
 CELL = 2.0
 PATHS = {'footway', 'path', 'track', 'cycleway', 'bridleway', 'steps'}
 
@@ -271,11 +273,19 @@ def snap(order, georef, kind='xc', overrides=(), sigma=None, features=None, meta
     hard.sort(key=lambda t: t[0])
     # soft vias every soft_every metres between the hard ones
     vias = []
+    corner_s = []
+    for p in order['best'].get('corners', []): corner_s.append(float(s[int(np.argmin(np.hypot(*(dense - np.array(p, float)).T)))]))
+    corner_s.sort()
     for (sa, pa, na), (sb, pb, nb) in zip(hard, hard[1:] + ([(hard[0][0] + L, hard[0][1], hard[0][2])] if closed else [])):
         vias.append(('hard', pa, na, sa))
-        n = int((sb - sa) // soft_every)
-        for q in range(1, n + 1):
-            ss = sa + (sb - sa) * q / (n + 1)
+        # the drawing's own corners (corners.py) are visited one by one; between them, a via every soft_every metres
+        cs = [c for c in corner_s if sa + 8 < c < sb - 8]
+        marks_ = [sa] + cs + [sb]
+        ss_all = []
+        for c0, c1 in zip(marks_[:-1], marks_[1:]):
+            n = int((c1 - c0) // soft_every)
+            ss_all += [c0 + (c1 - c0) * q / (n + 1) for q in range(1, n + 1)] + ([c1] if c1 != sb else [])
+        for ss in ss_all:
             vias.append(('soft', dense[int(np.argmin(np.abs(s - (ss % L))))], '', ss))
     if not closed: vias.append(('hard', hard[-1][1], hard[-1][2], hard[-1][0]))
     cells = []
@@ -314,14 +324,14 @@ def snap(order, georef, kind='xc', overrides=(), sigma=None, features=None, meta
 
 
 def main(argv=None):
-    meta = json.load(open(os.path.join(ROOT, 'src/data/meta.json')))
+    meta = json.load(open(AREA['out'] / 'meta.json'))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--order', required=True); ap.add_argument('--georef', required=True)
     ap.add_argument('--kind', default='xc'); ap.add_argument('--open', action='store_true', help='point to point (default: a loop)')
     ap.add_argument('--via', action='append', default=[], help='"E,N:reason" - a point the line must pass (a user correction)')
     ap.add_argument('--sigma', type=float)
-    ap.add_argument('--features', default=os.path.join(ROOT, 'src/data/features.json'))
-    ap.add_argument('--dtm', default=os.path.join(ROOT, 'data/raw/dtm_1m.npy')); ap.add_argument('--dsm', default=os.path.join(ROOT, 'data/raw/dsm_1m.npy'))
+    ap.add_argument('--features', default=AREA['out'] / 'features.json')
+    ap.add_argument('--dtm', default=AREA['raw'] / 'dtm_1m.npy'); ap.add_argument('--dsm', default=AREA['raw'] / 'dsm_1m.npy')
     ap.add_argument('--origin', nargs=2, type=float, default=(meta['Emin'], meta['Nmax']))
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)

@@ -12,7 +12,7 @@ The flyer is reference only: nothing from it is copied into the game. Outputs st
 Colours are preset names (white, orange, red, blue, yellow, green, pink, black) or "rgb:R,G,B[:tol]" sampled from
 the map's own legend. Proven on the Thornes Park flyer: median 1.8 m from hand-read corners.
 """
-import argparse, json, math, sys
+import argparse, json, math, re, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
@@ -38,6 +38,11 @@ def colour_mask(P, name):
     }
     if name not in presets: raise SystemExit(f'unknown colour {name!r}: use {", ".join(presets)} or rgb:R,G,B[:tol]')
     return presets[name]()
+
+
+def colour_list(s):
+    """'white,rgb:55,62,150:45,orange' -> ('white', 'rgb:55,62,150:45', 'orange'): commas inside an rgb: colour stay"""
+    return tuple(re.findall(r'rgb:\d+,\d+,\d+(?::\d+)?|[a-z]+', s))
 
 
 def find_panel(im):
@@ -250,7 +255,7 @@ def main(argv=None):
     ap.add_argument('--route', default='white,orange'); ap.add_argument('--disc', default='yellow')
     ap.add_argument('--start', default='green'); ap.add_argument('--finish', default='red')
     a = ap.parse_args(argv)
-    out = extract(a.image, tuple(a.route.split(',')), a.disc or None, a.start or None, a.finish or None)
+    out = extract(a.image, colour_list(a.route), a.disc or None, a.start or None, a.finish or None)
     json.dump(out, open(a.out, 'w'))
     if a.debug: debug_png(out, a.image, a.debug)
     deg = np.bincount(np.array([e[:2] for e in out['edges']]).ravel(), minlength=len(out['nodes'])) if out['edges'] else np.zeros(1, int)

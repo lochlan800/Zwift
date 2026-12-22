@@ -42,7 +42,7 @@ export function buildPlaceProfile(route, features, hf, lc, step = 25) {
   return {
     n, urban: U2, canopy: C2, open: O2,
     at(s) {
-      const f = ((s % route.length) + route.length) % route.length / step, i = Math.floor(f) % n, j = (i + 1) % n, t = f - Math.floor(f);
+      const f = route.wrapS(s) / step, i = Math.floor(f) % n, j = (i + 1) % n, t = f - Math.floor(f);
       out.u = U2[i] + (U2[j] - U2[i]) * t; out.c = C2[i] + (C2[j] - C2[i]) * t; out.o = O2[i] + (O2[j] - O2[i]) * t;
       return out;
     },

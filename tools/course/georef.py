@@ -20,6 +20,8 @@ from scipy import ndimage as ndi, optimize
 from scipy.signal import fftconvolve
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from area import AREA   # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
 GS = 2.0   # ground grid, m per cell
 
 
@@ -207,16 +209,16 @@ def verdict(res, shp):
 
 
 def main(argv=None):
-    meta = json.load(open(os.path.join(ROOT, 'src/data/meta.json')))
+    meta = json.load(open(AREA['out'] / 'meta.json'))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('image'); ap.add_argument('--route-px', required=True, help='from extract.py (gives the map panel)')
     ap.add_argument('--centre', nargs=2, type=float, metavar=('E', 'N'), help='rough centre of the map (OS grid)')
     ap.add_argument('--half', type=float, default=700, help='search half-width, metres')
-    ap.add_argument('--dtm', default=os.path.join(ROOT, 'data/raw/dtm_1m.npy'))
-    ap.add_argument('--dsm', default=os.path.join(ROOT, 'data/raw/dsm_1m.npy'))
+    ap.add_argument('--dtm', default=AREA['raw'] / 'dtm_1m.npy')
+    ap.add_argument('--dsm', default=AREA['raw'] / 'dsm_1m.npy')
     ap.add_argument('--origin', nargs=2, type=float, metavar=('E', 'N'), default=(meta['Emin'], meta['Nmax']),
                     help='E of column 0 and N of row 0 of the 1 m rasters')
-    ap.add_argument('--buildings', default=os.path.join(ROOT, 'data/raw/overture/building.parquet'))
+    ap.add_argument('--buildings', default=AREA['raw'] / 'overture' / 'building.parquet')
     ap.add_argument('--check', help='only measure the residual field of this georef.json (or "hand:a,c,e,f")')
     ap.add_argument('--out')
     a = ap.parse_args(argv)

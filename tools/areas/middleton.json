@@ -1,0 +1,9 @@
+{
+  "id": "middleton",
+  "name": "Middleton Park, Leeds",
+  "E0": 429700, "N0": 428700,
+  "Emin": 428500, "Emax": 430900, "Nmin": 427500, "Nmax": 429900,
+  "raw": "data/areas/middleton", "out": "data/areas/middleton/out",
+  "treeCap": 26000, "focus": [429720, 428650, 620],
+  "checks": [["Middleton Park lake", 430020, 428757, 90, 140]]
+}

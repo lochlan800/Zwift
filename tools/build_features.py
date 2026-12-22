@@ -17,19 +17,22 @@ from scipy import ndimage as ndi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-OV = os.path.join(ROOT, "data", "raw", "overture")
-RAW = os.path.join(ROOT, "data", "raw")
-OUT = os.path.join(ROOT, "src", "data")
-E0, N0 = 429500, 418400
-EMIN, EMAX, NMIN, NMAX = 426500, 433700, 416000, 420800   # extended east (Dec 2026) to take in Thornes Park
-XMIN, XMAX, ZMIN, ZMAX = EMIN - E0, EMAX - E0, N0 - NMAX, N0 - NMIN   # -3000..3000, -2400..2400
+sys.path.insert(0, HERE)
+from area import AREA as CFG  # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
+RAW, OUT = str(CFG["raw"]), str(CFG["out"])
+OV = os.path.join(RAW, "overture")
+E0, N0 = CFG["E0"], CFG["N0"]
+EMIN, EMAX, NMIN, NMAX = CFG["Emin"], CFG["Emax"], CFG["Nmin"], CFG["Nmax"]
+XMIN, XMAX, ZMIN, ZMAX = EMIN - E0, EMAX - E0, N0 - NMAX, N0 - NMIN
+XO, ZO = -XMIN, -ZMIN   # local (x, z) -> 1 m raster (column, row): x + XO, z + ZO
 RES = 4
 COLS, ROWS = (EMAX - EMIN) // RES + 1, (NMAX - NMIN) // RES + 1
 AREA = box(XMIN, ZMIN, XMAX, ZMAX)
 T = Transformer.from_crs(4326, 27700, always_xy=True)
 
 # ---- route waypoints (local x,z, label) – snapped to nearest eligible road node, visited in order, loop closes
-WAYPOINTS = json.load(open(os.path.join(HERE, "route_waypoints.json"))) if os.path.exists(os.path.join(HERE, "route_waypoints.json")) else []
+_wp = os.path.join(HERE, CFG.get("waypoints") or "-")
+WAYPOINTS = json.load(open(_wp)) if os.path.exists(_wp) else []
 
 def r1(v): return round(float(v), 1)
 
@@ -109,7 +112,7 @@ class Lidar:
         x = np.asarray(x, float); z = np.asarray(z, float)
         scalar = x.ndim == 0 and z.ndim == 0
         x, z = np.atleast_1d(x), np.atleast_1d(z)
-        r = ndi.map_coordinates(arr, [np.clip(z + 2400 - 0.5, 0, arr.shape[0] - 1), np.clip(x + 3000 - 0.5, 0, arr.shape[1] - 1)],
+        r = ndi.map_coordinates(arr, [np.clip(z + ZO - 0.5, 0, arr.shape[0] - 1), np.clip(x + XO - 0.5, 0, arr.shape[1] - 1)],
                                 order=1, mode="nearest")
         return r[0] if scalar else r
 
@@ -274,14 +277,14 @@ def finish_buildings(bl):
         if lid:
             p = b["poly"]
             minx, minz, maxx, maxz = p.bounds
-            u0, v0 = int(math.floor(minx + 3000)) - 1, int(math.floor(minz + 2400)) - 1
-            u1, v1 = int(math.ceil(maxx + 3000)) + 1, int(math.ceil(maxz + 2400)) + 1
+            u0, v0 = int(math.floor(minx + XO)) - 1, int(math.floor(minz + ZO)) - 1
+            u1, v1 = int(math.ceil(maxx + XO)) + 1, int(math.ceil(maxz + ZO)) + 1
             u0, v0 = max(u0, 0), max(v0, 0); u1, v1 = min(u1, EMAX - EMIN), min(v1, NMAX - NMIN)
             def mask(poly):
                 im = Image.new("L", (u1 - u0, v1 - v0), 0)
                 if poly.is_empty: return np.zeros((v1 - v0, u1 - u0), bool)
                 for q in polys(poly):
-                    ImageDraw.Draw(im).polygon([(x + 3000 - u0, z + 2400 - v0) for x, z in q.exterior.coords], fill=1)
+                    ImageDraw.Draw(im).polygon([(x + XO - u0, z + ZO - v0) for x, z in q.exterior.coords], fill=1)
                 return np.array(im, bool)
             m = mask(p)
             if m.any():
@@ -488,6 +491,8 @@ LC = {"forest": 2, "shrub": 7, "crop": 1, "urban": 3, "barren": 7, "grass": 0, "
 LAND = {"forest": 2, "wood": 2, "tree": 2, "shrub": 7, "scrub": 7, "grass": 0, "grassland": 0, "wetland": 7, "rock": 7, "stone": 7}
 # draw order: lowest priority first -> highest last
 PRIO = [0, 7, 1, 5, 3, 2, 8, 9, 6, 10, 4]
+# outside the original area woods win over the park they stand in (there, a park's woods were painted as park grass)
+if CFG["id"] != "wakefield": PRIO = [0, 7, 1, 5, 3, 6, 2, 8, 9, 10, 4]
 
 class Grid:
     def __init__(self):
@@ -729,7 +734,7 @@ def build_trees(buildings, roads, rail, wpoly, cap=45000):
     H, W = nd.shape
     mask = Image.new("L", (W, H), 0); dr = ImageDraw.Draw(mask)
     def drawp(p):
-        dr.polygon([(x + 3000, z + 2400) for x, z in p.exterior.coords], fill=1)
+        dr.polygon([(x + XO, z + ZO) for x, z in p.exterior.coords], fill=1)
     for b in buildings:
         for p in polys(b["poly"].buffer(1.5)): drawp(p)
     for r in roads:
@@ -768,14 +773,23 @@ def build_trees(buildings, roads, rail, wpoly, cap=45000):
     rad = np.clip(acc / 8.0, 1.0, 6.5)
     # the original Horbury area (x < 3000) keeps its own cap so extending the map east doesn't change its trees;
     # the eastern strip gets a cap in proportion to its width
-    old = pts[:, 0] < 6000
+    # (another area: its own cap, keeping the trees round the course first)
+    if CFG["id"] == "wakefield":
+        old = pts[:, 0] < 6000
+        parts = ((old, cap), (~old, int(cap * (EMAX - 432500) / 6000)))
+    else:
+        cap = CFG.get("treeCap", 26000)
+        fe, fn, fr = CFG.get("focus") or ((EMIN + EMAX) / 2, (NMIN + NMAX) / 2, 600)
+        near = np.hypot(pts[:, 0] - (fe - EMIN), pts[:, 1] - (NMAX - fn)) < fr
+        nn = min(int(near.sum()), int(cap * 0.7))
+        parts = ((near, nn), (~near, cap - nn))
     sel = []
-    for m, c in ((old, cap), (~old, int(cap * (EMAX - 432500) / 6000))):
+    for m, c in parts:
         ix = np.nonzero(m)[0]
         if len(ix) > c: ix = ix[np.argsort(-(hv[ix] * rad[ix]), kind="stable")[:c]]
         sel.append(ix)
     sel = np.concatenate(sel); pts, hv, rad = pts[sel], hv[sel], rad[sel]
-    x = pts[:, 0] - 3000; z = pts[:, 1] - 2400
+    x = pts[:, 0] - XO; z = pts[:, 1] - ZO
     y = LID.ground(x, z)
     return [[r1(a), r1(b), r1(c), r1(d), r1(e)] for a, b, c, d, e in zip(x, y, z, hv, rad)]
 
@@ -946,7 +960,7 @@ def main():
         print(fn, os.path.getsize(os.path.join(OUT, fn)) / 1e6, "MB")
     verify_trees(trees, bl, roads, wpoly)
     preview(lc, bl, roads, rail, wpoly, ways, rte, os.path.join(RAW, "features_preview.png"), trees=trees)
-    preview(lc, bl, roads, rail, wpoly, ways, rte, os.path.join(RAW, "features_preview_town.png"), scale=1.0, crop=(-1800, -400, 1000, 1100), trees=trees)
+    if CFG["id"] == "wakefield": preview(lc, bl, roads, rail, wpoly, ways, rte, os.path.join(RAW, "features_preview_town.png"), scale=1.0, crop=(-1800, -400, 1000, 1100), trees=trees)
 
 if __name__ == "__main__":
     main()

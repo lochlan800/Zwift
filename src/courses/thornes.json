@@ -17,7 +17,8 @@
   "storage": null,
   "dressing": {
     "riderAvoidsTraffic": false,
-    "xcCourse": true
+    "xcCourse": true,
+    "banner": "Thornes Park Cross Country"
   },
   "hud": {
     "lapCounter": true

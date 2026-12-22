@@ -27,7 +27,7 @@ export function normalize(s) {
     // storage keys: the default template, or a legacy override for a course whose keys predate the registry
     ghostKey: own(s.storage, 'ghostKey') ? String(s.storage.ghostKey) : `hb.ghost.${s.id}.v${layout}`,
     ghostDoc: own(s.storage, 'ghostDoc') ? String(s.storage.ghostDoc) : `ghost-${s.id}-${layout}`,
-    dressing: { riderAvoidsTraffic: !!d.riderAvoidsTraffic, xcCourse: !!d.xcCourse },
+    dressing: { riderAvoidsTraffic: !!d.riderAvoidsTraffic, xcCourse: !!d.xcCourse, banner: String(d.banner || s.name || s.id) },
     hud: { lapCounter: topology === 'loop' && (!!h.lapCounter || Number(s.laps) > 0) },
     picker: {
       label: String(p.label || s.name || s.id), blurb: String(p.blurb || ''), sub: String(p.sub || ''), badge: String(p.badge || ''), icon: String(p.icon || s.kind || 'road'),

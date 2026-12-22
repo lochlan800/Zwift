@@ -1,7 +1,8 @@
-// Cross-country course dressing (Thornes Park): what a taped-out league course looks like on race day.
+// Cross-country course dressing: what a taped-out league course looks like on race day.
 //  - red/white course tape strung between stakes along both edges (one merged mesh, flutters in the wind)
 //  - stakes (one instanced mesh)
-//  - an inflatable start/finish arch with a banner, and a chequered line across the grass
+//  - an inflatable start/finish arch with a banner, and a chequered line across the grass (a course with a start section
+//    ridden once gets two: START at its start, LAP LINE where the repeating lap begins)
 //  - corner flags on the outside of the lettered turns (A-E)
 // Everything is static, built once; a handful of draw calls.
 import * as THREE from 'three';
@@ -17,7 +18,7 @@ function canvasTex(w, h, draw, srgb = true) {
   return t;
 }
 
-export function createXcCourse({ scene, route, def, hf, cfg }) {
+export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
   const hw = 2.5, off = hw + 0.55;
   const L = route.length;
   const P = new THREE.Vector3(), A = new THREE.Vector3(), Bv = new THREE.Vector3();
@@ -25,6 +26,9 @@ export function createXcCourse({ scene, route, def, hf, cfg }) {
   // course points for "is this spot on the course?" tests (the lap crosses itself near B)
   const cp = def.pts;
   const nearCourse = (x, z, r) => { const r2 = r * r; for (let i = 0; i < cp.length; i += 1) { const dx = cp[i][0] - x, dz = cp[i][2] - z; if (dx * dx + dz * dz < r2) return true; } return false; };
+  // the end of a start section runs along the lap for the last stretch up to the lap line: dress that stretch once
+  const i0 = route.i0 || 0, lead = route.lead || 0;
+  const onLoop = (x, z) => { for (let i = i0; i < cp.length; i++) if ((cp[i][0] - x) ** 2 + (cp[i][2] - z) ** 2 < 1.3) return true; return false; };
   const frame = (s) => {
     route.at(s, P); route.at(s + 1.5, A); route.at(s - 1.5, Bv);
     const dx = A.x - Bv.x, dz = A.z - Bv.z, l = Math.hypot(dx, dz) || 1;
@@ -38,12 +42,13 @@ export function createXcCourse({ scene, route, def, hf, cfg }) {
   const startClear = 7;       // keep the start/finish arch area open
   for (let s = 0; s < L; s += STEP) {
     const f = frame(s);
-    const nearStart = s < startClear || s > L - startClear;
+    const nearStart = s < startClear || (lead ? Math.abs(s - lead) < startClear || s > L - startClear : s > L - startClear);
+    const shared = s < lead && onLoop(f.x, f.z);
     for (let side = 0; side < 2; side++) {
       const sg = side ? -1 : 1;
       const x = f.x + f.lx * off * sg, z = f.z + f.lz * off * sg;
       // skip where the stake would stand on another part of the lap (the crossing west of B, the junction near C)
-      const ok = !nearStart && !nearCourse(x, z, hw + 0.25);
+      const ok = !nearStart && !shared && !nearCourse(x, z, hw + 0.25);
       if (ok) {
         const y = groundY(x, z, f.y);
         stakes.push([x, y, z]); runs[side].push([x, y, z]);
@@ -101,37 +106,39 @@ export function createXcCourse({ scene, route, def, hf, cfg }) {
   scene.add(tapeMesh);
 
   // ---------------------------------------------------------------- start / finish
-  const S0 = frame(0);
-  const arch = new THREE.Group(); arch.name = 'xcArch';
-  const yaw = Math.atan2(S0.tx, S0.tz);
-  arch.position.set(S0.x, S0.y, S0.z); arch.rotation.y = yaw;
-  // inflatable arch: a half torus spanning the course, blue with an orange crown band
-  const span = hw + 0.9;
-  const torus = new THREE.TorusGeometry(span, 0.42, 14, 40, Math.PI);
-  const archTex = canvasTex(512, 64, (g, w, h) => {
-    g.fillStyle = '#1d4f91'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#f39a2b'; g.fillRect(w * 0.36, 0, w * 0.28, h);
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(0, h * 0.46, w, h * 0.08);
-  });
-  const archMat = patchMaterial(new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.55, metalness: 0 }), { key: 'xcArch' });
-  const archMesh = new THREE.Mesh(torus, archMat);
-  // torus lies in its xy plane: x across the course, y up
-  archMesh.position.y = 0.05; archMesh.castShadow = true; archMesh.receiveShadow = true;
-  arch.add(archMesh);
-  // banner strapped across the front and back of the crown. It sits just proud of the tube (radius 0.42), so the arch
-  // never cuts into the lettering, and its lower edge stays well above a rider's head.
-  const fit = (g, text, weight, px, maxW) => {   // largest font up to px that keeps the line inside maxW
-    g.font = `${weight} ${px}px system-ui, Arial, sans-serif`;
-    const tw = g.measureText(text).width;
-    if (tw > maxW) g.font = `${weight} ${Math.floor(px * maxW / tw)}px system-ui, Arial, sans-serif`;
+  const sub = String(banner).toUpperCase();
+  const gate = (at, title) => {
+    const S0 = frame(at);
+    const arch = new THREE.Group(); arch.name = 'xcArch';
+    const yaw = Math.atan2(S0.tx, S0.tz);
+    arch.position.set(S0.x, S0.y, S0.z); arch.rotation.y = yaw;
+    // inflatable arch: a half torus spanning the course, blue with an orange crown band
+    const span = hw + 0.9;
+    const torus = new THREE.TorusGeometry(span, 0.42, 14, 40, Math.PI);
+    const archTex = canvasTex(512, 64, (g, w, h) => {
+      g.fillStyle = '#1d4f91'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#f39a2b'; g.fillRect(w * 0.36, 0, w * 0.28, h);
+      g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(0, h * 0.46, w, h * 0.08);
+    });
+    const archMat = patchMaterial(new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.55, metalness: 0 }), { key: 'xcArch' });
+    const archMesh = new THREE.Mesh(torus, archMat);
+    // torus lies in its xy plane: x across the course, y up
+    archMesh.position.y = 0.05; archMesh.castShadow = true; archMesh.receiveShadow = true;
+    arch.add(archMesh);
+    // banner strapped across the front and back of the crown. It sits just proud of the tube (radius 0.42), so the arch
+    // never cuts into the lettering, and its lower edge stays well above a rider's head.
+    const fit = (g, text, weight, px, maxW) => {   // largest font up to px that keeps the line inside maxW
+      g.font = `${weight} ${px}px system-ui, Arial, sans-serif`;
+      const tw = g.measureText(text).width;
+      if (tw > maxW) g.font = `${weight} ${Math.floor(px * maxW / tw)}px system-ui, Arial, sans-serif`;
   };
   const banTex = canvasTex(1024, 192, (g, w, h) => {
     g.fillStyle = '#0f2a52'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f39a2b'; g.fillRect(0, h - 14, w, 14);
     g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, 0, w, 4);
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    fit(g, 'START · FINISH', 900, 88, w * 0.86); g.fillText('START · FINISH', w / 2, h * 0.41);
-    g.fillStyle = '#cfe0ff'; fit(g, 'THORNES PARK CROSS COUNTRY', 700, 28, w * 0.7); g.fillText('THORNES PARK CROSS COUNTRY', w / 2, h * 0.79);
+    fit(g, title, 900, 88, w * 0.86); g.fillText(title, w / 2, h * 0.41);
+    g.fillStyle = '#cfe0ff'; fit(g, sub, 700, 28, w * 0.7); g.fillText(sub, w / 2, h * 0.79);
   });
   // two single-sided panels back to back, so the print reads the right way round from either direction
   const banMat = patchMaterial(new THREE.MeshStandardMaterial({ map: banTex, roughness: 0.7 }), { key: 'xcBanner' });
@@ -158,6 +165,8 @@ export function createXcCourse({ scene, route, def, hf, cfg }) {
     const line = new THREE.Mesh(g, mat); line.position.set(S0.x, S0.y, S0.z); line.rotation.y = yaw; line.receiveShadow = true; line.name = 'xcLine';
     scene.add(line);
   }
+  };
+  if (lead) { gate(0, 'START'); gate(lead + route.lap, 'LAP LINE'); } else gate(0, 'START · FINISH');
 
   // ---------------------------------------------------------------- corner flags (outside of each lettered turn)
   const marks = def.marks || [];

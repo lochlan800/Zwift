@@ -1,9 +1,21 @@
 // Data loading: all data is embedded in the bundle as gzip+base64 strings
 // (see vite.config.js gz64 plugin) and decoded at startup. No network.
-import meta from '@data/meta.json';
-import heightB64 from '@data/height.bin?gz64';
-import landcoverB64 from '@data/landcover.bin?gz64';
-import featuresB64 from '@data/features.json?gz64';
+// One set of files per area ("bundle"): the original Wakefield area in src/data, every other one in src/areas/<bundle>/.
+// Only the picked ride's area is ever decoded; the others stay as compressed text.
+import wfMeta from '@data/meta.json';
+import wfHeight from '@data/height.bin?gz64';
+import wfLandcover from '@data/landcover.bin?gz64';
+import wfFeatures from '@data/features.json?gz64';
+
+const AREAS = new Map([['wakefield', { meta: wfMeta, height: wfHeight, landcover: wfLandcover, features: wfFeatures }]]);
+{
+  const meta = import.meta.glob('@areas/*/meta.json', { eager: true, import: 'default' });
+  const bin = import.meta.glob('@areas/*/{height.bin,landcover.bin,features.json}', { eager: true, import: 'default', query: '?gz64' });
+  for (const [path, m] of Object.entries(meta)) {
+    const dir = path.slice(0, path.lastIndexOf('/')), id = dir.slice(dir.lastIndexOf('/') + 1);
+    AREAS.set(id, { meta: m, height: bin[`${dir}/height.bin`], landcover: bin[`${dir}/landcover.bin`], features: bin[`${dir}/features.json`] });
+  }
+}
 
 function b64ToBytes(b64) {
   const bin = atob(b64);
@@ -21,7 +33,10 @@ async function gunzip(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-export async function loadData(onProgress = () => {}) {
+export async function loadData(bundle = 'wakefield', onProgress = () => {}) {
+  const area = AREAS.get(bundle);
+  if (!area || !area.height || !area.landcover || !area.features) throw new Error(`The map for this ride (${bundle}) isn't in this build.`);
+  const { meta, height: heightB64, landcover: landcoverB64, features: featuresB64 } = area;
   onProgress(0.02, 'Decoding terrain');
   const hBytes = await gunzip(b64ToBytes(heightB64));
   const n = meta.cols * meta.rows;

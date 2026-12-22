@@ -15,6 +15,8 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from area import AREA   # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
 
 # thresholds per kind: (pass, warn); above warn = fail. Grades in %, distances in metres.
 # Road courses ride real roads: a steep road or a tight junction is what it is, so those only warn (a fail there
@@ -277,7 +279,7 @@ def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, j
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--features', default=os.path.join(ROOT, 'src/data/features.json'))
+    ap.add_argument('--features', default=AREA['out'] / 'features.json')
     ap.add_argument('--course', help='course id: read line, kind and topology from src/courses/<id>.json')
     ap.add_argument('--line'); ap.add_argument('--kind', default=None); ap.add_argument('--topology', default=None)
     ap.add_argument('--stated-m', type=float); ap.add_argument('--width', type=float)

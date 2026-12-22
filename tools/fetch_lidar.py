@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """LiDAR elevation pipeline for the Horbury Ride game.
 
-Downloads EA LiDAR Composite DTM 1m and DSM (first return) 1m tiles over the
-BNG bbox E 426500-432500, N 416000-420800 via WCS 2.0.1 GetCoverage, mosaics
-them into 1 m float32 arrays, and resamples the DTM onto the 4 m game grid
-described in SPEC.md (src/data/height.bin + src/data/meta.json).
+Downloads EA LiDAR Composite DTM 1m and DSM (first return) 1m tiles over an
+area's box (tools/areas/<HORBURY_AREA>.json, default wakefield) via WCS 2.0.1
+GetCoverage, mosaics them into 1 m float32 arrays, and resamples the DTM onto
+the 4 m game grid described in SPEC.md (height.bin + meta.json).
 
 Outputs:
   data/raw/tiles/{dtm,dsm}_{E}_{N}.tif   cached WCS tiles (E,N = tile SW corner)
@@ -12,7 +12,9 @@ Outputs:
   data/raw/hillshade_preview.png
   src/data/height.bin, src/data/meta.json
 
-Usage: python3 tools/fetch_lidar.py
+Usage: python3 -I tools/fetch_lidar.py
+       python3 -I tools/fetch_lidar.py --stand-in dtm.npy dsm.npy "attribution"
+         1 m arrays over the same box from another source, to draft an area while the LiDAR service is unavailable
 """
 
 import json
@@ -33,14 +35,14 @@ from PIL import Image
 logging.getLogger("tifffile").setLevel(logging.ERROR)
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / "data" / "raw"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from area import AREA as CFG  # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
+RAW, SRC_DATA = CFG["raw"], CFG["out"]
 TILES = RAW / "tiles"
-SRC_DATA = ROOT / "src" / "data"
 
 # --- Area / grid constants (SPEC.md) ---------------------------------------
-EMIN, EMAX = 426500, 433700     # extended east (Dec 2026) to take in Thornes Park
-NMIN, NMAX = 416000, 420800
-E0, N0 = 429500, 418400          # local scene origin
+EMIN, EMAX, NMIN, NMAX = CFG["Emin"], CFG["Emax"], CFG["Nmin"], CFG["Nmax"]
+E0, N0 = CFG["E0"], CFG["N0"]    # local scene origin
 RES = 4
 COLS, ROWS = (EMAX - EMIN) // 4 + 1, (NMAX - NMIN) // 4 + 1   # 4 m grid nodes
 H_SCALE = 0.01
@@ -243,6 +245,21 @@ def main():
     if shutil.which("curl") is None:
         sys.exit("curl is required")
 
+    attribution, arrays = ATTRIBUTION, {}
+    if "--stand-in" in sys.argv:
+        k = sys.argv.index("--stand-in")
+        arrays = {"dtm": np.load(sys.argv[k + 1]).astype(np.float32), "dsm": np.load(sys.argv[k + 2]).astype(np.float32)}
+        attribution = sys.argv[k + 3]
+        for a in arrays.values():
+            if a.shape != (NMAX - NMIN, EMAX - EMIN): sys.exit(f"stand-in array is {a.shape}, the box is {(NMAX - NMIN, EMAX - EMIN)}")
+        print("STAND-IN elevation (a draft: replace with the LiDAR before this area is published)")
+    else:
+        arrays = download_mosaics()
+    write_world(arrays, attribution)
+
+
+def download_mosaics():
+    """-> {dtm, dsm}: 1 m float32 arrays over the box from the WCS tiles (cached)"""
     tiles = list(tile_list())
     print(f"Tiles: {len(tiles)} per product "
           f"({sum(1 for t in tiles if t[3] != TILE)} partial, "
@@ -279,7 +296,10 @@ def main():
         arrays[product] = mos
         print(f"  {product}: shape {mos.shape}, NaN (nodata) cells before fill: "
               f"{int(np.isnan(mos).sum())}")
+    return arrays
 
+
+def write_world(arrays, attribution):
     dtm_raw_nan = int(np.isnan(arrays["dtm"]).sum())
     dsm_raw_nan = int(np.isnan(arrays["dsm"]).sum())
 
@@ -289,7 +309,7 @@ def main():
         dr = np.abs(np.diff(a, axis=0))
         # diff index k sits between cells k and k+1; tile edges are 1000 m multiples from EMIN/NMAX
         xb = [1000 * k - 1 for k in range(1, (EMAX - EMIN + 999) // 1000)]
-        yb = [int(NMAX - (NMIN + 1000 * k)) - 1 for k in range(1, 5)]
+        yb = [int(NMAX - (NMIN + 1000 * k)) - 1 for k in range(1, (NMAX - NMIN + 999) // 1000)]
         xb_mask = np.zeros(dc.shape[1], bool); xb_mask[xb] = True
         yb_mask = np.zeros(dr.shape[0], bool); yb_mask[yb] = True
         print(f"  {name} seam check (mean |jump| per 1 m step): "
@@ -329,7 +349,7 @@ def main():
         "Emin": EMIN, "Emax": EMAX, "Nmin": NMIN, "Nmax": NMAX,
         "res": RES, "cols": COLS, "rows": ROWS,
         "hMin": hmin, "hScale": H_SCALE,
-        "attribution": ATTRIBUTION,
+        "attribution": attribution,
     }
     (SRC_DATA / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Wrote {SRC_DATA / 'height.bin'} ({os.path.getsize(SRC_DATA / 'height.bin')} bytes) "
@@ -355,10 +375,7 @@ def main():
         j = int(round((NMAX - N) / RES))
         return float(dec[j, i])
 
-    for label, E, N, lo, hi in [
-        ("Horbury centre", 429400, 418280, 60, 80),
-        ("River Calder  ", 429300, 417300, 20, 30),
-    ]:
+    for label, E, N, lo, hi in CFG.get("checks") or []:
         d = cell(dtm, E, N)
         s = cell(dsm, E, N)
         g = node(E, N)
