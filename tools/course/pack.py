@@ -21,7 +21,7 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from area import AREA   # noqa: E402  (which world box: tools/areas/<HORBURY_AREA>.json, default wakefield)
 import gates as GT   # noqa: E402
 
-LINE = (40, 226, 255); CASE = (8, 20, 34); MARK = (255, 143, 46); WHITE = (255, 255, 255); LETTER = (255, 214, 64)
+LINE = (40, 226, 255); LEAD = (255, 224, 72); CASE = (8, 20, 34); MARK = (255, 143, 46); WHITE = (255, 255, 255); LETTER = (255, 214, 64)
 
 
 def font(px):
@@ -42,10 +42,10 @@ def at_s(E, N, s, q):
     return float(np.interp(q, s, E)), float(np.interp(q, s, N))
 
 
-def draw_course(d, P, s, sc, chev_every=120, dot_every=250, label_every=500):
+def draw_course(d, P, s, sc, chev_every=120, dot_every=250, label_every=500, col=LINE, flag=True):
     """line with casing, direction chevrons, distance dots and labels; P in canvas px, sc = canvas px per base px"""
     pts = [tuple(p) for p in P]
-    d.line(pts, fill=CASE, width=int(9 * sc), joint='curve'); d.line(pts, fill=LINE, width=int(5 * sc), joint='curve')
+    d.line(pts, fill=CASE, width=int(9 * sc), joint='curve'); d.line(pts, fill=col, width=int(5 * sc), joint='curve')
     L = s[-1]
     for q in np.arange(chev_every / 2, L - 20, chev_every):
         x, y = np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])
@@ -60,6 +60,7 @@ def draw_course(d, P, s, sc, chev_every=120, dot_every=250, label_every=500):
         d.ellipse([x - r, y - r, x + r, y + r], fill=WHITE, outline=CASE, width=int(2 * sc))
         if abs(q / label_every - round(q / label_every)) < 1e-6 and L - q > 120:
             t = f'{q / 1000:g} km'; d.text((x + 9 * sc, y - 9 * sc), t, font=f, fill=WHITE, stroke_width=int(3 * sc), stroke_fill=CASE)
+    if not flag: return
     x, y = P[0]; q = 5 * sc                               # start / finish: chequered square
     for i in range(2):
         for j in range(2):
@@ -73,19 +74,21 @@ def ring(d, x, y, r, col, sc, text=None, text_col=CASE, fill=None):
         f = font(r * 1.1); d.text((x, y), text, font=f, fill=text_col, anchor='mm')
 
 
-def overlay(flyer, A, E, N, s, letters, panel, notes, out, S=2, SS=2):
+def overlay(flyer, A, E, N, s, letters, panel, notes, out, S=2, SS=2, lead=None):
     """the course on the user's map: returns (fwd, inv) affines between output px and E,N"""
     M = np.array(A)[:, :2]; t = np.array(A)[:, 2]; Mi = np.linalg.inv(M)
     to_px = lambda e, n: Mi @ (np.array([e, n]) - t)
     P = np.array([to_px(e, n) for e, n in zip(E, N)])
+    PL = np.array([to_px(e, n) for e, n in zip(*lead[:2])]) if lead else P[:0]
     im = Image.open(flyer).convert('RGB')
-    x0, y0 = np.floor(P.min(0) - 45).astype(int); x1, y1 = np.ceil(P.max(0) + 45).astype(int)
+    B_ = np.vstack([P, PL]); x0, y0 = np.floor(B_.min(0) - 45).astype(int); x1, y1 = np.ceil(B_.max(0) + 45).astype(int)
     if panel: x0, y0, x1, y1 = max(x0, panel[0]), max(y0, panel[1]), min(x1, panel[2]), min(y1, panel[3])
     x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, im.width), min(y1, im.height)
     k = S * SS
     big = im.crop((x0, y0, x1, y1)).resize(((x1 - x0) * k, (y1 - y0) * k), Image.LANCZOS)
     d = ImageDraw.Draw(big)
     Q = (P - [x0, y0]) * k
+    if lead: draw_course(d, (PL - [x0, y0]) * k, lead[2], k, dot_every=1e9, col=LEAD)
     draw_course(d, Q, s, k)
     for L_, en in letters.items():
         u, v = (to_px(*en) - [x0, y0]) * k; ring(d, u, v, 15 * k, LETTER, k)
@@ -98,10 +101,11 @@ def overlay(flyer, A, E, N, s, letters, panel, notes, out, S=2, SS=2):
     return fwd.tolist(), inv.tolist(), [(x1 - x0) * S, (y1 - y0) * S]
 
 
-def above(E, N, s, drawn, feats, meta, dtm, dsm, letters, notes, out, Z=2, SS=2, margin=50):
+def above(E, N, s, drawn, feats, meta, dtm, dsm, letters, notes, out, Z=2, SS=2, margin=50, lead=None):
     """top-down map of the ground (LiDAR hillshade, tree canopy, buildings, water, paths) with the same line"""
     Emin, Nmax = meta['Emin'], meta['Nmax']; E0, N0 = meta['E0'], meta['N0']
-    e0, e1 = int(min(E) - margin), int(max(E) + margin); n0, n1 = int(min(N) - margin), int(max(N) + margin)
+    aE, aN = (np.r_[E, lead[0]], np.r_[N, lead[1]]) if lead else (E, N)
+    e0, e1 = int(min(aE) - margin), int(max(aE) + margin); n0, n1 = int(min(aN) - margin), int(max(aN) + margin)
     D = np.load(dtm, mmap_mode='r'); S_ = np.load(dsm, mmap_mode='r')
     r0, c0 = int(Nmax - n1), int(e0 - Emin)
     dt = np.array(D[r0:r0 + (n1 - n0), c0:c0 + (e1 - e0)], float); ds = np.array(S_[r0:r0 + (n1 - n0), c0:c0 + (e1 - e0)], float)
@@ -124,8 +128,11 @@ def above(E, N, s, drawn, feats, meta, dtm, dsm, letters, notes, out, Z=2, SS=2,
         d.line([lp(p[0], p[-1]) for p in r['p']], fill=(232, 224, 196) if r['k'] in ('footway', 'path', 'track', 'cycleway', 'steps') else (214, 210, 204), width=int(wd), joint='curve')
     for b in feats.get('buildings', []):
         if inb(b['p']): d.polygon([lp(*p[:2]) for p in b['p']], fill=(96, 92, 100), outline=(60, 58, 64))
-    dr = [px(e, n) for e, n in drawn]
-    for i in range(0, len(dr) - 1, 2): d.line([dr[i], dr[i + 1]], fill=WHITE, width=int(2 * k))   # your map's line, dashed
+    for one in drawn:                                                     # your map's line, dashed (4 m on, 4 m off)
+        ds = along(*np.array(one, float).T)
+        for q in np.arange(0, ds[-1], 8):
+            d.line([px(*at_s(*np.array(one, float).T, ds, q)), px(*at_s(*np.array(one, float).T, ds, min(q + 4, ds[-1])))], fill=WHITE, width=int(2 * k))
+    if lead: draw_course(d, np.array([px(e, n) for e, n in zip(*lead[:2])]), lead[2], k, dot_every=1e9, col=LEAD)
     P = np.array([px(e, n) for e, n in zip(E, N)])
     draw_course(d, P, s, k)
     f = font(13 * k)
@@ -142,11 +149,14 @@ def above(E, N, s, drawn, feats, meta, dtm, dsm, letters, notes, out, Z=2, SS=2,
 GRADE_RE = re.compile(r'(-?[\d.]+) % at (\d+) m')
 
 
-def plain_checks(gates, lap, E, N, s, width):
+def plain_checks(gates, lap, E, N, s, width, lead=None):
     """gate rows in plain words, and numbered map notes for the warn/fail rows that have a place on the lap"""
     rows, notes = [], []
+    lapE = (E, N, s)
     for g in gates['gates']:
         name, st, val, det = g['gate'], g['status'], g['value'], g['detail']
+        on_start = name.startswith('Start section: '); name = name.replace('Start section: ', '')
+        E, N, s = lead if on_start and lead else lapE
         title, text, where = name, det, None
         if name.startswith('Sustained grade') or name.startswith('Peak grade'):
             span = '50 m' if '50' in name else '10 m'
@@ -189,7 +199,10 @@ def plain_checks(gates, lap, E, N, s, width):
                 slow = min(lap['riders'], key=lambda r: r['minKmh'])
                 text = (f"all {len(lap['riders'])} get round" if not sum(r['stalls'] for r in lap['riders']) else det) + \
                        f"; slowest is the {slow['kg']} kg rider at {slow['W']} W, {slow['minKmh']} km/h at {km(slow['minAtM'])}"
-                where = slow['minAtM'] if st != 'pass' else None
+                if slow.get('minOnStart'): text += ' of the start section'
+                where = slow['minAtM'] if st != 'pass' and not slow.get('minOnStart') else None
+        elif name.startswith('joins'): title, text = 'Joins the lap', 'once, at its end' if st == 'pass' else det
+        if on_start: title = 'Start section: ' + title[:1].lower() + title[1:]
         row = {'title': title, 'status': st, 'text': text}
         if st != 'pass' and where is not None:
             row['n'] = len(notes) + 1; notes.append({'n': row['n'], 'title': title, 'en': at_s(E, N, s, where), 's': where})
@@ -234,8 +247,8 @@ def questions(gates, order, trace, E, N, s, width, stated):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for k in ('flyer', 'georef', 'order', 'trace', 'data', 'line', 'build', 'gates', 'laptest', 'shots', 'out', 'title'):
-        ap.add_argument('--' + k, required=k not in ('order', 'laptest', 'shots'))
+    for k in ('flyer', 'georef', 'order', 'lead-order', 'trace', 'data', 'line', 'build', 'gates', 'laptest', 'shots', 'out', 'title'):
+        ap.add_argument('--' + k, required=k not in ('lead-order', 'order', 'laptest', 'shots'))
     ap.add_argument('--stated-m', type=float)
     ap.add_argument('--dtm', default=AREA['raw'] / 'dtm_1m.npy'); ap.add_argument('--dsm', default=AREA['raw'] / 'dsm_1m.npy')
     a = ap.parse_args(argv)
@@ -244,6 +257,8 @@ def main(argv=None):
     C = (feats.get('courses') or {}).get(a.line) or feats[a.line]
     P = np.array(C['pts'], float); E = P[:, 0] + meta['E0']; N = meta['N0'] - P[:, 2]
     closed = C.get('closed', True)
+    k = C.get('lead', 0); lead = (E[:k + 1], N[:k + 1], along(E[:k + 1], N[:k + 1])) if k else None
+    E, N = E[k:], N[k:]
     if closed: E, N = np.r_[E, E[:1]], np.r_[N, N[:1]]
     s = along(E, N)
     geo = json.load(open(a.georef)); tr = json.load(open(a.trace)); gates = json.load(open(a.gates)); bld = json.load(open(a.build))
@@ -251,25 +266,26 @@ def main(argv=None):
     lap = json.load(open(a.laptest)) if a.laptest else None
     width = gates.get('width_m', 5.0)
     stated = a.stated_m or (order or {}).get('stated_m')
-    rows, notes = plain_checks(gates, lap, E, N, s, width)
+    rows, notes = plain_checks(gates, lap, E, N, s, width, lead)
     Q = questions(gates, order, tr, E, N, s, width, stated)
     letters = {k: v for k, v in tr['letters'].items() if k.lower() not in ('start', 'finish')}
-    fv, iv, fsz = overlay(a.flyer, geo['affine_flyer'], E, N, s, letters, geo.get('panel'), notes, os.path.join(a.out, 'overlay.jpg'))
-    drawn = (order or {}).get('best', {}).get('trail_en') or []
-    av, ai, asz = above(E, N, s, drawn, feats, meta, a.dtm, a.dsm, letters, notes, os.path.join(a.out, 'above.jpg'))
+    fv, iv, fsz = overlay(a.flyer, geo['affine_flyer'], E, N, s, letters, geo.get('panel'), notes, os.path.join(a.out, 'overlay.jpg'), lead=lead)
+    drawn = [o['best']['trail_en'] for o in (order, json.load(open(a.lead_order)) if a.lead_order else None) if o]
+    av, ai, asz = above(E, N, s, drawn, feats, meta, a.dtm, a.dsm, letters, notes, os.path.join(a.out, 'above.jpg'), lead=lead)
     shots = []
     if a.shots and os.path.exists(os.path.join(a.shots, 'shots.json')):
         for sh in json.load(open(os.path.join(a.shots, 'shots.json')))['shots']:
             shutil.copy2(os.path.join(a.shots, sh['file']), os.path.join(a.out, 'shots', sh['file']))
             g = sh['grade']; slope = 'flat' if abs(g) < 1.5 else f'{abs(g):.0f} % {"up" if g > 0 else "down"}'
-            shots.append({'file': 'shots/' + sh['file'], 'cap': f"{km(sh['s'])} · {slope}"})
+            at = '' if not lead else 'Start section, ' if sh['s'] < lead[2][-1] else 'Lap, '
+            shots.append({'file': 'shots/' + sh['file'], 'cap': f"{at}{km(sh['s'] - (lead[2][-1] if at == 'Lap, ' else 0))} · {slope}"})
     riders = []
     if lap:
         for r in lap['riders']:
             t = round(r['time']); riders.append({'r': f"{r['kg']} kg, {r['W']} W", 't': f'{t // 60}:{t % 60:02d}', 'slow': f"{r['minKmh']} km/h at {km(r['minAtM'])}", 'stall': r['stalls']})
     ref = next((r for r in (lap or {}).get('riders', []) if r['kg'] == 75 and r['W'] == 250), None)
     counts = {k: sum(1 for r in rows if r['status'] == k) for k in ('pass', 'warn', 'fail')}
-    D = {'name': C.get('name', a.line), 'line': a.line, 'km': round(s[-1] / 1000, 2), 'climb': round(bld.get('climb_m', 0)),
+    D = {'start_m': round(lead[2][-1]) if lead else 0, 'name': C.get('name', a.line), 'line': a.line, 'km': round(s[-1] / 1000, 2), 'climb': round(bld.get('climb_m', 0)),
          'lap75': (f"{round(ref['time']) // 60}:{round(ref['time']) % 60:02d}" if ref else None),
          'counts': counts, 'checks': rows, 'notes': [{k: v for k, v in n.items() if k != 'en'} for n in notes],
          'questions': Q, 'riders': riders, 'shots': shots,

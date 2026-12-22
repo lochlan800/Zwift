@@ -810,7 +810,7 @@ export function createTrees(features, hf, opts) {
           vec3 nonPerturbedNormal = normal;
           hbSun = texture2D(uShadowBake, gridUV(vAerialWorld.xz)).r;`,
         aomap_fragment: `float tao = mix(1.0, vT.y, 0.8);
-          reflectedLight.indirectDiffuse *= tao; reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.06, 1.02, 0.84), smoothstep(0.55, 1.0, vT.y)) * mix(1.0, vT.y, 0.7); reflectedLight.indirectSpecular *= tao;
+          reflectedLight.indirectDiffuse *= tao; reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.06, 1.02, 0.84), smoothstep(0.55, 1.0, vT.y)) * mix(1.0, vT.y, 0.7); reflectedLight.indirectSpecular *= tao; reflectedLight.directSpecular *= 0.15; /* no plastic glare on leaves towards the sun */
           reflectedLight.indirectDiffuse += diffuseColor.rgb * uSkyAmb * 0.45; /* min ambient: shaded canopy never goes pure black */
           {
             vec3 vd = normalize(vAerialWorld - cameraPosition);

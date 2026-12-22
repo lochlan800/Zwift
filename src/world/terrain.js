@@ -302,7 +302,10 @@ export function createTerrain(hf, textures) {
       normal_fragment_begin: `$
         normal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz); nonPerturbedNormal = normal;`,
       lights_fragment_begin: lightsBegin,
-      aomap_fragment: 'reflectedLight.indirectDiffuse *= tAO; reflectedLight.indirectSpecular *= tAO;',
+      // grass and leaf litter have no sheen of their own: without this the standard material's grazing highlight turns
+      // whole fields near-white when you ride towards a low sun (tarmac and yards, roughness ~0.8, keep theirs)
+      aomap_fragment: `reflectedLight.indirectDiffuse *= tAO; reflectedLight.indirectSpecular *= tAO;
+        { float veg = smoothstep(0.82, 0.91, tRough); reflectedLight.directSpecular *= 1.0 - 0.88 * veg; reflectedLight.indirectSpecular *= 1.0 - 0.5 * veg; }`,
     },
   });
 

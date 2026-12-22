@@ -136,10 +136,29 @@ def judge(value, lim, lower_is_better=True):
     return 'pass' if value >= p else 'warn' if value >= w else 'fail'
 
 
-def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, junctions=(), lap_test=None):
+def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, junctions=(), lap_test=None, stated_lead_m=None):
     if line not in features and line not in (features.get('courses') or {}):
         raise SystemExit(f'no line "{line}" in features')
     R = (features.get('courses') or {}).get(line) or features[line]
+    if not R.get('lead'): return check(features, R, line, kind, topology, stated_m, width, junctions, lap_test)
+    # a start section ridden once, then the lap: check the lap as a loop, and the start section as a line of its own
+    k = R['lead']; cut = lambda a, b: {**{q: v for q, v in R.items() if q not in ('lead', 'leadLen', 'centre')}, 'pts': R['pts'][a:b]}
+    rep = check(features, cut(k, None), line, kind, 'loop', stated_m, width, junctions, lap_test)
+    st = check(features, cut(0, k + 1), line, kind, 'p2p', stated_lead_m, width, (), None)
+    drop = ('Self-crossing', 'Close parallel')
+    rep['gates'] += [{**g, 'gate': 'Start section: ' + g['gate']} for g in st['gates'] if not g['gate'].startswith(drop)]
+    # it should reach the lap once, at its end: any earlier touch would be a crossing nobody drew
+    P = np.asarray(R['pts'], float); lap = cKDTree(P[k:][:, [0, 2]]); w = rep['width_m']
+    d, _ = lap.query(P[:k][:, [0, 2]]); on = np.where(d < w + 1)[0]
+    runs = np.split(on, np.where(np.diff(on) > 5)[0] + 1) if len(on) else []
+    s = np.r_[0, np.cumsum(np.hypot(np.diff(P[:k + 1, 0]), np.diff(P[:k + 1, 2])))]
+    rep['gates'].append({'gate': 'Start section: joins the lap', 'status': 'pass' if len(runs) == 1 and runs[0][-1] >= k - 2 else 'fail',
+                         'value': f'{len(runs)}x', 'detail': '; '.join(f'meets the lap at {s[r[0]]:.0f} m' for r in runs) or 'never reaches the lap'})
+    rep['lead_m'] = st['length_m']
+    return rep
+
+
+def check(features, R, line, kind, topology, stated_m, width, junctions, lap_test):
     closed = topology == 'loop'
     lim = LIMITS.get(kind, LIMITS['road'])
     width = width or (5.0 if kind != 'road' else 6.0)
@@ -249,7 +268,7 @@ def run(features, line, kind='xc', topology='loop', stated_m=None, width=None, j
     if road:
         G.append(('Walls crossed without a gap', 'pass', '-', 'not needed: the game cuts walls where they meet a road'))
     else:
-        walls = [LineString(w['p']) for w in features.get('walls', []) if len(w.get('p', [])) >= 2]
+        walls = [LineString([(p[0], p[-1]) for p in w['p']]) for w in features.get('walls', []) if len(w.get('p', [])) >= 2]
         wc = [w for w in walls if w.crosses(cline)]
         G.append(('Walls crossed without a gap', 'pass' if not wc else 'warn' if len(wc) <= 3 else 'fail', str(len(wc)),
                   '; '.join(f'({w.intersection(cline).centroid.x:.0f}, {w.intersection(cline).centroid.y:.0f})' for w in wc[:5]) or 'none'))
@@ -282,6 +301,7 @@ def main(argv=None):
     ap.add_argument('--features', default=AREA['out'] / 'features.json')
     ap.add_argument('--course', help='course id: read line, kind and topology from src/courses/<id>.json')
     ap.add_argument('--line'); ap.add_argument('--kind', default=None); ap.add_argument('--topology', default=None)
+    ap.add_argument('--stated-lead-m', type=float, help='stated length of the start section, if the course has one')
     ap.add_argument('--stated-m', type=float); ap.add_argument('--width', type=float)
     ap.add_argument('--junction', action='append', default=[], help='mark letter on the line, or "x,z" (local metres)')
     ap.add_argument('--lap-test', help='JSON written by tools/qa/laptest.js')
@@ -295,7 +315,7 @@ def main(argv=None):
             print('note: this course rides part of its line; gates run on the whole line', file=sys.stderr)
     if not line: ap.error('give --line or --course')
     feats = json.load(open(a.features))
-    rep = run(feats, line, kind or 'road', topo or 'loop', a.stated_m, a.width, a.junction, a.lap_test)
+    rep = run(feats, line, kind or 'road', topo or 'loop', a.stated_m, a.width, a.junction, a.lap_test, a.stated_lead_m)
     w = max(len(g['gate']) for g in rep['gates'])
     print(f"{rep['line']} ({rep['kind']}, {rep['topology']}): {rep['length_m']:.0f} m")
     for g in rep['gates']:

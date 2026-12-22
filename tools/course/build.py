@@ -93,19 +93,19 @@ def build(f, trace, cid, name, width=5.0, surface='grass', alias=None, lead=None
     gap = course.buffer(width / 2 + 0.8)
     walls, cut = [], 0
     for w in f.get('walls', []):
-        run = []
-        for p in w['p']:
-            if gap.contains(Point(p[0], p[2])):
-                cut += 1
-                if len(run) >= 2: walls.append({**w, 'p': run})
-                run = []
-            else: run.append(p)
-        if len(run) >= 2: walls.append({**w, 'p': run})
+        ln = LineString([(p[0], p[2]) for p in w['p']])
+        if not ln.intersects(gap): walls.append(w); continue
+        cut += 1                                                 # what is left either side of the gap, heights as they were
+        d = np.r_[0, np.cumsum(np.hypot(*np.diff(np.array([(p[0], p[2]) for p in w['p']], float), axis=0).T))]
+        left = ln.difference(gap)
+        for part in (left.geoms if hasattr(left, 'geoms') else [left]):
+            if part.is_empty or part.length < 0.5: continue
+            walls.append({**w, 'p': [[round(x, 1), round(float(np.interp(ln.project(Point(x, z)), d, [p[1] for p in w['p']])), 1), round(z, 1)] for x, z in part.coords]})
     f['walls'] = walls
     g = np.gradient(B.ma_smooth(y[nlead:], 5, closed=closed or bool(lead)), 2.0)
     return {**({'lead_m': rec['leadLen'], 'lead_climb_m': round(float(np.clip(np.diff(y[:nlead + 1]), 0, None).sum()), 1)} if lead else {}), 'id': cid, 'length_m': round(float(L), 1), 'points': len(pts), 'climb_m': round(climb, 1),
             'steepest_pct': [round(float(g.max() * 100), 1), round(float(g.min() * 100), 1)],
-            'trees_removed': removed, 'trees_removed_per_100m': round(removed / max(L, 1) * 100, 2), 'crowns_cut': slim, 'wall_points_cut': cut}
+            'trees_removed': removed, 'trees_removed_per_100m': round(removed / max(L, 1) * 100, 2), 'crowns_cut': slim, 'walls_cut': cut}
 
 
 def join_lead(lead_en, loop_en, on=25.0, rmin=7.0):
@@ -134,7 +134,7 @@ def join_lead(lead_en, loop_en, on=25.0, rmin=7.0):
     return P[:-1] if np.hypot(*(P[-1] - loop[k])) < 1.0 else P, np.roll(loop, -k, axis=0)
 
 
-def draft_spec(trace, rep, cid, name, region, bundle, surface, blurb=None):
+def draft_spec(trace, rep, cid, name, region, bundle, surface, blurb=None, banner=None):
     """src/courses/<id>.json for a course built from a trace: hidden (a draft) until the user approves it"""
     kind = trace.get('kind', 'xc'); road = kind == 'road'; loop = bool(trace.get('closed', True))
     km = rep['length_m'] / 1000
@@ -143,13 +143,14 @@ def draft_spec(trace, rep, cid, name, region, bundle, surface, blurb=None):
         'id': cid, 'name': name, 'region': region, 'kind': kind, 'topology': 'loop' if loop else 'p2p', 'laps': 0 if loop else 1,
         'surface': {'crr': 0.004 if road else 0.012 if kind == 'gravel' else 0.022, 'cornerMu': None if road else 0.55},
         'world': {'bundle': bundle, 'line': cid}, 'layout': 1, 'storage': None,
-        'dressing': {'riderAvoidsTraffic': road, 'xcCourse': not road},
+        'dressing': {'riderAvoidsTraffic': road, 'xcCourse': not road, **({} if road else {'crowd': True}), **({'banner': banner} if banner else {})},
         'hud': {'lapCounter': loop},
         'picker': {'label': name, 'sub': surface.capitalize() if not road else 'Road',
                    'badge': ('Road' if road else 'Cross country') if loop else 'Point to point',
                    'icon': 'p2p' if not loop else 'road' if road else 'xc', 'order': 50, 'hidden': True,
                    'desc': f'Ride the {km:.1f}&nbsp;km {what} at {name}, {region}, rebuilt from 1&nbsp;m LiDAR.'
-                           + (' The lap repeats for as long as you ride.' if loop else ''),
+                           + (f' You ride the {round(rep["lead_m"], -1):.0f}&nbsp;m start section once, then the lap repeats for as long as you like.' if rep.get('lead_m')
+                              else ' The lap repeats for as long as you ride.' if loop else ''),
                    'blurb': blurb or f'a {what} at {name}'},
         'stats': {'lengthM': round(rep['length_m']), 'climbM': round(rep['climb_m'])},
         'source': {'flyer': 'course map (reference only, never shipped)', 'built': time.strftime('%Y-%m-%d'), 'approved': None},
@@ -166,7 +167,7 @@ def main(argv=None):
     ap.add_argument('--out', required=True, help='features.json to write (a draft copy until approved)')
     ap.add_argument('--report')
     ap.add_argument('--spec-out', help='also write a draft course spec (hidden until approved) here')
-    ap.add_argument('--region', default=''); ap.add_argument('--bundle', default='wakefield'); ap.add_argument('--blurb')
+    ap.add_argument('--region', default=''); ap.add_argument('--bundle', default='wakefield'); ap.add_argument('--blurb'); ap.add_argument('--banner', help='text under START on the arch (default: the name)')
     a = ap.parse_args(argv)
     B.LID = B.Lidar()
     if not B.LID.ok: raise SystemExit(f'needs the area LiDAR rasters ({B.RAW}/dtm_1m.npy)')
@@ -175,11 +176,11 @@ def main(argv=None):
     rep = build(f, tr, a.id, a.name, a.width, a.surface, a.alias, json.load(open(a.lead)) if a.lead else None)
     json.dump(f, open(a.out, 'w'), separators=(',', ':'))
     if a.spec_out:
-        json.dump(draft_spec(tr, rep, a.id, a.name, a.region, a.bundle, a.surface, a.blurb), open(a.spec_out, 'w'), indent=2)
+        json.dump(draft_spec(tr, rep, a.id, a.name, a.region, a.bundle, a.surface, a.blurb, a.banner), open(a.spec_out, 'w'), indent=2)
     if a.report: json.dump(rep, open(a.report, 'w'), indent=1)
     if a.lead: print(f"start section ridden once: {rep['lead_m']:.0f} m, climb {rep['lead_climb_m']:.0f} m")
     print(f"{a.name} ({a.id}): {rep['length_m']:.0f} m, climb {rep['climb_m']:.0f} m, steepest {rep['steepest_pct'][0]}% / {rep['steepest_pct'][1]}%; "
-          f"trees removed {rep['trees_removed']} ({rep['trees_removed_per_100m']}/100 m), crowns cut back {rep['crowns_cut']}, wall points cut {rep['wall_points_cut']}")
+          f"trees removed {rep['trees_removed']} ({rep['trees_removed_per_100m']}/100 m), crowns cut back {rep['crowns_cut']}, walls given a gap {rep['walls_cut']}")
     return 0
 
 

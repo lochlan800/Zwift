@@ -582,8 +582,10 @@ async function build() {
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
-  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner }); } catch (e) { console.error('xc course failed', e); } }
-  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
+  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
+  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '' }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
+  // stretches with people along both sides: the side camera stays above their heads there
+  world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];
   resize();
   placeRider(0, 0);
 
@@ -888,7 +890,7 @@ function frame(now, manual) {
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     const cadIn = devices.connected ? devices.get('cadence') : null;
     rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
-    chase.lean = state.lean; chase.place = world.place; chase.climbs = world.climb ? world.climb.climbs : null;
+    chase.lean = state.lean; chase.place = world.place; chase.climbs = world.crowdSpans;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
     if (!world.droneMark) {

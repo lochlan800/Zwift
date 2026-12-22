@@ -169,10 +169,11 @@ function makeBannerAtlas() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
-const SIGNS = [['GO!', '#ffe14a'], ['ALLEZ', '#ffffff'], ['HORBURY ♥', '#ff9ec0'], ["YOU'RE FLYING", '#8fe0ff']];
-function makeSignAtlas(rnd) {
+const SIGNS = [['GO!', '#ffe14a'], ['ALLEZ', '#ffffff'], ['GO ON!', '#ff9ec0'], ["YOU'RE FLYING", '#8fe0ff']];
+function makeSignAtlas(rnd, place) {
+  const SIGNS_ = SIGNS.map((s, i) => (i === 2 && place ? [place.toUpperCase() + ' ♥', s[1]] : s));
   const c = canvas(1024, 512), ctx = c.getContext('2d');
-  SIGNS.forEach(([txt, bg], i) => {
+  SIGNS_.forEach(([txt, bg], i) => {
     const x0 = (i % 2) * 512, y0 = Math.floor(i / 2) * 256;
     ctx.fillStyle = bg; ctx.fillRect(x0, y0, 512, 256);
     ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 8; ctx.strokeRect(x0 + 6, y0 + 6, 500, 244);
@@ -311,7 +312,8 @@ export function createClimbFest(ctx) {
       console.info(`climb zone: ${c.name} festival from ${Math.round(c.sz)} m`);
     } }
   const api = { climbs, update() {}, info: { chalk: 0, barriers: 0, spectators: 0 }, chalkS: [] };
-  if (!climbs.length) return api;
+  const stand = ctx.stand || [];                 // people already placed by the cross-country dressing (xccourse.js)
+  if (!climbs.length && !stand.length) return api;
 
   // ---- road sampling helper (same idea as roads.js / placeRider)
   const q0 = { seg: null, d: 0, t: 0, y: 0 }, qB = { seg: null, d: 0, t: 0, y: 0 };
@@ -454,12 +456,23 @@ export function createClimbFest(ctx) {
     for (let s = c.s1 - 10; s > c.sz + 100; s -= 300) { route.at(s, tmpV); partyPts.push({ s, x: tmpV.x, y: tmpV.y, z: tmpV.z, summit: s > c.s1 - 20 }); }
   }
   partyPts.sort((a, b) => a.s - b.s);
+  for (const p of stand) {
+    const kid = p.front && rnd() < 0.2;
+    SP.x.push(p.x); SP.y.push(p.y); SP.z.push(p.z); SP.yaw.push(Math.atan2(p.fx + (rnd() - 0.5) * 0.4, p.fz + (rnd() - 0.5) * 0.4));
+    SP.scale.push(kid ? 0.62 + rnd() * 0.14 : 0.94 + rnd() * 0.14); SP.phase.push(rnd() * 6.283); SP.tempo.push(rnd());
+    const mode = kid ? ((rnd() * 2) | 0) : (rnd() * 4) | 0, r2 = rnd(), prop = kid ? 0 : r2 < 0.16 ? 1 : r2 < 0.24 ? 2 : r2 < 0.32 ? 3 : 0;
+    const skin = rnd() < 0.8 ? 0 : (rnd() * 4) | 0;
+    SP.flags.push(skin + 4 * (rnd() < 0.5 ? 1 : 0) + 32 * (rnd() < 0.6 ? 1 : 0) + 64 * (prop === 2 ? 3 : prop === 3 ? 1 : mode) + 256 * prop + 1024 * ((rnd() * 4) | 0));
+    for (const pal of [SHIRTS, TROUS, HAIR]) { cc.set(pal[(rnd() * pal.length) | 0]); SP.col.push(cc.r, cc.g, cc.b); }
+    SP.hash.push(rnd());
+  }
   const NB = bx.length, NS = SP.x.length;
   api.info.barriers = NB; api.info.spectators = NS;
   console.info(`climbfest: ${api.info.chalk} chalk messages, ${NB} barrier panels, ${NS} spectators, ${partyPts.length} confetti spots`);
 
   // climb proximity boxes (visibility gating)
   const boxes = climbs.map((c) => { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (let s = c.sz - 40; s <= c.s1 + 60; s += 20) { route.at(s, tmpV); b.x0 = Math.min(b.x0, tmpV.x); b.x1 = Math.max(b.x1, tmpV.x); b.z0 = Math.min(b.z0, tmpV.z); b.z1 = Math.max(b.z1, tmpV.z); } return b; });
+  if (stand.length) { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (const p of stand) { b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.z0 = Math.min(b.z0, p.z); b.z1 = Math.max(b.z1, p.z); } boxes.push(b); }
   const PAD = 420;
   const nearClimb = (p) => { for (const b of boxes) if (p.x > b.x0 - PAD && p.x < b.x1 + PAD && p.z > b.z0 - PAD && p.z < b.z1 + PAD) return true; return false; };
 
@@ -490,7 +503,7 @@ export function createClimbFest(ctx) {
 
   // ---- spectators: near (full detail, animated) + far (low-poly, single-bone) instanced meshes; 2 draw calls
   const uT = { value: 0 };
-  const signTex = makeSignAtlas(rnd);
+  const signTex = makeSignAtlas(rnd, ctx.place);
   const addProps = (B) => {
     // held sign (above the head), foam finger on the right hand, flag on a pole
     B.plane([0, 2.13, 0.12], 0.82, 0.42, 20);

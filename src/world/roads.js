@@ -683,7 +683,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
           hbNw = Nw;
         }`,
-      aomap_fragment: '$\n reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection',
+      aomap_fragment: '$\n reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection\n if (vRoad.w > ' + (RT.XC - 0.5).toFixed(1) + ') { reflectedLight.directSpecular *= 0.12; reflectedLight.indirectSpecular *= 0.5; } // grass trail: no sheen',
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); // WEATHER: sky reflection in wet road / puddles',
     },
     uniforms: { ...ASPHALT, ...PHOTO },

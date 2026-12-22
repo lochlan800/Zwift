@@ -18,7 +18,7 @@ function canvasTex(w, h, draw, srgb = true) {
   return t;
 }
 
-export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
+export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd = false, bIdx = null, trees = [] }) {
   const hw = 2.5, off = hw + 0.55;
   const L = route.length;
   const P = new THREE.Vector3(), A = new THREE.Vector3(), Bv = new THREE.Vector3();
@@ -34,6 +34,18 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
     const dx = A.x - Bv.x, dz = A.z - Bv.z, l = Math.hypot(dx, dz) || 1;
     return { x: P.x, y: P.y, z: P.z, tx: dx / l, tz: dz / l, lx: dz / l, lz: -dx / l };
   };
+
+  // turns of 60 degrees or more within about 25 m, at least 40 m apart: [{ s, x, z, out }] (out = side of the outside)
+  function sharpCorners() {
+    const out = [], turn = (s) => { const a = frame(Math.max(0, s - 12)), b = frame(Math.min(L, s + 12)); return Math.atan2(a.tz * b.tx - a.tx * b.tz, a.tx * b.tx + a.tz * b.tz); };
+    for (let s = 20; s < L - 20; s += 2) {
+      const t = turn(s), m = Math.abs(t);
+      if (m < 1.05 || Math.abs(turn(s - 2)) > m || Math.abs(turn(s + 2)) >= m || (lead && s < lead && s > lead - 30)) continue;
+      if (out.length && s - out[out.length - 1].s < 40) continue;
+      const f = frame(s); out.push({ s, x: f.x, z: f.z, out: t > 0 ? -1 : 1 });
+    }
+    return out;
+  }
 
   // ---------------------------------------------------------------- stakes + tape
   const stakes = [];          // [x, y, z]
@@ -169,7 +181,9 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
   if (lead) { gate(0, 'START'); gate(lead + route.lap, 'LAP LINE'); } else gate(0, 'START · FINISH');
 
   // ---------------------------------------------------------------- corner flags (outside of each lettered turn)
-  const marks = def.marks || [];
+  let marks = (def.marks || []).filter((m) => m.l !== 'Start');
+  const corners = sharpCorners();
+  if (!marks.length) marks = corners.map((c) => ({ l: '', x: c.x, z: c.z }));   // no lettered turns on this course: flag the real ones
   const flagGeo = new THREE.BufferGeometry();
   {
     const fp = [], fc = [];
@@ -187,7 +201,6 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
     };
     const cols = [[0.95, 0.75, 0.1], [0.85, 0.12, 0.1]];
     marks.forEach((m, i) => {
-      if (m.l === 'Start') return;
       // nearest course point, then out to the side the corner bends away from
       let bi = 0, bd = 1e9; for (let k = 0; k < cp.length; k++) { const d = (cp[k][0] - m.x) ** 2 + (cp[k][2] - m.z) ** 2; if (d < bd) { bd = d; bi = k; } }
       const f = frame(route.s ? route.s[bi] : bi * 2);
@@ -195,7 +208,7 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
       const turn = (f.tx * (b[2] - a[2]) - f.tz * (b[0] - a[0])) > 0 ? 1 : -1;
       for (const k of [-1, 1]) {
         const x = f.x + f.lx * (off + 0.3) * turn + f.tx * k * 1.6, z = f.z + f.lz * (off + 0.3) * turn + f.tz * k * 1.6;
-        pole(x, groundY(x, z, f.y) - 0.05, z, cols[(i + (k > 0 ? 1 : 0)) % 2]);
+        pole(x, groundY(x, z, f.y) - 0.05, z, cols[(i + (k > 0 ? 0 : 1)) % 2]);
       }
     });
     flagGeo.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
@@ -206,6 +219,30 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '' }) {
   const flags = new THREE.Mesh(flagGeo, flagMat); flags.castShadow = true; flags.name = 'xcFlags';
   scene.add(flags);
 
-  console.info(`xc course: ${stakes.length} stakes, ${allRuns.length} tape runs, ${marks.length} marks`);
-  return { stakes: stakes.length, tapeRuns: allRuns.length, update() { /* animated in the shader via uTime */ } };
+  // ---------------------------------------------------------------- spectators: standing behind the tape at the start, round
+  // the lap line and in small groups on the sharp corners (drawn by climbfest.js, which owns the crowd meshes)
+  const stand = [], zones = [];
+  if (crowd) {
+    let sd = 977; const rnd = () => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd / 0x7fffffff; };
+    const tr = new Map(); for (const t of trees) { const k = Math.round(t[0] / 4) + ',' + Math.round(t[2] / 4); (tr.get(k) || tr.set(k, []).get(k)).push(t); }
+    const byTree = (x, z) => { const i = Math.round(x / 4), j = Math.round(z / 4); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const t of tr.get((i + a) + ',' + (j + b)) || []) if ((t[0] - x) ** 2 + (t[2] - z) ** 2 < 0.8) return true; return false; };
+    const zone = (s0, s1, rows, fill, sides) => {
+      zones.push([s0, s1]);
+      for (let s = s0; s < s1; s += 0.62) for (const sg of sides) for (let r = 0; r < rows; r++) {
+        const edge = Math.min(1, (s - s0) / 8, (s1 - s) / 8);                 // the group thins out towards its ends
+        if (rnd() > fill * (1 - 0.28 * r) * (0.35 + 0.65 * edge)) continue;
+        const f = frame(Math.max(0, Math.min(L, s + (rnd() - 0.5) * 0.4))), o = off + 0.55 + r * 0.62 + rnd() * 0.25;
+        const x = f.x + f.lx * sg * o, z = f.z + f.lz * sg * o;
+        if (nearCourse(x, z, hw + 0.75) || (bIdx && bIdx.find(x, z)) || byTree(x, z)) continue;
+        const look = 0.25 + rnd() * 0.5;                                       // towards the riders coming up the course
+        stand.push({ x, y: hf.sample(x, z), z, fx: -f.lx * sg - f.tx * look, fz: -f.lz * sg - f.tz * look, front: r === 0 });
+      }
+    };
+    zone(0, 62, 3, 0.8, [-1, 1]);
+    if (lead) zone(lead - 8, Math.min(L, lead + 46), 3, 0.8, [-1, 1]); else zone(L - 40, L, 3, 0.8, [-1, 1]);
+    for (const c of corners) if (!zones.some(([a, b]) => c.s > a - 25 && c.s < b + 25)) zone(c.s - 9, c.s + 9, 2, 0.5, [c.out]);
+  }
+
+  console.info(`xc course: ${stakes.length} stakes, ${allRuns.length} tape runs, ${marks.length} marks, ${stand.length} spectators`);
+  return { stakes: stakes.length, tapeRuns: allRuns.length, stand, zones, update() { /* animated in the shader via uTime */ } };
 }
