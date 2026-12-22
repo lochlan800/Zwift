@@ -20,7 +20,8 @@ test('the picker text matches what the page has always shown', () => {
   assert.equal(pickerSub(REG.get('horbury')), 'Road · 8.8 km');
   assert.equal(pickerSub(REG.get('thornes')), 'Grass · 2.0 km lap');
   assert.equal(pickerSub(REG.get('middleton')), 'Grass · 2.1 km lap');
-  assert.deepEqual(REG.visible().map((c) => c.id), ['horbury', 'thornes', 'middleton']);
+  assert.equal(pickerSub(REG.get('rothwell')), 'Park paths · 1.8 km lap');
+  assert.deepEqual(REG.visible().map((c) => c.id), ['horbury', 'thornes', 'middleton', 'rothwell']);
 });
 
 test('per-course behaviour comes from the spec', () => {

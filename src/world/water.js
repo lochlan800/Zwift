@@ -31,7 +31,7 @@ export function createWater(features, hf) {
       let dx = b[0] - a[0], dz = b[2] - a[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       const y = p[i][1] + 0.02;
       pos.push(p[i][0] + dz * hw, y, p[i][2] - dx * hw, p[i][0] - dz * hw, y, p[i][2] + dx * hw);
-      const fl = w.k === 'river' || w.k === 'canal' ? 0.9 : 0.6;   // 0.6 marks a small stream for the shader
+      const fl = w.k === 'river' || w.k === 'canal' || /canal|navigation/i.test(w.n || '') ? 0.9 : 0.6;   // 0.6 marks a small stream for the shader
       uvA.push(fl, 1, fl, -1);
       if (i > 0) { const k = n + i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
     }

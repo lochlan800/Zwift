@@ -1,0 +1,47 @@
+{
+  "id": "rothwell",
+  "name": "Springhead Park",
+  "region": "Rothwell, Leeds",
+  "kind": "gravel",
+  "topology": "loop",
+  "laps": 0,
+  "surface": {
+    "crr": 0.008,
+    "cornerMu": 0.6
+  },
+  "world": {
+    "bundle": "rothwell",
+    "line": "rothwell"
+  },
+  "layout": 1,
+  "storage": null,
+  "dressing": {
+    "riderAvoidsTraffic": false,
+    "xcCourse": true,
+    "crowd": true,
+    "tape": "start",
+    "banner": "Springhead Park, Rothwell"
+  },
+  "hud": {
+    "lapCounter": true
+  },
+  "picker": {
+    "label": "Springhead Park",
+    "sub": "Park paths",
+    "badge": "Park laps",
+    "icon": "park",
+    "order": 4,
+    "hidden": false,
+    "desc": "Ride the park paths round Springhead Park in Rothwell, Leeds, rebuilt from 1&nbsp;m LiDAR: flat beside the beck, crushed stone out along the lane, then a short climb and a quick drop back to the start. The 1.8&nbsp;km lap repeats for as long as you ride.",
+    "blurb": "a lap of the park paths at Springhead Park in Rothwell"
+  },
+  "stats": {
+    "lengthM": 1777,
+    "climbM": 17
+  },
+  "source": {
+    "flyer": "course map (reference only, never shipped)",
+    "built": "2026-12-22",
+    "approved": "2026-12-22"
+  }
+}
