@@ -1,0 +1,9 @@
+{
+  "id": "rothwell",
+  "name": "Springhead Park, Rothwell",
+  "E0": 435000, "N0": 428200,
+  "Emin": 434000, "Emax": 436200, "Nmin": 427400, "Nmax": 429400,
+  "raw": "data/areas/rothwell", "out": "data/areas/rothwell/out",
+  "treeCap": 26000, "focus": [435170, 428395, 620],
+  "checks": []
+}
