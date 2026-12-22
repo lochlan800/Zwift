@@ -1,11 +1,16 @@
 # Things in the game made by other people
 
-## People (crowd, pavements): Microsoft Rocketbox avatar library
+## People (crowd, pavements, the rider): Microsoft Rocketbox avatar library
 
 The bodies, clothes, faces and recorded movements in `src/people/cast.bin` come from the
 [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox). They were changed for the game:
 fewer bones and triangles, smaller pictures, a natural half smile, recolourable clothes, printed words painted out
-(see `tools/people`). The library is under the MIT licence:
+(see `tools/people`).
+
+The rider in `src/ride/rider.bin` (`Sports_Male_01`) comes from the same library: the body, face and skin. It was folded into a
+riding position, and wears cycling kit, helmet, glasses, gloves and shoes made for this game (see `tools/rider`).
+
+The library is under the MIT licence:
 
 > MIT License
 >
@@ -30,7 +35,3 @@ fewer bones and triangles, smaller pictures, a natural half smile, recolourable 
 > SOFTWARE.
 
 The same notice is inside the game's page itself (a comment in `index.html`), because the page is what people receive.
-
-## Rider's head
-
-Based on [MakeHuman](http://www.makehumancommunity.org/) (CC0).

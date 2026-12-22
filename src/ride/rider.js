@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial } from '../world/shared.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { tubeGeo } from './bodykit.js';   // shared helper (also used by pedestrians)
+import { tubeGeo } from './bodykit.js';
 import RIG from './rig.json';
 import { MUSCLES } from './figure.js';
 
@@ -111,10 +111,10 @@ const ankling = (a) => 0.22 - 0.1 * Math.cos(a) - 0.13 * Math.sin(a);
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
 function solvePose(crankA, stand, roll, opt) {
   const bind = !!opt;
-  const phi = RIG.phi - stand * 0.22;
+  const phi = RIG.phi - stand * 0.17;
   _qz.setFromAxisAngle(Z, roll);
   _qx.setFromAxisAngle(X, phi);
-  _sp.set(0, RIG.hip[1] + stand * 0.03, RIG.hip[2] + stand * 0.16);
+  _sp.set(0, RIG.hip[1] + stand * 0.024, RIG.hip[2] + stand * 0.160);
   _sq.multiplyQuaternions(_qz, _qx);
   W[B.SPINE].compose(_sp, _sq, ONE);
   _cq.setFromAxisAngle(X, RIG.round + (bind ? 0 : 0.006 * Math.sin(2 * crankA)));          // slight torso bob twice per revolution
