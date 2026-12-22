@@ -482,12 +482,31 @@ function bikeMaterial() {
   });
 }
 
+// Soft shade on the ground: dark where the tyres touch, faint under the bike and rider. The sun's own shadow is too coarse for the first
+// and is missing under trees and cloud, where the bike would seem to hover. (Share of the sky a tyre hides from a point x beside it.)
+function contactShade() {
+  const g = new THREE.PlaneGeometry(1.1, 2.3).rotateX(-Math.PI / 2).translate(0, 0.012, 0);
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6,
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */`
+      varying vec2 vP;
+      float tyre(float z) { float c = 0.015 + z * z * ${(0.5 / R_WHEEL).toFixed(3)}; return 0.017 * c / (vP.x * vP.x + c * c); }
+      void main() {
+        float a = min(max(tyre(vP.y - ${FA[2].toFixed(3)}), tyre(vP.y - (${RA[2].toFixed(3)}))), 1.0) * 0.85, b = 0.26 * exp(-vP.x * vP.x * 14.0 - vP.y * vP.y * 1.9);
+        vec2 e = smoothstep(vec2(0.55, 1.15), vec2(0.30, 0.80), abs(vP)); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - (1.0 - a) * (1.0 - b)) * e.x * e.y);
+      }`,
+  });
+  const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 3; mesh.name = 'riderShade'; return mesh;
+}
+
 // ---------------------------------------------------------------- public API
 // figure: the loaded body (figure.js); several riders can share it
-export function createRider(cfg, figure) {
+export function createRider(cfg, figure, { shade = true } = {}) {
   const tier = (cfg && cfg.tier) || 'high';
   const root = new THREE.Group(); root.name = 'rider';
   const lean = new THREE.Group(); root.add(lean); // rolls around the contact line
+  if (shade) root.add(contactShade());
 
   const bikeMat = bikeMaterial();
 
