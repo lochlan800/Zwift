@@ -146,7 +146,7 @@ def shade(w, tex):
 
 def scene(w):                                     # every triangle's corners: place, picture place, direction, and where its direction comes from (0 picture, 1 picture mirrored, 2 the mesh)
     e, g, q = np.load(w + '/dressed.npz'), np.load(w + '/atlas.npz'), np.load(w + '/parts.npz'); ok = ~g['hide']; f = e['F'][ok]; cat = lambda a, b: np.concatenate([a.reshape(-1, a.shape[-1]), b.reshape(-1, b.shape[-1])]).astype(float)
-    return cat(e['P'][f], q['P'][q['F']]), cat(g['uvp'][ok], g['puvp']), cat(e['N'][f], q['N'][q['F']]), np.concatenate([np.zeros(len(f)), np.where(q['sw'] >= 0, 2, q['hard'])]).astype(int)
+    return cat(e['P'][f], q['P'][q['F']]), cat(g['uvp'][ok], g['puvp']), cat(e['N'][f], q['N'][q['F']]), np.concatenate([np.zeros(len(f)), np.where(q['sw'] >= 0, 2, q['hard'])]).astype(int) if not os.path.exists(w + '/moved') else np.full(len(f) + len(q['F']), 2)
 
 
 SUN = unit([0.55, 0.75, 0.35])

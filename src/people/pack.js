@@ -3,9 +3,9 @@
 
 const unzz = (z) => (z >>> 1) ^ -(z & 1);
 
-export function readPack(buf) {
+export function readPack(buf, tag = 'PPL1') {
   const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'PPL1') throw new Error('people pack: wrong file');
+  if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== tag) throw new Error(tag + ' pack: wrong file');
   const hl = new DataView(u8.buffer, u8.byteOffset, 8).getUint32(4, true);
   const head = JSON.parse(new TextDecoder().decode(u8.subarray(8, 8 + hl))), base = 8 + hl;
   const cut = ([o, n]) => u8.subarray(base + o, base + o + n);
@@ -13,15 +13,22 @@ export function readPack(buf) {
 }
 
 // columns of 16-bit differences: all low bytes, then all high bytes
-function cols16(b, n, k) {
+export function cols16(b, n, k) {
   const out = new Int32Array(n * k), m = n * k;
   for (let c = 0; c < k; c++) { let v = 0; for (let i = 0; i < n; i++) { const j = c * n + i; v += unzz(b[j] | (b[m + j] << 8)); out[i * k + c] = v; } }
   return out;
 }
-function cols8(b, n, k) {
+export function cols8(b, n, k) {
   const out = new Uint8Array(n * k);
   for (let c = 0; c < k; c++) { let v = 0; for (let i = 0; i < n; i++) { v = (v + b[c * n + i]) & 255; out[i * k + c] = v; } }
   return out;
+}
+
+// a direction folded onto a square (x, y in -1..1) -> three signed bytes
+export function dirTo(o, i, x, y) {
+  const z = 1 - Math.abs(x) - Math.abs(y);
+  if (z < 0) { const ox = x; x = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1); y = (1 - Math.abs(ox)) * (y >= 0 ? 1 : -1); }
+  const l = Math.hypot(x, y, z) || 1; o[i] = Math.round(x / l * 127); o[i + 1] = Math.round(y / l * 127); o[i + 2] = Math.round(z / l * 127);
 }
 
 export function readPerson(pk, c) {
@@ -30,9 +37,7 @@ export function readPerson(pk, c) {
   const [QP, QU, QN] = pk.q, k = c.span / QP, s8 = (v) => (v > 127 ? v - 256 : v);
   for (let i = 0; i < n; i++) {
     for (let a = 0; a < 3; a++) position[i * 3 + a] = c.lo[a] + P[i * 3 + a] * k;
-    let x = s8(O[i * 2]) / QN, y = s8(O[i * 2 + 1]) / QN; const z = 1 - Math.abs(x) - Math.abs(y);
-    if (z < 0) { const ox = x; x = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1); y = (1 - Math.abs(ox)) * (y >= 0 ? 1 : -1); }
-    const l = Math.hypot(x, y, z) || 1; normal[i * 4] = Math.round(x / l * 127); normal[i * 4 + 1] = Math.round(y / l * 127); normal[i * 4 + 2] = Math.round(z / l * 127);
+    dirTo(normal, i * 4, s8(O[i * 2]) / QN, s8(O[i * 2 + 1]) / QN);
     uv[i * 2] = Math.min(65535, Math.round(UV[i * 2] / QU * 65535)); uv[i * 2 + 1] = Math.min(65535, Math.round(UV[i * 2 + 1] / QU * 65535));
     let rest = 63; for (let a = 0; a < 4; a++) bi[i * 4 + a] = BI[i * 4 + a];
     for (let a = 0; a < 3; a++) rest -= BW3[i * 3 + a];
@@ -53,7 +58,7 @@ export function readPerson(pk, c) {
   return { position, normal, uv, bi, bw, morph, lists: lists.map((l) => ({ solid: join(l.solid), hair: join(l.hair) })) };
 }
 // triangle lists, packed by tools/people/lods.mjs: one byte per triangle, which edge of the last few it hangs on and where its third corner comes from
-function unpackLists(b, nc, sizes) {
+export function unpackLists(b, nc, sizes) {
   const out = new Uint16Array(sizes.reduce((s, x) => s + x, 0) * 3); let ci = 0, xi = nc, next = 0, last = 0, o = 0;
   const varint = () => { let v = 0, s = 0, k; do { k = b[xi++]; v |= (k & 127) << s; s += 7; } while (k & 128); return v; };
   const spell = () => { const v = varint(); if (!v) last = next++; else { const z = v - 1; last += z & 1 ? -((z + 1) >> 1) : z >> 1; } return last; };

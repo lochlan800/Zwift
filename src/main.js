@@ -24,6 +24,8 @@ import { createPeople, WALKERS } from './world/people.js';
 import { createHumans } from './people/humans.js'; // PEOPLE: photo-real bodies for the crowd and the pavements
 import { createCrowd } from './people/crowd.js';
 import castB64 from './people/cast.bin?gz64';
+import { loadFigure } from './ride/figure.js';
+import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
@@ -387,7 +389,7 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
-  const castBytes = gunzip(b64ToBytes(castB64)); castBytes.catch(() => {});   // unpacks while the ground is being built
+  const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)); castBytes.catch(() => {}); riderBytes.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
@@ -559,10 +561,10 @@ async function build() {
   } catch (e) { console.error('humans failed', e); }
   try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
-  const rider = createRider(cfg);
+  const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);
   world.rider = rider;
-  try { world.ghost = createGhost(cfg); scene.add(world.ghost.root); } catch (e) { console.error('ghost failed', e); }
+  try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root); } catch (e) { console.error('ghost failed', e); }
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;

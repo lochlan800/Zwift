@@ -26,8 +26,8 @@ function ghostMaterial() {
   return m;
 }
 
-export function createGhost(cfg) {
-  const r = createRider(cfg);
+export function createGhost(cfg, figure) {
+  const r = createRider(cfg, figure);
   const mat = ghostMaterial();
   // depth pre-pass (no colour): only the front-most ghost surface is shaded, so the body doesn't look like a jumble of
   // overlapping see-through layers. Drawn after all other opaque objects so it never punches holes in the world.

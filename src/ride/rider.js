@@ -2,21 +2,19 @@ import * as THREE from 'three';
 import { patchMaterial } from '../world/shared.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { tubeGeo } from './bodykit.js';   // shared helper (also used by pedestrians)
-import { buildRiderBody, NMORPH } from './riderbody.js';
+import RIG from './rig.json';
+import { MUSCLES } from './figure.js';
 
 // Procedural road bike and rider (original design). Local frame: +z forward, +y up, +x = rider's left.
-// Draw calls for the rider: bike (1), wheels (2), body (1). The body is one GPU-skinned mesh built from
-// smooth anatomical SDF surfaces (see riderbody.js) driven by a small skeleton (spine, upper back, head,
+// Draw calls for the rider: bike (1), wheels (2), body (1). The body with its clothes, helmet, shoes, pedals and
+// cranks is one GPU-skinned mesh (figure.js, rider.bin) driven by a small skeleton (spine, upper back, head,
 // arms, legs, shoes, cranks, pedals) with muscle-flex morph targets. Nothing is allocated per frame.
 
 const R_WHEEL = 0.336;                    // 700c, 0.67 m diameter
-const CRANK = 0.1725;
-const BB = [0, 0.27, -0.09];
+const CRANK = RIG.crank, BB = RIG.bb;
 const RA = [0, R_WHEEL, -0.505];          // rear axle; wheelbase 0.99 m
 const FA = [0, R_WHEEL, 0.485];
-const HIP = [0, 1.07, -0.23];             // hip pivot at rest
 const TAU = Math.PI * 2;
-const CRANK_ARM = Math.hypot(0.05, CRANK);
 
 // original team kit palette
 const PAL = {
@@ -65,17 +63,8 @@ function gear(R, teeth, depth, holes, ax, cy, cz) {
 }
 
 // ---------------------------------------------------------------- rider skeleton
-const PHI_REST = 0.84;                     // lower-back lean from vertical at rest (rad): relaxed on the hoods, not slammed
-const CHEST_Y = 0.24;                      // spine height where the upper-back bone starts
-const ROUND = 0.16;                        // upper back rounded forward (rad)
-const SHOULDER_X = 0.158, SHOULDER_Y = 0.23;  // chest-local shoulder joint
-const HEAD_LOCAL = [0, 0.475, -0.04];       // chest-local head centre: close over the shoulders, short neck angled up
-const HEAD_PITCH = -0.03;                  // head pitch in the world: eyes level, looking down the road
-const L_THIGH = 0.445, L_SHIN = 0.445, L_UP = 0.29, L_FORE = 0.28;
+// joints, lengths and the riding position are in rig.json: the body builder (tools/rider) shapes the body in exactly this position
 const CKP_Y = 0.03, CKP_Z = -0.02;          // cockpit raised / pulled back (spacers + shorter stem) for the upright position
-const WRIST_X = 0.195, WRIST_Y = 0.955 + CKP_Y, WRIST_Z = 0.5 + CKP_Z;   // wrists just behind the brake hoods
-const ANKLE = new THREE.Vector3(0, 0.078, -0.115);       // ankle joint in shoe space (shoe origin = cleat)
-const CLEAT = 0.014;                                     // shoe origin above the pedal spindle
 
 // bone indices (lean frame); arm/leg entries are [right, left] i.e. [s<0, s>0]
 const B = { SPINE: 0, CHEST: 1, HEAD: 2, UA: [3, 4], FA: [5, 6], HAND: [7, 8], TH: [9, 10], SH: [11, 12], SHOE: [13, 14], PEDAL: [15, 16], CRANK: [17, 18] };
@@ -92,10 +81,11 @@ const _axle = new THREE.Vector3(), _shJ = new THREE.Vector3(), _elbow = new THRE
 const NEG_X = new THREE.Vector3(-1, 0, 0);
 const KNEE_BEND = new THREE.Vector3(0, 0.3, 1).normalize();
 // elbows point back and down, only slightly out: a relaxed road position on the hoods, not chicken wings
-const ARM_BEND = [new THREE.Vector3(-0.16, -0.68, -0.7).normalize(), new THREE.Vector3(0.16, -0.68, -0.7).normalize()];
-const WRIST = [new THREE.Vector3(-WRIST_X, WRIST_Y, WRIST_Z), new THREE.Vector3(WRIST_X, WRIST_Y, WRIST_Z)];
+const ARM_BEND = [-1, 1].map((s) => new THREE.Vector3(s * RIG.armBend[0], RIG.armBend[1], RIG.armBend[2]).normalize());
+const WRIST = [-1, 1].map((s) => new THREE.Vector3(s * RIG.wrist[0], RIG.wrist[1], RIG.wrist[2]));   // just behind the brake hoods
 // hands on the hoods: fingers forward and slightly down/in, backs of the hands rolled outward
-const GRIP_Q = [0, 1].map((k) => { const s = k ? 1 : -1; return new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, -s * 0.12, -s * 0.35, 'YXZ')); });
+const GRIP_Q = [-1, 1].map((s) => new THREE.Quaternion().setFromEuler(new THREE.Euler(RIG.grip[0], s * RIG.grip[1], s * RIG.grip[2], 'YXZ')));
+const ANKLE = new THREE.Vector3(...RIG.ankle);           // ankle joint in shoe space (shoe origin = cleat)
 
 // limb frame: +y along the bone, +x towards the rider's right, +z anterior
 function aimM(m, from, to) {
@@ -122,46 +112,46 @@ const ankling = (a) => 0.22 - 0.1 * Math.cos(a) - 0.13 * Math.sin(a);
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
 function solvePose(crankA, stand, roll, opt) {
   const bind = !!opt;
-  const phi = PHI_REST - stand * 0.22;
+  const phi = RIG.phi - stand * 0.22;
   _qz.setFromAxisAngle(Z, roll);
   _qx.setFromAxisAngle(X, phi);
-  _sp.set(0, HIP[1] + stand * 0.03, HIP[2] + stand * 0.16);
+  _sp.set(0, RIG.hip[1] + stand * 0.03, RIG.hip[2] + stand * 0.16);
   _sq.multiplyQuaternions(_qz, _qx);
   W[B.SPINE].compose(_sp, _sq, ONE);
-  _cq.setFromAxisAngle(X, ROUND + (bind ? 0 : 0.006 * Math.sin(2 * crankA)));          // slight torso bob twice per revolution
+  _cq.setFromAxisAngle(X, RIG.round + (bind ? 0 : 0.006 * Math.sin(2 * crankA)));          // slight torso bob twice per revolution
   _q2.setFromAxisAngle(UP, bind ? 0 : 0.022 * Math.sin(crankA) * (1 - stand * 0.3));             // shoulders counter-rotate against the hips
   _cq.multiply(_q2);
-  W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, CHEST_Y, 0), _cq, ONE));
+  W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, RIG.chestY, 0), _cq, ONE));
   // head: steady, looking up the road (counter the shoulder twist), small slow scanning motion
   const look = bind ? 0 : HEAD_YAW;
-  _hq.setFromAxisAngle(X, HEAD_PITCH + (bind ? 0 : HEAD_NOD) - (phi + ROUND));
+  _hq.setFromAxisAngle(X, RIG.headPitch + (bind ? 0 : HEAD_NOD) - (phi + RIG.round));
   _q2.setFromAxisAngle(UP, look - (bind ? 0 : 0.022 * Math.sin(crankA)));
   _hq.premultiply(_q2);
-  W[B.HEAD].multiplyMatrices(W[B.CHEST], _m.compose(_c1.set(HEAD_LOCAL[0], HEAD_LOCAL[1], HEAD_LOCAL[2]), _hq, ONE));
+  W[B.HEAD].multiplyMatrices(W[B.CHEST], _m.compose(_c1.fromArray(RIG.head), _hq, ONE));
 
   for (const s of [-1, 1]) {
     const k = s > 0 ? 1 : 0;
     const a = bind ? opt.legPhase : crankA + (s > 0 ? Math.PI : 0);
-    _hip.set(s * 0.1, 0, 0).applyMatrix4(W[B.SPINE]);
-    _pedal.set(s * 0.095, BB[1] + Math.cos(a) * CRANK, BB[2] + Math.sin(a) * CRANK);
+    _hip.set(s * RIG.hipX, 0, 0).applyMatrix4(W[B.SPINE]);
+    _pedal.set(s * RIG.stance, BB[1] + Math.cos(a) * CRANK, BB[2] + Math.sin(a) * CRANK);
     _q3.setFromAxisAngle(X, ankling(a));
-    _shoe.set(0, CLEAT, 0).applyQuaternion(_q3).add(_pedal);
+    _shoe.set(0, RIG.cleat, 0).applyQuaternion(_q3).add(_pedal);
     _ankle.copy(ANKLE).applyQuaternion(_q3).add(_shoe);
     if (!bind) _ankle.applyMatrix4(SWAY);
-    ik(_hip, _ankle, L_THIGH, L_SHIN, KNEE_BEND, _knee);
+    ik(_hip, _ankle, RIG.thigh, RIG.shin, KNEE_BEND, _knee);
     aimM(W[B.TH[k]], _hip, _knee);
     aimM(W[B.SH[k]], _knee, _ankle);
     W[B.SHOE[k]].compose(_shoe, _q3, ONE);
     W[B.PEDAL[k]].compose(_pedal, _q3, ONE);
-    _axle.set(s * 0.045, BB[1], BB[2]);
+    _axle.set(s * RIG.axle, BB[1], BB[2]); _pedal.x = _axle.x;                            // the crank turns parallel to the bike
     aimM(W[B.CRANK[k]], _axle, _pedal);
     if (!bind) { W[B.SHOE[k]].premultiply(SWAY); W[B.PEDAL[k]].premultiply(SWAY); W[B.CRANK[k]].premultiply(SWAY); }
   }
   for (const s of [-1, 1]) {
     const k = s > 0 ? 1 : 0;
-    _shJ.set(s * SHOULDER_X, SHOULDER_Y, 0).applyMatrix4(W[B.CHEST]);
+    _shJ.set(s * RIG.shoulder[0], RIG.shoulder[1], RIG.shoulder[2]).applyMatrix4(W[B.CHEST]);
     _wr.copy(WRIST[k]); if (!bind) _wr.applyMatrix4(SWAY);
-    ik(_shJ, _wr, L_UP, L_FORE, ARM_BEND[k], _elbow);
+    ik(_shJ, _wr, RIG.upper, RIG.fore, ARM_BEND[k], _elbow);
     aimM(W[B.UA[k]], _shJ, _elbow);
     aimM(W[B.FA[k]], _elbow, _wr);
     W[B.HAND[k]].compose(WRIST[k], GRIP_Q[k], ONE);
@@ -493,136 +483,9 @@ function bikeMaterial() {
   });
 }
 
-// ---------------------------------------------------------------- body material
-const hex3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
-function bodyMaterial() {
-  return patchMaterial(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.7, metalness: 0, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(1, 1, 1),
-  }), {
-    key: 'riderBody2',
-    vertexPars: 'attribute float aMat; attribute vec3 aLoc; varying float vMat; varying vec3 vLoc;',
-    vertex: { begin_vertex: '$\n vMat = aMat; vLoc = aLoc;' },
-    fragmentPars: `varying float vMat; varying vec3 vLoc;
-      int rbMat; float rbVent; float rbWet;
-      float rbHash(vec3 p);
-      float rbNoise(vec3 p) {
-        vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(rbHash(i), rbHash(i + vec3(1, 0, 0)), f.x), mix(rbHash(i + vec3(0, 1, 0)), rbHash(i + vec3(1, 1, 0)), f.x), f.y),
-                   mix(mix(rbHash(i + vec3(0, 0, 1)), rbHash(i + vec3(1, 0, 1)), f.x), mix(rbHash(i + vec3(0, 1, 1)), rbHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-      }
-      float rbHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float rbSlot(vec2 p, vec2 c, vec2 h) { vec2 q = abs(p - c) - (h - h.x); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - h.x; }`,
-    fragment: {
-      color_fragment: `$
-        {
-          rbMat = int(vMat + 0.5); rbVent = 0.0; rbWet = 0.0;
-          if (rbMat == 11) {
-            // face skin, per pixel in head-local reference units: blotchy albedo, flushed cheeks/nose/ears,
-            // stubble on the jaw and upper lip, eyebrows over the glasses frame, the parted mouth, sweat mask
-            vec3 p = vLoc / 0.92 + vec3(0.0, 0.011, 0.0); float ax = abs(p.x);   // landmarks of the (MakeHuman-derived) head mesh
-            float grainFade = 1.0 - smoothstep(0.4, 1.0, length(fwidth(p * 1400.0)));
-            diffuseColor.rgb *= 1.0 + 0.09 * (rbNoise(p * 120.0) - 0.5) + 0.05 * (rbNoise(p * 420.0) - 0.5) * grainFade;
-            float flush = exp(-(pow((ax - 0.046) / 0.02, 2.0) + pow((p.y + 0.036) / 0.022, 2.0))) * smoothstep(0.03, 0.06, p.z)
-              + exp(-(pow(ax / 0.012, 2.0) + pow((p.y + 0.03) / 0.022, 2.0))) * smoothstep(0.085, 0.1, p.z)
-              + 0.8 * exp(-(pow((ax - 0.08) / 0.014, 2.0) + pow((p.y + 0.016) / 0.03, 2.0))) * (1.0 - smoothstep(-0.005, 0.015, p.z));
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.8, 0.74), clamp(flush, 0.0, 1.0) * 0.6);
-            float jaw = smoothstep(-0.05, -0.08, p.y) * smoothstep(-0.015, 0.025, p.z) * (1.0 - smoothstep(-0.108, -0.135, p.y));
-            float lipS = smoothstep(-0.043, -0.047, p.y) * smoothstep(-0.0555, -0.0525, p.y) * (1.0 - smoothstep(0.016, 0.024, ax)) * smoothstep(0.085, 0.095, p.z);
-            float side = (1.0 - smoothstep(0.035, 0.06, p.y + 0.0)) * smoothstep(0.055, 0.07, ax) * smoothstep(-0.075, -0.05, p.y) * smoothstep(-0.01, 0.02, p.z) * 0.6;
-            float stub = clamp(jaw + lipS + side, 0.0, 1.0);
-            float dots = step(0.55, rbHash(floor(p * 1500.0)));
-            diffuseColor.rgb *= 1.0 - stub * (0.2 + 0.3 * mix(0.5, dots, grainFade));
-            float lift = 0.004 * pow((ax - 0.03) / 0.02, 2.0);
-            float brow = (1.0 - smoothstep(0.0035, 0.0058, abs(p.y - 0.039 + lift))) * smoothstep(0.008, 0.015, ax) * (1.0 - smoothstep(0.046, 0.055, ax)) * smoothstep(0.065, 0.08, p.z);
-            float hairStreak = rbHash(floor(vec3(p.x * 2600.0, p.y * 600.0, 0.0)));
-            diffuseColor.rgb = mix(diffuseColor.rgb, ${hex3(K.hair)} * (0.7 + 0.5 * hairStreak), brow * 0.92);
-            float mouth = (1.0 - smoothstep(0.016, 0.022, ax)) * smoothstep(-0.0715, -0.069, p.y) * (1.0 - smoothstep(-0.0665, -0.064, p.y)) * (1.0 - smoothstep(0.108, 0.113, p.z));
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.02, 0.02), mouth * 0.9);
-            rbWet = clamp(smoothstep(0.03, 0.045, p.y) * smoothstep(0.05, 0.08, p.z)
-              + (1.0 - smoothstep(0.008, 0.014, ax)) * smoothstep(0.095, 0.105, p.z) * smoothstep(-0.045, -0.035, p.y)
-              + exp(-(pow((ax - 0.05) / 0.014, 2.0) + pow((p.y + 0.02) / 0.012, 2.0))) * smoothstep(0.04, 0.06, p.z), 0.0, 1.0);
-          }
-          // knit / lycra micro texture: only while the cells are a few pixels wide (no shimmer far away)
-          if (rbMat >= 1 && rbMat <= 5) {
-            float sc = rbMat == 3 ? 900.0 : 1400.0;
-            vec3 cp = vLoc * sc;
-            float fw = length(fwidth(cp));
-            float n = rbHash(floor(cp)) - 0.5;
-            diffuseColor.rgb *= 1.0 + n * 0.07 * (1.0 - smoothstep(0.35, 0.9, fw));
-          }
-          if (rbMat == 4) {
-            // short hair: fine streaks along the scalp
-            vec3 hp = vLoc * vec3(900.0, 260.0, 900.0);
-            float fwh = length(fwidth(hp));
-            diffuseColor.rgb *= 0.82 + 0.36 * mix(rbHash(floor(hp)), 0.5, smoothstep(0.4, 1.0, fwh));
-          }
-          if (rbMat == 9) {
-            // helmet: flush vent slots and twin pinstripes (helmet-local coordinates)
-            vec3 hq = vLoc - vec3(0.0, 0.016, -0.014);
-            vec2 p = vec2(abs(hq.x), hq.z);
-            float d = rbSlot(vec2(hq.x, hq.z), vec2(0.0, 0.052), vec2(0.0065, 0.046));
-            d = min(d, rbSlot(p, vec2(0.035, 0.036), vec2(0.0075, 0.056)));
-            d = min(d, rbSlot(p, vec2(0.066, 0.012), vec2(0.0065, 0.042)));
-            d = min(d, rbSlot(p, vec2(0.022, -0.094), vec2(0.0065, 0.036)));
-            d = min(d, rbSlot(p, vec2(0.054, -0.088), vec2(0.006, 0.026)));
-            float w = fwidth(d) * 0.8 + 1e-4;
-            rbVent = (1.0 - smoothstep(-w, w, d)) * smoothstep(0.012, 0.03, hq.y);
-            // rear exhaust ports low on the tail
-            float dr = rbSlot(vec2(abs(hq.x), hq.y), vec2(0.026, -0.006), vec2(0.0085, 0.013));
-            dr = min(dr, rbSlot(vec2(abs(hq.x), hq.y), vec2(0.06, -0.012), vec2(0.0075, 0.011)));
-            float wr = fwidth(dr) * 0.8 + 1e-4;
-            rbVent = max(rbVent, (1.0 - smoothstep(-wr, wr, dr)) * smoothstep(-0.07, -0.1, hq.z));
-            float st = abs(abs(hq.x) - 0.0185) - 0.0022;
-            float ws = fwidth(st) * 0.8 + 1e-4;
-            float stripe = (1.0 - smoothstep(-ws, ws, st)) * smoothstep(-0.02, 0.0, hq.y);
-            diffuseColor.rgb = mix(diffuseColor.rgb, ${hex3(K.jersey)}, stripe);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.013, 0.02), rbVent);
-          }
-        }`,
-      roughnessmap_fragment: `float roughnessFactor = rbMat == 11 ? mix(0.6, 0.33, rbWet) : rbMat == 0 ? 0.6 : rbMat == 1 ? 0.8 : rbMat == 2 ? 0.52 : rbMat == 3 ? 0.92 : rbMat == 4 ? 0.7
-        : rbMat == 5 ? 0.72 : rbMat == 6 ? 0.3 : rbMat == 7 ? 0.24 : rbMat == 8 ? 0.3 : rbMat == 9 ? mix(0.13, 0.75, rbVent) : 0.05;`,
-      metalnessmap_fragment: 'float metalnessFactor = rbMat == 8 ? 0.9 : rbMat == 10 ? 0.85 : 0.0;',
-      lights_physical_fragment: `$
-        #ifdef USE_SHEEN
-          {
-            float sh = rbMat == 1 ? 0.9 : rbMat == 2 ? 0.55 : rbMat == 3 ? 1.0 : rbMat == 5 ? 0.5 : rbMat == 4 ? 0.3 : 0.0;
-            material.sheenColor = (0.25 + 0.6 * diffuseColor.rgb) * sh;
-          }
-        #endif`,
-      lights_fragment_end: `$
-        if (rbMat == 10) {
-          // sports-glasses lens: mirrored, iridescent coating reflecting a simple sky/horizon/ground environment
-          vec3 vdir = normalize(vViewPosition);
-          vec3 rv = reflect(vdir, normal);
-          vec3 rw = normalize((vec4(rv, 0.0) * viewMatrix).xyz);
-          float fres = pow(1.0 - clamp(dot(normal, -vdir), 0.0, 1.0), 3.0);
-          vec3 env = mix(vec3(0.16, 0.15, 0.13), vec3(0.95, 0.9, 0.82), smoothstep(-0.08, 0.02, rw.y));
-          env = mix(env, vec3(0.45, 0.66, 0.98), smoothstep(0.05, 0.6, rw.y));
-          float ph = 1.6 * dot(normal, -vdir) + 0.6 * rw.y;
-          vec3 irid = 0.55 + 0.45 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ph));
-          vec3 tintL = mix(vec3(0.25, 0.42, 1.0), irid, 0.55);
-          reflectedLight.indirectSpecular += env * tintL * (0.55 + 0.45 * fres);
-          reflectedLight.directDiffuse *= 0.3;
-        }
-        if (rbMat == 0 || rbMat == 11) {
-          // skin: soft sky/bounce fill so the shadow side stays warm instead of going near-black
-          float up = 0.5 + 0.5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-          reflectedLight.indirectDiffuse += material.diffuseColor * mix(vec3(0.16, 0.11, 0.09), vec3(0.2, 0.21, 0.24), up) * 0.9;
-        }
-        #if NUM_DIR_LIGHTS > 0
-          if (rbMat == 0 || rbMat == 11) {
-            // skin: light wraps past the terminator with a warm red scatter
-            float nl = dot(normal, directionalLights[0].direction);
-            float wrap = max(0.0, (nl + 0.5) / 1.5) - max(nl, 0.0);
-            reflectedLight.directDiffuse += wrap * directionalLights[0].color * RECIPROCAL_PI * material.diffuseColor * vec3(1.0, 0.42, 0.3) * 0.7;
-          }
-        #endif`,
-    },
-  });
-}
-
 // ---------------------------------------------------------------- public API
-export function createRider(cfg) {
+// figure: the loaded body (figure.js); several riders can share it
+export function createRider(cfg, figure) {
   const tier = (cfg && cfg.tier) || 'high';
   const root = new THREE.Group(); root.name = 'rider';
   const lean = new THREE.Group(); root.add(lean); // rolls around the contact line
@@ -643,13 +506,10 @@ export function createRider(cfg) {
   }
 
   // rider body: one GPU-skinned mesh with muscle-flex morph targets
-  const bodyGeo = buildRiderBody({
-    Bm, B, NB, tier, pal: K,
-    dims: { L_TH: L_THIGH, L_SH: L_SHIN, L_UA: L_UP, L_FA: L_FORE, CRANK_ARM },
-  });
+  figure.addMuscles(Bm, B, RIG);
   const bones = Array.from({ length: NB }, () => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
   const skeleton = new THREE.Skeleton(bones, Bm.map((m) => m.clone().invert()));
-  const bodyMesh = new THREE.SkinnedMesh(bodyGeo, bodyMaterial());
+  const bodyMesh = new THREE.SkinnedMesh(figure.geometry, figure.material);
   bodyMesh.bindMode = THREE.DetachedBindMode;
   bodyMesh.bind(skeleton, new THREE.Matrix4());
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true; bodyMesh.frustumCulled = false;
@@ -695,7 +555,7 @@ export function createRider(cfg) {
     infl[6] = 0.5 + 0.5 * Math.sin(clock * TAU * (0.28 + 0.25 * effort));
   }
   update(0, 0, 0, 0);
-  // first-person eye: just in front of the face in the rest pose (rider-local; steady, unaffected by pedalling)
-  const eyeLocal = new THREE.Vector3().setFromMatrixPosition(Bm[B.HEAD]).add(new THREE.Vector3(0, 0.03, 0.17));
-  return { root, update, body: bodyMesh, stats: bodyGeo.userData, _nm: NMORPH, eyeLocal };
+  // first-person eye: just in front of the glasses in the rest pose (rider-local; steady, unaffected by pedalling)
+  const eyeLocal = figure.lens.clone().add(new THREE.Vector3(0, 0.01, 0.03));
+  return { root, update, body: bodyMesh, stats: figure.stats, _nm: MUSCLES, eyeLocal };
 }
