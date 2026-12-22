@@ -183,7 +183,12 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
     if (level === CASTER) { solid.onBeforeShadow = () => { solid.count = S.n; }; solid.onBeforeRender = () => { solid.count = S.own; }; }
     return S;
   }));
-  for (const t of types) delete t.geo;
+  // where the lamps are: the middle of the upper lamp on each side
+  const lampAt = (g, kind, back) => {
+    const p = g.attrs.position.array, d = g.attrs.aD.array, L = []; for (let i = 0; i < g.n; i++) if (d[i * 4] === kind && p[i * 3] > 0.28 && p[i * 3 + 2] * back < -0.4) L.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]); if (!L.length) return null;
+    const ys = L.map((q) => q[1]), mid = (Math.min(...ys) + Math.max(...ys)) / 2, U = L.filter((q) => q[1] >= mid), m = (k) => U.reduce((a, q) => a + q[k], 0) / U.length; return [m(0), m(1), m(2) - 0.1 * back];
+  };
+  for (const t of types) { t.front = lampAt(t.geo[0], 5, -1); t.back = lampAt(t.geo[0], 6, 1); delete t.geo; }
 
   // ---- soft shade on the road under each vehicle
   const pads = (() => {
@@ -194,6 +199,21 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
         void main() { vec2 q = abs(vP) - (vS.xy - 0.45); float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.25, a = 1.0 - smoothstep(-0.55, 0.42, d);
           vec2 w = vec2(abs(vP.x) - vW.x, vP.y > 0.0 ? vP.y - vW.y : vP.y - vW.z); float t = exp(-dot(w * vec2(5.0, 3.6), w * vec2(5.0, 3.6))); gl_FragColor = vec4(0.0, 0.0, 0.0, max(a * uK, t * 0.8) * vS.z); }` });
     const mesh = new THREE.InstancedMesh(geo, m, cap); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 2; mesh.count = 0; mesh.name = 'fleet-shade'; group.add(mesh); return { mesh, at, wh, cap };
+  })();
+
+  // ---- the glare round lamps that are on (rain, dusk)
+  const glare = (() => {
+    const cap = 80, geo = new THREE.PlaneGeometry(2, 2), at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4), way = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at.setUsage(THREE.DynamicDrawUsage); way.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aAt', at); geo.setAttribute('aWay', way);
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uK: { value: cfg.bloom ? 0.6 : 1 } },
+      vertexShader: /* glsl */`attribute vec4 aAt; attribute vec4 aWay; uniform float uK; varying vec2 vP; varying vec3 vC;
+        void main() { vec3 to = cameraPosition - aAt.xyz; float d = length(to), red = aAt.w, f = clamp(dot(to / d, vec3(aWay.x, 0.0, aWay.y)), 0.0, 1.0), k = (red > 0.5 ? f : f * f * f) * aWay.z * uK, r = (red > 0.5 ? 0.40 : 0.95) * (0.5 + 0.5 * f) + d * 0.006;
+          vP = position.xy; vC = (red > 0.5 ? vec3(0.55, 0.012, 0.0) : vec3(1.0, 0.94, 0.82)) * k; vec4 mv = viewMatrix * vec4(aAt.xyz + to / d * 0.3, 1.0); mv.xy += position.xy * r; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: 'varying vec2 vP; varying vec3 vC; void main() { float q = dot(vP, vP), a = (0.34 * exp(-q * 5.0) + 0.9 * exp(-q * 70.0)) * (1.0 - smoothstep(0.55, 1.0, q)); gl_FragColor = vec4(vC * a, 0.0); }' });
+    const mesh = new THREE.InstancedMesh(geo, m, cap); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 6; mesh.count = 0; mesh.visible = false; mesh.name = 'fleet-glare'; group.add(mesh); let n = 0;
+    return {
+      add(v, dx, dz) { const s = Math.sin(v.yaw), c = Math.cos(v.yaw), ahead = -dx * s - dz * c > 0, t = types[v.type], p = ahead ? t.front : t.back; if (!p) return; for (const x of [-p[0], p[0]]) { if (n >= cap) return; const o = n++ * 4; at.array[o] = v.x + x * c + p[2] * s; at.array[o + 1] = v.y + p[1] + p[2] * Math.sin(v.pitch); at.array[o + 2] = v.z - x * s + p[2] * c; at.array[o + 3] = ahead ? 0 : 1; way.array[o] = ahead ? s : -s; way.array[o + 1] = ahead ? c : -c; way.array[o + 2] = ahead ? 1 : v.flags & 1 ? 1.5 : 0.8; } },
+      done() { mesh.count = n; mesh.visible = n > 0; if (n) { send(at, n); send(way, n); } n = 0; },
+    };
   })();
 
   // ---- parked vehicles, in squares of 96 m
@@ -219,6 +239,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
     const look = (v) => {
       const dx = v.x - cp.x, dy = v.y - cp.y, dz = v.z - cp.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < 5 && dy > -v.high - 0.15 && dy < 0.2) { const s = Math.sin(v.yaw), c = Math.cos(v.yaw); if (Math.abs(dx * c - dz * s) < v.half + 0.12 && Math.abs(dx * s + dz * c) < v.len / 2 + 0.12) return; }      // the camera is inside it
       ball.center.set(v.x, v.y + 1, v.z); ball.radius = v.len * 0.5 + (d < 70 ? 6 : 1); if (!fr.intersectsSphere(ball)) return;
+      if ((v.flags & 24) === 8 && d < 140) glare.add(v, dx, dz);
       const q = d * zoom; v.d = d; v.lod = q < D.near * (v.lod === 0 ? 1.12 : 1) ? 0 : q < D.mid * (v.lod < 2 ? 1.1 : 1) ? 1 : 2; if (v.lod === 0) cand.push(v); else sets[v.type][v.lod].list.push(v);
       if (d < D.shade && pc < pads.cap) { setPose(pads.mesh.instanceMatrix.array, pc * 16, v.x, v.y, v.z, v.yaw, v.pitch); const o = pc * 4, t = types[v.type]; pads.at.array[o] = v.half; pads.at.array[o + 1] = v.len / 2; pads.at.array[o + 2] = Math.min(1, (D.shade - d) / 15) * (v.flags & 16 ? 0.3 : 1); pads.wh.array[o] = Math.abs(t.wheel[0]); pads.wh.array[o + 1] = t.wheel[1]; pads.wh.array[o + 2] = t.wheel[2]; pc++; }
     };
@@ -229,7 +250,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
       S.own = k; if (l === CASTER) for (let q = 0; q < l; q++) for (const v of sets[t][q].list) { if (k >= S.cap) break; write(S, k++, v); }
       S.n = k; S.solid.count = S.own; S.solid.visible = k > 0; if (S.glass) { S.glass.count = k; S.glass.visible = k > 0; } if (!k) continue; send(S.solid.instanceMatrix, k); for (const a in S.rows) send(S.rows[a], k);
     }
-    pads.mesh.count = pc; pads.mesh.visible = pc > 0; if (pc) { send(pads.mesh.instanceMatrix, pc); send(pads.at, pc); send(pads.wh, pc); }
+    glare.done(); pads.mesh.count = pc; pads.mesh.visible = pc > 0; if (pc) { send(pads.mesh.instanceMatrix, pc); send(pads.at, pc); send(pads.wh, pc); }
   }
   return { types, group, parked, moving, park, update, pick: (r, use) => car(pickCar(types, r, use), {}), setRadiusScale(k) { scale = k; lastX = 1e9; }, count: () => sets.map((s) => s.map((S) => S.own)) };
 }
