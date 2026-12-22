@@ -1,12 +1,13 @@
 """The cast: which library person becomes which character, and how the crowd may recolour them.
-top / bottom: 1 = this garment may be recoloured per person, 0 = leave it as photographed."""
+top / bottom: 1 = this garment may be recoloured per person, 0 = leave it as photographed.
+marks: small printed words to paint out (x, y, w, h in the 2048 px picture); skin: (hue change, colour strength) for a face photographed in very warm light."""
 A, P, C = 'Adults', 'Professions', 'Children'
 CAST = [
     # id     folder / name                 skeleton  tags
     ('f01', A, 'Female_Adult_01', 'F', dict(top=1, bottom=1)),
     ('f04', A, 'Female_Adult_04', 'F', dict(top=1, bottom=1)),
     ('f05', A, 'Female_Adult_05', 'F', dict(top=1, bottom=1)),
-    ('f06', A, 'Female_Adult_06', 'F', dict(top=1, bottom=0, dress=1)),
+    ('f06', A, 'Female_Adult_06', 'F', dict(top=1, bottom=0, dress=1, skin=(-4, 0.93))),
     ('f07', A, 'Female_Adult_07', 'F', dict(top=1, bottom=1)),
     ('f08', A, 'Female_Adult_08', 'F', dict(top=1, bottom=1, bare='a')),
     ('f09', A, 'Female_Adult_09', 'F', dict(top=1, bottom=1, older=1)),
@@ -23,21 +24,21 @@ CAST = [
     ('m05', A, 'Male_Adult_05', 'M', dict(top=1, bottom=1, older=1, tight=1)),
     ('m06', A, 'Male_Adult_06', 'M', dict(top=1, bottom=1, bare='a')),
     ('m08', A, 'Male_Adult_08', 'M', dict(top=1, bottom=1, bare='a')),
-    ('m10', A, 'Male_Adult_10', 'M', dict(top=1, bottom=1)),
+    ('m10', A, 'Male_Adult_10', 'M', dict(top=1, bottom=1, skin=(-6, 0.74))),
     ('m11', A, 'Male_Adult_11', 'M', dict(top=1, bottom=1, bare='a')),
     ('m12', A, 'Male_Adult_12', 'M', dict(top=1, bottom=1)),
     ('m13', A, 'Male_Adult_13', 'M', dict(top=1, bottom=1, older=1, pattern=1)),
     ('m14', A, 'Male_Adult_14', 'M', dict(top=1, bottom=1, older=1)),
     ('m15', A, 'Male_Adult_15', 'M', dict(top=1, bottom=0)),
     ('m16', A, 'Male_Adult_16', 'M', dict(top=1, bottom=1, young=1, bare='a')),
-    ('m17', A, 'Male_Adult_17', 'M', dict(top=1, bottom=1, young=1)),
+    ('m17', A, 'Male_Adult_17', 'M', dict(top=1, bottom=1, young=1, marks=[(1066, 1018, 86, 48)])),
     ('m18', A, 'Male_Adult_18', 'M', dict(top=1, bottom=1, young=1)),
     ('m20', A, 'Male_Adult_20', 'M', dict(top=1, bottom=1, bare='a')),
     ('m27', P, 'Business_Male_07', 'M', dict(top=1, bottom=1, older=1)),
     ('m41', P, 'Delivery_Male_01', 'M', dict(top=1, bottom=1, pattern=1)),
     ('m42', P, 'Wood_Male_01', 'M', dict(top=1, bottom=1)),
     ('m44', P, 'Sports_Male_04', 'M', dict(top=1, bottom=1, sport=1, bare='al')),
-    ('cf1', C, 'Female_Child_01', 'Fc', dict(top=1, bottom=1, kid=1)),
+    ('cf1', C, 'Female_Child_01', 'Fc', dict(top=1, bottom=1, kid=1, marks=[(1172, 1455, 74, 52)])),
     ('cf2', C, 'Female_Child_02', 'Fc', dict(top=1, bottom=0, kid=1, dress=1)),
     ('cm1', C, 'Male_Child_01', 'Mc', dict(top=1, bottom=1, kid=1)),
     ('cm2', C, 'Male_Child_02', 'Mc', dict(top=1, bottom=1, kid=1, bare='al')),

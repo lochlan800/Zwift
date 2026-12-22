@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
-import { loadData } from './data.js';
+import { loadData, b64ToBytes, gunzip } from './data.js';
 import { HeightField, PolygonIndex, Slicer, nextFrame } from './world/heightfield.js';
 import { U, makeNoiseTexture } from './world/shared.js';
 import { createSky } from './world/sky.js';
@@ -20,7 +20,10 @@ import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
 import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
-import { createPeople } from './world/people.js';
+import { createPeople, WALKERS } from './world/people.js';
+import { createHumans } from './people/humans.js'; // PEOPLE: photo-real bodies for the crowd and the pavements
+import { createCrowd } from './people/crowd.js';
+import castB64 from './people/cast.bin?gz64';
 import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
@@ -37,7 +40,7 @@ import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
 import { createBarBiccari } from './world/barbiccari.js';
-import { createClimbFest } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
+import { createClimbFest, SPECTATORS } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 import { createXcCourse } from './world/xccourse.js';
 
 const $ = (id) => document.getElementById(id);
@@ -384,10 +387,11 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
+  const castBytes = gunzip(b64ToBytes(castB64)); castBytes.catch(() => {});   // unpacks while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
-  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider head based on MakeHuman (CC0).';
+  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider head based on MakeHuman (CC0). People: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License).';
   progress(0.1, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);
@@ -546,7 +550,14 @@ async function build() {
   if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
   world.route = route;
   try { world.traffic = createTraffic(scene, features, hf, cfg, { tc }); } catch (e) { console.error('traffic failed', e); }
-  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic }); } catch (e) { console.error('people failed', e); }
+  progress(0.95, 'Inviting the crowd');
+  await nextFrame();
+  try {
+    const nCross = world.traffic ? world.traffic.crossings.length * 2 : 0;
+    world.humans = await createHumans({ scene, renderer, cfg, bytes: await castBytes, cap: SPECTATORS[cfg.tier] + WALKERS[cfg.tier] + nCross, place: horbury ? 'Horbury' : '' });
+    world.crowd = createCrowd(world.humans); world.peopleClock = 0;
+  } catch (e) { console.error('humans failed', e); }
+  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
   const rider = createRider(cfg);
   scene.add(rider.root);
@@ -584,7 +595,7 @@ async function build() {
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
   if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
-  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '' }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
+  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '', humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   // stretches with people along both sides: the side camera stays above their heads there
   world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];
   resize();
@@ -920,10 +931,12 @@ function frame(now, manual) {
   }
   camera.updateMatrixWorld();
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
-  if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, route.wrapS(state.s)); // CLIMBFEST
+  if (world.crowd && state.mode !== 'paused') { const pdt = Math.min(dt, 0.1); world.peopleClock += pdt; world.crowd.rider(rider.root.position, pdt); }
+  if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, route.wrapS(state.s), world.peopleClock); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;
     if (world.traffic) world.traffic.update(dt, camera.position, rp, state.heading, state.speed, ps);
-    if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps);
+    if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps, world.peopleClock);
+    if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps); }
   world.terrain.update(camera);
   world.trees.update(camera.position);

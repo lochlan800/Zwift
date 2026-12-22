@@ -1,61 +1,79 @@
 import * as THREE from 'three';
-import { patchMaterial, U } from '../world/shared.js';
+import { patchMaterial } from '../world/shared.js';
 import { readPack, readPerson, readClip, MORPH_SCALE } from './pack.js';
-import { Rig, fitClip, evalPose, ROW, TEXELS } from './pose.js';
+import { Rig, fitClip, evalPose, HAND, NB, ROW, TEXELS, T_TOP, T_BOT, T_MIS, T_FEET, T_POS, T_GND } from './pose.js';
 import { createMoves } from './moves.js';
 import { createProps, signAtlas } from './props.js';
 
 // =============================================================================================
 // PEOPLE: photo-textured bodies with recorded movement (spectators, people on the pavements).
 //   Bodies, pictures and movements: Microsoft Rocketbox avatar library, Copyright (c) 2020 Microsoft, MIT licence.
-//   * one picture array holds every person's skin and clothes; one float picture ("palette") holds the pose of everyone on show,
-//     a row each, so all copies of one person at one level of detail are a single draw call;
-//   * the nearest people get a fresh pose every frame, the rest take turns (nobody can tell at that distance);
-//   * four levels of detail per person share one set of vertices.
+//   * one picture array holds every person's skin and clothes; one float picture ("palette") holds the pose of everyone in view,
+//     a row each;
+//   * four levels of detail. The two near ones are one draw per person of the cast; the two far ones fetch their corners from a data
+//     picture instead, so a whole crowd in the distance is two draws, whoever is in it;
+//   * only people in view get a new pose, the nearest every frame, the others every 2nd, 4th or 8th.
 // =============================================================================================
 
 const TIER = {
-  low: { near: 26, slices: 8, px: [1e9, 190, 62], half: true, normals: false, shadowLod: -1 },
-  medium: { near: 56, slices: 6, px: [1e9, 150, 50], half: true, normals: false, shadowLod: 2 },
-  high: { near: 110, slices: 5, px: [330, 120, 40], half: false, normals: true, shadowLod: 2 },
+  low: { px: [1e9, 175, 58], half: true, normals: false, shadowLod: -1, rate: [64, 34, 20] },
+  medium: { px: [1e9, 140, 46], half: true, normals: false, shadowLod: 2, rate: [54, 30, 16] },
+  high: { px: [300, 110, 38], half: false, normals: true, shadowLod: 2, rate: [42, 22, 12] },
 };
+// how much each bone's flesh grows when somebody is given a bigger build
+const FLESH = [1, 1, 1, 0.8, 0.1, 0, 0.6, 0.55, 0.35, 0, 0, 0, 0, 0.6, 0.55, 0.35, 0, 0, 0, 0, 0.7, 0.4, 0, 0, 0.7, 0.4, 0, 0];
 
-const VERT_PARS = /* glsl */`
-uniform highp sampler2D uPal;
-attribute float aRow; attribute vec4 aBi; attribute vec4 aBw; attribute vec4 aMo;
-flat varying vec4 vTopC; flat varying vec4 vBotC; flat varying vec4 vMis; varying vec2 vTUv;
-#ifdef HUMAN_VCOL
-uniform highp sampler2DArray uTile; varying vec4 vFarC;
-#endif
+const PAL = /* glsl */`
+uniform highp sampler2D uPal; attribute float aRow;
 vec4 hbPal(int x) { return texelFetch(uPal, ivec2(x, int(aRow + 0.5)), 0); }
-void hbSkin(out vec4 r0, out vec4 r1, out vec4 r2) {
-  r0 = vec4(0.0); r1 = vec4(0.0); r2 = vec4(0.0);
-  float sw = 0.0; for (int i = 0; i < HUMAN_BONES; i++) sw += aBw[i];           // far away only the two strongest bones count
-  for (int i = 0; i < HUMAN_BONES; i++) { float w = aBw[i] / sw; if (w > 0.0) { int k = int(aBi[i] + 0.5) * 3; r0 += w * hbPal(k); r1 += w * hbPal(k + 1); r2 += w * hbPal(k + 2); } }
-}
+const float FLESH[${NB}] = float[${NB}](${FLESH.map((v) => v.toFixed(2)).join(', ')});
 `;
-const VERT_NORMAL = /* glsl */`
-vec4 hs0, hs1, hs2; hbSkin(hs0, hs1, hs2);
-vec3 objectNormal = normalize(vec3(dot(hs0.xyz, normal), dot(hs1.xyz, normal), dot(hs2.xyz, normal)));
-`;
-const VERT_BEGIN = (own) => /* glsl */`
-${own ? 'vec4 hs0, hs1, hs2; hbSkin(hs0, hs1, hs2);' : ''}
-vMis = hbPal(${TEXELS - 1}); vTopC = hbPal(${TEXELS - 3}); vBotC = hbPal(${TEXELS - 2}); vTUv = uv;
-vec4 hp = vec4(position + aMo.xyz * (MORPH_SCALE * vMis.y), 1.0);
-vec3 transformed = vec3(dot(hs0, hp), dot(hs1, hp), dot(hs2, hp));
-#ifdef HUMAN_VCOL
-vFarC = textureLod(uTile, vec3(uv, vMis.x), HUMAN_VCOL);
-#endif
-${own ? 'if (uv.x > HAIR_X && uv.y > HAIR_Y) transformed = vec3(dot(hs0, vec4(0.0, 1.0, 0.0, 1.0)));' : ''}
-`;
-const FRAG_PARS = /* glsl */`
-uniform highp sampler2DArray uTile;
-#ifdef HUMAN_NORMALS
-uniform highp sampler2DArray uNor;
-#endif
+const VARY = /* glsl */`
 flat varying vec4 vTopC; flat varying vec4 vBotC; flat varying vec4 vMis; varying vec2 vTUv;
 #ifdef HUMAN_VCOL
 varying vec4 vFarC;
+#endif
+`;
+// near: ordinary vertex buffers
+const VERT_NEAR = PAL + VARY + /* glsl */`
+attribute vec4 aBi; attribute vec4 aBw; attribute vec4 aMo;
+vec4 hs0, hs1, hs2; vec3 hN, hP; vec2 hUv;
+void hbLoad() {
+  hs0 = vec4(0.0); hs1 = vec4(0.0); hs2 = vec4(0.0); hN = normal; hUv = uv;
+  float sw = 0.0; for (int i = 0; i < HUMAN_BONES; i++) sw += aBw[i];
+  for (int i = 0; i < HUMAN_BONES; i++) { float w = aBw[i] / sw; if (w > 0.0) { int k = int(aBi[i] + 0.5) * 3; hs0 += w * hbPal(k); hs1 += w * hbPal(k + 1); hs2 += w * hbPal(k + 2); } }
+  vec4 m = hbPal(${T_MIS}); hP = position + aMo.xyz * (MORPH_SCALE * m.y) + normal * (m.z * FLESH[int(aBi.x + 0.5)]);
+}
+`;
+// far: corners of all the cast's simple versions sit in one data picture
+const VERT_FAR = PAL + VARY + /* glsl */`
+uniform highp usampler2D uGeo; attribute float aCorner;
+vec4 hs0, hs1, hs2; vec3 hN, hP; vec2 hUv;
+#ifdef HUMAN_VCOL
+uniform highp sampler2DArray uTile;
+#endif
+void hbLoad() {
+  vec4 m = hbPal(${T_MIS}); int i = GEO_BASE + int(m.x + 0.5) * GEO_STRIDE + int(aCorner + 0.5); uvec4 g = texelFetch(uGeo, ivec2(i & 1023, i >> 10), 0);
+  hP = vec3(float(g.x & 65535u), float(g.x >> 16), float(g.y & 65535u)) * (3.2 / 65535.0) - vec3(1.1, 0.1, 1.1);
+  hN = vec3(float(g.y >> 24), float(g.z >> 24), float((g.w >> 10) & 255u)) / 127.0 - 1.0; hUv = vec2(float(g.z & 4095u), float((g.z >> 12) & 4095u)) / 4095.0;
+  int a = int(g.w & 31u), b = int((g.w >> 5) & 31u); float w = float((g.y >> 16) & 255u) / 255.0; hP += hN * (m.z * FLESH[a]); a *= 3; b *= 3;
+  hs0 = mix(hbPal(b), hbPal(a), w); hs1 = mix(hbPal(b + 1), hbPal(a + 1), w); hs2 = mix(hbPal(b + 2), hbPal(a + 2), w);
+}
+`;
+const VERT_NORMAL = /* glsl */`
+hbLoad(); vec3 objectNormal = normalize(vec3(dot(hs0.xyz, hN), dot(hs1.xyz, hN), dot(hs2.xyz, hN)));
+`;
+const VERT_BEGIN = /* glsl */`
+vMis = hbPal(${T_MIS}); vTopC = hbPal(${T_TOP}); vBotC = hbPal(${T_BOT}); vTUv = hUv;
+vec4 hp = vec4(hP, 1.0); vec3 transformed = vec3(dot(hs0, hp), dot(hs1, hp), dot(hs2, hp));
+#ifdef HUMAN_VCOL
+vFarC = textureLod(uTile, vec3(hUv, vMis.x), HUMAN_VCOL);
+#endif
+`;
+const FRAG_PARS = VARY + /* glsl */`
+uniform highp sampler2DArray uTile;
+#ifdef HUMAN_NORMALS
+uniform highp sampler2DArray uNor;
 #endif
 uniform float uWet;
 float hbHead;
@@ -109,33 +127,50 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
   }));
   const arrTex = (d, w, h, fmt, srgb) => {
     const t = new THREE.DataArrayTexture(d, w, h, NC); t.format = fmt; t.type = THREE.UnsignedByteType; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = cfg.tier === 'low' ? 1 : 4; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = cfg.tier === 'low' ? 1 : 4; t.unpackAlignment = 1; t.needsUpdate = true;
+    t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };                  // it lives on the graphics card from here on
+    renderer.initTexture(t); return t;
   };
   const uTile = { value: arrTex(colD, W, H, THREE.RGBAFormat, true) }, uNor = { value: norD ? arrTex(norD, nw, nh, THREE.RGFormat, false) : null };
 
-  // ---- poses: one row of texels per person on show
+  // ---- bodies: near versions as vertex buffers, far versions as corner records
+  const bodies = chars.map((c) => readPerson(pk, c));
+  const nCorner = [2, 3].map((l) => Math.max(...bodies.map((b) => b.lists[l].solid.length))), STRIDE = nCorner[0] + nCorner[1], GH = Math.ceil(STRIDE * NC / 1024);
+  const geoD = new Uint32Array(1024 * GH * 4);
+  bodies.forEach((g, ci) => [2, 3].forEach((l, li) => {
+    const ix = g.lists[l].solid, base = ci * STRIDE + (li ? nCorner[0] : 0), q16 = (v, lo) => Math.max(0, Math.min(65535, Math.round((v - lo) / 3.2 * 65535)));
+    for (let j = 0; j < nCorner[li]; j++) {
+      const v = j < ix.length ? ix[j] : ix[0], e = (base + j) * 4, w0 = g.bw[v * 4], w1 = g.bw[v * 4 + 1], w = w0 + w1 ? Math.round(255 * w0 / (w0 + w1)) : 255;   // spare corners collapse onto one point
+      geoD[e] = (q16(g.position[v * 3], -1.1) | (q16(g.position[v * 3 + 1], -0.1) << 16)) >>> 0;
+      geoD[e + 1] = (q16(g.position[v * 3 + 2], -1.1) | (w << 16) | ((g.normal[v * 4] + 127) << 24)) >>> 0;
+      geoD[e + 2] = ((g.uv[v * 2] >> 4) | ((g.uv[v * 2 + 1] >> 4) << 12) | ((g.normal[v * 4 + 1] + 127) << 24)) >>> 0;
+      geoD[e + 3] = (g.bi[v * 4] | (g.bi[v * 4 + 1] << 5) | ((g.normal[v * 4 + 2] + 127) << 10)) >>> 0;
+    }
+  }));
+  const geoTex = new THREE.DataTexture(geoD, 1024, GH, THREE.RGBAIntegerFormat, THREE.UnsignedIntType); geoTex.internalFormat = 'RGBA32UI'; geoTex.minFilter = geoTex.magFilter = THREE.NearestFilter; geoTex.generateMipmaps = false; geoTex.unpackAlignment = 4; geoTex.needsUpdate = true;
+
+  // ---- poses: one row of texels per person in view, kept together at the top so one upload a frame does it
   const pal = new Float32Array(cap * ROW), palTex = new THREE.DataTexture(pal, TEXELS, cap, THREE.RGBAFormat, THREE.FloatType);
   palTex.minFilter = palTex.magFilter = THREE.NearestFilter; palTex.generateMipmaps = false; palTex.needsUpdate = true;
-  const uPal = { value: palTex }, uniforms = { uPal, uTile, uNor };
-  const NEAR = Math.min(T.near, cap); let fullUpload = true, uploads = [];
-  function upload() {                                      // three.js would send row by row; we send whole blocks
-    if (fullUpload) { palTex.needsUpdate = true; renderer.initTexture(palTex); fullUpload = false; uploads.length = 0; return; }
-    if (!uploads.length) return;
+  const uPal = { value: palTex }, uGeo = { value: geoTex }, uniforms = { uPal, uTile, uNor, uGeo }; let first = true;
+  function upload(rows) {
+    if (first) { renderer.initTexture(palTex); first = false; }
     const gl = renderer.getContext(), h = renderer.properties.get(palTex).__webglTexture, st = renderer.state; if (!h) { palTex.needsUpdate = true; return; }
+    if (!rows) return;
     st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, h);
     for (const [p, v] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, 0], [gl.UNPACK_SKIP_ROWS, 0], [gl.UNPACK_SKIP_PIXELS, 0]]) st.pixelStorei(p, v);
-    for (const [r, n] of uploads) st.texSubImage2D(gl.TEXTURE_2D, 0, 0, r, TEXELS, n, gl.RGBA, gl.FLOAT, pal, r * ROW);
-    uploads.length = 0;
+    st.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXELS, rows, gl.RGBA, gl.FLOAT, pal, 0);
   }
 
   // ---- materials
   const defs = { HAIR_X: (R.opacity[0] / tw).toFixed(5), HAIR_Y: (R.opacity[1] / th).toFixed(5), BODY_Y: (R.head[1] / th).toFixed(5), MORPH_SCALE: MORPH_SCALE.toFixed(4) };
+  const farDefs = (lod) => ({ GEO_BASE: lod === 2 ? 0 : nCorner[0], GEO_STRIDE: STRIDE });
   function material(lod) {
     const near = lod < 2, far = lod > 2;
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: near ? THREE.DoubleSide : THREE.FrontSide });
-    m.defines = { ...m.defines, ...defs, HUMAN_BONES: near ? 4 : 2, ...(near ? { HUMAN_HAIR: 1 } : {}), ...(near && T.normals ? { HUMAN_NORMALS: 1 } : {}), ...(far ? { HUMAN_VCOL: T.half ? '2.6' : '3.6' } : {}) };
+    m.defines = { ...m.defines, ...defs, ...(near ? { HUMAN_BONES: 4, HUMAN_HAIR: 1 } : farDefs(lod)), ...(near && T.normals ? { HUMAN_NORMALS: 1 } : {}), ...(far ? { HUMAN_VCOL: T.half ? '2.6' : '3.6' } : {}) };
     patchMaterial(m, {
-      key: 'human' + lod + (T.normals ? 'N' : ''), uniforms, vertexPars: VERT_PARS, vertex: { beginnormal_vertex: VERT_NORMAL, begin_vertex: VERT_BEGIN(false) }, fragmentPars: FRAG_PARS,
+      key: 'human' + (near ? 0 : lod) + (T.normals ? 'N' : ''), uniforms, vertexPars: near ? VERT_NEAR : VERT_FAR, vertex: { beginnormal_vertex: VERT_NORMAL, begin_vertex: VERT_BEGIN }, fragmentPars: FRAG_PARS,
       fragment: {
         map_fragment: FRAG_MAP,
         roughnessmap_fragment: 'float roughnessFactor = mix(mix(0.86, 0.56, hbHead), 0.42, uWet * 0.6);',
@@ -151,93 +186,125 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
     });
     return m;
   }
-  const mNear = material(0), mats = [mNear, mNear, material(2), material(3)];
-  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  depth.defines = { ...depth.defines, ...defs, HUMAN_BONES: 2 };
-  depth.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, uniforms); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS).replace('#include <begin_vertex>', VERT_BEGIN(true)); };
-  depth.customProgramCacheKey = () => 'human-depth';
+  const strip = (s) => s.replace(/(flat )?varying [^;]*;/g, '').replace(/uniform highp sampler2DArray uTile;/g, '');
+  function shadowMat(lod) {                                       // thin wisps of hair don't cast
+    const near = lod < 2, d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); d.defines = { ...d.defines, ...defs, ...(near ? { HUMAN_BONES: 2 } : farDefs(lod)) };
+    d.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, uniforms);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + strip(near ? VERT_NEAR : VERT_FAR)).replace('#include <begin_vertex>', `hbLoad(); vec4 hp = vec4(hP, 1.0); vec3 transformed = vec3(dot(hs0, hp), dot(hs1, hp), dot(hs2, hp));${near ? ' if (hUv.x > HAIR_X && hUv.y > HAIR_Y) transformed = vec3(dot(hs0, vec4(0.0, 1.0, 0.0, 1.0)));' : ''}`);
+    };
+    d.customProgramCacheKey = () => 'human-depth' + (near ? 0 : lod); return d;
+  }
+  const mNear = material(0), mats = [mNear, mNear, material(2), material(3)], sNear = shadowMat(0), shad = [sNear, sNear, shadowMat(2), null];
 
-  // ---- meshes: [person][level]
+  // ---- meshes: near[person][level], far[level]
   const group = new THREE.Group(); group.name = 'humans'; scene.add(group);
-  const lists = chars.map((c, i) => {
-    const g = readPerson(pk, c), at = {
+  const rowsAttr = () => { const r = new THREE.InstancedBufferAttribute(new Uint16Array(cap), 1); r.setUsage(THREE.DynamicDrawUsage); return r; };
+  const list = (geo, lod, tris, name) => {
+    const rows = rowsAttr(); geo.setAttribute('aRow', rows); geo.instanceCount = 0;
+    const mesh = new THREE.Mesh(geo, mats[lod]); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = lod <= T.shadowLod; if (shad[lod]) mesh.customDepthMaterial = shad[lod]; mesh.visible = false; mesh.name = name; mesh.matrixAutoUpdate = false; group.add(mesh);
+    return { mesh, geo, rows, n: 0, tris };
+  };
+  const near = chars.map((c, i) => {
+    const g = bodies[i], at = {
       position: new THREE.BufferAttribute(g.position, 3), normal: new THREE.BufferAttribute(g.normal, 4, true), uv: new THREE.BufferAttribute(g.uv, 2, true),
       aBi: new THREE.BufferAttribute(g.bi, 4), aBw: new THREE.BufferAttribute(g.bw, 4, true), aMo: new THREE.BufferAttribute(g.morph, 4, true),
     };
-    return g.lists.map((l, lod) => {
-      const geo = new THREE.InstancedBufferGeometry(); for (const a in at) geo.setAttribute(a, at[a]);
+    return [0, 1].map((lod) => {
+      if (lod === 0 && T.px[0] > 1e6) return null;
+      const l = g.lists[lod], geo = new THREE.InstancedBufferGeometry(); for (const a in at) geo.setAttribute(a, at[a]);
       const ix = new Uint16Array(l.solid.length + l.hair.length); ix.set(l.solid); ix.set(l.hair, l.solid.length); geo.setIndex(new THREE.BufferAttribute(ix, 1));
-      const rows = new THREE.InstancedBufferAttribute(new Uint16Array(cap), 1); rows.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aRow', rows); geo.instanceCount = 0;
-      const mesh = new THREE.Mesh(geo, mats[lod]); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = lod <= T.shadowLod; mesh.customDepthMaterial = depth; mesh.visible = false; mesh.name = `human-${c.id}-${lod}`;
-      mesh.matrixAutoUpdate = false; group.add(mesh); void i; return { mesh, geo, rows, n: 0, tris: ix.length / 3 };
+      return list(geo, lod, ix.length / 3, `human-${c.id}-${lod}`);
     });
   });
+  const far = [2, 3].map((lod, i) => {
+    const geo = new THREE.InstancedBufferGeometry(), n = nCorner[i], a = new Uint16Array(n); for (let j = 0; j < n; j++) a[j] = j;
+    geo.setAttribute('aCorner', new THREE.BufferAttribute(a, 1)); geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(3), 3)); geo.setDrawRange(0, n);   // (without a normal attribute three.js would shade every facet flat)
+    return list(geo, lod, n / 3, `humans-far-${lod}`);
+  });
+  const listOf = (ch, lod) => (lod < 2 ? near[ch][lod] || near[ch][1] : far[lod - 2]);
+  const lists = [...near.flat().filter(Boolean), ...far];
 
   const props = createProps({ group, uniforms, cap, atlas: signAtlas(rnd, place), shadows: T.shadowLod >= 0 });
 
+  // ---- soft shadow where the feet meet the ground (the sun's own shadows are too coarse for it, or off)
+  const blob = (() => {
+    const g = new THREE.InstancedBufferGeometry(), p = [], ix = []; for (let q = 0; q < 3; q++) { for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) p.push(x, y, q); ix.push(q * 4, q * 4 + 2, q * 4 + 1, q * 4, q * 4 + 3, q * 4 + 2); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); const rows = rowsAttr(); g.setAttribute('aRow', rows); g.instanceCount = 0;
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, uniforms: { uPal, uK: { value: T.shadowLod < 0 ? 0.62 : 0.5 } },
+      vertexShader: PAL + /* glsl */`
+        varying vec2 vQ; varying float vA;
+        void main() {
+          vec4 f = hbPal(${T_FEET}), a = hbPal(${T_POS}), g = hbPal(${T_GND}); vec2 c = position.z < 0.5 ? f.xy : position.z < 1.5 ? f.zw : (f.xy + f.zw) * 0.5; float h = position.z < 0.5 ? g.z : position.z < 1.5 ? g.w : (g.z + g.w) * 0.5;
+          float r = (position.z < 1.5 ? 0.17 : 0.40) * a.w; vec2 p = c + position.xy * r, d = p - a.xz; vQ = position.xy; vA = (position.z < 1.5 ? 1.0 : 0.62) * clamp(1.0 - h * 5.0, 0.0, 1.0);
+          vec4 mv = viewMatrix * vec4(p.x, a.y + dot(d, g.xy) + 0.012, p.y, 1.0); vA *= clamp((48.0 + mv.z) / 14.0, 0.0, 1.0); gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: 'uniform float uK; varying vec2 vQ; varying float vA; void main() { float d = clamp(1.0 - dot(vQ, vQ), 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, d * d * vA * uK); }' });
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.visible = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 3; mesh.name = 'humans-feet'; group.add(mesh);
+    return { mesh, geo: g, rows, n: 0, tris: 6 };
+  })();
+
   // ---- actors
-  const actors = [], free = []; const byRow = new Array(cap).fill(null);
+  const actors = [], free = []; const byRow = new Array(cap).fill(null); let nRow = 0;
   class Actor {
-    constructor() { this.on = false; this.row = -1; this.reset(); }
+    constructor() { this.on = false; this.reset(); }
     reset() {
-      this.ch = 0; this.x = 0; this.y = -1e4; this.z = 0; this.yaw = 0; this.scale = 1; this.A = null; this.B = null; this.tA = 0; this.tB = 0; this.w = 0;
-      this.look = 0; this.lookW = 0; this.pitch = 0; this.twist = 0; this.grip = null; this.prop = null; this.face = 0; this.hash = 0; this.top = null; this.bot = null; this.step = null; this.fresh = true; this.d = 0;
+      this.row = -1; this.vis = false; this.lodNow = 3; this.rate = 1; this.fresh = true; this.d = 0; this.px = 0;
+      this.ch = 0; this.x = 0; this.y = -1e4; this.z = 0; this.gx = 0; this.gz = 0; this.yaw = 0; this.scale = 1; this.fat = 0; this.A = null; this.B = null; this.tA = 0; this.tB = 0; this.w = 0;
+      this.look = 0; this.lookW = 0; this.pitch = 0; this.twist = 0; this.grip = null; this.prop = null; this.face = 0; this.hash = 0; this.top = null; this.bot = null; this.step = null; this.lod = undefined; this.maxRate = 8; this.mind = null;
     }
   }
+  let dirty = true, frame = 0; const V = new THREE.Vector3(), order = [], fresh = [], stats = { shown: 0, posed: 0, tris: 0, draws: 0 };
   function claim() { const a = free.pop() || (actors.length < cap ? (actors.push(new Actor()), actors[actors.length - 1]) : null); if (!a) return null; a.reset(); a.on = true; dirty = true; return a; }
-  function release(a) { if (!a || !a.on) return; a.on = false; if (a.row >= 0) { byRow[a.row] = null; a.row = -1; } free.push(a); dirty = true; }
+  function release(a) { if (!a || !a.on) return; a.on = false; a.vis = false; if (a.row >= 0) { byRow[a.row] = null; a.row = -1; } free.push(a); dirty = true; }
 
   function pose(a) {
     const c = chars[a.ch], o = a.row * ROW; evalPose(pal, o, a, rigs[c.skel]);
-    const e = o + (TEXELS - 3) * 4, t = a.top, b = a.bot;
+    const e = o + T_TOP * 4, b = o + T_BOT * 4, m = o + T_MIS * 4, t = a.top, u = a.bot;
     if (t) { pal[e] = t[0] / c.lt; pal[e + 1] = t[1] / c.lt; pal[e + 2] = t[2] / c.lt; pal[e + 3] = 1; } else pal[e + 3] = 0;
-    if (b) { pal[e + 4] = b[0] / c.lb; pal[e + 5] = b[1] / c.lb; pal[e + 6] = b[2] / c.lb; pal[e + 7] = 1; } else pal[e + 7] = 0;
-    pal[e + 8] = a.ch; pal[e + 9] = a.face; pal[e + 10] = 0; pal[e + 11] = a.hash; a.fresh = false;
+    if (u) { pal[b] = u[0] / c.lb; pal[b + 1] = u[1] / c.lb; pal[b + 2] = u[2] / c.lb; pal[b + 3] = 1; } else pal[b + 3] = 0;
+    pal[m] = a.ch; pal[m + 1] = a.face; pal[m + 2] = a.fat; pal[m + 3] = a.hash; a.fresh = false;
   }
 
-  let dirty = true, frame = 0, slice = 0; const order = [], V = new THREE.Vector3(), stats = { shown: 0, posed: 0, tris: 0, draws: 0 };
-  // who is near (posed every frame) and who takes turns; which level of detail everyone gets
+  const wide = 0.6;                                             // half the width of a person with their arms out
+  // who is in view, how much detail they get, and how often they move
   function relist(cam) {
-    order.length = 0; const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
-    for (const a of actors) if (a.on) { a.d = Math.hypot(a.x - cx, a.y + 1 - cy, a.z - cz); order.push(a); }
-    order.sort((p, q) => p.d - q.d);
-    const moved = [];
-    for (let i = 0; i < order.length; i++) { const a = order[i], inNear = a.row >= 0 && a.row < NEAR; if (a.row < 0 || (i < NEAR) !== inNear) moved.push(a); }
-    if (moved.length) {
-      const keep = moved.map((a) => { const r = a.row; if (r >= 0) { byRow[r] = null; return pal.slice(r * ROW, r * ROW + ROW); } return null; });
-      let n = 0, f = NEAR; const near = new Set(order.slice(0, NEAR));
-      moved.forEach((a, i) => {
-        if (near.has(a)) { while (n < NEAR && byRow[n]) n++; a.row = n; } else { while (f < cap && byRow[f]) f++; a.row = f; }
-        byRow[a.row] = a; if (keep[i]) pal.set(keep[i], a.row * ROW); else a.fresh = true;
-      });
-      fullUpload = true;
+    const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, f = cam.getWorldDirection(V), fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, hv = Math.tan(cam.fov * Math.PI / 360);
+    const level = Math.abs(f.y) < 0.55, ha = Math.atan(hv * cam.aspect / Math.max(0.6, fl)) + 0.05, sa = Math.sin(ha), ca = Math.cos(ha);
+    const pxK = renderer.domElement.height / renderer.getPixelRatio() * Math.min(renderer.getPixelRatio(), 1.5) * 1.75 / (2 * hv); order.length = 0; fresh.length = 0;
+    for (const a of actors) {
+      if (!a.on) continue; const dx = a.x - cx, dz = a.z - cz, dy = a.y + 1 - cy, g = Math.hypot(dx, dz); a.d = Math.hypot(g, dy);
+      const along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+      const vis = a.y > -9000 && (!level || a.d < 9 || across * ca - along * sa < wide + 0.4 + g * 0.02);
+      if (vis) { order.push(a); if (!a.vis) a.fresh = true; } else if (a.row >= 0) { byRow[a.row] = null; a.row = -1; }
+      a.vis = vis;
     }
-    for (const c of lists) for (const l of c) l.n = 0;
-    for (const k in props) props[k].n = 0;
-    const f = cam.getWorldDirection(V), fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, flat = Math.abs(f.y) < 0.6, hv = Math.tan(cam.fov * Math.PI / 360), ha = Math.atan(hv * cam.aspect) + 0.25, ca = Math.cos(ha);
-    const pxK = renderer.domElement.height / renderer.getPixelRatio() * Math.min(renderer.getPixelRatio(), 1.5) * 1.75 / (2 * hv); stats.shown = 0; stats.tris = 0; stats.draws = 0;
+    const n = order.length; let h = 0;
+    for (const a of order) { if (a.row >= 0 && a.row < n) continue; while (byRow[h]) h++; if (a.row >= 0) { pal.copyWithin(h * ROW, a.row * ROW, a.row * ROW + ROW); byRow[a.row] = null; } a.row = h; byRow[h] = a; }
+    nRow = n;
+    for (const l of lists) l.n = 0; for (const p in props) props[p].n = 0; blob.n = 0; stats.shown = n; stats.tris = 0; stats.draws = 0;
     for (const a of order) {
-      const dx = a.x - cx, dz = a.z - cz; if (flat && a.d > 11 && dx * fx + dz * fz < Math.hypot(dx, dz) * ca) continue;
-      const px = pxK * a.scale / Math.max(a.d, 0.5), lod = a.lod !== undefined ? a.lod : px > T.px[0] ? 0 : px > T.px[1] ? 1 : px > T.px[2] ? 2 : 3, l = lists[a.ch][lod];
-      l.rows.array[l.n++] = a.row; stats.shown++;
+      const px = a.px = pxK * a.scale / Math.max(a.d, 0.5), th = (i) => T.px[i] * (a.lodNow <= i ? 0.93 : 1.04);
+      const lod = a.lodNow = a.lod !== undefined ? a.lod : px > th(0) ? 0 : px > th(1) ? 1 : px > th(2) ? 2 : 3, l = listOf(a.ch, lod);
+      a.rate = Math.min(a.maxRate, px > T.rate[0] ? 1 : px > T.rate[1] ? 2 : px > T.rate[2] ? 4 : 8);
+      l.rows.array[l.n++] = a.row; if (a.d < 48) blob.rows.array[blob.n++] = a.row;
       if (a.prop) { const p = props[a.prop.kind]; if (a.d < p.far) p.rows.array[p.n++] = a.row; }
     }
     const send = (l) => { l.geo.instanceCount = l.n; l.mesh.visible = l.n > 0; if (l.n) { l.rows.clearUpdateRanges(); l.rows.addUpdateRange(0, l.n); l.rows.needsUpdate = true; stats.tris += l.n * l.tris; stats.draws++; } };
-    for (const c of lists) for (const l of c) send(l);
-    for (const k in props) send(props[k]);
+    lists.forEach(send); for (const p in props) send(props[p]); send(blob);
   }
 
-  /** once per frame, after everyone has moved and before drawing. onPose(actor, seconds since its last pose) may set its fields */
-  function update(clock, cam, onPose = null) {
+  /** once per frame, after everyone has moved and before drawing. An actor's step(actor, clock) runs just before it is posed. */
+  function update(clock, cam) {
     frame++; if (dirty || frame % 5 === 0) { dirty = false; relist(cam); }
-    let n = 0; const run = (a) => { if (a.step) a.step(a, clock); if (onPose) onPose(a, clock); pose(a); n++; };
-    let hi = 0; for (let r = 0; r < NEAR; r++) { const a = byRow[r]; if (a) { run(a); hi = r + 1; } }
-    if (hi) uploads.push([0, hi]);
-    slice = (slice + 1) % T.slices; const L = cap - NEAR, s0 = NEAR + Math.floor(L * slice / T.slices), s1 = NEAR + Math.floor(L * (slice + 1) / T.slices); let any = false;
-    for (let r = NEAR; r < cap; r++) { const a = byRow[r]; if (!a) continue; if ((r >= s0 && r < s1)) { run(a); any = true; } else if (a.fresh) { run(a); fullUpload = true; } }
-    if (any && s1 > s0) uploads.push([s0, s1 - s0]);
-    stats.posed = n; upload();
+    let n = 0; for (let r = 0; r < nRow; r++) { const a = byRow[r]; if (!a || !(a.fresh || (frame + r) % a.rate === 0)) continue; if (a.step) a.step(a, clock); pose(a); n++; }
+    stats.posed = n; if (n) upload(nRow);
+  }
+  // where the grip of a hand is (as last posed); false when the person isn't in view
+  function hand(a, S, out) {
+    if (a.row < 0 || a.fresh) return false; const o = a.row * ROW + HAND[S] * 12, c = rigs[chars[a.ch].skel].grip[S].c;
+    out.set(pal[o] * c[0] + pal[o + 1] * c[1] + pal[o + 2] * c[2] + pal[o + 3], pal[o + 4] * c[0] + pal[o + 5] * c[1] + pal[o + 6] * c[2] + pal[o + 7], pal[o + 8] * c[0] + pal[o + 9] * c[1] + pal[o + 10] * c[2] + pal[o + 11]); return true;
   }
   const moves = createMoves({ rigs, clip });
-  return { pk, chars, rigs, clip, moves, props, actors, claim, release, update, lists, group, stats, T, uniforms, pal, charIndex: (id) => chars.findIndex((c) => c.id === id), dirty: () => { dirty = true; } };
+  return { pk, chars, rigs, clip, moves, props, actors, claim, release, update, hand, lists, group, stats, T, uniforms, pal, cap, charIndex: (id) => chars.findIndex((c) => c.id === id), dirty: () => { dirty = true; }, all: () => { for (const a of actors) a.fresh = true; } };
 }

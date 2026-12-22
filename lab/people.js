@@ -22,5 +22,5 @@ const post = createPost(renderer, scene, cam, cfg); post.composer.setSize(W, H);
 // sun direction as an angle about the person: people look at +z
 const sa = num('sun', 40) * Math.PI / 180, se = num('sunel', 32) * Math.PI / 180; if (q.has('sun')) { sun.position.set(Math.sin(sa) * Math.cos(se), Math.sin(se), Math.cos(sa) * Math.cos(se)); U.uSunDir.value.copy(sun.position); }
 window.look = (x, y, z, tx, ty, tz, fov) => { cam.position.set(x, y, z); if (fov) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(); };
-let clock = 0; window.draw = (t = clock) => { clock = t; H_.dirty(); H_.update(t, cam); for (let i = 0; i < H_.T.slices; i++) H_.update(t, cam); post.composer.render(0.016); };
+let clock = 0; window.draw = (t = clock) => { clock = t; H_.dirty(); H_.all(); H_.update(t, cam); post.composer.render(0.016); };
 window.ready = true;

@@ -244,9 +244,23 @@ def paint_out(im, marks):                   # cover small printed marks with the
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
-def coverage(p, mat, S=1024):                # which parts of a picture are used by the body
-    im = Image.new('L', (S, S), 0); dr = ImageDraw.Draw(im); uv = p['UV'] * [S, -S] + [0, S]
+def to_rgb(X):                               # Lab back to 8-bit colour
+    fy = (X[..., 0] + 16) / 116; f = np.stack([fy + X[..., 1] / 500, fy, fy - X[..., 2] / 200], -1); t = np.where(f > 0.206893, f ** 3, (f - 16 / 116) / 7.787) * np.array([0.9505, 1.0, 1.089])
+    m = np.linalg.inv(np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])); return np.clip(np.round(lin2srgb(t @ m.T)), 0, 255).astype(np.uint8)
+
+
+def turn(im, pick, hue=None, dh=0.0, c=1.0, l=1.0):   # change one family of colours; pick(L, chroma, hue in degrees) -> 0..1, how much of the change a pixel gets
+    X = lab(np.asarray(im)).astype(np.float64); C, h = np.hypot(X[..., 1], X[..., 2]), np.degrees(np.arctan2(X[..., 2], X[..., 1])); w = np.clip(pick(X[..., 0], C, h), 0, 1)
+    h2 = np.radians(h + dh if hue is None else np.full_like(h, hue)); Y = np.stack([X[..., 0] * l, C * c * np.cos(h2), C * c * np.sin(h2)], -1); return Image.fromarray(to_rgb(X + (Y - X) * w[..., None]))
+
+
+def ramp(v, a, b): return np.clip((v - a) / (b - a), 0, 1)
+
+
+def coverage(p, mat, S=1024, only=None):     # which parts of a picture are used by the body (only: one kind of body part, see bone_class)
+    im = Image.new('L', (S, S), 0); dr = ImageDraw.Draw(im); uv = p['UV'] * [S, -S] + [0, S]; vc = np.array([bone_class(n) for n in BN])[p['W'].argmax(1)]
     for t in p['idx'][p['tmat'] == p['mats'].index(mat)]:
+        if only and not (vc[t] == only).all(): continue
         q = [tuple(uv[v]) for v in t]; dr.polygon(q, fill=255, outline=255)
     return np.asarray(im.filter(ImageFilter.MaxFilter(3))) > 0
 
@@ -260,6 +274,10 @@ def pictures(job):
     R, (TW, TH) = rects(sz); g, n = p['grp'], p['name']
     body = Image.open(find_tex(root, g, n, 'body_color')).convert('RGB'); head = Image.open(find_tex(root, g, n, 'head_color')).convert('RGB')
     if p['tag'].get('marks'): body = paint_out(body, p['tag']['marks'])
+    if p['tag'].get('skin'):                                     # a few pictures were taken in very warm light: (hue change, colour strength)
+        dh, c = p['tag']['skin']; skin = lambda L, C, h: ramp(C, 12, 20) * ramp(h, 25, 38) * ramp(h, 88, 78); head = turn(head, skin, dh=dh, c=c)
+        hands = np.asarray(Image.fromarray(coverage(p, 'body', 1024, 3)).resize(body.size)) > 0; body = turn(body, lambda *v: skin(*v) * hands, dh=dh, c=c)
+    if p['tag'].get('medic'): body = turn(body, lambda L, C, h: ramp(C, 8, 20) * ramp(np.abs(h + 70), 55, 40), hue=158, c=0.40, l=0.84)      # British ambulance green
     mask, lt, lb = garment_mask(p, body, 512); fine = ImageFilter.UnsharpMask(0.8, 40, 1); col = np.zeros((TH, TW, 3), np.uint8)
     for im, k in ((body, 'body'), (head, 'head')):
         paste_pad(col, filled(im, coverage(p, k)).resize((R[k][2] - 2 * PAD,) * 2, Image.LANCZOS).filter(fine), R[k])

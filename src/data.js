@@ -2,6 +2,7 @@
 // (see vite.config.js gz64 plugin) and decoded at startup. No network.
 // One set of files per area ("bundle"): the original Wakefield area in src/data, every other one in src/areas/<bundle>/.
 // Only the picked ride's area is ever decoded; the others stay as compressed text.
+import { unpackHeights } from './heightpack.js';
 import wfMeta from '@data/meta.json';
 import wfHeight from '@data/height.bin?gz64';
 import wfLandcover from '@data/landcover.bin?gz64';
@@ -17,7 +18,7 @@ const AREAS = new Map([['wakefield', { meta: wfMeta, height: wfHeight, landcover
   }
 }
 
-function b64ToBytes(b64) {
+export function b64ToBytes(b64) {
   const bin = atob(b64);
   const n = bin.length;
   const out = new Uint8Array(n);
@@ -25,7 +26,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-async function gunzip(bytes) {
+export async function gunzip(bytes) {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('This browser lacks DecompressionStream (needs Chrome 80+/Safari 16.4+).');
   }
@@ -40,10 +41,10 @@ export async function loadData(bundle = 'wakefield', onProgress = () => {}) {
   onProgress(0.02, 'Decoding terrain');
   const hBytes = await gunzip(b64ToBytes(heightB64));
   const n = meta.cols * meta.rows;
-  const raw = new Uint16Array(hBytes.buffer, hBytes.byteOffset, Math.min(n, hBytes.byteLength >> 1));
+  const raw = unpackHeights(hBytes, meta.cols);
   const height = new Float32Array(n);
   const { hMin, hScale } = meta;
-  for (let i = 0; i < raw.length; i++) height[i] = hMin + raw[i] * hScale;
+  for (let i = 0, k = Math.min(n, raw.length); i < k; i++) height[i] = hMin + raw[i] * hScale;
 
   onProgress(0.05, 'Decoding land cover');
   const lcBytes = await gunzip(b64ToBytes(landcoverB64));

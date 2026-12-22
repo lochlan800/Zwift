@@ -5,9 +5,10 @@ import { mulTo } from './pack.js';
 
 export const NB = 28;                       // bones that move the body
 export const PROP = 28;                     // extra matrix: the thing in the hand
-export const TEXELS = 90, ROW = TEXELS * 4; // 29 matrices + 3 texels of colours and switches
+export const TEXELS = 93, ROW = TEXELS * 4; // 29 matrices, then:
+export const T_TOP = 87, T_BOT = 88, T_MIS = 89, T_FEET = 90, T_POS = 91, T_GND = 92;   // clothes colours; (picture, shout, build, own number); feet; place; ground slope
 const [PELVIS, SP, SP1, SP2, NECK, HEAD] = [0, 1, 2, 3, 4, 5];
-export const HAND = { L: 9, R: 16 };
+export const HAND = { L: 9, R: 16 }, FOOT = [22, 26];
 
 export const qinv = (q, i = 0) => [-q[i], -q[i + 1], -q[i + 2], q[i + 3]];
 export const qmul = (a, b) => { const o = [0, 0, 0, 0]; mulTo(o, 0, a, 0, b, 0); return o; };
@@ -55,7 +56,7 @@ const W = new Float64Array(NB * 4), P = new Float64Array(NB * 3), M = new Float6
 const VIA_REST = new Uint8Array(NB); for (const b of [6, 7, 13, 14]) VIA_REST[b] = 1;       // shoulders swing out sideways, never through the body
 const DAMP = new Float64Array(NB);
 
-/** a: { x, y, z, yaw, scale, A, tA, B, tB, w, look, lookW, pitch, twist, grip: { L, R } | null, prop } */
+/** a: { x, y, z, yaw, scale, A, tA, B, tB, w, look (where the eyes point, measured from yaw), lookW, pitch, twist (share of the back), grip: { L, R } | null, prop } */
 export function evalPose(out, o, a, rig) {
   const J = rig.J, O = rig.O, par = rig.par, A = a.A, B = a.w > 0.001 ? a.B : null, w = a.w, iw = 1 - w, s = a.scale;
   let ua = a.tA / A.dur; ua = (ua - Math.floor(ua)) * A.n; let fa = ua | 0; if (fa >= A.n) fa = A.n - 1; const ra = ua - fa, qa = A.q, ia = fa * NB * 4;
@@ -63,7 +64,7 @@ export function evalPose(out, o, a, rig) {
   if (B) { let ub = a.tB / B.dur; ub = (ub - Math.floor(ub)) * B.n; fb = ub | 0; if (fb >= B.n) fb = B.n - 1; rb = ub - fb; qb = B.q; ib = fb * NB * 4; }
   const lw = a.lookW; DAMP[NECK] = 0.75 * lw; DAMP[HEAD] = 0.75 * lw;
   const cy = Math.cos(a.yaw * 0.5), sy = Math.sin(a.yaw * 0.5);
-  const tw = a.twist * lw / 3, hd = a.look * lw;
+  const tw = a.twist * lw / 3; let hd = a.look * lw;
   for (let b = 0; b < NB; b++) {
     const i = ia + b * 4, i1 = i + NB * 4;
     let x = qa[i] + (qa[i1] - qa[i]) * ra, y = qa[i + 1] + (qa[i1 + 1] - qa[i + 1]) * ra, z = qa[i + 2] + (qa[i1 + 2] - qa[i + 2]) * ra, q = qa[i + 3] + (qa[i1 + 3] - qa[i + 3]) * ra;
@@ -82,10 +83,13 @@ export function evalPose(out, o, a, rig) {
     const tr = b === SP || b === SP1 || b === SP2 ? tw : b === NECK ? hd * 0.42 : b === HEAD ? hd * 0.58 : 0;
     if (tr !== 0) { const c = Math.cos(tr * 0.5), n = Math.sin(tr * 0.5), x0 = X, y0 = Y; X = c * x0 + n * Z; Y = c * y0 + n * Q; const z0 = Z; Z = c * z0 - n * x0; Q = c * Q - n * y0; }
     if (b === HEAD && a.pitch !== 0) {                                    // nod: about the ear-to-ear axis of the turned head
-      const p = a.pitch * lw * 0.5, c = Math.cos(p), n = Math.sin(p), th = a.yaw + tw * 3 + hd, nx = n * Math.cos(th), nz = -n * Math.sin(th), x0 = X, y0 = Y, z0 = Z, w0 = Q;
+      const p = a.pitch * lw * 0.5, c = Math.cos(p), n = Math.sin(p), th = a.yaw + a.look, nx = n * Math.cos(th), nz = -n * Math.sin(th), x0 = X, y0 = Y, z0 = Z, w0 = Q;
       X = c * x0 + nx * w0 - nz * y0; Y = c * y0 + nz * x0 - nx * z0; Z = c * z0 + nz * w0 + nx * y0; Q = c * w0 - nx * x0 - nz * z0;
     }
     W[e] = X; W[e + 1] = Y; W[e + 2] = Z; W[e + 3] = Q;
+    if (b === SP2 && lw > 0) {                                            // the neck does what is left between where the chest points and where they look
+      hd = a.yaw + a.look - Math.atan2(2 * (X * Z + Q * Y), 1 - 2 * (X * X + Y * Y)); hd -= Math.round(hd / (2 * Math.PI)) * 2 * Math.PI; hd = (hd > 1.3 ? 1.3 : hd < -1.3 ? -1.3 : hd) * lw;
+    }
     const xx = X * X, yy = Y * Y, zz = Z * Z, xy = X * Y, xz = X * Z, yz = Y * Z, wx = Q * X, wy = Q * Y, wz = Q * Z, m = b * 9;
     const m0 = s * (1 - 2 * (yy + zz)), m1 = s * 2 * (xy - wz), m2 = s * 2 * (xz + wy), m3 = s * 2 * (xy + wz), m4 = s * (1 - 2 * (xx + zz)), m5 = s * 2 * (yz - wx), m6 = s * 2 * (xz - wy), m7 = s * 2 * (yz + wx), m8 = s * (1 - 2 * (xx + yy));
     M[m] = m0; M[m + 1] = m1; M[m + 2] = m2; M[m + 3] = m3; M[m + 4] = m4; M[m + 5] = m5; M[m + 6] = m6; M[m + 7] = m7; M[m + 8] = m8;
@@ -105,6 +109,11 @@ export function evalPose(out, o, a, rig) {
     out[r + 4] = m3; out[r + 5] = m4; out[r + 6] = m5; out[r + 7] = py - (m3 * jx + m4 * jy + m5 * jz);
     out[r + 8] = m6; out[r + 9] = m7; out[r + 10] = m8; out[r + 11] = pz - (m6 * jx + m7 * jy + m8 * jz);
   }
+  // where the feet are (for the soft shadow under them): middle of each foot, and how far it is off the ground
+  const fo = o + T_FEET * 4, po = o + T_POS * 4, go = o + T_GND * 4, L = FOOT[0] * 3, R = FOOT[1] * 3, k = 0.55;
+  out[fo] = P[L] + (P[L + 3] - P[L]) * k; out[fo + 1] = P[L + 2] + (P[L + 5] - P[L + 2]) * k; out[fo + 2] = P[R] + (P[R + 3] - P[R]) * k; out[fo + 3] = P[R + 2] + (P[R + 5] - P[R + 2]) * k;
+  out[po] = a.x; out[po + 1] = a.y; out[po + 2] = a.z; out[po + 3] = s;
+  out[go] = a.gx; out[go + 1] = a.gz; out[go + 2] = Math.max(0, P[L + 1] - a.y - J[L + 1] * s); out[go + 3] = Math.max(0, P[R + 1] - a.y - J[R + 1] * s);
   if (a.prop) { if (a.prop.hand === 'LR') bothHands(out, o + PROP * 12, rig, s); else handMatrix(out, o + PROP * 12, a.prop.hand || 'R', rig); }
 }
 

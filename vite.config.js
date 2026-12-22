@@ -2,7 +2,8 @@ import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { packHeights } from './src/heightpack.js';
 
 // Data directory: real data lives in src/data. HORBURY_DATA lets us point at a
 // throwaway synthetic set while the real files are being produced.
@@ -27,7 +28,9 @@ function gz64Plugin() {
       if (!id.startsWith('\0gz64:')) return null;
       const file = id.slice(6, -5);
       this.addWatchFile(file);
-      const gz = gzipSync(readFileSync(file), { level: 9 });
+      let raw = readFileSync(file);
+      if (basename(file) === 'height.bin') raw = packHeights(raw, JSON.parse(readFileSync(join(dirname(file), 'meta.json'), 'utf8')).cols);   // about half the size; data.js unpacks it
+      const gz = gzipSync(raw, { level: 9 });
       return `export default ${JSON.stringify(gz.toString('base64'))};`;
     },
   };

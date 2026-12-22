@@ -23,7 +23,7 @@ export function createMoves(H) {
   }));
   const M = {
     signUp: (k, n) => board(k, 'signUp' + n, n ? '_cheer4' : '_clap1', 2.4, (t, i) => { const a = t / 2.4 * S2 * (n ? 3 : 2); return { x: i.sh[0] * 0 + 0.04 * Math.sin(a / (n ? 3 : 2)), y: (i.head[1] + 0.47 * i.k) + 0.05 * i.k * Math.sin(a), z: 0.16 * i.k, roll: 0.10 * Math.sin(a * 0.5 + 0.7), lean: 0.12 }; }),
-    signDown: (k) => board(k, 'signDown', '_idle1', 9, (t, i) => ({ x: 0.01 * Math.sin(t / 9 * S2), y: (1.12 + 0.012 * Math.sin(t / 9 * S2 * 2)) * i.k, z: 0.30 * i.k, roll: 0.03 * Math.sin(t / 9 * S2), lean: -0.12, back: -0.5 })),
+    signDown: (k) => board(k, 'signDown', '_idle1', 9, (t, i) => ({ x: 0.01 * Math.sin(t / 9 * S2), y: i.sh[1] - (0.13 - 0.012 * Math.sin(t / 9 * S2 * 2)) * i.k, z: 0.27 * i.k, roll: 0.03 * Math.sin(t / 9 * S2), lean: -0.10, back: -0.5 })),
     // filming on a phone, both hands near the face
     film: (k) => made(k, 'film', (rig, b) => makeHold(rig, H.clip(b + '_idle2', k), {
       name: 'film', dur: 8, fps: 15, hands: (S, t, i) => (S === 'R' ? { g: [-0.055 * i.k + 0.012 * Math.sin(t / 8 * S2), i.head[1] + 0.035 * i.k + 0.01 * Math.sin(t / 8 * S2 * 2), i.head[2] + 0.40 * i.k], u: [0.42, 0.75, 0.5], v: [0.55, 0.35, -0.75], fist: 0.55, elbow: [-0.45, -1, 0.1] }
@@ -38,6 +38,8 @@ export function createMoves(H) {
     flag: (k) => made(k, 'flag', (rig, b) => makeHold(rig, H.clip(b + (b === 'f' ? '_wave1' : '_cheer4'), k), {
       name: 'flag', dur: 2.4, fps: 24, hands: (S, t, i) => { if (S === 'L') return null; const a = t / 2.4 * S2 * 2, s = Math.sin(a); return { g: [(-0.30 + 0.16 * s) * i.k, i.sh[1] + (0.40 - 0.05 * s * s) * i.k, 0.16 * i.k], u: [0.5, 0.15, 0.9], v: [0.55 * s + 0.05, 1, 0.05], fist: true, elbow: [-1, -0.7, -0.1] }; },
     })),
+    // the same flag at rest: held low in front, stick leaning out, the cloth hanging
+    flagRest: (k) => made(k, 'flagRest', (rig, b) => makeHold(rig, H.clip(b + '_idle3', k), { name: 'flagRest', dur: 9, fps: 12, hands: (S, t, i) => (S === 'L' ? null : { g: [(-0.20 + 0.008 * Math.sin(t / 9 * S2)) * i.k, i.sh[1] - 0.36 * i.k, 0.24 * i.k], u: [0.75, -0.35, 0.6], v: [-0.42, 0.62, 0.55], fist: true, elbow: [-0.55, -1, -0.2] }) })),
     // leaning on the top rail of the barrier (1.08 m high, about half a metre in front)
     lean: (k) => made(k, 'lean', (rig, b) => makeHold(rig, H.clip(b + '_idle2', k), { name: 'lean', dur: 9, fps: 12, lean: 0.20, hands: (S, t, i) => ({ g: [side(S) * 0.27 * i.k, 1.13, 0.47], u: [side(S) * -0.35, -0.25, 1], v: [side(S) * -0.9, 0.1, -0.2], fist: 0.6, elbow: [side(S) * 0.8, -0.6, -0.5] }) })),
     // banging on the boards with flat hands, one after the other
@@ -50,7 +52,12 @@ export function createMoves(H) {
   const sx = (skel) => (skel[0] === 'F' ? 'F' : 'M');
   return {
     M, calm: (skel, r) => H.clip(pick(CALM[sx(skel)], r), skel), cheer: (skel, r) => H.clip(pick(CHEER[sx(skel)], r), skel), walk: (skel, r) => H.clip(pick(WALKS[sx(skel)], r), skel),
-    // walking with an umbrella: the legs of the walk, the arm of someone standing under one
-    walkUmbrella: (skel, r) => { const n = Math.floor(r * 3.99); return made(skel, 'walkUmb' + n, () => { const w = H.clip(WALKS[sx(skel)][n], skel), u = H.clip(base(skel) + '_umb', skel), q = w.q.slice(); for (let f = 0; f <= w.n; f++) for (let b = 6; b <= 12; b++) for (let a = 0; a < 4; a++) q[(f * 28 + b) * 4 + a] = u.q[b * 4 + a]; return { ...w, q, name: 'walkUmb' + n }; }); },
+    // one movement with an arm borrowed from another (walking or cheering while holding an umbrella or a drink)
+    withArm: (skel, base, arm, side) => made(skel, base.name + '+' + arm.name + side, () => {
+      const q = base.q.slice(), b0 = side === 'L' ? 6 : 13;
+      for (let f = 0; f <= base.n; f++) { const g = Math.round(f / base.n * Math.max(1, Math.round(base.dur / arm.dur)) * arm.n) % arm.n; for (let b = b0; b < b0 + 7; b++) for (let c = 0; c < 4; c++) q[(f * 28 + b) * 4 + c] = arm.q[((base.speed ? 0 : g) * 28 + b) * 4 + c]; }
+      for (let f = 1; f <= base.n; f++) for (let b = b0; b < b0 + 7; b++) { const e = (f * 28 + b) * 4, p = e - 112; if (q[e] * q[p] + q[e + 1] * q[p + 1] + q[e + 2] * q[p + 2] + q[e + 3] * q[p + 3] < 0) for (let c = 0; c < 4; c++) q[e + c] = -q[e + c]; }
+      return { ...base, q, name: base.name + '+' + arm.name };
+    }),
   };
 }
