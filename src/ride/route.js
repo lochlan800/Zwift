@@ -178,4 +178,8 @@ export class Physics {
   }
 }
 
+// the short way round from one direction to another, however many turns are between them. (Taking off a single turn at most
+// is not enough: a bike that follows the line has made a whole turn more on every lap, and from lap 2 it span round once.)
+export const turnBy = (e) => e - Math.PI * 2 * Math.round(e / (Math.PI * 2));
+
 export const tmpV = new THREE.Vector3();

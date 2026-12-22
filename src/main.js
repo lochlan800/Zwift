@@ -33,7 +33,7 @@ import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
-import { Route, Physics, sliceLine } from './ride/route.js';
+import { Route, Physics, turnBy } from './ride/route.js';
 import { ridingLine, moveTrail } from './ride/smoothline.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
@@ -629,7 +629,6 @@ async function build() {
 
 // ---------------------------------------------------------------- ride logic
 const P = new THREE.Vector3(), tmpQ = { seg: null, d: 0, t: 0, y: 0 };
-const turnBy = (e) => (e > Math.PI ? e - Math.PI * 2 : e < -Math.PI ? e + Math.PI * 2 : e);
 // how far to lean for the bends: what balances the bend (speed^2 / radius), read about half a second ahead because a rider
 // tips in just before the turn (and the lean is eased, here and in rider.js), and easing off towards a comfortable most
 function leanAt(s, v) {

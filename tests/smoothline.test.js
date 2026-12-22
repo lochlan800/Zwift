@@ -1,5 +1,5 @@
 import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
-import { Route } from '../src/ride/route.js'; import { ridingLine, moveTrail } from '../src/ride/smoothline.js'; import { normalize } from '../src/courses/registry.js';
+import { Route, turnBy } from '../src/ride/route.js'; import { ridingLine, moveTrail } from '../src/ride/smoothline.js'; import { normalize } from '../src/courses/registry.js';
 const J = (f) => JSON.parse(readFileSync(new URL('../src/' + f, import.meta.url)));
 const files = { wakefield: J('data/features.json'), middleton: J('areas/middleton/features.json'), rothwell: J('areas/rothwell/features.json') };
 const turn = (e) => Math.atan2(Math.sin(e), Math.cos(e));
@@ -17,6 +17,8 @@ for (const id of ['horbury', 'thornes', 'middleton', 'rothwell']) {
     assert.ok(wander(b) < wander(a) * (id === 'middleton' ? 0.45 : 0.65), `${wander(a).toFixed(4)} -> ${wander(b).toFixed(4)}`);
     // no kink anywhere, over the lap line and where a start section joins the lap included (roads have real staggered junctions)
     for (let s = 0; s < b.length + 40; s += 1) assert.ok(Math.abs(turn(b.heading(s + 1) - b.heading(s))) < (C.surface.cornerMu ? 0.2 : 0.35), `kink at ${s} m`);
+    // the bike follows the line's direction lap after lap without ever spinning round
+    let s = 0, h = b.heading(0); for (let d = 0; d < b.lead + 3.2 * b.lap; d += 0.25) { s = b.advance(s, 0.25); const e = turnBy(b.heading(s) - h); assert.ok(Math.abs(e) < 1, `spins at ${d} m`); h += e * 0.3; }
     if (C.surface.cornerMu) {
       const roads = F.roads.filter((r) => r.k === 'xc' || r.k === 'stone').map((r) => ({ k: r.k, p: r.p.map((p) => [...p]) }));
       assert.ok(roads.length > 0 && moveTrail(roads, line.pts, whole.pts) > 100);
