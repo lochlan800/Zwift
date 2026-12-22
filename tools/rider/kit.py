@@ -68,7 +68,7 @@ def dress(X, S, F, W, bones, joints, seed=5, log=print):
     Af = cl.averager(f, n); near = smooth(0.012, 0.0, edge)[:, None]
     for _ in range(6): Y[used] = (Y * (1 - 0.5 * near) + (Af @ Y) * 0.5 * near)[used]                                          # no curled-up edges
     # ---- the layers: skin runs a centimetre under each edge, the shorts run under the jersey
-    trunk = torso > 0.5; bibc = np.where(trunk & (y < 1.3), bib, -9.0); cover = np.maximum.reduce([jer, bibc, C['sock'], C['glove']]); m = lambda a: a[F].mean(1); Nx = cl.normals(X, F); wear = np.maximum(C['glove'], C['sock']) > -0.004; Xg = cl.fill(X, F, A, wear.astype(float), 60)
+    trunk = torso > 0.5; bibc = np.where(trunk & (y < 1.3), bib, -9.0); cover = np.maximum.reduce([jer, bibc, C['sock'], C['glove']]); m = lambda a: a[F].mean(1); Nx = cl.normals(X, F); wear = np.maximum(smooth(0.001, 0.008, C['glove']), smooth(0.002, 0.022, C['sock'])); Xg = cl.fill(X, F, A, wear, 60)
     flesh = X + Nx * (0.0010 * np.exp(-((np.where(cover < 0, cover, 0) + 0.006) / 0.004) ** 2) * (np.maximum(bibc, C['sleeve'] * (jer > -0.03)) > -0.02))[:, None]          # tight edges press in, the flesh next to them stands up a little
     rim = 0.0009 * smooth(0.0, 0.006, bib) + 0.0009; tight = body - N * 0.0018 * (1 - smooth(-0.002, 0.008, bib))[:, None] * (y < 0.8)[:, None]; del rim
     layers = [('skin', flesh, m(cover) < 0.010), ('shorts', tight, (m(bibc) > 0) & (m(jer) < 0.016)), ('jersey', Y, m(jer) > 0), ('glove', Xg + Nx * 0.0014, m(C['glove']) > 0), ('sock', Xg + Nx * 0.0012, m(C['sock']) > 0)]

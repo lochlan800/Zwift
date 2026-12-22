@@ -34,7 +34,7 @@ def solve(phase=(np.pi / 2, np.pi / 2), g=RIG):
     for s, k in ((-1, 'R'), (1, 'L')):
         a = phase[0 if s < 0 else 1]; hip = (W['SPINE'] @ [s * g['hipX'], 0, 0, 1])[:3]; q = rx(ankling(a))
         ped = np.array([s * g['stance'], g['bb'][1] + np.cos(a) * g['crank'], g['bb'][2] + np.sin(a) * g['crank']]); shoe = ped + q @ [0, g['cleat'], 0]; ank = shoe + q @ g['ankle']
-        knee = ik(hip, ank, g['thigh'], g['shin'], KNEE); W['TH' + k] = aim(hip, knee); W['SH' + k] = aim(knee, ank); W['SHOE' + k] = mat(q, shoe)
+        knee = ik(hip, ank, g['thigh'], g['shin'], KNEE); W['TH' + k] = aim(hip, knee); W['SH' + k] = aim(knee, ank); W['SHOE' + k] = mat(q, shoe); W['PEDAL' + k] = mat(q, ped); W['CRANK' + k] = aim([s * g['axle'], g['bb'][1], g['bb'][2]], [s * g['axle'], ped[1], ped[2]])
         sh = (W['CHEST'] @ [s * g['shoulder'][0], g['shoulder'][1], g['shoulder'][2], 1])[:3]; w = np.array([s * g['wrist'][0], g['wrist'][1], g['wrist'][2]]); b = unit([s * g['armBend'][0], g['armBend'][1], g['armBend'][2]])
         el = ik(sh, w, g['upper'], g['fore'], b); W['UA' + k] = aim(sh, el); W['FA' + k] = aim(el, w); e = g['grip']; W['HAND' + k] = mat(ry(s * e[1]) @ rx(e[0]) @ rz(s * e[2]), w)
     return W

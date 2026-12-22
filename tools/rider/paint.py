@@ -9,7 +9,6 @@ from kit import smooth, POCKET
 from pose_body import rotq
 
 W, H, SS = 1536, 2304, 2                                                      # drawn SS times larger, then averaged down
-HARD = ((768, 1856, 768, 448), (0, 1984, 768, 320))                          # room for helmet, glasses and cranks, and for a shoe: x, y, width, height
 FONTS = '/usr/share/fonts/opentype/inter/InterDisplay-%s.otf'
 
 
@@ -71,3 +70,14 @@ def spread(im, have):                         # empty pixels take the nearest pa
 
 
 def down(a): h, w = a.shape[:2]; return a.reshape(h // SS, SS, w // SS, SS, -1).mean((1, 3))
+
+
+def bake(box, k, t, P, F, uvp, N, ref, hgt, col, ao, rough, kind, lib=None):
+    """what the pictures hold for one panel. k: covered pixels of the box (w, h) at SS scale, t: their faces; hgt: raised by (m); ref: the smooth direction the bumps are measured from; lib: small extra tilt (x, y, direction x, direction y)"""
+    bw, bh = box; n = len(k); sq = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9); on = lambda v, d: sq(v - d * (v * d).sum(1, keepdims=True)); T, B = tangents(P, F, uvp); Tf, Bf = T[t], B[t]
+    G = np.zeros(bw * bh * SS * SS, np.float32); G[k] = hgt; hv = np.zeros(len(G), bool); hv[k] = True; G = spread(G.reshape(bh * SS, -1), hv.reshape(bh * SS, -1)); gy, gx = np.gradient(G); gx, gy = gx.ravel()[k] * SS, gy.ravel()[k] * SS
+    nf = np.cross(Tf, Bf); den = np.maximum((nf * nf).sum(1, keepdims=True), 1e-18); grad = (np.cross(Bf, nf) * gx[:, None] + np.cross(nf, Tf) * gy[:, None]) / den; gl = np.linalg.norm(grad, axis=1, keepdims=True); grad *= np.minimum(1, 0.9 / np.maximum(gl, 1e-9)); NN = N - grad
+    if lib is not None: nx, ny, tt, bb = lib; NN = N * np.sqrt(np.maximum(0.05, 1 - nx * nx - ny * ny))[:, None] + on(tt, N) * nx[:, None] + on(bb, N) * ny[:, None] - grad
+    NN = sq(NN); te = on(Tf, ref); be = on(Bf, ref); be = sq(be - te * (te * be).sum(1, keepdims=True)); tan = np.stack([(NN * te).sum(1), (NN * be).sum(1)], 1); under = (NN * ref).sum(1) < 0.05; tan[under] /= np.maximum(np.linalg.norm(tan[under], axis=1, keepdims=True), 1e-6) / 0.998; out = {}
+    for a, v in (('cov', np.ones(n)), ('rgb', col), ('nor', NN), ('tan', tan), ('ao', ao), ('rough', rough), ('kind', np.broadcast_to(kind, n))): v = np.asarray(v, np.float32).reshape(n, -1); im = np.zeros((bh * SS * bw * SS, v.shape[1]), np.float32); im[k] = v; out[a] = down(im.reshape(bh * SS, bw * SS, -1))
+    return out

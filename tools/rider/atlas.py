@@ -1,6 +1,6 @@
 """Cuts the dressed figure into flat panels along its real seams, flattens each one with as little stretch as possible and packs them into one picture."""
 import numpy as np
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, identity
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu
 import cloth as cl
@@ -48,13 +48,13 @@ def corners(F, fe, u, pair, joined, n):
     r, c = np.concatenate(r), np.concatenate(c); k, comp = connected_components(coo_matrix((np.ones(len(r)), (r, c)), (F.size,) * 2), directed=False); return comp.reshape(-1, 3), k
 
 
-def flatten(P, F, T, start, rounds=40, log=None):
-    """as rigid as possible. P: places (by point of F), T: the same faces by panel point, start: first guess per panel point"""
+def flatten(P, F, T, start, rounds=40, log=None, stiff=None):
+    """as rigid as possible. P: places (by point of F), T: the same faces by panel point, start: first guess per panel point, stiff: how much each face minds being squashed"""
     A, B, D = P[F[:, 0]], P[F[:, 1]], P[F[:, 2]]; e1, e2 = B - A, D - A; l = np.maximum(np.linalg.norm(e1, axis=1), 1e-9); ex = e1 / l[:, None]; px = (e2 * ex).sum(1); py = np.maximum(np.linalg.norm(e2 - ex * px[:, None], axis=1), 1e-7); X = np.zeros((len(F), 3, 2)); X[:, 1, 0] = l; X[:, 2, 0] = px; X[:, 2, 1] = py; ar = l * py
-    w = np.stack([((X[:, (k + 1) % 3] - X[:, k]) * (X[:, (k + 2) % 3] - X[:, k])).sum(1) / ar for k in range(3)], 1); w = np.clip(w, 0.05, 8)               # cotangent at each corner = weight of the edge across from it
+    w = np.stack([((X[:, (k + 1) % 3] - X[:, k]) * (X[:, (k + 2) % 3] - X[:, k])).sum(1) / ar for k in range(3)], 1); w = np.clip(w, 0.05, 8) * (1 if stiff is None else stiff[:, None])               # cotangent at each corner = weight of the edge across from it
     n = T.max() + 1; I, J, W = [], [], []
     for k in range(3): i, j = T[:, (k + 1) % 3], T[:, (k + 2) % 3]; I += [i, j, i, j]; J += [j, i, i, j]; W += [-w[:, k], -w[:, k], w[:, k], w[:, k]]
-    L = coo_matrix((np.concatenate(W), (np.concatenate(I), np.concatenate(J))), (n, n)).tocsc(); L[0, 0] += 1e3; lu = splu(L, permc_spec='MMD_AT_PLUS_A', diag_pivot_thresh=0, options=dict(SymmetricMode=True)); U = start.copy()
+    L = coo_matrix((np.concatenate(W), (np.concatenate(I), np.concatenate(J))), (n, n)).tocsc(); L = L + 1e-5 * identity(n, format='csc'); L[0, 0] += 1e3; lu = splu(L, permc_spec='MMD_AT_PLUS_A', diag_pivot_thresh=0, options=dict(SymmetricMode=True)); U = start.copy()
     for r in range(rounds):
         u = U[T]; S = np.zeros((len(F), 2, 2))
         for k in range(3): i, j = (k + 1) % 3, (k + 2) % 3; S += w[:, k, None, None] * np.einsum('ni,nj->nij', u[:, i] - u[:, j], X[:, i] - X[:, j])
@@ -62,7 +62,7 @@ def flatten(P, F, T, start, rounds=40, log=None):
         for k in range(3):
             i, j = (k + 1) % 3, (k + 2) % 3; d = X[:, i] - X[:, j]; t = np.stack([c * d[:, 0] - s * d[:, 1], s * d[:, 0] + c * d[:, 1]], 1) * w[:, k, None]
             for h in (0, 1): rhs[:, h] += np.bincount(T[:, i], t[:, h], n) - np.bincount(T[:, j], t[:, h], n)
-        rhs[0] += 1e3 * U[0]; U = np.stack([lu.solve(rhs[:, h]) for h in (0, 1)], 1)
+        rhs[0] += 1e3 * U[0]; rhs += 1e-5 * U; U = np.stack([lu.solve(rhs[:, h]) for h in (0, 1)], 1)
     u = U[T]; d1, d2 = u[:, 1] - u[:, 0], u[:, 2] - u[:, 0]; a2 = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]
     if log: log('   %d faces, turned over %.2f%%, stretch 5/50/95: %s' % (len(F), 100 * (a2 < 0).mean(), np.round(np.sqrt(np.percentile(np.maximum(a2, 0) / ar, [5, 50, 95])), 2)))
     return U
