@@ -3,7 +3,7 @@
 // shots.json manifest (metres, gradient, file).
 //
 //   node tools/qa/rideshots.cjs --page draft/preview/index.html --course <id> --every 150 --out draft/shots
-//        [--size 960x540] [--scale 2] [--at 120,560,900]
+//        [--size 960x540] [--scale 2] [--at 120,560,900] [--q high]
 //
 // The game asks for a body weight before a ride; this throwaway browser profile is given a test-only 75 kg so the
 // ride can start (the shots don't depend on it, and it never reaches anyone's settings).
@@ -22,7 +22,7 @@ const every = +arg('every', 150), [W, H] = arg('size', '960x540').split('x').map
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => { try { localStorage.setItem('hb.weight', '75'); } catch (e) { /* test profile only */ } });
-  await page.goto('file://' + path.resolve(page0) + `?course=${encodeURIComponent(id)}&dev=1`);
+  await page.goto('file://' + path.resolve(page0) + `?course=${encodeURIComponent(id)}&dev=1${arg('q') ? '&q=' + arg('q') : ''}`);
   await page.waitForFunction(() => !document.getElementById('rideBtn').disabled, null, { timeout: 600000 });
   await page.evaluate(() => document.getElementById('rideBtn').click());
   await page.waitForTimeout(1000);

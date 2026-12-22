@@ -53,7 +53,7 @@ export class Body {
   // loft of elliptical sections along 'y' or 'z'. sec = {t, rx, r2, c1, c2}
   loft(axis, secs, { seg: seg0 = 14, sk, mat }) {
     const seg = this.lod === 2 ? Math.max(6, seg0 >> 1) : this.lod === 1 ? Math.max(8, Math.round(seg0 * 0.7)) : seg0;
-    if (this.lod === 2 && secs.length > 6) secs = secs.filter((_, i) => i % 2 === 0 || i === secs.length - 1);
+    if (this.lod === 2 && secs.length > 6) secs = secs.filter((s, i) => (secs.some((q) => q.keep != null) ? s.keep : i % 2 === 0 || i === secs.length - 1));
     const rg = secs.map((s, i) => {
       const ring = [];
       for (let j = 0; j < seg; j++) {
@@ -114,7 +114,7 @@ export function personGeometry(extra, lod = 0) {   // lod 0 full, 1 mid (~half t
   const secs = [
     [0.80, 0.135, 0.095], [0.86, 0.17, 0.108], [0.92, 0.178, 0.112], [1.02, 0.138, 0.092], [1.12, 0.15, 0.097], [1.24, 0.183, 0.106],
     [1.34, 0.2, 0.105], [1.41, 0.205, 0.095], [1.47, 0.135, 0.08], [1.51, 0.06, 0.058], [1.60, 0.048, 0.05],
-  ].map(([t, rx, r2], i, a) => ({ t, rx, r2, c1: 0, c2: t > 1.2 ? -0.004 : 0, u: i / (a.length - 1) }));
+  ].map(([t, rx, r2], i, a) => ({ t, rx, r2, c1: 0, c2: t > 1.2 ? -0.004 : 0, u: i / (a.length - 1), keep: ![0.86, 1.12, 1.34].includes(t) }));   // keep: rings the low-poly body needs (waist, chest, shoulder line, neck)
   B.loft('y', secs, { seg: 16, sk: torsoSk, mat: (u, th, p) => (p[1] > 1.46 ? 2 : p[1] > 0.96 ? 0 : p[1] > 0.84 ? 8 : 1) });
   // ---- legs
   for (const [s, hip, shin] of [[1, 1, 3], [-1, 2, 4]]) {
@@ -140,14 +140,14 @@ export function personGeometry(extra, lod = 0) {   // lod 0 full, 1 mid (~half t
   // ---- arms
   for (const [s, up, fo] of [[1, 5, 7], [-1, 6, 8]]) {
     const sx = s * 0.215, ex = s * 0.235, wx = s * 0.25;
-    if (lod !== 2) B.ell([sx, 1.385, 0], [0.062, 0.07, 0.062], { seg: 10, rings: 6, sk: () => [up, 0, 0.35], mat: T(0) });    // deltoid
+    B.ell([sx, 1.385, 0], [0.062, 0.07, 0.062], { seg: 10, rings: 6, sk: () => [up, 0, 0.35], mat: T(0) });    // deltoid
     B.tube([sx, 1.40, 0], [ex, 1.12, 0], (u) => 0.052 - 0.011 * u + 0.004 * gauss(u, 0.3, 0.2), {
       seg: 10, rings: 6, sk: (u) => (u < 0.4 ? [up, 0, 0.4 * (1 - sm(0, 0.3, u))] : [up, fo, 0.5 * sm(0.72, 1, u)]), mat: T(0),
     });
     B.tube([ex, 1.12, 0], [wx, 0.90, 0], (u) => 0.041 - 0.011 * u + 0.004 * gauss(u, 0.25, 0.25), {
       seg: 10, rings: 5, sk: (u) => [fo, up, 0.5 * (1 - sm(0, 0.25, u))], mat: (u) => (u > 0.88 ? 2 : 5),
     });
-    if (lod !== 2) B.ell([wx, 0.845, 0.004], [0.034, 0.07, 0.026], { seg: 10, rings: 6, sk: () => [fo, fo, 0], mat: T(2) });  // hand
+    B.ell([wx, 0.845, 0.004], [0.034, 0.07, 0.026], { seg: 10, rings: 6, sk: () => [fo, fo, 0], mat: T(2) });  // hand
     if (lod !== 2) B.ell([wx + s * -0.004, 0.865, 0.03], [0.012, 0.03, 0.012], { seg: 6, rings: 4, sk: () => [fo, fo, 0], mat: T(2) }); // thumb
   }
   // ---- head: skull + jaw, hair cap + back volume, ears, face features
@@ -176,7 +176,7 @@ attribute vec3 aSk; attribute float aMat;
 attribute vec4 aMisc;       // phase, walking(0/1), scale, flags: skin(0-3) + 4 sleeve + 8 umbrella + 16 dog + 32 long coat
 attribute vec3 aShirt; attribute vec3 aTrou; attribute vec3 aHair;
 flat varying vec3 vMatCol; flat varying float vRough;
-varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF;
+varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; flat varying vec3 vSkinC;
 vec3 pv(int b) {
   if (b == 1) return vec3(0.09, 0.95, 0.0);  if (b == 2) return vec3(-0.09, 0.95, 0.0);
   if (b == 3) return vec3(0.09, 0.48, 0.0);  if (b == 4) return vec3(-0.09, 0.48, 0.0);
@@ -237,7 +237,8 @@ transformed.y += abs(sin(aMisc.x)) * 0.014 * aMisc.y;
   if (m > 11.5) col = aTrou * 0.55 + 0.02;
   // skin contrast with the face: lips/cheeks a touch warmer is skipped; keep palettes muted
   vMatCol = col;
-  vObjY = position.y; vCloth = ((m < 0.5) || (m > 0.5 && m < 1.5) || (m > 7.5 && m < 8.5)) ? 1.0 : 0.0; vShirt = aShirt; vTrou = aTrou; vCoatF = coat;
+  float nk_ = (m > 1.5 && m < 2.5 && aSk.x < 0.5 && position.y < 1.605) ? 1.0 : 0.0; vSkinC = skin;   // the collar is cut per pixel (fragment shader), not along triangle edges
+  vObjY = position.y; vCloth = (nk_ > 0.5 || (m < 0.5) || (m > 0.5 && m < 1.5) || (m > 7.5 && m < 8.5)) ? 1.0 : 0.0; vShirt = aShirt; vTrou = aTrou; vCoatF = coat;
   vRough = (m < 0.5 || (m > 7.5 && m < 8.5)) ? 0.9 : m < 1.5 ? 0.85 : m < 2.5 ? 0.5 : m < 3.5 ? 0.75 : 0.55;
   transformed *= aMisc.z;
 }

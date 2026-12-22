@@ -193,7 +193,7 @@ attribute vec4 aMisc;       // phase, tempo, scale, flags: skin(0-3) 4 sleeve 8 
 attribute vec3 aShirt; attribute vec3 aTrou; attribute vec3 aHair;
 uniform float uT; uniform vec3 uRiderPos;
 flat varying vec3 vMatCol; flat varying float vRough;
-varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; varying vec2 vSU; varying float vIsBoard;
+varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; varying vec2 vSU; varying float vIsBoard; flat varying vec3 vSkinC;
 vec3 pv(int b) {
   if (b == 1) return vec3(0.09, 0.95, 0.0);  if (b == 2) return vec3(-0.09, 0.95, 0.0);
   if (b == 3) return vec3(0.09, 0.48, 0.0);  if (b == 4) return vec3(-0.09, 0.48, 0.0);
@@ -281,7 +281,8 @@ skinPN(transformed, nDummy);
   if (m > 23.5) col = vec3(0.45, 0.45, 0.48);
   vMatCol = col;
   vObjY = position.y;
-  vCloth = ((m < 0.5) || (m > 0.5 && m < 1.5) || (m > 7.5 && m < 8.5)) ? 1.0 : 0.0;
+  float nk_ = (m > 1.5 && m < 2.5 && aSk.x < 0.5 && position.y < 1.605) ? 1.0 : 0.0; vSkinC = skin;   // the collar is cut per pixel (fragment shader), not along triangle edges
+  vCloth = (nk_ > 0.5 || (m < 0.5) || (m > 0.5 && m < 1.5) || (m > 7.5 && m < 8.5)) ? 1.0 : 0.0;
   vShirt = aShirt; vTrou = aTrou; vCoatF = coat;
   vIsBoard = (m > 19.5 && m < 20.5) ? 1.0 : 0.0;
   float sg = mod(floor(wd / 1024.0), 4.0);
@@ -298,7 +299,7 @@ export function createClimbFest(ctx) {
   const crossings = ctx.crossings || [];
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
-  const CAP = { low: { bar: 160, specN: 1, specF: 150, conf: 300, R: 150, Rf: 150, near: 0.5 }, medium: { bar: 340, specN: 34, specF: 300, conf: 900, R: 190, Rf: 180, near: 18 }, high: { bar: 700, specN: 50, specF: 560, conf: 1800, R: 260, Rf: 260, near: 22 } }[tier];
+  const CAP = { low: { bar: 160, specN: 14, specF: 150, conf: 300, R: 150, Rf: 150, near: 9 }, medium: { bar: 340, specN: 34, specF: 300, conf: 900, R: 190, Rf: 180, near: 18 }, high: { bar: 700, specN: 50, specF: 560, conf: 1800, R: 260, Rf: 260, near: 22 } }[tier];
 
   const climbs = detectClimbs(route);
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
@@ -529,9 +530,9 @@ export function createClimbFest(ctx) {
     patchMaterial(mat, {
       key: lod === 2 ? 'spectatorsLod' : 'spectators', uniforms: { uT, uSign: { value: signTex } },
       vertexPars: SPEC_PARS, vertex: { beginnormal_vertex: SPEC_NORMAL, begin_vertex: SPEC_BEGIN },
-      fragmentPars: 'uniform sampler2D uSign; flat varying vec3 vMatCol; flat varying float vRough; varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; varying vec2 vSU; varying float vIsBoard;',
+      fragmentPars: 'uniform sampler2D uSign; flat varying vec3 vMatCol; flat varying float vRough; varying float vObjY; varying float vCloth; varying vec3 vShirt; varying vec3 vTrou; varying float vCoatF; varying vec2 vSU; varying float vIsBoard; flat varying vec3 vSkinC;',
       fragment: {
-        color_fragment: 'vec3 mc = vMatCol; if (vCloth > 0.5) mc = (vObjY > 0.96 || (vCoatF > 0.5 && vObjY > 0.77)) ? vShirt : vTrou; if (vIsBoard > 0.5) mc = texture2D(uSign, vSU).rgb; diffuseColor.rgb *= mc;',
+        color_fragment: 'vec3 mc = vMatCol; if (vCloth > 0.5) mc = vObjY > 1.497 ? vSkinC : (vObjY > 0.96 || (vCoatF > 0.5 && vObjY > 0.77)) ? vShirt : vTrou; if (vIsBoard > 0.5) mc = texture2D(uSign, vSU).rgb; diffuseColor.rgb *= mc;',
         roughnessmap_fragment: 'float roughnessFactor = vRough;',
       },
     });
