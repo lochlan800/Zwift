@@ -3,12 +3,14 @@ Every value is worked out per pixel from where that pixel sits on the standing b
 import os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-import ras, cloth as cl
+import ras
+import cloth as cl
 from kit import smooth, POCKET
 from pose_body import rotq
 
-W, H, HS = 1024, 1536, 512                                                    # picture: body 1024 x 1024 on top, head 512 x 512 lower left, hard parts lower right
-FONT = [f for f in ('/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') if os.path.exists(f)][0]
+W, H, SS = 1536, 2304, 2                                                      # drawn SS times larger, then averaged down
+HARD = ((768, 1856, 768, 448), (0, 1984, 768, 320))                          # room for helmet, glasses and cranks, and for a shoe: x, y, width, height
+FONTS = '/usr/share/fonts/opentype/inter/InterDisplay-%s.otf'
 
 
 def lin(h): c = np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)]) / 255; return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -16,10 +18,7 @@ def tolin(a): a = np.asarray(a, np.float32) / 255; return np.where(a <= 0.04045,
 def tosrgb(a): a = np.clip(a, 0, 1); return np.where(a <= 0.0031308, a * 12.92, 1.055 * a ** (1 / 2.4) - 0.055)
 
 
-ORANGE, DEEP, NAVY, INK, YELLOW, WHITE, SOCK, GLOVE = (lin(c) for c in ('#e8501f', '#c2331c', '#1d2647', '#14182b', '#f6b93b', '#f3f2ee', '#ecebe6', '#1b1c20'))
-
-
-def atlas_uv(UV, mat): u, v = UV[..., 0], 1 - UV[..., 1]; hd = (mat == 0)[:, None]; return np.stack([np.where(hd, u * HS, u * W), np.where(hd, W + v * HS, v * W)], -1)      # -> pixels
+C = {k: lin(v).astype(np.float32) for k, v in dict(orange='#ea5420', deep='#b92f16', navy='#1a2344', ink='#12162a', yellow='#f7bb3a', white='#f1f1ee', sock='#eceae4', glove='#17181d', palm='#565a63', tape='#0b0c10', reflect='#b9bec6', foil='#d9a21f', teal='#1d8f8a', phone='#08090c').items()}
 
 
 def noise(p, f, seed=0):                      # smooth value noise in space
@@ -32,13 +31,14 @@ def noise(p, f, seed=0):                      # smooth value noise in space
     return o
 
 
-def stamp(text, size=260, track=0.06):        # word as a picture 0..1, cropped
-    f = ImageFont.truetype(FONT, size); w = [f.getlength(c) for c in text]; im = Image.new('L', (int(sum(w) + size * track * len(text)) + size, size * 2), 0); d = ImageDraw.Draw(im); x = size // 3
+def stamp(text, height, style='BlackItalic', track=0.03, size=300):   # word as a picture 0..1 (rows = letter height in metres at the drawing scale)
+    f = ImageFont.truetype(FONTS % style, size); w = [f.getlength(c) for c in text]; im = Image.new('L', (int(sum(w) + size * track * len(text)) + size, size * 2), 0); d = ImageDraw.Draw(im); x = size // 3
     for c, l in zip(text, w): d.text((x, size // 3), c, font=f, fill=255); x += l + size * track
-    return np.asarray(im.crop(im.getbbox()), np.float32) / 255
+    im = im.crop(im.getbbox()); h = max(6, round(height / 0.00055)); im = im.resize((max(4, round(im.size[0] * h / im.size[1])), h), Image.LANCZOS); return np.asarray(im, np.float32) / 255
 
 
-def put(st, u, v, w, h):                      # sample a word: u, v = metres from its middle, reading direction and up; w = width, h = height
+def put(st, u, v, h):                         # sample a word: u, v = metres from its middle, reading direction and up; h = letter height
+    w = h * st.shape[1] / st.shape[0]
     a = (u / w + 0.5) * st.shape[1] - 0.5; b = (0.5 - v / h) * st.shape[0] - 0.5; ok = (a > -1) & (b > -1) & (a < st.shape[1]) & (b < st.shape[0]); a, b = np.clip(a, 0, st.shape[1] - 1.001), np.clip(b, 0, st.shape[0] - 1.001); i, j = a.astype(int), b.astype(int); s, t = a - i, b - j
     return np.where(ok, (st[j, i] * (1 - s) + st[j, i + 1] * s) * (1 - t) + (st[j + 1, i] * (1 - s) + st[j + 1, i + 1] * s) * t, 0)
 
@@ -49,3 +49,25 @@ def openness(P, F, N, views=90, size=620, seed=2):   # how much sky every point 
         a = np.cross(d, [0, 1, 0] if abs(d[1]) < 0.9 else [1, 0, 0]); a /= np.linalg.norm(a); b = np.cross(d, a); Q = P - c; X, Y, Z = Q @ a, Q @ b, Q @ d; s = size / 2 / r; buf = np.full((size, size), -1e30); tid = np.full((size, size), -1, np.int32); u = np.zeros((size, size)); v = np.zeros((size, size))
         ras.fill(X * s + size / 2, Y * s + size / 2, Z, F, size, size, buf, tid, u, v); i, j = np.clip((X * s + size / 2).astype(int), 0, size - 1), np.clip((Y * s + size / 2).astype(int), 0, size - 1); w = np.maximum(N @ d, 0) * (1.0 if d[1] > -0.2 else 0.6); tot += w; got += w * (Z > buf[j, i] - 0.012)
     return got / np.maximum(tot, 1e-6)
+
+
+# ---------------------------------------------------------------------------------------------- drawing flat into the picture
+def lay(uvp, F3, fields, box):
+    """uvp: per face corner pixel places, fields: name -> per face corner values (n, 3, k). -> index of covered pixels (at SS scale, inside box) and the fields there"""
+    x0, y0, w, h = box; Q = uvp.reshape(-1, 2) * SS - [x0 * SS, y0 * SS]; f = np.arange(len(Q)).reshape(-1, 3); tid, a, b = ras.raster(Q[:, 0], Q[:, 1], np.zeros(len(Q)), f, w * SS, h * SS); k = np.flatnonzero(tid >= 0); t, a, b = tid.ravel()[k], a.ravel()[k].astype(np.float32), b.ravel()[k].astype(np.float32); out = {}
+    for n, v in fields.items():
+        v = v.astype(np.float32); v = v[..., None] if v.ndim == 2 else v; r = v[t, 0] * (1 - a - b)[:, None] + v[t, 1] * a[:, None] + v[t, 2] * b[:, None]; out[n] = r[:, 0] if r.shape[1] == 1 else r
+    return k, t, out
+
+
+def tangents(P, F, uvp):                      # directions of the picture's x (right) and y (down) on the surface, and metres per pixel along them; per face
+    e1, e2 = P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]; d1, d2 = uvp[:, 1] - uvp[:, 0], uvp[:, 2] - uvp[:, 0]; r = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]; r = np.where(np.abs(r) < 1e-9, 1e-9, r)[:, None]
+    T, B = (e1 * d2[:, 1:] - e2 * d1[:, 1:]) / r, (e2 * d1[:, :1] - e1 * d2[:, :1]) / r; return T, B
+
+
+def spread(im, have):                         # empty pixels take the nearest painted one
+    from scipy.ndimage import distance_transform_edt
+    i = distance_transform_edt(~have, return_distances=False, return_indices=True); return im[tuple(i)]
+
+
+def down(a): h, w = a.shape[:2]; return a.reshape(h // SS, SS, w // SS, SS, -1).mean((1, 3))

@@ -21,10 +21,10 @@ class Places:
 
     def cuts(s, S, W):
         """W: weights by name (torso, armL, armR ... see groups()). -> dict of signed distances"""
-        x, y, z = S.T; o = {}; o['collar'] = (1.520 - 0.44 * (z + 0.012) - y) * 0.92; o['hem'] = y - (0.952 + 0.28 * z - 0.012 * np.cos(np.clip(x * 9, -3, 3)))
+        x, y, z = S.T; o = {}; o['collar'] = (1.5355 - 0.28 * z - y) * 0.96; o['hem'] = (y - (0.990 + 0.42 * z - 0.010 * np.cos(np.clip(x * 9, -3, 3)))) * 0.95
         sl = np.full(len(S), 9.0); gl = np.full(len(S), -9.0)
         for side, sg in (('L', 1), ('R', -1)):
-            tu, tf, lu, lf = s.arm(S, side); on = x * sg > 0.13; sl = np.where(on, np.minimum(sl, (0.80 - tu) * lu), sl)
+            tu, tf, lu, lf = s.arm(S, side); on = x * sg > 0.13; sl = np.where(on & ((W['arm' + side] > 0.06) | (y > 1.30)), np.minimum(sl, (0.80 - tu) * lu), sl)
             h, t = s.hand(S, side); fin = 0.123 - np.abs(t - 0.004) * 0.10; thumb = W['thumb' + side] > 0.5; fin = np.where(thumb, 0.060, fin); q = np.minimum(h - 0.006, fin - h) * 0.98; hd = W['hand' + side] > 0.02; gl = np.where(on & hd, q, gl)
         o['sleeve'] = sl; o['glove'] = gl; low = np.maximum(W['legL'], W['legR']) > 0.02
         o['bib'] = np.where(np.abs(x) < 0.26, y - (0.632 - 0.10 * np.maximum(0, np.abs(x) - 0.09) + 0.0 * z), 9.0); o['sock'] = np.where(low, 0.236 - y, -9.0)
@@ -62,12 +62,14 @@ def dress(X, S, F, W, bones, joints, seed=5, log=print):
 
     def rest(i, j):
         l0, l1 = np.linalg.norm(X0[i] - X0[j], axis=1), np.linalg.norm(S0[i] - S0[j], axis=1); m = l0 * 0.42 + l1 * 0.58; h = (hold[i] + hold[j]) / 2; m = np.clip(m, 0.93 * l0, 1.34 * l0) * (1.016 + (wob[i] + wob[j]) / 2); return m * (1 - h) + l0 * 0.985 * h      # elastic at the hems
-    stick = 0.004 + 0.5 * hold; slip = 0.028 * (1 - hold) + 0.0004; used = np.unique(f); w = np.ones(n)
+    stick = 0.004 + 0.5 * hold; slip = 0.028 * (1 - hold) + 0.0004; used = np.unique(f); w = np.ones(n); thin = smooth(0.0, 0.016, np.minimum(C['collar'], C['sleeve'])); lay = gap * (0.45 + 0.55 * thin)
     log('cloth', len(f), 'triangles, edge mm', round(1000 * float(np.median(np.linalg.norm(X0[f[:, 0]] - X0[f[:, 1]], axis=1))), 2))
-    Y = cl.drape(X0, f, body, N, rest, w, gap * np.where(edge < 0.01, 0.8, 1), stick, slip, rounds=60, passes=24, kb=0.10)
+    Y = cl.drape(X0, f, body, N, rest, w, lay, stick, slip, rounds=60, passes=24, kb=0.10)
     Af = cl.averager(f, n); near = smooth(0.012, 0.0, edge)[:, None]
     for _ in range(6): Y[used] = (Y * (1 - 0.5 * near) + (Af @ Y) * 0.5 * near)[used]                                          # no curled-up edges
-    # ---- all together
-    P = X.copy(); t = (bib > -eps) & (torso > 0.5) & (y < 1.3); P[t] = body[t]; P[used] = Y[used]; Nx = cl.normals(X, F); g, so = C['glove'] > -eps, C['sock'] > -eps
-    Xg = cl.fill(X, F, A, (g | so).astype(float), 60); P[g] = (Xg + Nx * 0.0014)[g]; P[so] = (Xg + Nx * 0.0012)[so]
-    return P, C, dict(body=body, stuff=stuff, strap=strap, groups=G, torso=torso, back=back)
+    # ---- the layers: skin runs a centimetre under each edge, the shorts run under the jersey
+    trunk = torso > 0.5; bibc = np.where(trunk & (y < 1.3), bib, -9.0); cover = np.maximum.reduce([jer, bibc, C['sock'], C['glove']]); m = lambda a: a[F].mean(1); Nx = cl.normals(X, F); wear = np.maximum(C['glove'], C['sock']) > -0.004; Xg = cl.fill(X, F, A, wear.astype(float), 60)
+    flesh = X + Nx * (0.0010 * np.exp(-((np.where(cover < 0, cover, 0) + 0.006) / 0.004) ** 2) * (np.maximum(bibc, C['sleeve'] * (jer > -0.03)) > -0.02))[:, None]          # tight edges press in, the flesh next to them stands up a little
+    rim = 0.0009 * smooth(0.0, 0.006, bib) + 0.0009; tight = body - N * 0.0018 * (1 - smooth(-0.002, 0.008, bib))[:, None] * (y < 0.8)[:, None]; del rim
+    layers = [('skin', flesh, m(cover) < 0.010), ('shorts', tight, (m(bibc) > 0) & (m(jer) < 0.016)), ('jersey', Y, m(jer) > 0), ('glove', Xg + Nx * 0.0014, m(C['glove']) > 0), ('sock', Xg + Nx * 0.0012, m(C['sock']) > 0)]
+    return layers, C, dict(cover=cover, groups=G, torso=torso, back=back)
