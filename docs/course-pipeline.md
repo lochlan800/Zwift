@@ -55,6 +55,14 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
    - A 2 km lap needs roughly 3 × 3 km.
    - Size budget: about 213 KB per km² of world.
    - Courses close together share one area bundle. Horbury and Thornes share `wakefield`.
+4. **A new area** is one small file, `tools/areas/<id>.json`: the box on the OS grid, the local origin, where to put the files, how many trees, and a height to check. Then, with `HORBURY_AREA=<id>` in front of each:
+   ```
+   python3 -I tools/fetch_overture.py        # buildings, roads, land use
+   python3 -I tools/fetch_lidar.py           # or import_lidar_zip.py *.zip first, when the service refuses
+   python3 -I tools/build_features.py
+   ```
+   Drafts go to `data/areas/<id>/out` (not committed). They move to `src/areas/<id>` only when the course is approved.
+   - `fetch_lidar.py --stand-in` can draft an area from coarser heights so the tracing can start. It must never be the ground the user approves: at Middleton the stand-in had a false 5 m step across the course, which the grade gate caught.
 
 ### 2.3 Trace: the map becomes a line on the ground
 1. **Extract.** Find the map panel, the route colours (from the legend), the dashes, the letter discs, the start/finish markers and any arrows. Join them into a route graph in map pixels.
@@ -75,6 +83,9 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
    - Letters are hard via points. At a junction visited twice, a pass that goes straight over stays on the point; a pass that turns there rounds its bend at the corner radius, so it can sit a few metres off (two passes turning at opposite corners of a crossroads never share a point).
    - Corners are eased to 7 m (XC) or 10 m (road), measured the way the game measures them: heading change over 5 m either side.
    - *Lesson: B was stored as two points 15 m apart, which was never checked.*
+
+7. **Straight-edged flyers.** When the route is drawn as straight lines between corners, `corners.py` fits each edge to the ink from roughly read corner positions, which is tighter than following dashes. With `--georef` it writes the order files `snap.py` reads, and `snap.py` then visits every drawn corner.
+8. **A start section ridden once, then a lap that repeats** (Middleton): trace both, snap the start section with `--open`, and give it to `build.py --lead`. The lap line sits about 25 m past the point where they meet, so the arch leaves the way in clear.
 
 ### 2.4 Build
 - **The line.** Fillets the corners to the surface's minimum radius, resamples every 2 m and takes heights from the DTM.
@@ -150,7 +161,7 @@ python3 -I tools/course/gates.py    --features draft/features.json --line <id> -
 ```
 Then the approval pack:
 ```
-python3 -I tools/course/preview.py  --spec draft/<id>.json --data draft/data --out draft/preview
+python3 -I tools/course/preview.py  --spec draft/<id>.json --data draft/data --out draft/preview     # new area: --data draft/<area id>
 node tools/qa/rideshots.cjs         --page draft/preview/index.html --course <id> --every 150 --out draft/shots
 python3 -I tools/course/pack.py     --flyer flyer.jpg --georef georef.json --order order.json --trace trace.json \
                                     --data draft/data --line <id> --build build.json --gates gates.json \
@@ -214,9 +225,11 @@ Storage keys come from the id and layout: ghost `hb.ghost.<id>.v<layout>` locall
 | Builder: line, heights, tree and wall clearing, draft spec | **done** (`tools/course/build.py`) |
 | End-to-end dry run on the Thornes flyer (draft `thornes-auto`, never shipped) | **done**: 2047 m, no gate fails; warns for the 17.6 % Lowe Hill climb, the early right turn at B (15 m off, like the approved line) and a 100 kg / 150 W test rider at 2.7 km/h |
 | Approval pack page | **done** (`tools/course/preview.py`, `tools/qa/rideshots.cjs`, `tools/course/pack.py` + `pack.html`): your map with the line, the ground from above, ride-along shots, checks, test riders, up to three questions; answers, map pins and the verdict save to the page's database |
-| Area bundles fetched on pick; corridor cropping | to build (the app already waits for a pick, so this fits) |
-| Area build for anywhere in England (no Wakefield constants) | to build: `build_features.py` still has Wakefield offsets in five places |
-| Horbury-only scenery (town centre, Storrs Hill, Quarry Hill, café, bus names) only in its own area | to build |
+| Area build for anywhere in England (no Wakefield constants) | **done** (`tools/areas/*.json`, `tools/area.py`); the Wakefield output is byte-identical to before |
+| Separate world data per area in the game | **done** (`src/areas/<id>`, built into the page, about 1 MB each); fetching on pick and corridor cropping are only worth adding once there are several |
+| Horbury-only scenery (town centre, Storrs Hill, Quarry Hill, café, fan signs) only in its own area | **done** |
+| Start section ridden once, then a repeating lap | **done** (app, builder, gates, lap test, approval pack) |
+| Race-day crowd at the start, lap line and sharp corners | **done** (`dressing.crowd`) |
 
 ## 5. Open question from the review (for the user)
 Drawn back onto the flyer through the new automatic fit, the east half of Thornes (the C–D loop, which you haven't corrected) sits about **10–15 m west of the flyer's dashes**. It was traced with the old two-point fit that drifted west. It may be worth a look next time you ride it. Nothing has been changed.
