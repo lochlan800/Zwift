@@ -1,0 +1,14 @@
+{
+  "E0": 429700,
+  "N0": 428700,
+  "Emin": 428500,
+  "Emax": 430900,
+  "Nmin": 427500,
+  "Nmax": 429900,
+  "res": 4,
+  "cols": 601,
+  "rows": 601,
+  "hMin": 50.0,
+  "hScale": 0.01,
+  "attribution": "Elevation: Environment Agency LiDAR Composite DTM/DSM 1m © Environment Agency copyright and/or database right 2026. Open Government Licence v3.0. Map data: © OpenStreetMap contributors (ODbL) via Overture Maps Foundation."
+}

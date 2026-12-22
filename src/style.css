@@ -423,6 +423,7 @@ body.cine .bt-btn { opacity: .4; }
 .cp-opt .cp-go { display: none; }
 .home.nopick .route-card { display: none; }
 .home.nopick .course-pick { margin-bottom: 18px; }
+@media (max-width: 560px) { .home.nopick .course-pick { grid-template-columns: 1fr; } }   /* one column to choose from on a phone; two once picked, so Ride stays on screen */
 .home.nopick .cp-opt { padding: 16px 16px; border-color: rgba(255, 180, 100, .3); }
 .home.nopick .cp-opt:hover { border-color: rgba(255, 180, 100, .7); background: linear-gradient(160deg, rgba(255, 158, 61, .14), rgba(255, 158, 61, .04)); }
 .home.nopick .cp-opt svg { stroke: var(--accent2); background: rgba(255, 158, 61, .12); }

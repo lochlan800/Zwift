@@ -19,7 +19,8 @@ test('the shipped courses keep their storage keys (ghosts already saved must sti
 test('the picker text matches what the page has always shown', () => {
   assert.equal(pickerSub(REG.get('horbury')), 'Road · 8.8 km');
   assert.equal(pickerSub(REG.get('thornes')), 'Grass · 2.0 km lap');
-  assert.deepEqual(REG.visible().map((c) => c.id), ['horbury', 'thornes']);
+  assert.equal(pickerSub(REG.get('middleton')), 'Grass · 2.1 km lap');
+  assert.deepEqual(REG.visible().map((c) => c.id), ['horbury', 'thornes', 'middleton']);
 });
 
 test('per-course behaviour comes from the spec', () => {
@@ -29,6 +30,16 @@ test('per-course behaviour comes from the spec', () => {
   assert.equal(h.dressing.riderAvoidsTraffic, true); assert.equal(t.dressing.riderAvoidsTraffic, false);
   assert.equal(t.dressing.xcCourse, true); assert.equal(t.hud.lapCounter, true); assert.equal(h.hud.lapCounter, false);
   assert.equal(h.world.line, 'route'); assert.equal(t.world.line, 'xc');
+});
+
+test('every shipped course has its world data, with its line in it', () => {
+  for (const c of REG.visible()) {
+    const at = c.world.bundle === 'wakefield' ? '../src/data/' : `../src/areas/${c.world.bundle}/`;
+    const f = JSON.parse(readFileSync(new URL(at + 'features.json', import.meta.url), 'utf8'));
+    const line = c.world.line === 'route' ? f.route : (f.courses && f.courses[c.world.line]) || f[c.world.line];
+    assert.ok(line, `${c.id}: no line "${c.world.line}" in ${at}`);
+    for (const b of ['height.bin', 'landcover.bin', 'meta.json']) assert.ok(readFileSync(new URL(at + b, import.meta.url)).length > 100, c.id + ' ' + b);
+  }
 });
 
 test('lookups are own-key only', () => {

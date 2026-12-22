@@ -1,0 +1,46 @@
+{
+  "id": "middleton",
+  "name": "Middleton Park XC",
+  "region": "Leeds, West Yorkshire",
+  "kind": "xc",
+  "topology": "loop",
+  "laps": 0,
+  "surface": {
+    "crr": 0.022,
+    "cornerMu": 0.55
+  },
+  "world": {
+    "bundle": "middleton",
+    "line": "middleton"
+  },
+  "layout": 1,
+  "storage": null,
+  "dressing": {
+    "riderAvoidsTraffic": false,
+    "xcCourse": true,
+    "crowd": true,
+    "banner": "Middleton Park Cross Country"
+  },
+  "hud": {
+    "lapCounter": true
+  },
+  "picker": {
+    "label": "Middleton Park XC",
+    "sub": "Grass",
+    "badge": "Cross country",
+    "icon": "xc",
+    "order": 3,
+    "hidden": false,
+    "desc": "Race the large cross-country lap round Middleton Park, Leeds: grass rides between the tree belts, short steep climbs and a long descent, rebuilt from 1&nbsp;m LiDAR. You ride the 460&nbsp;m start section once, then the lap repeats for as long as you like.",
+    "blurb": "a cross-country lap round Middleton Park in Leeds"
+  },
+  "stats": {
+    "lengthM": 2124,
+    "climbM": 49
+  },
+  "source": {
+    "flyer": "race flyer (reference only, never shipped)",
+    "built": "2026-12-22",
+    "approved": "2026-12-22"
+  }
+}
