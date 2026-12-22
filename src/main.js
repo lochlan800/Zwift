@@ -26,6 +26,8 @@ import { createCrowd } from './people/crowd.js';
 import castB64 from './people/cast.bin?gz64';
 import { createDogs } from './people/dogs.js';
 import dogsB64 from './people/dogs.bin?gz64';
+import { createFleet } from './cars/cars.js';
+import carsB64 from './cars/cars.bin?gz64';
 import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
@@ -391,7 +393,7 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
-  const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)); for (const b of [castBytes, riderBytes, dogBytes]) b.catch(() => {});   // unpack while the ground is being built
+  const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
@@ -518,7 +520,8 @@ async function build() {
   scene.add(buildings.group);
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
-  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st);
+  try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
+  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet);
   if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees, 'gap fills', buildings.fills);
   scene.add(street.group);
   world.street = street;
@@ -553,7 +556,7 @@ async function build() {
   world.raceLen = isP2P() ? route.length : raceLaps() > 0 ? route.lead + raceLaps() * route.lap : 0;   // 0 = no finish
   if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
   world.route = route;
-  try { world.traffic = createTraffic(scene, features, hf, cfg, { tc }); } catch (e) { console.error('traffic failed', e); }
+  try { world.traffic = createTraffic(scene, features, hf, cfg, { tc, fleet: world.fleet }); } catch (e) { console.error('traffic failed', e); }
   progress(0.95, 'Inviting the crowd');
   await nextFrame();
   try {
@@ -775,7 +778,7 @@ function applyRanges(high) {
   U.uBakeFade.value.set(world.sun.shadow.camera.far * 0.55, world.sun.shadow.camera.far * 0.95);
   world.trees.setNearRadius(high ? (cfg.tier === 'low' ? cfg.treeNear * 1.2 : Math.max(cfg.treeNear, 260)) : cfg.treeNear);
   world.terrain.setLodScale(high ? cfg.lod * 1.3 : cfg.lod);
-  world.street.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1);
+  world.street.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1); if (world.fleet) world.fleet.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1);
 }
 function updateCineClass() { document.body.classList.toggle('cine', !!world.chase && world.chase.mode === 7 && (state.mode === 'ride' || state.mode === 'paused')); }
 function setCamMode(mode) {
@@ -953,6 +956,7 @@ function frame(now, manual) {
   world.terrain.update(camera);
   world.trees.update(camera.position);
   world.street.update(camera.position);
+  if (world.fleet) world.fleet.update(camera);
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;

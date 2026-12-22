@@ -190,22 +190,6 @@ function colored(g, r, gg, b) {
 }
 function box(w, h, d, x, y, z, col) { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return colored(g, ...col); }
 
-function carGeometry() {
-  const P = [1, 1, 1], G = [0.035, 0.04, 0.05], T = [0.03, 0.03, 0.03], L = [0.9, 0.85, 0.75], R = [0.5, 0.05, 0.04];
-  const parts = [
-    box(1.74, 0.62, 4.15, 0, 0.62, 0, P), // body
-    box(1.6, 0.5, 2.15, 0, 1.18, -0.2, G), // glasshouse
-    box(1.5, 0.06, 1.95, 0, 1.45, -0.25, P), // roof
-    box(1.62, 0.12, 0.5, 0, 0.92, 0.95, P), // bonnet slope helper
-    box(1.5, 0.12, 0.05, 0, 0.66, 2.08, L), // headlights
-    box(1.5, 0.1, 0.05, 0, 0.72, -2.08, R), // tail lights
-  ];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const w = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12); w.rotateZ(Math.PI / 2); w.translate(sx * 0.78, 0.32, sz * 1.32);
-    parts.push(colored(w, ...T));
-  }
-  return mergeGeometries(parts);
-}
 function lampGeometry() {
   const D = [0.16, 0.17, 0.18], H = [0.85, 0.82, 0.7];
   const pole = new THREE.CylinderGeometry(0.06, 0.09, 6.0, 8); pole.translate(0, 3.0, 0);
@@ -416,13 +400,11 @@ function ossettTexture() {
   return t;
 }
 
-const CAR_COLS = [[0.85, 0.85, 0.84], [0.55, 0.56, 0.58], [0.05, 0.05, 0.06], [0.08, 0.15, 0.35], [0.5, 0.06, 0.05], [0.3, 0.3, 0.32], [0.12, 0.25, 0.16], [0.62, 0.6, 0.55]];
-
 // ------------------------------------------------------------------ main
-export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null) {
+export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null) {
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const rnd = mulberry32(99);
-  const walls = [], hedges = [], lamps = [], cars = [], signs = [];
+  const walls = [], hedges = [], lamps = [], signs = []; let parked = 0;
   const lampsTall = [], poles = [], dsigns = [], planters = [];
   const psigns = [], stoneWalls = [], pillars = [], railings = [], pubBoards = [];
   const baskets = [], beacons = [], bollards = [], rails = [], aboards = [], awnings = [];
@@ -483,8 +465,8 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
         if (!routeClear(px, pz, 2.5 + 1.0)) return;
         if (roadIdx.query(x, z, 9, (q) => q.ref !== r && q.ref._w >= 2.5, tmp)) return;
         const yaw = Math.atan2(tx * side, tz * side) + (rnd() - 0.5) * 0.04;
-        const c = CAR_COLS[Math.floor(rnd() * CAR_COLS.length)];
-        push(cars, px, y + 0.06, pz, yaw, 1, 1, 1, c);
+        const h = [-1.3, 1.3].map((e) => { const q = roadIdx.query(x + tx * e, z + tz * e, 1, (w) => w.ref === r, tmp); return q ? q.y : y; });          // it stands on the slope of the road
+        if (fleet) { fleet.park(px, y + 0.06, pz, yaw, Math.atan((h[1] - h[0]) / 2.6) * side, rnd); parked++; }
       });
     }
   }
@@ -704,7 +686,6 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   const R = cfg.propRadius;
   // shared props material (vertex colours x instance colour)
   const propMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, envMapIntensity: 1.0 }), { key: 'props', fragmentPars: OCC_GLSL, fragment: OCC_FRAG });
-  const carMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.35, envMapIntensity: 1.2 }), { key: 'cars', fragmentPars: OCC_GLSL, fragment: OCC_FRAG });
   const boundaryMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
     key: 'gwall',
     fragmentPars: OCC_GLSL + 'uniform sampler2D uNoise; vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }',
@@ -775,7 +756,6 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   mk(unitBox, boundaryMat, walls, 3000 * lowF, R * 0.7, true);
   mk(clippedHedgeGeometry(cfg.tier), leafMaterial('gleafH', true), hedges, 2000 * lowF, R * 0.7, true);
   mk(lampGeometry(), propMat, lamps, 600 * lowF, R, true);
-  mk(carGeometry(), carMat, cars, 900 * lowF, R * 0.8, true);
   mk(signGeometry(), propMat, signs, 200, R * 0.6, false);
   if (tc) {
     mk(basketGeometry(), propMat, baskets, 100, R * 0.6, false);
@@ -837,7 +817,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     one(shelterGeometry(), shelter);
     one(clockGeometry(), clock);
   }
-  const counts = { stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, dsigns: dsigns.length / 10, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: cars.length / 10, signs: signs.length / 10 };
+  const counts = { stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, dsigns: dsigns.length / 10, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: parked, signs: signs.length / 10 };
   let scale = 1;
   return {
     group, counts, hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)

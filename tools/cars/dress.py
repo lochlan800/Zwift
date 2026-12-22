@@ -11,6 +11,9 @@ ZONES = dict(
     leon=[(TAIL, 1, [(0.855, CLEAR), (9, TAIL)]), (CLEAR, 0, [(0.56, CLEAR), (9, AMBER)])], tesla=[(HEAD, 0, [(0.80, HEAD), (9, TURNF)]), (TAIL, 0, [(0.70, TAIL), (9, TURNR)])],
     etron=[(HEAD, 0, [(0.79, HEAD), (9, TURNF)]), (TAIL, 0, [(0.66, TAIL), (9, TURNR)])], van=[(HEAD, 0, [(0.80, HEAD), (9, TURNF)]), (TAIL, 1, [(0.945, TAIL), (1.05, CLEAR), (1.18, TAIL), (1.40, AMBER), (9, TAIL)])],
     bus=[(HEAD, 0, [(1.02, HEAD), (9, TURNF)]), (TAIL, 1, [(1.30, TAIL), (1.50, AMBER), (9, TAIL)])])
+# rear lamps whose clear cover hides only black: the cover itself becomes the red (amber above this height) lens
+LENS = dict(merc=9, patrol=9, bus=1.3)
+ZONES['merc'] = [(TAIL, 1, [(0.842, TAIL), (0.872, TURNR), (9, TAIL)])]; ZONES['patrol'] = [(TAIL, 1, [(1.125, TAIL), (1.165, CLEAR), (1.215, TURNR), (9, TAIL)])]
 # round reflectors behind the lamp cover: x, y, radius, kind
 BOWLS = dict(c3=[(-0.585, 0.795, 0.058, HEAD), (-0.680, 0.840, 0.046, HEAD), (-0.725, 0.775, 0.024, AMBER)], leon=[(-0.655, 0.700, 0.046, HEAD), (-0.555, 0.705, 0.038, HEAD), (-0.735, 0.705, 0.024, AMBER)])
 PLATE_W, PLATE_H = 0.52, 0.111
@@ -57,6 +60,8 @@ def dress(name, d):
     for i in np.flatnonzero(pk == LAMP):
         L = P[part == i]; n = mean_normal(L); c = L.mean((0, 1)); s = np.ptp(L.reshape(-1, 3), 0).max() + 0.02; h, a, b = heights(L, n, c, s, s, 0.003); q = C[cand] - c; x, y, zc = (q @ a / 0.003 + h.shape[1] / 2).astype(int), (q @ b / 0.003 + h.shape[0] / 2).astype(int), q @ n; ok = (x >= 0) & (y >= 0) & (x < h.shape[1]) & (y < h.shape[0]); v = np.full(len(q), np.nan); v[ok] = h[y[ok], x[ok]]; g = cand[(zc < v - 0.002) & (zc > v - (0.30 if name == 'micra' else 0.16))]; cor = (P[g].reshape(-1, 3) * 0.6 + np.repeat(C[g], 3, 0) * 0.4) - c; x, y = (cor @ a / 0.003 + h.shape[1] / 2).astype(int).clip(0, h.shape[1] - 1), (cor @ b / 0.003 + h.shape[0] / 2).astype(int).clip(0, h.shape[0] - 1); g = g if name == 'micra' else g[~np.isnan(h[y, x]).reshape(-1, 3).any(1)]; kind[g] = SOLID; d['rgb'][g] = 0.30; d['rough'][g] = 0.35; d['metal'][g] = 0.85
     if name == 'c3': g = (kind == HEAD) & (C[:, 1] > 0.6); kind[g] = SOLID; d['rgb'][g] = 0.22; d['rough'][g] = 0.3; d['metal'][g] = 0.85
+    if name in LENS:
+        c = d['P'].mean(1); on = (d['kind'] == LAMP) & (c[:, 2] < -0.55 * c[:, 2].max()); d['kind'][on] = np.where(c[on, 1] > LENS[name], AMBER, TAIL); d['rgb'][on] = (0.42, 0.40, 0.38); d['rough'][on] = 0.12; d['metal'][on] = 0
     for kd, ax, cuts in ZONES.get(name, []):
         for at, _ in cuts[:-1]:
             for v in ((-at, at) if ax == 0 else (at,)): d = split(d, d['kind'] == kd, ax, v)

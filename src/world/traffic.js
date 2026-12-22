@@ -1,82 +1,12 @@
 import * as THREE from 'three';
-import { patchMaterial, U } from './shared.js';
-import { buildGraph, edgeAt, curveLimit, buildCrossings, setPose, depthMaterialFor, BUS_NAMES } from './lifeutil.js';
+import { U } from './shared.js';
+import { buildGraph, edgeAt, curveLimit, buildCrossings, BUS_NAMES } from './lifeutil.js';
 import { mulberry32 } from './heightfield.js';
-import { buildVehicles, TYPE_DEFS } from './vehicleGeo.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // ---------------------------------------------------------------------------------------------
-// Moving traffic: cars (hatchback/saloon/SUV/van) and single-decker buses on the real road graph,
-// driving on the LEFT. ONE instanced mesh for every vehicle (one draw call + one shadow draw):
-// the body shape of each type is a table of boxes evaluated in the vertex shader (per-instance type),
-// wheels are cylinders that spin from the distance the instance has travelled.
+// Moving traffic: cars, vans and small buses on the real road graph, driving on the LEFT.
+// This file decides where every vehicle is and which lights are on; src/cars/cars.js draws them.
 // ---------------------------------------------------------------------------------------------
-
-const GLSL_PARS = /* glsl */`
-uniform vec4 uWheel[2];  // per type in this mesh: half track, z front, z rear, radius
-uniform float uBase;     // first type index in this mesh
-attribute vec4 aInst;    // type, travelled distance, far-LOD flag, light flags (1 brake, 2 left ind, 4 right ind, 8 lights on)
-attribute vec3 aBody;
-attribute vec3 aAcc;
-attribute float aMat;
-attribute float aType;
-attribute float aWheel;
-attribute float aDetail;
-varying vec3 vMatCol;
-varying float vRough;
-varying float vMetal;
-varying vec3 vEmit;
-varying float vGhost;
-`;
-const GLSL_NORMAL = /* glsl */`
-vec3 objectNormal = vec3( normal );
-if (aWheel > -0.5) {
-  float ang = aInst.y / uWheel[int(aType - uBase + 0.5)].w;
-  float ca = cos(ang), sa = sin(ang);
-  objectNormal.yz = vec2(ca * objectNormal.y - sa * objectNormal.z, sa * objectNormal.y + ca * objectNormal.z);
-}
-`;
-const GLSL_BEGIN = /* glsl */`
-vec3 transformed = position;
-{
-  if (abs(aType - aInst.x) > 0.5) {
-    transformed = vec3(0.0);                 // another type's geometry in a shared mesh: collapse
-  } else if (aWheel > -0.5) {
-    vec4 w = uWheel[int(aType - uBase + 0.5)];
-    int wi = int(aWheel + 0.5);
-    float sx = (wi == 1 || wi == 3) ? 1.0 : -1.0;
-    float zc = wi < 2 ? w.y : w.z;
-    float ang = aInst.y / w.w;
-    float ca = cos(ang), sa = sin(ang);
-    vec3 p = position;
-    p.yz = vec2(ca * p.y - sa * p.z, sa * p.y + ca * p.z);
-    transformed = vec3(p.x * w.w + sx * w.x, p.y * w.w + w.w, p.z * w.w + zc);
-  }
-  if (aDetail > 0.5 && aInst.z > 0.5) transformed = vec3(0.0);   // far LOD: drop plates, mirrors, rims, spokes, door lines
-  float m = aMat;
-  vec3 col = m < 0.5 ? aBody : m < 1.5 ? vec3(0.03, 0.04, 0.05) : m < 2.5 ? vec3(0.015) : m < 3.5 ? vec3(0.9, 0.88, 0.8) : m < 4.5 ? vec3(0.45, 0.02, 0.02)
-    : m < 5.5 ? aAcc : m < 6.5 ? vec3(0.85) : m < 7.5 ? vec3(0.8, 0.6, 0.05) : m < 9.5 ? vec3(0.018) : m < 10.5 ? vec3(0.42, 0.43, 0.45) : vec3(0.035);
-  vMatCol = col;
-  vRough = m < 0.5 ? 0.26 : m < 1.5 ? 0.03 : m < 2.5 ? 0.55 : m < 3.5 ? 0.12 : m < 4.5 ? 0.2 : m < 5.5 ? 0.3 : m < 7.5 ? 0.5 : m < 9.5 ? 0.85 : m < 10.5 ? 0.4 : 0.8;
-  vMetal = m < 0.5 ? 0.3 : m < 1.5 ? 0.55 : m < 2.5 ? 0.0 : m < 5.5 ? (m > 4.5 ? 0.3 : 0.0) : m < 9.5 ? 0.0 : m < 10.5 ? 0.85 : 0.0;
-  // lamps: brake / tail, indicators (left = +x), headlights
-  float fl = aInst.w + 0.5;
-  float fBrake = mod(floor(fl), 2.0), fL = mod(floor(fl / 2.0), 2.0), fR = mod(floor(fl / 4.0), 2.0), fNight = mod(floor(fl / 8.0), 2.0);
-  vec3 em = vec3(0.0);
-  if (m > 2.5 && m < 3.5) em = vec3(1.0, 0.93, 0.8) * (fNight * 6.0 + 0.15);
-  // saturated colours that stay red / amber in bright sun instead of bleaching to pink
-  else if (m > 3.5 && m < 4.5) { float k = clamp(fBrake + fNight * 0.4, 0.0, 1.0); em = vec3(1.0, 0.0, 0.0) * (fBrake * 2.8 + fNight * 0.9); vMatCol = mix(vec3(0.32, 0.01, 0.01), vec3(0.8, 0.0, 0.0), k); vRough = 0.18; }
-  else if (m > 11.5) { em = vec3(1.0, 0.0, 0.0) * fBrake * 2.8; vMatCol = mix(vec3(0.16, 0.01, 0.01), vec3(0.8, 0.0, 0.0), fBrake); vRough = 0.18; }
-  // indicators: model +x is the vehicle LEFT side (+z forward, right-handed)
-  else if (m > 7.5 && m < 8.5) { float on = position.x > 0.0 ? fL : fR; em = vec3(1.0, 0.17, 0.0) * on * 1.7; vMatCol = mix(vec3(0.45, 0.2, 0.03), vec3(0.95, 0.33, 0.0), on); vRough = 0.15; }
-  vEmit = em;
-  vGhost = mod(floor(fl / 16.0), 2.0);
-}
-`;
-
-const CAR_COLS = [[0.8, 0.8, 0.8], [0.5, 0.52, 0.55], [0.04, 0.04, 0.05], [0.07, 0.14, 0.34], [0.5, 0.05, 0.04], [0.28, 0.28, 0.3], [0.1, 0.22, 0.14], [0.62, 0.58, 0.5], [0.85, 0.85, 0.86], [0.04, 0.04, 0.05], [0.3, 0.05, 0.08], [0.75, 0.55, 0.1]];
-const VAN_COLS = [[0.8, 0.8, 0.8], [0.8, 0.8, 0.8], [0.45, 0.46, 0.5], [0.1, 0.2, 0.45], [0.7, 0.7, 0.72]];
-const BUS_BODY = [0.62, 0.12, 0.035], BUS_ACC = [0.42, 0.03, 0.03]; // original red-orange livery, no operator branding
 
 export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const graph = buildGraph(features);
@@ -86,39 +16,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const N = nCars + nBus;
   const R_SPAWN = [110, 380], R_DESPAWN = 470;
 
-  // ---- meshes: hatch+saloon, SUV+van, bus (3 meshes x 3 passes). A shared mesh carries both types' geometry and
-  // collapses the one that does not match the instance, so draw calls stay low while vertex work stays modest.
-  const geos = buildVehicles();
-  const GROUPS = [[0, 1], [2, 3], [4]];
-  const groupOf = [0, 0, 1, 1, 2];
-  const meshes = GROUPS.map((types) => {
-    const geo = types.length === 1 ? geos[types[0]] : mergeGeometries(types.map((t) => geos[t]));
-    const cap = types.includes(4) ? nBus : nCars;
-    const mesh = new THREE.InstancedMesh(geo, null, cap);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const aInst = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); aInst.setUsage(THREE.DynamicDrawUsage);
-    const aBody = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); aBody.setUsage(THREE.DynamicDrawUsage);
-    const aAcc = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); aAcc.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('aInst', aInst); geo.setAttribute('aBody', aBody); geo.setAttribute('aAcc', aAcc);
-    const wh = [0, 1].map((i) => new THREE.Vector4(...TYPE_DEFS[types[Math.min(i, types.length - 1)]].wheel));
-    const uniforms = { uWheel: { value: wh }, uBase: { value: types[0] } };
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.06, envMapIntensity: 1.3 });
-    patchMaterial(mat, {
-      key: 'traffic', uniforms,
-      vertexPars: GLSL_PARS,
-      vertex: { beginnormal_vertex: GLSL_NORMAL, begin_vertex: GLSL_BEGIN },
-      fragmentPars: 'varying vec3 vMatCol; varying float vRough; varying float vMetal; varying vec3 vEmit; varying float vGhost;',
-      fragment: { lights_physical_fragment: '$\n material.clearcoat *= (vRough < 0.35 ? 1.0 : 0.0);', color_fragment: 'if (vGhost > 0.5 && fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) < 0.72) discard;\n diffuseColor.rgb *= vMatCol;', roughnessmap_fragment: 'float roughnessFactor = vRough;', metalnessmap_fragment: 'float metalnessFactor = vMetal;', emissivemap_fragment: '$\n totalEmissiveRadiance += vEmit;' },
-    });
-    mesh.material = mat;
-    mesh.customDepthMaterial = depthMaterialFor(GLSL_PARS, GLSL_BEGIN, GLSL_NORMAL, uniforms);
-    mesh.customDepthMaterial.side = THREE.BackSide;   // back faces into the shadow map: no acne on roofs/bonnets
-    mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
-    mesh.name = 'traffic-' + types.map((t) => TYPE_DEFS[t].name).join('+'); mesh.count = 0;
-    scene.add(mesh);
-    return { mesh, aInst, aBody, aAcc, cap };
-  });
-  const mesh = meshes[0].mesh; // (exposed for debugging)
+  const fleet = ctx.fleet, types = fleet.types;
 
   // ---- headlight pools on the road (one instanced additive quad per vehicle; only drawn when lights are on)
   const poolGeo = new THREE.PlaneGeometry(1, 1); poolGeo.rotateX(-Math.PI / 2); poolGeo.translate(0, 0, 0.5);
@@ -145,7 +43,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const veh = [];
   for (let i = 0; i < N; i++) {
     veh.push({ on: false, bus: i >= nCars, type: 0, e: null, dir: 1, s: 0, off: 0, offT: 0, v: 0, vf: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0,
-      bx: 0, bz: 0, byaw: 0, len: 4, hw: 0.9, spin: 0, stall: 0, ghost: 0, stop: 0, stopped: new Set(), lastStopE: -1, overtaking: false, slot: -1, idx: i,
+      bx: 0, bz: 0, byaw: 0, len: 4, hw: 0.9, half: 0.9, high: 1.5, gone: 0, spin: 0, steer: 0, lod: 2, c: null, c2: null, seed: 0, stall: 0, ghost: 0, stop: 0, stopped: new Set(), lastStopE: -1, overtaking: false, slot: -1, idx: i,
       next: null, nextFor: null, turn: 0, indT: 0, indDir: 0, brakeT: 0, prevV: 0, res: -1, lights: false, lightsT: 0, wasStopped: false, flags: 0 });
   }
   // bus stops: a few along named main roads (one is on mid High Street, where the shelter is)
@@ -199,13 +97,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     v.off = laneOff(e); v.offT = v.off; v.offV = 0; v.sqT = 0; v.yaw = undefined; v.v = Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
     v.stall = 0; v.ghost = 0; v.stop = 0; v.overtaking = false; v.lastStopE = -1; v.yieldR = 0;
     v.next = null; v.nextFor = null; v.turn = 0; v.indT = 0; v.brakeT = 0; v.prevV = v.v; v.res = -1; v.lights = lightsWanted; v.lightsT = 0; v.wasStopped = false; v.ghostR = 0;
-    if (v.bus) { v.type = 4; v.len = TYPE_DEFS[4].L; v.hw = 1.25; v.vf = 0.9; }
-    else {
-      const r = rnd(); v.type = e.rank >= 3 && r < 0.12 ? 3 : r < 0.38 ? 0 : r < 0.62 ? 1 : r < 0.82 ? 2 : 3;
-      v.len = TYPE_DEFS[v.type].L; v.hw = TYPE_DEFS[v.type].W / 2; v.vf = 0.82 + rnd() * 0.3;
-    }
-    const cols = v.bus ? BUS_BODY : v.type === 3 ? VAN_COLS[(rnd() * VAN_COLS.length) | 0] : CAR_COLS[(rnd() * CAR_COLS.length) | 0];
-    v.cr = cols[0]; v.cg = cols[1]; v.cb = cols[2];
+    const p = fleet.pick(rnd, v.bus ? 'bus' : 'moving'); v.type = p.type; v.c = p.c; v.c2 = p.c2; v.seed = p.seed; v.len = p.len; v.half = v.hw = p.half; v.high = p.high; v.vf = v.bus ? 0.9 : 0.82 + rnd() * 0.3; v.steer = 0; v.lod = 2;
     v.px = undefined;
     place(v, 0, true);
     return true;
@@ -229,6 +121,9 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     // lane offset along the smoothed heading's left vector (the raw segment normal kinks at every polyline corner)
     const o = v.off, lx = snap ? out.tz : Math.cos(v.yaw), lz = snap ? -out.tx : -Math.sin(v.yaw);
     v.x = out.x + lx * o + v.bx; v.z = out.z + lz * o + v.bz;
+    // the front wheels point where the car is going
+    if (snap || v.lastYaw === undefined) v.lastYaw = v.yaw;
+    if (dt > 0) { const w = types[v.type].wheel, t = Math.atan((v.yaw - v.lastYaw + (v.offV || 0) * dt / 6) / dt * (w[1] - w[2]) / Math.max(1.5, v.v)); v.steer += (Math.max(-0.55, Math.min(0.55, t)) - v.steer) * Math.min(1, dt * 5); v.lastYaw = v.yaw; }
     v.tx = out.tx; v.tz = out.tz;
   }
 
@@ -280,12 +175,10 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       if (dark) lightsWanted = true; else if (light) lightsWanted = false;
       darkK += ((lightsWanted ? 1 : 0) - darkK) * Math.min(1, dt * 0.8);
     }
-    let live = 0;
     for (let n = 0; n < N; n++) {
       const v = veh[n];
       if (!v.on) {
         if (timeSpawn <= 0 && dt > 0) { if (spawn(v, camP.x, camP.z)) timeSpawn = 0.15; }
-        else if (dt === 0 && live < 0) { /* paused: nothing */ }
         continue;
       }
       if (dt > 0) step(v, dt);
@@ -299,27 +192,9 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       if (v.indT > 0) v.indT -= dt;
       const blink = (blinkT * 1.5 + v.idx * 0.31) % 1 < 0.5;
       if (v.forceFlags !== undefined) { v.flags = v.forceFlags; continue; }
-      v.flags = (v.brakeT > 0 ? 1 : 0) + (ind < 0 && blink ? 2 : 0) + (ind > 0 && blink ? 4 : 0) + (v.lights ? 8 : 0) + (v.ghostR > 0 ? 16 : 0);
+      v.flags = (v.brakeT > 0 ? 1 : 0) + (ind < 0 && blink ? 2 : 0) + (ind > 0 && blink ? 4 : 0) + (v.lights ? 8 : 0) + (v.ghostR > 0 ? 16 : 0) + 32;
     }
     if (dt > 0) riderControl(dt);
-    // upload: compact each type into its own mesh
-    for (let t = 0; t < meshes.length; t++) {
-      const M = meshes[t], arr = M.mesh.instanceMatrix.array, ai = M.aInst.array, ab = M.aBody.array, aa = M.aAcc.array;
-      let k = 0;
-      for (let n = 0; n < N && k < M.cap; n++) {
-        const v = veh[n];
-        if (!v.on || groupOf[v.type] !== t) continue;
-        const dx = v.x - camP.x, dz = v.z - camP.z;
-        if (dx * dx + dz * dz < 3.5 * 3.5) continue;   // never draw a vehicle around the camera: near-plane clipping would show its inside faces
-        setPose(arr, k * 16, v.x, v.y, v.z, v.yaw, v.pitch);
-        ai[k * 4] = v.type; ai[k * 4 + 1] = v.spin; ai[k * 4 + 2] = dx * dx + dz * dz > 120 * 120 ? 1 : 0; ai[k * 4 + 3] = v.flags;
-        ab[k * 3] = v.cr; ab[k * 3 + 1] = v.cg; ab[k * 3 + 2] = v.cb;
-        aa[k * 3] = BUS_ACC[0]; aa[k * 3 + 1] = BUS_ACC[1]; aa[k * 3 + 2] = BUS_ACC[2];
-        k++;
-      }
-      M.mesh.count = k; live += k;
-      M.mesh.instanceMatrix.needsUpdate = true; M.aInst.needsUpdate = true; M.aBody.needsUpdate = true; M.aAcc.needsUpdate = true;
-    }
     // headlight pools
     poolMat.uniforms.uK.value = darkK;
     let pc = 0;
@@ -590,7 +465,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     if (v.ghost > 0) v.ghost -= dt;
     if (Math.min(v.overtaking ? gapO : gap, gapO) < 0.6 && v.v > 0) v.v = Math.min(v.v, Math.max(0, (Math.min(gap, gapO) - 0.1) / Math.max(dt, 1e-3) * 0.5));
     const ds = v.v * dt;
-    v.s += ds; v.spin += ds;
+    v.s += ds; v.gone += ds; v.spin = (v.gone / types[v.type].wheel[3]) % (Math.PI * 2);
     if (v.s >= e.len) {
       const pickN = (v.nextFor === e && v.next) ? v.next : nextEdge(v);
       if (v.turn) { v.indT = 1.0; v.indDir = v.turn; }
@@ -623,5 +498,6 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     const c = crossings[i]; if (!c) return;
     if (on && seconds > 0) { c.timer = seconds; c.hold = false; } else { c.hold = !!on; if (!on) c.timer = 0; }
   }
-  return { mesh, meshes: meshes.map((m) => m.mesh), update, riderCtl, carNear, requestStop, crossings, graph, count: () => meshes.reduce((a, m) => a + m.mesh.count, 0), vehicles: veh };
+  fleet.moving.push(...veh);
+  return { update, riderCtl, carNear, requestStop, crossings, graph, count: () => veh.reduce((a, v) => a + (v.on ? 1 : 0), 0), vehicles: veh };
 }
