@@ -171,7 +171,9 @@ footer{font-size:13px}
   const c = D.counts;
   const figs = [[D.km.toFixed(2) + ' km', 'one lap'], [D.climb + ' m', 'climbing a lap'],
     ...(D.lap75 ? [[D.lap75, 'lap for a 75 kg test rider at 250 W']] : []),
-    [c.fail ? c.fail + ' failed' : 'None failed', c.warn + ' to look at', c.fail ? '' : 'acc']];
+    c.fail ? [c.fail + ' failed', 'of ' + D.checks.length + ' automatic checks', 'acc']
+      : c.warn ? [c.warn + ' to look at', 'of ' + D.checks.length + ' automatic checks', 'acc']
+        : ['All ' + D.checks.length + ' passed', 'automatic checks']];
   if (D.start_m) {
     $('lede').innerHTML = `The <u>yellow line</u> is ridden once, from the start. Then the <b>blue line</b> repeats, lap after lap. Do they follow your map?`;
     $('capStart').textContent = ` Yellow: the ${D.start_m} m start section, ridden once.`;

@@ -191,11 +191,29 @@ def pull_to_paths(P, features, meta, reach=3.0):
     lines = [LineString([(p[0] + meta['E0'], meta['N0'] - p[2]) for p in r['p']]) for r in features.get('roads', [])
              if (r.get('k') in PATHS or r.get('k') == 'service') and len(r['p']) > 1]
     tree = STRtree(lines); D = np.zeros_like(P); hit = np.zeros(len(P))
+    H = np.roll(P, -3, 0) - np.roll(P, 3, 0); H /= np.hypot(*H.T)[:, None] + 1e-9
     for i, p in enumerate(P):
-        q = Point(p); k = tree.query_nearest(q, max_distance=reach)
-        if len(k): c = lines[k[0]].interpolate(lines[k[0]].project(q)); D[i] = (c.x - p[0], c.y - p[1]); hit[i] = 1
-    w = ndi.uniform_filter1d(hit, 5, mode='wrap')
-    return P + D * w[:, None]
+        q = Point(p); best = None
+        for k in tree.query(q.buffer(reach)):                   # only a path that runs the way the line runs: not a side path at a junction
+            l = lines[k]; t = l.project(q); c, a, b = l.interpolate(t), l.interpolate(max(0, t - 1.5)), l.interpolate(min(l.length, t + 1.5))
+            d, L = c.distance(q), math.hypot(b.x - a.x, b.y - a.y)
+            if d > reach or L < 0.1 or t < 0.05 or t > l.length - 0.05: continue
+            along = abs((b.x - a.x) * H[i, 0] + (b.y - a.y) * H[i, 1]) / L
+            if along > 0.8 and (best is None or d < best[0]): best = (d, c.x - p[0], c.y - p[1])
+        if best: D[i] = best[1:]; hit[i] = 1
+    # where no path fits (rounding a corner between two of them) the shift runs on evenly from one side to the other
+    ok = np.where(hit > 0)[0]
+    if not len(ok): return P
+    n = len(P); gap = np.abs(np.arange(n)[:, None] - ok[None]); near = np.minimum(gap, n - gap).min(1)
+    S = np.c_[np.interp(np.arange(n), ok, D[ok, 0], period=n), np.interp(np.arange(n), ok, D[ok, 1], period=n)]
+    Q = P + S * np.clip(1 - (near - 4) / 6, 0, 1)[:, None]
+    # a short bump off the path and back (the first metres of a side path): if the path itself runs straight across, so do we
+    for u, v in zip(ok, np.r_[ok[1:], ok[0] + n]):
+        if not 1 < v - u <= 16: continue
+        A, B = Q[u], Q[v % n]; mid = [Point(A + (B - A) * t) for t in (0.25, 0.5, 0.75)]
+        if all(tree.query_nearest(m, max_distance=0.8).size for m in mid):
+            for i in range(u + 1, v): Q[i % n] = A + (B - A) * (i - u) / (v - u)
+    return Q
 
 
 def relax_corners(P, rmin, closed=True, iters=4000, pins=()):
@@ -276,7 +294,8 @@ def snap(order, georef, kind='xc', overrides=(), sigma=None, features=None, meta
             while k < len(trail) and cum[k] < s_b: k += 1          # drop the drawn vertices the correction replaces
         out += list(trail[k:])
         trail = np.array(out)
-    sigma = sigma or max(5.0, min(10.0, float(georef.get('residual', {}).get('median_shift_m') or 6.0)))
+    # a street map's own line cuts the corners of the path it follows, so a path course gets a looser pull to the drawing
+    sigma = sigma or 10.0 if kind == 'gravel' else sigma or max(5.0, min(10.0, float(georef.get('residual', {}).get('median_shift_m') or 6.0)))
     lat = Lattice(trail, kind, sigma, features, meta, dtm, dsm, origin)
     dense, s, L = densify(trail, 2.0)
     # hard vias: letters (in sequence), junctions visited twice (each visit), overrides - placed by position along the trail
@@ -305,6 +324,10 @@ def snap(order, georef, kind='xc', overrides=(), sigma=None, features=None, meta
         marks_ = [sa] + cs + [sb]
         ss_all = []
         for c0, c1 in zip(marks_[:-1], marks_[1:]):
+            if kind == 'gravel':                               # aim at the middle of each drawn stretch; the path decides its own corners
+                n = int((c1 - c0) // soft_every) + 1
+                if c1 - c0 > 30: ss_all += [c0 + (c1 - c0) * (q + 0.5) / n for q in range(n)]
+                continue
             n = int((c1 - c0) // soft_every)
             ss_all += [c0 + (c1 - c0) * q / (n + 1) for q in range(1, n + 1)] + ([c1] if c1 != sb else [])
         for ss in ss_all:
@@ -316,15 +339,38 @@ def snap(order, georef, kind='xc', overrides=(), sigma=None, features=None, meta
         if c is None: raise SystemExit(f'no rideable ground near {"via " + name if name else "the drawn line"} at {p.round(1).tolist()}')
         cells.append((c, kind_, name, sv))
     if closed: cells.append(cells[0][:3] + (cells[0][3] + L,))
+    def leg_ks(sa, sb):
+        return np.where(((s >= sa - 10) & (s <= sb + 10)) | ((s + L >= sa - 10) & (s + L <= sb + 10)) if closed else (s >= sa - 10) & (s <= sb + 10))[0]
+
+    if kind == 'gravel':
+        # a guide point can land on the first metres of a side path and put a bump in the line: leave out every one the
+        # line doesn't need, i.e. where going straight past it stays within 8 m of going through it
+        i = 1
+        while i < len(cells) - 1:
+            (a, _, _, sa), (m, km_, _, sm), (b, _, _, sb) = cells[i - 1:i + 2]
+            if km_ == 'soft':
+                C = lat.leg_cost(dense[leg_ks(sa, sb)])
+                p1, p2, q = lat.path_between(a, m, C)[0], lat.path_between(m, b, C)[0], lat.path_between(a, b, C)[0]
+                if p1 and p2 and q:
+                    far = np.min(np.hypot(*(np.array(p1 + p2)[:, None] - np.array(q)[None]).transpose(2, 0, 1)), axis=1).max() * CELL
+                    if far < 8: del cells[i]; continue
+            i += 1
     path, fixed, total = [], [], 0.0
     for (a, ka, na, sa), (b, kb, nb, sb) in zip(cells[:-1], cells[1:]):
-        ks = np.where(((s >= sa - 10) & (s <= sb + 10)) | ((s + L >= sa - 10) & (s + L <= sb + 10)) if closed else (s >= sa - 10) & (s <= sb + 10))[0]
+        ks = leg_ks(sa, sb)
         seg, cost = lat.path_between(a, b, lat.leg_cost(dense[ks]) if len(ks) >= 2 else None)
         if seg is None: raise SystemExit(f'no rideable way from {na or "a soft via"} to {nb or "the next soft via"}')
         if ka == 'hard': fixed.append(len(path))
         path += seg[:-1]
         total += cost
     if not closed: path.append(cells[-1][0]); fixed.append(len(path) - 1)
+    if kind == 'gravel':                                      # cut any short way up a side path and back (under about 30 m)
+        out, i = [], 0
+        while i < len(path):
+            out.append(path[i])
+            back = [j for j in range(i + 4, min(i + 16, len(path))) if math.hypot(path[j][0] - path[i][0], path[j][1] - path[i][1]) < 1.6]
+            i = back[-1] if back else i + 1
+        path, fixed = out, []
     P = np.array([lat.en(c) for c in path])
     P = smooth_line(P, fixed, closed=closed)
     if kind == 'gravel': P = smooth_line(pull_to_paths(P, features, meta), [], 2, closed=closed)
