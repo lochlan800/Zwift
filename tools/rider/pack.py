@@ -14,10 +14,10 @@ QP, QU, QN, QW = 16383, 8191, 127, 255
 TIERS = ('high', 'medium', 'low')
 # which piece of the figure: triangles wanted in the three versions, and how far (mm) a version may stray from the fine surface to get there
 PIECES = dict(
-    head=((3900, 2150, 720), (0.5, 0.9, 2.5)), arms=((2800, 1500, 480), (0.4, 0.8, 2.0)), legs=((2200, 1200, 420), (0.6, 1.0, 2.5)),
-    jersey=((4600, 2500, 900), (0.8, 1.3, 3.0)), shorts=((2300, 1250, 450), (0.8, 1.3, 3.0)), glove=((1800, 900, 300), (0.4, 0.8, 2.0)), sock=((900, 480, 180), (0.5, 0.9, 2.0)),
-    helmet=((3600, 1900, 620), (0.5, 0.9, 2.5)), foam=((700, 300, 80), (1.2, 2.5, 6.0)), headbits=((1100, 560, 120), (0.3, 0.6, 2.0)), glasses=((900, 480, 130), (0.2, 0.4, 1.5)),
-    shoe=((3900, 2150, 680), (0.4, 0.8, 2.0)), dials=((420, 280, 60), (0.2, 0.5, 2.0)), hoods=((1500, 800, 280), (0.3, 0.7, 2.0)), pedals=((800, 340, 160), (0.2, 0.5, 2.0)), rings=((2752, 1700, 260), (0.05, 0.5, 6.0)))
+    head=((3900, 2150, 1800), (0.5, 0.9, 1.1)), arms=((2800, 1500, 900), (0.4, 0.8, 1.3)), legs=((2200, 1200, 760), (0.6, 1.0, 1.6)),
+    jersey=((4600, 2500, 1700), (0.8, 1.3, 1.9)), shorts=((2300, 1250, 850), (0.8, 1.3, 1.9)), glove=((1800, 900, 560), (0.4, 0.8, 1.2)), sock=((900, 480, 300), (0.5, 0.9, 1.3)),
+    helmet=((3600, 1900, 1200), (0.5, 0.9, 1.2)), foam=((700, 300, 200), (1.2, 2.5, 3.5)), headbits=((1100, 560, 400), (0.3, 0.6, 1.0)), glasses=((800, 420, 300), (0.2, 0.4, 0.6)),
+    shoe=((3900, 2150, 1400), (0.4, 0.8, 1.2)), dials=((420, 280, 140), (0.2, 0.5, 1.0)), hoods=((1500, 800, 560), (0.3, 0.7, 1.1)), pedals=((800, 340, 260), (0.2, 0.5, 1.2)), rings=((2752, 1700, 700), (0.05, 0.5, 2.0)))
 NAMES = list(PIECES)
 
 
@@ -64,10 +64,10 @@ def levels(w, f, meshopt):
     """points = (place, picture place) pairs; the triangle lists come back from levels.mjs"""
     see = f['see']; F, uv, pc = f['F'][see], f['uv'][see], f['piece'][see]; o = np.argsort(pc, kind='stable'); F, uv, pc = F[o], uv[o], pc[o]
     key = np.concatenate([np.round(f['P'][F.ravel()] * 1e6).astype(np.int64), np.round(uv.reshape(-1, 2) * 16).astype(np.int64), np.round(f['R'][F.ravel()] * 40).astype(np.int64), f['W'][F.ravel()].argmax(1)[:, None]], 1); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); I = inv.reshape(-1, 3); at, T = F.ravel()[first], uv.reshape(-1, 2)[first]; good = (I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2]); I, pc = I[good], pc[good]
-    P, R, W = f['P'][at], f['R'][at], f['W'][at]; code = np.repeat(f['code'][see][o], 3)[first]; ao = np.where(code < 3, 0, np.round(np.clip(f['ao'][at], 0, 1) * 255)).astype(int); attr = np.concatenate([R, T / 1000, W @ np.arange(19)[:, None] * 0.0], 1).astype(np.float32); ix = I.astype(np.uint32); h = dict(nv=len(P), na=attr.shape[1], ni=ix.size, weights=[0.010, 0.010, 0.010, 0.05, 0.05, 0.0], parts=[])
+    P, R, W = f['P'][at], f['R'][at], f['W'][at]; code = np.repeat(f['code'][see][o], 3)[first]; ao = np.where(code < 3, 0, np.round(np.clip(f['ao'][at], 0, 1) * 255)).astype(int); attr = np.concatenate([R, T / 1000, W @ np.arange(19)[:, None] * 0.0], 1).astype(np.float32); ix = I.astype(np.uint32); h = dict(nv=len(P), na=attr.shape[1], ni=ix.size, parts=[])
     for i, n in enumerate(NAMES):
         k = np.flatnonzero(pc == i)
-        if len(k): h['parts'].append(dict(name=n, off=int(k[0]) * 3, count=len(k) * 3, targets=PIECES[n][0], err=[e / 1000 for e in PIECES[n][1]]))
+        if len(k): h['parts'].append(dict(name=n, off=int(k[0]) * 3, count=len(k) * 3, targets=PIECES[n][0], err=[e / 1000 for e in PIECES[n][1]], painted=n != 'helmet' and bool((code[I[k]] < 3).any()), weights=[0.010] * 3 + [0.35 if n == 'head' else 0.10] * 2 + [0.0]))      # weights: metres an error in direction / 1000 px in the picture counts for
     json.dump(h, open(w + '/levels.in.json', 'w')); open(w + '/levels.in.bin', 'wb').write(P.astype(np.float32).tobytes() + attr.tobytes() + ix.tobytes()); r = subprocess.run(['node', HERE + '/levels.mjs', w, meshopt], capture_output=True, text=True); print(r.stdout[-6000:], r.stderr[-1500:])
     j = json.load(open(w + '/levels.out.json')); raw = open(w + '/levels.out.bin', 'rb').read(); remap = np.frombuffer(raw[:4 * len(P)], np.uint32); order = np.full(j['used'], 0); u = np.flatnonzero(remap != 0xffffffff); order[remap[u]] = u; return dict(P=P[order], R=R[order], W=W[order], T=T[order], code=code[order], ao=ao[order], lists=raw[4 * len(P):], **j)
 

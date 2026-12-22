@@ -20,6 +20,7 @@ def body(w):
     V = dict(X=X, S=I['P0'], W=I['W'], N0=cl.normals(X, F), st=st)
     for _ in range(3): F, UV, V, st = cl.subdivide(F, UV, V, st); mat = np.tile(mat, 4)
     J = {n[6:]: b['J'][i] for i, n in enumerate(b['bones'])}; pl = kit.Places(J)
+    for ln in ('leg', 'short', 'sleeve', 'side', 'raglan'): c = pl.seams(V['S'], cl.normals(V['S'], F), kit.groups(V['W'], b['bones']))[ln]; UV, V, _ = cl.snap(F, UV, V, c)       # seams first: the hems have the last word
     for ln in ('sleeve', 'hem', 'collar', 'bib', 'sock', 'glove'): c = pl.cuts(V['S'], kit.groups(V['W'], b['bones']))[ln]; UV, V, _ = cl.snap(F, UV, V, c)
     hb = b['bones'].index('Bip01 Head'); np.savez(w + '/fine.npz', F=F, UV=UV, mat=mat, headR=I['R'][hb], headT=I['D'][hb] - I['R'][hb] @ I['C'][hb], **f32(V)); say('body', len(F), 'triangles')
 

@@ -85,7 +85,7 @@ def helmet_fn(p):
 def helmet_cols(S):                                # colour, height, roughness of the shell
     o, q, up, s, v, w, tail = shell(S); n = len(S); col = np.tile(C['white'], (n, 1)); h = np.zeros(n, np.float32); rough = np.full(n, 0.17, np.float32); z = q[:, 2]
     over(col, C['navy'], inside(tail)); over(col, C['orange'], line(tail + 0.0046, 0.0030)); over(col, C['yellow'], line(tail + 0.0100, 0.0009))
-    lo = inside(0.0125 - up); over(col, C['ink'], lo); over(col, C['orange'], line(up - 0.0140, 0.0010) * (tail < -0.012)); rough = rough + 0.25 * lo; h -= 0.0004 * bump(up - 0.0130, 0.0008)
+    lo = inside(0.0125 - up); over(col, C['ink'], lo); rough = rough + 0.25 * lo; h -= 0.0004 * bump(up - 0.0130, 0.0008)
     sg = np.sign(q[:, 0]); over(col, C['navy'], put(stamp('HORBURY', 0.0090), -sg * (z - 0.018), (0.0880 - s), 0.0090) * (s > 0.05))
     back = (z < -0.09).astype(np.float32); over(col, C['orange'], back * inside(np.minimum(0.0022 - np.abs(q[:, 1] + 0.0285), 0.030 - np.abs(q[:, 0])))); over(col, C['white'], back * put(stamp('WF4', 0.0085), -q[:, 0], q[:, 1] - 0.0235, 0.0085) * (np.abs(q[:, 0]) < 0.014) * 0)
     ed = smooth(-0.0016, -0.0024, o); over(col, SW['foam'][1], ed); rough = rough + (0.9 - rough) * ed; return col, h, rough
@@ -144,7 +144,7 @@ def glasses():
     o = []; S = 0.094; s = np.linspace(-1, 1, 49); s = S * np.sign(s) * np.abs(s) ** 0.95; a = np.abs(s); top = 1.7185 - 0.008 * (a / S) ** 2.5; bot = 1.6585 + 0.0370 * smooth(0.052, 0.094, a) + 0.0270 * smooth(0.021, 0.0045, a) + 0.002 * smooth(0.02, 0.05, a); t = np.linspace(0, 1, 11); G = np.stack([lens_at(s, bot + (top - bot) * u) for u in t]); nv = len(s); F = []
     for j in range(len(t) - 1):
         for i in range(nv - 1): p = j * nv + i; F += [[p, p + 1, p + nv], [p + 1, p + nv + 1, p + nv]]
-    F = np.array(F); P = G.reshape(-1, 3); F = F if (cl.normals(P, F) @ [0, 0, 1]).sum() > 0 else F[:, ::-1]; o.append((P, F, 'lens')); o.append((P - cl.normals(P, F) * 0.0014, F[:, ::-1], 'black'))
+    F = np.array(F); P = G.reshape(-1, 3); F = F if (cl.normals(P, F) @ [0, 0, 1]).sum() > 0 else F[:, ::-1]; o.append((P, F, 'lens'))
     bar = lens_at(s, top + 0.0012); P, F = tube(bar, 0.0027 + 0.0010 * (a / S) ** 3, 8, 0.72, np.tile([0, 1.0, 0], (nv, 1))); o.append((P, F, 'black'))
     for k in (1, -1):
         h = lens_at(np.array([k * S]), np.array([1.7105]))[0]; arm = seg(h + [0, 0, 0.001], [k * 0.0845, 1.7145, 0.082], [k * 0.0885, 1.7200, 0.030], [k * 0.0885, 1.7225, 0.004], [k * 0.0865, 1.7120, -0.020], n=16); w = np.interp(np.linspace(0, 1, 16), [0, 0.08, 0.6, 1], [0.0048, 0.0052, 0.0034, 0.0026]); P, F = tube(arm, w, 8, 0.42, np.tile([0, 1.0, 0], (16, 1))); o.append((P, F, 'orange'))

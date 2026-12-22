@@ -311,7 +311,7 @@ function bikeGeo(tier) {
   const T = (a, b, r0, r1, col, seg = Q.ss) => add(tubeGeo(a, b, r0, r1, seg), col);
   const fr = 'frame', fd = 'frameDark';
   const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  const ST = [0, 0.775, -0.2468], HT0 = [0, 0.74, 0.37], HT1 = [0, 0.885, 0.361], SP = [0, 0.905, -0.2872];   // seat tube top, head tube, seat post top
+  const ST = [0, 0.775, -0.2468], HT0 = [0, 0.74, 0.37], HT1 = [0, 0.904, 0.360], SP = [0, 0.905, -0.2872];   // seat tube top, head tube, seat post top
 
   // aero frame: deep, narrow tubes; dropped seat stays; black carbon fork and head tube
   AT(BB, ST, 0.018, 0.016, 0.72, 1.6, fr);                 // seat tube
@@ -327,8 +327,8 @@ function bikeGeo(tier) {
   }
   AT([-0.045, 0.745, 0.372], [0.045, 0.745, 0.372], 0.017, 0.017, 1, 1.35, fd, Q.ss);   // fork crown
   T([-0.06, BB[1], BB[2]], [0.06, BB[1], BB[2]], 0.021, 0.021, 'alu', Q.ts);              // bottom bracket shell
-  T(HT1, [0, 0.892, 0.3605], 0.024, 0.023, fd, Q.ts);                                       // headset cover
-  T([0, 0.892, 0.3605], [0, 0.944, 0.3575], 0.0175, 0.0175, fd, Q.ts);                      // steerer spacers
+  T(HT1, [0, 0.911, 0.3596], 0.0235, 0.0215, fd, Q.ts);                                     // headset cover
+  T([0, 0.911, 0.3596], [0, 0.944, 0.3575], 0.0165, 0.0165, fd, Q.ts);                      // steerer spacers
   T([0, 0.944, 0.3575], [0, 0.953, 0.357], 0.019, 0.018, fd, Q.ts);                         // stem cap
 
   // down-tube lettering on both sides (flat decal quads just off the flat tube flanks)
@@ -361,8 +361,8 @@ function bikeGeo(tier) {
   AT([0, 0.932, 0.352], barR[0], 0.0175, 0.0165, 0.85, 1.1, fd, Q.ts);
   const mir = (p) => [-p[0], p[1], p[2]];
   const curve = (p) => new THREE.CatmullRomCurve3(p.map(V), false, 'centripetal');
-  const barPts = [...barR.slice(1).map(mir).reverse(), ...barR];
-  add(new THREE.TubeGeometry(curve(barPts), Q.bar, 0.0115, Q.br, false), fd);
+  const barTop = barR.slice(0, 4), barPts = [...barTop.slice(1).map(mir).reverse(), ...barTop];                   // (the drops are all tape)
+  add(new THREE.TubeGeometry(curve(barPts), Math.ceil(Q.bar / 2), 0.0115, Q.br, false), fd);
   const tapeR = barR.slice(2);
   add(new THREE.TubeGeometry(curve(tapeR), Q.tape, 0.0135, Q.br, false), 'bartape');
   add(new THREE.TubeGeometry(curve(tapeR.map(mir)), Q.tape, 0.0135, Q.br, false), 'bartape');

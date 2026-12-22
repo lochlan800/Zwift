@@ -31,6 +31,14 @@ class Places:
         o['jersey'] = np.minimum(np.minimum(o['collar'], o['hem']), sl); return o
 
 
+    def seams(s, S, N, W):
+        """where the flat pattern is slit open or two panels meet: signed distances like cuts(), 9 where a line does not go (N: directions of the standing body)"""
+        import design
+        x, y, z = S.T; arm = W['armL'] + W['armR'] > 0.5; inner = N[:, 0] * np.sign(x) < 0.15; on = lambda d, m: np.where(m, d, 9.0); rd, _ = design.raglan(np.abs(x), y)
+        return dict(short=on(z + 0.010, (y > 0.622) & (y < 0.93) & inner & ~arm), leg=on(z + 0.022 - 0.02 * np.clip((y - 0.3) / 0.3, 0, 1), (y > 0.05) & (y < 0.660) & inner & ~arm), sleeve=on(z + 0.022, arm & (N[:, 1] < -0.1) & (y > 1.05)),
+                    side=on(z + 0.012 - 0.05 * (y - 1.12), ~arm & (y > 0.92) & (y < 1.40) & (np.abs(x) > 0.07)), raglan=on(rd - 0.004, ~arm & (y > 1.20) & (y < 1.56)))
+
+
 def groups(W, bones):
     i = lambda *n: [bones.index(B + q) for q in n]; g = {}
     for s in 'LR':
@@ -60,17 +68,19 @@ def dress(X, S, F, W, bones, joints, seed=5, log=print):
     for fr, am in ((9, 0.012), (17, 0.010), (31, 0.007)): d = rng.normal(size=(5, 3)); d /= np.linalg.norm(d, axis=1, keepdims=True); wob += am * np.sin((S @ d.T) * fr * 2 + rng.uniform(0, 6, 5)).mean(1) * 2
     edge = np.minimum(np.minimum(C['collar'], C['hem']), C['sleeve']); grip = smooth(0.026, 0.006, np.minimum(C['collar'], C['hem'])); cuff = smooth(0.034, 0.012, C['sleeve']); hold = np.maximum(grip, cuff)
 
+    pit = np.maximum(4 * G['armL'] * (1 - G['armL']), 4 * G['armR'] * (1 - G['armR'])) * smooth(1.44, 1.38, y); spare = 1.34 - 0.24 * smooth(0.13, 0.04, C['hem']) - 0.17 * pit                 # how much too long cloth may be: little above the hem and in the armpits, or it folds through itself
+
     def rest(i, j):
-        l0, l1 = np.linalg.norm(X0[i] - X0[j], axis=1), np.linalg.norm(S0[i] - S0[j], axis=1); m = l0 * 0.42 + l1 * 0.58; h = (hold[i] + hold[j]) / 2; m = np.clip(m, 0.93 * l0, 1.34 * l0) * (1.016 + (wob[i] + wob[j]) / 2); return m * (1 - h) + l0 * 0.985 * h      # elastic at the hems
+        l0, l1 = np.linalg.norm(X0[i] - X0[j], axis=1), np.linalg.norm(S0[i] - S0[j], axis=1); m = l0 * 0.42 + l1 * 0.58; h = (hold[i] + hold[j]) / 2; m = np.clip(m, 0.93 * l0, np.minimum(spare[i], spare[j]) * l0) * (1.016 + (wob[i] + wob[j]) / 2); return m * (1 - h) + l0 * 0.985 * h      # elastic at the hems
     stick = 0.004 + 0.5 * hold; slip = 0.028 * (1 - hold) + 0.0004; used = np.unique(f); w = np.ones(n); thin = smooth(0.0, 0.016, np.minimum(C['collar'], C['sleeve'])); lay = gap * (0.45 + 0.55 * thin)
     log('cloth', len(f), 'triangles, edge mm', round(1000 * float(np.median(np.linalg.norm(X0[f[:, 0]] - X0[f[:, 1]], axis=1))), 2))
     Y = cl.drape(X0, f, body, N, rest, w, lay, stick, slip, rounds=60, passes=24, kb=0.10)
     Af = cl.averager(f, n); near = smooth(0.012, 0.0, edge)[:, None]
     for _ in range(6): d = Af @ Y - Y; ny = cl.normals(Y, f); Y[used] += (ny * (d * ny).sum(1)[:, None] * 0.5 * near)[used]                 # no curled-up edges
-    # ---- the layers: skin runs a centimetre under each edge, the shorts run under the jersey
+    # ---- the layers: skin runs a centimetre under each edge (further down the collar, one can look into that), the shorts run under the jersey
     trunk = torso > 0.5; bibc = np.where(trunk & (y < 1.3), bib, -9.0); cover = np.maximum.reduce([jer, bibc, C['sock'], C['glove']]); m = lambda a: a[F].mean(1); Nx = cl.normals(X, F); wear = np.maximum(smooth(0.001, 0.008, C['glove']), smooth(0.002, 0.022, C['sock'])); Xg = cl.fill(X, F, A, wear, 60)
     flesh = X + Nx * (0.0010 * np.exp(-((np.where(cover < 0, cover, 0) + 0.008) / 0.004) ** 2) * (np.maximum(bibc, C['sleeve'] * (jer > -0.03)) > -0.02))[:, None]          # tight edges press in, the flesh next to them stands up a little
     flesh -= Nx * (0.0005 * smooth(-0.004, 0.0, cover) + 0.0035 * smooth(0.0, 0.007, cover))[:, None]                          # under the cloth the skin draws back, so it never comes through
     tight = body + N * (0.0010 * smooth(0.010, 0.0, bib) * (y < 0.8) - 0.0030 * smooth(0.0, 0.010, jer))[:, None]
-    layers = [('skin', flesh, m(cover) < 0.010), ('shorts', tight, (m(bibc) > 0) & (m(jer) < 0.016)), ('jersey', Y, m(jer) > 0), ('glove', Xg + Nx * 0.0014, m(C['glove']) > 0), ('sock', Xg + Nx * 0.0012, m(C['sock']) > 0)]
+    layers = [('skin', flesh, m(cover) < 0.010 + 0.030 * (m(C['collar']) < 0.045) * (m(y) > 1.40)), ('shorts', tight, (m(bibc) > 0) & (m(jer) < 0.016)), ('jersey', Y, m(jer) > 0), ('glove', Xg + Nx * 0.0014, m(C['glove']) > 0), ('sock', Xg + Nx * 0.0012, m(C['sock']) > 0)]
     return layers, C, dict(cover=cover, groups=G, torso=torso, back=back)

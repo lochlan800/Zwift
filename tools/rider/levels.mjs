@@ -16,8 +16,8 @@ for (const p of h.parts) {
   p.targets.forEach((t, k) => {
     let out = src, e = 0;
     if (t * 3 < src.length) {
-      const go = (err, ...f) => { const r = S.simplifyWithAttributes(src, pos, 3, attr, h.na, h.weights, null, t * 3, err, ['ErrorAbsolute', 'Prune', ...f]); if (r[0].length && (r[0].length < out.length)) [out, e] = r; };
-      go(p.err[k]); if (out.length > t * 3 * 1.15) go(p.err[k] * 2); if (out.length > t * 3 * 1.3) go(p.err[k] * 2, 'Permissive'); if (out.length > t * 3 * 1.6) go(p.err[k] * 5, 'Permissive');
+      const go = (err, ...f) => { const r = S.simplifyWithAttributes(src, pos, 3, attr, h.na, p.weights, null, t * 3, err, ['ErrorAbsolute', 'Prune', ...f]); if (r[0].length && (r[0].length < out.length)) [out, e] = r; };
+      go(p.err[k]); if (out.length > t * 3 * 1.15) go(p.err[k] * 2); if (p.painted) { if (out.length > t * 3 * 1.3) go(p.err[k] * 4); } else { if (out.length > t * 3 * 1.3) go(p.err[k] * 2, 'Permissive'); if (out.length > t * 3 * 1.6) go(p.err[k] * 5, 'Permissive'); }   // 'Permissive' joins points across seams: never where the picture shows
     }
     lists[k].push(out); says.push(`${out.length / 3} (${(e * 1000).toFixed(2)})`); src = out;                    // the next version is made from this one, so its points are among this one's
   });
