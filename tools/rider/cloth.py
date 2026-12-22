@@ -65,6 +65,13 @@ def fill(P, F, A, mask, rounds, keep=0.0):
     return X
 
 
+def steady(Q, P, F, A, rounds=30):
+    """Q: points of P after smoothing. Smoothing also slides points along the surface, each by its own amount, which makes a straight hem ragged: keep the lift, even out the slide"""
+    N = normals(Q, F); d = Q - P; up = N * (d * N).sum(1)[:, None]; t = d - up
+    for _ in range(rounds): t = A @ t
+    return P + up + t - N * (t * N).sum(1)[:, None]
+
+
 @njit(cache=True, fastmath=True)
 def relax(X, V, w, E, L, ks, kc, O, LO, kb, Bp, Bn, gap, stick, home, slip, g, rounds, damp):
     """position based cloth. E/L edges and lengths (ks when pulled, kc when squashed), O/LO bending pairs, Bp/Bn nearest body place and direction, home: where it is tacked to the body"""

@@ -14,10 +14,10 @@ QP, QU, QN, QW = 16383, 8191, 127, 255
 TIERS = ('high', 'medium', 'low')
 # which piece of the figure: triangles wanted in the three versions, and how far (mm) a version may stray from the fine surface to get there
 PIECES = dict(
-    face=((3400, 1900, 650), (0.5, 0.9, 2.5)), hair=((500, 260, 90), (2, 3, 6)), arms=((1300, 700, 260), (0.6, 1.0, 2.5)), fingers=((1500, 700, 240), (0.4, 0.8, 2.0)), legs=((2200, 1200, 420), (0.6, 1.0, 2.5)),
+    head=((3900, 2150, 720), (0.5, 0.9, 2.5)), arms=((2800, 1500, 480), (0.4, 0.8, 2.0)), legs=((2200, 1200, 420), (0.6, 1.0, 2.5)),
     jersey=((4600, 2500, 900), (0.8, 1.3, 3.0)), shorts=((2300, 1250, 450), (0.8, 1.3, 3.0)), glove=((1800, 900, 300), (0.4, 0.8, 2.0)), sock=((900, 480, 180), (0.5, 0.9, 2.0)),
     helmet=((3600, 1900, 620), (0.5, 0.9, 2.5)), foam=((700, 300, 80), (1.2, 2.5, 6.0)), headbits=((1100, 560, 120), (0.3, 0.6, 2.0)), glasses=((900, 480, 130), (0.2, 0.4, 1.5)),
-    shoe=((2600, 1500, 480), (0.4, 0.8, 2.0)), sole=((900, 480, 160), (0.6, 1.0, 2.5)), lining=((500, 240, 60), (0.8, 1.5, 4.0)), dials=((420, 280, 60), (0.2, 0.5, 2.0)), pedals=((420, 330, 160), (0.2, 0.5, 2.0)), rings=((2752, 1700, 260), (0.05, 0.5, 6.0)))
+    shoe=((3900, 2150, 680), (0.4, 0.8, 2.0)), dials=((420, 280, 60), (0.2, 0.5, 2.0)), hoods=((1500, 800, 280), (0.3, 0.7, 2.0)), pedals=((800, 340, 160), (0.2, 0.5, 2.0)), rings=((2752, 1700, 260), (0.05, 0.5, 6.0)))
 NAMES = list(PIECES)
 
 
@@ -26,11 +26,10 @@ def figure(w):
     g, v = br.fields(w); a, q = np.load(w + '/atlas.npz'), np.load(w + '/parts.npz'); lib = pb.load(w + '/Sports_Male_01.npz')['bones']; ok = ~a['hide']; W = skin.weights(g['W'].astype(float), lib)[g['src']]; F, ly = g['F'][ok], g['layer'][ok]; names = g['names']; S = v['S'][F].mean(1)
     piece = np.zeros(len(F), int); sk = ly == names.index('skin'); lab = [str(n) for n in a['names']]; at = a['lab'][ok]; x, y = np.abs(S[:, 0]), S[:, 1]
     for nm in ('shorts', 'jersey', 'glove', 'sock'): piece[ly == names.index(nm)] = NAMES.index(nm)
-    hand = np.isin(at, [i for i, n in enumerate(lab) if n[:5] == 'glove']) | (W[F][:, :, 7:9].sum(2).mean(1) > 0.5); piece[sk & (x > 0.16) & (y > 0.75)] = NAMES.index('arms'); piece[sk & hand] = NAMES.index('fingers'); piece[sk & (y < 0.80) & ~hand] = NAMES.index('legs'); head = sk & (y > 1.40) & (x < 0.16) & ~hand
-    ht = br.unit(np.array([0, 1, -0.45])); hc = S[head].mean(0); up = (S - hc) @ ht; piece[head] = NAMES.index('face'); piece[head & (up > 0.075)] = NAMES.index('hair')
+    hand = np.isin(at, [i for i, n in enumerate(lab) if n[:5] == 'glove']) | (W[F][:, :, 7:9].sum(2).mean(1) > 0.5); piece[sk & (x > 0.16) & (y > 0.75)] = NAMES.index('arms'); piece[sk & hand] = NAMES.index('arms'); piece[sk & (y < 0.80) & ~hand] = NAMES.index('legs'); piece[sk & (y > 1.40) & (x < 0.16) & ~hand] = NAMES.index('head')      # parts that touch stay one piece, or hairline gaps would open between them
     sw = {i: n for n, (i, _, _, _) in parts.SW.items()}; bone = q['bone'][q['F'][:, 0]]; col = np.array([sw.get(int(i), '') for i in q['sw']]); pp = np.full(len(q['F']), -1); hd, sh = bone == 0, (bone == 1) | (bone == 2); own = q['sw'] < 0
     y3 = q['S'][q['F']].mean(1); gl = hd & (col != 'foam') & ~own & (y3[:, 2] > 0.02) & np.isin(col, ('lens', 'black', 'orange')) & (y3[:, 1] > 1.60)
-    for m, n in ((hd & own, 'helmet'), (hd & (col == 'foam'), 'foam'), (hd & ~own & (col != 'foam'), 'headbits'), (gl, 'glasses'), (sh & own, 'shoe'), (sh & (col == 'carbon'), 'sole'), (sh & (col == 'lining'), 'lining'), (sh & np.isin(col, ('black', 'orange', 'cleat')), 'dials'), (bone > 2, 'pedals'), (col == 'teeth', 'rings')): pp[m] = NAMES.index(n)
+    for m, n in ((hd & own, 'helmet'), (hd & (col == 'foam'), 'foam'), (hd & ~own & (col != 'foam'), 'headbits'), (gl, 'glasses'), (sh & (own | np.isin(col, ('carbon', 'lining'))), 'shoe'), (sh & np.isin(col, ('black', 'orange', 'cleat')), 'dials'), (bone > 2, 'pedals'), (col == 'teeth', 'rings'), (bone > 6, 'hoods')): pp[m] = NAMES.index(n)
     Wp = np.zeros((len(q['P']), len(skin.BONES))); Wp[np.arange(len(Wp)), np.array([skin.BONES.index(b) for b in parts.BONE])[q['bone']]] = 1; n = len(g['P'])
     return dict(P=np.concatenate([g['P'], q['P']]).astype(float), N=np.concatenate([g['N'], q['N']]).astype(float), R=np.concatenate([g['R'], q['R']]).astype(float), W=np.concatenate([W, Wp]), F=np.concatenate([F, q['F'] + n]), uv=np.concatenate([a['uvp'][ok], a['puvp']]).astype(float), piece=np.concatenate([piece, pp]), code=np.concatenate([np.where(sk, 0, 1), np.where(own, 2, 3 + q['sw'])]), ao=(lambda x: np.concatenate([x['ao'], x['aop']]))(np.load(w + '/extra.npz')))     # code: 0 skin, 1 cloth, 2 glossy (all three painted), 3... plain colours
 

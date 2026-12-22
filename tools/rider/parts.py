@@ -8,7 +8,7 @@ from kit import smooth
 from paint import C, put, stamp, lin
 from rig import unit
 
-SW = {k: (i, lin(c), r, m) for i, (k, c, r, m) in enumerate((('foam', '#0c0d10', 0.92, 1), ('carbon', '#101216', 0.38, 2), ('black', '#0d0e12', 0.45, 2), ('orange', '#ea5420', 0.38, 2), ('white', '#eeeeec', 0.30, 2), ('lens', '#1b2a55', 0.08, 4), ('strap', '#15171c', 0.85, 1), ('metal', '#9aa0a8', 0.32, 3), ('cleat', '#c9322b', 0.55, 2), ('lining', '#23262e', 0.95, 1), ('teeth', '#6d737b', 0.38, 3), ('crank', '#17191d', 0.30, 2)))}      # plain colours: number, colour, roughness, kind (1 cloth, 2 glossy, 3 metal, 4 mirror lens)
+SW = {k: (i, lin(c), r, m) for i, (k, c, r, m) in enumerate((('foam', '#0c0d10', 0.92, 1), ('carbon', '#101216', 0.38, 2), ('black', '#0d0e12', 0.45, 2), ('orange', '#ea5420', 0.38, 2), ('white', '#eeeeec', 0.30, 2), ('lens', '#1b2a55', 0.08, 4), ('strap', '#15171c', 0.85, 1), ('metal', '#9aa0a8', 0.32, 3), ('cleat', '#c9322b', 0.55, 2), ('lining', '#23262e', 0.95, 1), ('teeth', '#6d737b', 0.38, 3), ('crank', '#17191d', 0.30, 2), ('rubber', '#17181c', 0.80, 1), ('silver', '#c3c8d0', 0.30, 3)))}      # plain colours: number, colour, roughness, kind (1 cloth, 2 glossy, 3 metal, 4 mirror lens)
 SWAT, SWP = (0, 2280, 22), 24                                                 # first patch: x, y, size; distance from one to the next
 
 
@@ -238,12 +238,32 @@ def rings():                                       # on the right-hand crank
     o.append(tube([[0.004, 0, 0], [0.0165, 0, 0]], [0.0300, 0.0265], 20, 1, np.tile([0, 0, 1.0], (2, 1))) + ('crank',)); return o
 
 
+# ------------------------------------------------------------------------------------------- brake hood and lever, moulded round the left hand (places on the bike)
+HOOD = dict(a=np.array([0.1835, 0.9105, 0.4950]), b=np.array([0.1690, 0.9565, 0.5840]), horn=np.array([0.1645, 0.9850, 0.6090]))
+
+
+def rod(p, a, b, r0, r1, sx=1.0):                  # capsule, thickness from r0 to r1, squeezed sideways by sx
+    a, b = np.asarray(a, float), np.asarray(b, float); d = b - a; t = np.clip(((p - a) @ d) / (d @ d), 0, 1); q = p - a - t[:, None] * d; q = q * [1 / sx, 1, 1]; return (np.linalg.norm(q, axis=1) - (r0 + (r1 - r0) * t)) * min(1, sx)
+
+
+def hood_fn(p):
+    a, b, horn = HOOD['a'], HOOD['b'], HOOD['horn']; ln = np.linalg.norm(b - a); d = (b - a) / ln; s = unit(np.cross([0, 1, 0], d)); u = np.cross(d, s); q = p - a; t = q @ d / ln; tc = np.clip(t, 0, 1); w = np.interp(tc, [0, 0.25, 0.55, 0.85, 1], [0.0172, 0.0160, 0.0152, 0.0158, 0.0140]); h = np.interp(tc, [0, 0.25, 0.55, 0.85, 1], [0.0175, 0.0190, 0.0202, 0.0212, 0.0180]); k = 2.5
+    body = ((np.abs(q @ s / w) ** k + np.abs(q @ u / h) ** k) ** (1 / k) - 1) * np.minimum(w, h); body = smax(body, np.maximum(-0.012 - t * ln, t * ln - ln - 0.006), 0.010); up = rod(p, b + [0, 0.002, -0.004], horn, 0.0146, 0.0116, 0.92); low = rod(p, b + [0, -0.004, -0.010], b + [-0.0005, -0.028, 0.004], 0.0130, 0.0112, 0.92); return smin(smin(body, up, 0.012), low, 0.010)
+
+
+def hood(V, N):
+    """V, N: the dressed left hand in place. The hood is a full shape with the hand taken out of it, so palm and fingers lie on it whatever they do"""
+    T = cKDTree(V); hand = lambda p: (lambda r: ((p[:, None] - V[r[1]]) * N[r[1]]).sum(2).mean(1))(T.query(p, k=5, workers=4)); fn = lambda p: smax(hood_fn(p), -hand(p) - 0.0004, 0.0020); P, F = mesh(fn, (0.135, 0.885, 0.470), (0.215, 1.020, 0.635), 0.0022); k = tidy_labels(F, np.ones(len(F), bool)); F = F[k]; at, F = np.unique(F, return_inverse=True); o = [(P[at], F.reshape(-1, 3), 'rubber')]
+    b = HOOD['b']; path = np.array([[0, -0.016, 0.006], [0.0002, -0.032, 0.0125], [0.0015, -0.052, 0.0135], [0.0045, -0.076, 0.0070], [0.0085, -0.100, -0.0055], [0.0125, -0.121, -0.0215], [0.0150, -0.132, -0.0315]]) + b; from scipy.interpolate import CubicSpline; t = np.linspace(0, 1, len(path)); u = np.linspace(0, 1, 26); path = CubicSpline(t, path)(u)
+    P, F = tube(path, np.interp(u, [0, 0.15, 0.6, 0.93, 0.98, 1], [0.0085, 0.0088, 0.0072, 0.0062, 0.0048, 0.0022]), 12, 0.36, np.tile([1.0, 0, 0], (26, 1))); o.append((P, F, 'crank')); return o
+
+
 # ------------------------------------------------------------------------------------------- everything together, in the riding position
-BONE = ('HEAD', 'SHOEL', 'SHOER', 'PEDALL', 'PEDALR', 'CRANKL', 'CRANKR')
+BONE = ('HEAD', 'SHOEL', 'SHOER', 'PEDALL', 'PEDALR', 'CRANKL', 'CRANKR', 'HANDL', 'HANDR')
 
 
-def build(S, Ns, headish, foot, footN, headm, G, arm):
-    """S, Ns, headish: standing skin of the head and neck; foot, footN: left foot in the pedal frame; headm: (R, t) of the head; G: bones. -> dict of arrays, two flat patterns (mm) and the plain colours"""
+def build(S, Ns, headish, foot, footN, headm, G, arm, hand):
+    """S, Ns, headish: standing skin of the head and neck; foot, footN: left foot in the pedal frame; headm: (R, t) of the head; G: bones; hand: points and directions of the dressed left hand. -> dict of arrays, two flat patterns (mm) and the plain colours"""
     o = dict(P=[], S=[], N=[], F=[], flat=[], piece=[], sw=[], bone=[], hard=[]); at = 0
     def put(P, F, R, t, bone, flat=None, piece=-1, sw=None, mirror=False, crease=False):
         nonlocal at
@@ -256,10 +276,11 @@ def build(S, Ns, headish, foot, footN, headm, G, arm):
     num = lambda c, n: np.full(n, SW[c][0]); R, t = headm
     P, F, uv, _ = helmet(); own = ~np.isnan(uv[:, 0, 0]); put(P, F, R, t, 'HEAD', uv, 0, np.where(own, -1, SW['foam'][0]))
     for P, F, c in head_bits(S[headish], Ns[headish]) + glasses(): put(P, F, R, t, 'HEAD', sw=num(c, len(F)))
-    P, F, uv, kind, half = shoe(foot, footN); bits = shoe_bits()
+    P, F, uv, kind, half = shoe(foot, footN); bits = shoe_bits(); grips = hood(*hand)
     for side, mi in (('L', False), ('R', True)):
         M = G['SHOE' + side]; put(P, F, M[:3, :3], M[:3, 3], 'SHOE' + side, uv, half, np.array([-1, SW['lining'][0], SW['carbon'][0]])[kind], mi)
         for p, f, c in bits: put(p, f, M[:3, :3], M[:3, 3], 'SHOE' + side, sw=num(c, len(f)), mirror=mi, crease=c == 'cleat')
+        for p, f, c in grips: put(p, f, np.eye(3), np.zeros(3), 'HAND' + side, sw=num(c, len(f)), mirror=mi)
         s = 1 if side == 'L' else -1; M = G['PEDAL' + side]
         for p, f, c in pedal(s): put(p, f, M[:3, :3], M[:3, 3], 'PEDAL' + side, sw=num(c, len(f)), crease=c == 'black')
         M = G['CRANK' + side]                                                   # its +x points to the rider's right

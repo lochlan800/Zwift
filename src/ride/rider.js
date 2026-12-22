@@ -64,7 +64,6 @@ function gear(R, teeth, depth, holes, ax, cy, cz) {
 
 // ---------------------------------------------------------------- rider skeleton
 // joints, lengths and the riding position are in rig.json: the body builder (tools/rider) shapes the body in exactly this position
-const CKP_Y = 0.03, CKP_Z = -0.02;          // cockpit raised / pulled back (spacers + shorter stem) for the upright position
 
 // bone indices (lean frame); arm/leg entries are [right, left] i.e. [s<0, s>0]
 const B = { SPINE: 0, CHEST: 1, HEAD: 2, UA: [3, 4], FA: [5, 6], HAND: [7, 8], TH: [9, 10], SH: [11, 12], SHOE: [13, 14], PEDAL: [15, 16], CRANK: [17, 18] };
@@ -286,7 +285,24 @@ function decalTexture() {
   return t;
 }
 
-// hands: hood + lever geometry is placed in the (static) hand frames so the grip always fits
+// saddle: rows across from tail to nose. y = height of the top where the rider sits, z0 = tail, len = length
+const SADDLE = { y: 0.944, z0: -0.372, len: 0.262 };
+function saddleGeo(Q) {
+  const rows = Q.fine ? 22 : 12, cols = Q.fine ? 20 : 10, P = [], I = [], at = (t, pts) => { let i = 0; while (i < pts.length - 2 && t > pts[i + 1][0]) i++; const [a, u] = pts[i], [b, v] = pts[i + 1], s = Math.min(1, Math.max(0, (t - a) / (b - a))); return u + (v - u) * s * s * (3 - 2 * s); };
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows, z = SADDLE.z0 + t * SADDLE.len, half = at(t, [[0, 0.030], [0.05, 0.052], [0.22, 0.071], [0.34, 0.068], [0.62, 0.030], [0.92, 0.0175], [1, 0.010]]), top = SADDLE.y + at(t, [[0, 0.007], [0.2, 0.001], [0.55, -0.001], [0.9, 0.0], [1, -0.006]]), deep = at(t, [[0, 0.012], [0.12, 0.022], [0.5, 0.026], [0.95, 0.018], [1, 0.010]]), rim = Math.min(1, Math.min(t, 1 - t) * rows * 0.9);
+    for (let i = 0; i <= cols; i++) {                      // round the section: over the top, then back underneath
+      const a = (i / cols) * TAU, c = Math.cos(a), s = Math.sin(a), x = half * Math.sign(c) * Math.pow(Math.abs(c), 0.75), over = s >= 0, u = Math.abs(x) / half, groove = over ? 0.0035 * Math.exp(-((x / 0.008) ** 2)) * at(t, [[0, 0], [0.12, 1], [0.8, 1], [0.95, 0]]) : 0;
+      P.push(x, over ? top - 0.010 * u * u * u - groove : top - 0.010 - (deep - 0.010) * Math.pow(-s, 0.6) * (0.35 + 0.65 * u), z - (1 - rim) * 0.0);
+    }
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1; I.push(a, b, c, b, d, c); }
+  for (const j of [0, rows]) { const m = P.length / 3, o = j * (cols + 1); let y = 0; for (let i = 0; i < cols; i++) y += P[(o + i) * 3 + 1] / cols; P.push(0, y, P[o * 3 + 2]); for (let i = 0; i < cols; i++) I.push(...(j ? [m, o + i, o + i + 1] : [m, o + i + 1, o + i])); }
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
+  const N = g.attributes.normal, X0 = Math.floor(rows / 2) * (cols + 1) + Math.floor(cols / 4); if (N.getY(X0) < 0) { for (let k = 0; k < I.length; k += 3) { const t = I[k + 1]; I[k + 1] = I[k + 2]; I[k + 2] = t; } g.setIndex(I); g.computeVertexNormals(); }
+  return g;
+}
+
 function bikeGeo(tier) {
   const Q = BIKE_Q[tier] || BIKE_Q.high;
   const G = [];
@@ -295,12 +311,12 @@ function bikeGeo(tier) {
   const T = (a, b, r0, r1, col, seg = Q.ss) => add(tubeGeo(a, b, r0, r1, seg), col);
   const fr = 'frame', fd = 'frameDark';
   const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  const ST = [0, 0.86, -0.27], HT0 = [0, 0.74, 0.37], HT1 = [0, 0.9, 0.36];
+  const ST = [0, 0.775, -0.2468], HT0 = [0, 0.74, 0.37], HT1 = [0, 0.885, 0.361], SP = [0, 0.905, -0.2872];   // seat tube top, head tube, seat post top
 
   // aero frame: deep, narrow tubes; dropped seat stays; black carbon fork and head tube
   AT(BB, ST, 0.018, 0.016, 0.72, 1.6, fr);                 // seat tube
   AT(BB, HT0, 0.027, 0.021, 0.68, 1.3, fr);                // down tube
-  AT(ST, [0, 0.86, 0.36], 0.019, 0.017, 0.85, 1.12, fr);   // top tube
+  AT([0, ST[1] - 0.012, ST[2]], [0, 0.852, 0.362], 0.017, 0.018, 0.9, 1.15, fr);   // top tube, sloping
   AT(HT0, HT1, 0.024, 0.022, 0.82, 1.4, fd);               // head tube
   const stJ = lerp(BB, ST, 0.83);
   for (const s of [-1, 1]) {
@@ -311,9 +327,9 @@ function bikeGeo(tier) {
   }
   AT([-0.045, 0.745, 0.372], [0.045, 0.745, 0.372], 0.017, 0.017, 1, 1.35, fd, Q.ss);   // fork crown
   T([-0.06, BB[1], BB[2]], [0.06, BB[1], BB[2]], 0.021, 0.021, 'alu', Q.ts);              // bottom bracket shell
-  T([0, 0.9, 0.36], [0, 0.907, 0.3605], 0.024, 0.023, fd, Q.ts);                           // headset cover
-  T([0, 0.907, 0.3605], [0, 0.9, 0.36].map((v, i) => v + [0, CKP_Y + 0.012, CKP_Y * -0.06][i]), 0.0175, 0.0175, fd, Q.ts);  // steerer spacers
-  T([0, 0.9 + CKP_Y + 0.012, 0.358], [0, 0.9 + CKP_Y + 0.025, 0.357], 0.019, 0.018, fd, Q.ts);  // stem cap
+  T(HT1, [0, 0.892, 0.3605], 0.024, 0.023, fd, Q.ts);                                       // headset cover
+  T([0, 0.892, 0.3605], [0, 0.944, 0.3575], 0.0175, 0.0175, fd, Q.ts);                      // steerer spacers
+  T([0, 0.944, 0.3575], [0, 0.953, 0.357], 0.019, 0.018, fd, Q.ts);                         // stem cap
 
   // down-tube lettering on both sides (flat decal quads just off the flat tube flanks)
   {
@@ -332,27 +348,17 @@ function bikeGeo(tier) {
     }
   }
 
-  // seatpost and saddle (tapered nose, flat top, kicked tail)
-  AT(ST, [0, 0.975, -0.305], 0.0135, 0.0135, 0.6, 1.7, fd, Q.ss + 2);
-  {
-    const g = new THREE.SphereGeometry(1, Q.sph[0] + 8, Q.sph[1] + 2), P = g.attributes.position;
-    for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
-      const back = Math.min(1, Math.max(0, (0.75 - z) / 1.3));
-      const w = 0.017 + 0.054 * back * back * (3 - 2 * back);
-      const yy = (y > 0 ? 0.016 : 0.022) * y + 0.007 * Math.max(0, -z - 0.55);
-      P.setXYZ(i, x * w, yy, z * 0.135);
-    }
-    g.computeVertexNormals(); xf(g, [0, 0.995, -0.285]);
-    add(g, 'saddle', (x, y) => (y < 0.986 ? K.sole : (Math.abs(x) > 0.045 && y < 0.996 ? K.accent : null)));
-  }
-  for (const s of [-1, 1]) T([s * 0.018, 0.978, -0.34], [s * 0.018, 0.978, -0.24], 0.0035, 0.0035, 'alu', 4);
+  // seatpost and saddle: short nose, wide where the sit bones rest, a groove down the middle
+  AT(ST, SP, 0.0135, 0.0135, 0.6, 1.7, fd, Q.ss + 2);
+  T([0, ST[1] - 0.004, ST[2] + 0.001], [0, ST[1] + 0.012, ST[2] - 0.004], 0.0205, 0.0185, fd, Q.ts);                    // clamp
+  AT([0, SP[1] - 0.006, SP[2] - 0.018], [0, SP[1] - 0.006, SP[2] + 0.020], 0.011, 0.011, 1.5, 0.8, fd, Q.ss + 2);
+  add(saddleGeo(Q), 'saddle', (x, y, z) => (z < SADDLE.z0 + 0.012 && y > SADDLE.y - 0.018 ? K.jersey : null));
+  for (const s of [-1, 1]) add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[s * 0.024, 0.922, -0.345], [s * 0.021, 0.911, -0.315], [s * 0.021, 0.909, -0.255], [s * 0.012, 0.921, -0.170]].map(V)), Q.fine ? 12 : 6, 0.0035, 5, false), 'alu');
 
   // stem and drop handlebar with tape; hoods/levers in the hand frames
-  const barR0 = [[0, 0.915, 0.465], [0.08, 0.915, 0.466], [0.15, 0.912, 0.478], [0.183, 0.905, 0.5], [0.195, 0.893, 0.53],
-    [0.2, 0.872, 0.558], [0.205, 0.835, 0.566], [0.205, 0.792, 0.547], [0.2, 0.768, 0.505], [0.198, 0.765, 0.445]];
-  const barR = barR0.map(([x, y, z]) => [x, y + CKP_Y, z + CKP_Z]);
-  AT([0, 0.9 + CKP_Y + 0.02, 0.358], barR[0], 0.018, 0.016, 0.85, 1.15, fd, Q.ts);
+  const barR = [[0, 0.925, 0.445], [0.08, 0.925, 0.446], [0.138, 0.922, 0.456], [0.166, 0.915, 0.476], [0.181, 0.902, 0.502], [0.187, 0.880, 0.526],
+    [0.191, 0.845, 0.538], [0.197, 0.808, 0.526], [0.200, 0.785, 0.492], [0.200, 0.780, 0.432]];
+  AT([0, 0.932, 0.352], barR[0], 0.0175, 0.0165, 0.85, 1.1, fd, Q.ts);
   const mir = (p) => [-p[0], p[1], p[2]];
   const curve = (p) => new THREE.CatmullRomCurve3(p.map(V), false, 'centripetal');
   const barPts = [...barR.slice(1).map(mir).reverse(), ...barR];
@@ -360,15 +366,8 @@ function bikeGeo(tier) {
   const tapeR = barR.slice(2);
   add(new THREE.TubeGeometry(curve(tapeR), Q.tape, 0.0135, Q.br, false), 'bartape');
   add(new THREE.TubeGeometry(curve(tapeR.map(mir)), Q.tape, 0.0135, Q.br, false), 'bartape');
-  for (const k of [0, 1]) {
-    const M = new THREE.Matrix4().compose(WRIST[k], GRIP_Q[k], ONE);
-    const hood = [
-      xf(new THREE.SphereGeometry(1, Q.sph[0], Q.sph[1]), [0, -0.046, 0.056], IDQ, [0.017, 0.024, 0.062]),
-      xf(new THREE.SphereGeometry(1, Q.sph[0] - 4, Q.sph[1] - 2), [0, -0.031, 0.104], IDQ, [0.015, 0.017, 0.02]),
-      new THREE.TubeGeometry(curve([[0, -0.05, 0.112], [0, -0.09, 0.122], [0, -0.14, 0.112], [0, -0.18, 0.085]]), Q.fine ? 16 : 8, 0.0065, Q.br - 1, false),
-    ];
-    for (const g of hood) add(g.applyMatrix4(M), fd);
-  }
+  for (const k of [-1, 1]) T([k * 0.200, 0.780, 0.434], [k * 0.200, 0.7797, 0.4285], 0.0148, 0.0135, fd, Q.br + 2);                                  // end plugs
+  // (hoods and levers are part of the rider's mesh: they are moulded round the hands, tools/rider/parts.py)
 
   // drivetrain (rider's right = -x): chainrings, front mech, chain, rear mech, disc calipers
   const cogR = 0.0346, cogX = -0.05;

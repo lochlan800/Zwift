@@ -47,7 +47,7 @@ def dress(X, S, F, W, bones, joints, seed=5, log=print):
     pl = Places(joints); G = groups(W, bones); C = pl.cuts(S, G); n = len(X); A = cl.averager(F, n); x, y, z = S.T; jer, bib = C['jersey'], C['bib']; torso = np.clip(1 - G['armL'] - G['armR'], 0, 1); eps = 5e-4
     # ---- what lies under the cloth: hollows bridged, shoulder straps of the bibs, the seat pad
     under = smooth(-0.004, 0.012, np.maximum(jer, np.where((y < 1.1) & (torso > 0.5), bib, -1))); Xf = cl.fill(X, F, A, under, 420); Sf = cl.fill(S, F, A, under, 420); seat = smooth(0.15, 0.09, np.abs(x)) * smooth(1.18, 1.10, y) * smooth(0.68, 0.76, y) * (torso > 0.5) * (z < 0.03)
-    Xf, Sf = cl.fill(Xf, F, A, seat, 1300), cl.fill(Sf, F, A, seat, 1300); Nf, Nsf = cl.normals(Xf, F), cl.normals(Sf, F)
+    Xf, Sf = cl.steady(cl.fill(Xf, F, A, seat, 1300), X, F, A), cl.steady(cl.fill(Sf, F, A, seat, 1300), S, F, A); Nf, Nsf = cl.normals(Xf, F), cl.normals(Sf, F)
     back = smooth(0.15, -0.25, Nsf[:, 2]); xs = np.where(back > 0.5, 0.020 + 0.075 * smooth(1.22, 1.46, y), 0.085 + 0.02 * smooth(1.1, 1.35, y)); strap = smooth(0.021, 0.017, np.abs(np.abs(x) - xs)) * smooth(1.12, 1.16, y) * smooth(1.50, 1.46, y) * torso
     pad = smooth(0.075, 0.03, np.abs(x)) * smooth(0.95, 0.88, y) * smooth(0.70, 0.78, y) * (0.4 + 0.6 * back); inb = smooth(0, 0.003, bib) * (torso > 0.5); lift = 0.0018 * inb + 0.0014 * strap + 0.005 * pad * inb
     lift = A @ (A @ lift); body = Xf + Nf * lift[:, None]; bodyS = Sf + Nsf * lift[:, None]
@@ -66,10 +66,11 @@ def dress(X, S, F, W, bones, joints, seed=5, log=print):
     log('cloth', len(f), 'triangles, edge mm', round(1000 * float(np.median(np.linalg.norm(X0[f[:, 0]] - X0[f[:, 1]], axis=1))), 2))
     Y = cl.drape(X0, f, body, N, rest, w, lay, stick, slip, rounds=60, passes=24, kb=0.10)
     Af = cl.averager(f, n); near = smooth(0.012, 0.0, edge)[:, None]
-    for _ in range(6): Y[used] = (Y * (1 - 0.5 * near) + (Af @ Y) * 0.5 * near)[used]                                          # no curled-up edges
+    for _ in range(6): d = Af @ Y - Y; ny = cl.normals(Y, f); Y[used] += (ny * (d * ny).sum(1)[:, None] * 0.5 * near)[used]                 # no curled-up edges
     # ---- the layers: skin runs a centimetre under each edge, the shorts run under the jersey
     trunk = torso > 0.5; bibc = np.where(trunk & (y < 1.3), bib, -9.0); cover = np.maximum.reduce([jer, bibc, C['sock'], C['glove']]); m = lambda a: a[F].mean(1); Nx = cl.normals(X, F); wear = np.maximum(smooth(0.001, 0.008, C['glove']), smooth(0.002, 0.022, C['sock'])); Xg = cl.fill(X, F, A, wear, 60)
-    flesh = X + Nx * (0.0010 * np.exp(-((np.where(cover < 0, cover, 0) + 0.006) / 0.004) ** 2) * (np.maximum(bibc, C['sleeve'] * (jer > -0.03)) > -0.02))[:, None]          # tight edges press in, the flesh next to them stands up a little
-    rim = 0.0009 * smooth(0.0, 0.006, bib) + 0.0009; tight = body - N * 0.0018 * (1 - smooth(-0.002, 0.008, bib))[:, None] * (y < 0.8)[:, None]; del rim
+    flesh = X + Nx * (0.0010 * np.exp(-((np.where(cover < 0, cover, 0) + 0.008) / 0.004) ** 2) * (np.maximum(bibc, C['sleeve'] * (jer > -0.03)) > -0.02))[:, None]          # tight edges press in, the flesh next to them stands up a little
+    flesh -= Nx * (0.0005 * smooth(-0.004, 0.0, cover) + 0.0035 * smooth(0.0, 0.007, cover))[:, None]                          # under the cloth the skin draws back, so it never comes through
+    tight = body + N * (0.0010 * smooth(0.010, 0.0, bib) * (y < 0.8) - 0.0030 * smooth(0.0, 0.010, jer))[:, None]
     layers = [('skin', flesh, m(cover) < 0.010), ('shorts', tight, (m(bibc) > 0) & (m(jer) < 0.016)), ('jersey', Y, m(jer) > 0), ('glove', Xg + Nx * 0.0014, m(C['glove']) > 0), ('sock', Xg + Nx * 0.0012, m(C['sock']) > 0)]
     return layers, C, dict(cover=cover, groups=G, torso=torso, back=back)

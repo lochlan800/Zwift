@@ -47,7 +47,8 @@ def fields(w):                                    # the dressed figure with ever
 def hard(w):
     f, d = np.load(w + '/fine.npz'), np.load(w + '/dressed.npz'); S = f['S'].astype(float); Ns = d['Ns'].astype(float); b = pb.load(w + '/Sports_Male_01.npz')['bones']; W = f['W']; hd = W[:, b.index('Bip01 Head'):b.index('Bip01 L Clavicle')].sum(1) > 0.5; hd |= (S[:, 1] > 1.45) & (np.abs(S[:, 0]) < 0.16); G = rig.solve()
     M = np.linalg.inv(G['SHOEL']); F = d['F'][d['layer'] == list(d['layers']).index('sock')]; F = F[(S[d['src'][F]][:, :, 0] > 0).all(1)]; k, F = np.unique(F, return_inverse=True); F = F.reshape(-1, 3); V = d['P'][k].astype(float) @ M[:3, :3].T + M[:3, 3]; N = cl.normals(V, F); low = V[:, 1] < 0.13
-    o = parts.build(S, Ns, hd, V[low], N[low], (f['headR'], f['headT']), G, rig.RIG['crank']); np.savez(w + '/parts.npz', **f32(o)); say('hard parts', len(o['F']), 'triangles')
+    m = W[:, [i for i, n in enumerate(b) if n in ('Bip01 L Hand', 'Bip01 L Forearm') or 'L Finger' in n]].sum(1) > 0.5; ly = [list(d['layers']).index(n) for n in ('skin', 'glove')]; hf = d['F'][np.isin(d['layer'], ly)]; hf = hf[m[d['src'][hf]].all(1)]; hk = np.unique(hf)
+    o = parts.build(S, Ns, hd, V[low], N[low], (f['headR'], f['headT']), G, rig.RIG['crank'], (d['P'][hk].astype(float), d['N'][hk].astype(float))); np.savez(w + '/parts.npz', **f32(o)); say('hard parts', len(o['F']), 'triangles')
 
 
 def flat(P, S, Ns, F):

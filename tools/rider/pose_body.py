@@ -38,6 +38,10 @@ def load(f):
     return dict(P=P, W=W, F=d['tri'].astype(np.int64), UV=d['tuv'].astype(float), mat=d['tmat'], bones=bones, par=list(d['par']), J=d['head'].astype(float), shapes=dict(zip(sn, d['shapes'].astype(float))), TN=d['tn'].astype(float))
 
 
+# the left hand on its brake hood (the right one mirrors it): direction of the palm's bones, of the knuckles (little finger -> index), and how far each joint bends (degrees)
+HAND = dict(along=(0.02, -0.50, 0.86), knuckles=(-0.45, 0.77, 0.45), curl=((30, 42, 22), (42, 52, 28), (50, 58, 32), (54, 60, 34)), thumb=(16, 14, 22), thumbAxis=(0.75, 0.35, 0.5))
+
+
 def pose(b, face=(('AU_25_LipsPart', 0.55), ('AK_25_JawOpen', 0.10), ('AU_44_Squint', 0.4)), log=print):
     bi = {n: i for i, n in enumerate(b['bones'])}; J = b['J']; j = lambda n: J[bi[B + n]].copy(); G = solve(); P0 = b['P'] + sum(w * b['shapes'][k] for k, w in face if k in b['shapes'])
     n = len(b['bones']); R = np.tile(np.eye(3), (n, 1, 1)); C = np.zeros((n, 3)); D = np.zeros((n, 3)); done = set()          # bone: x -> R (x - C) + D
@@ -59,19 +63,18 @@ def pose(b, face=(('AU_25_LipsPart', 0.55), ('AK_25_JawOpen', 0.10), ('AU_44_Squ
         h0 = np.cross(e0 - u0, w0 - e0); h1 = np.cross(el - sh, wr - el); put(S + ' UpperArm', frame(el - sh, h1) @ frame(e0 - u0, h0).T, u0, sh); fr = frame(wr - el, h1) @ frame(w0 - e0, h0).T; put(S + ' Forearm', fr, e0, el)
         # --- hand on the hood: knuckles up and out, palm down and in
         k1, k2, k4 = j(S + ' Finger1'), j(S + ' Finger2'), j(S + ' Finger4'); f0 = unit(k2 - w0); side0 = unit(k1 - k4); H = G['HAND' + S][:3, :3]; info['H' + S] = H
-        f1 = H @ unit([s * 0.10, -0.20, 1.0]); side1 = H @ unit([-s * 0.62, 0.72, 0.0]); hr = frame(f1, side1) @ frame(f0, side0).T; put(S + ' Hand', hr, w0, wr)
+        f1, side1 = (unit(np.array(v) * [s, 1, 1]) for v in (HAND['along'], HAND['knuckles'])); hr = frame(f1, side1) @ frame(f0, side0).T; put(S + ' Hand', hr, w0, wr)
         info['twist' + S] = (fr, hr, e0, w0)
         # fingers curl about the knuckle line; the thumb goes round the inside
-        curl = {1: (38, 38, 20), 2: (46, 44, 24), 3: (54, 50, 28), 4: (58, 54, 30)}
-        for f, ang in curl.items():
+        for f, ang in enumerate(HAND['curl'], 1):
             up, tot = S + ' Hand', 0
             for q, a in enumerate(ang):
                 nm = S + ' Finger%d%s' % (f, '' if q == 0 else str(q)); ax = unit(side0 - f0 * f0.dot(side0)); tot += np.radians(a) * -s; K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]]); r = np.eye(3) + np.sin(tot) * K + (1 - np.cos(tot)) * K @ K
                 put(nm, hr @ r, j(nm), at(up, j(nm))); up = nm
         pn = unit(np.cross(side0, f0)) * s                                    # out of the back of the hand
         up, tot = S + ' Hand', 0
-        for q, a in enumerate((16, 14, 22)):
-            nm = S + ' Finger0%s' % ('' if q == 0 else str(q)); ax = unit(0.75 * f0 + 0.35 * side0 + 0.5 * pn); tot += np.radians(a) * s; K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]]); r = np.eye(3) + np.sin(tot) * K + (1 - np.cos(tot)) * K @ K
+        for q, a in enumerate(HAND['thumb']):
+            nm = S + ' Finger0%s' % ('' if q == 0 else str(q)); ax = unit(HAND['thumbAxis'][0] * f0 + HAND['thumbAxis'][1] * side0 + HAND['thumbAxis'][2] * pn); tot += np.radians(a) * s; K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]]); r = np.eye(3) + np.sin(tot) * K + (1 - np.cos(tot)) * K @ K
             put(nm, hr @ r, j(nm), at(up, j(nm))); up = nm
         # --- leg
         h, k, a = np.array([s * RIG['hipX'], 0.945, 0.008]), np.array([s * 0.108, 0.500, 0.018]), np.array([s * 0.116, 0.082, -0.015]); hp, kn, an = G['TH' + S][:3, 3], G['SH' + S][:3, 3], (G['SHOE' + S] @ np.append(RIG['ankle'], 1))[:3]
