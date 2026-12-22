@@ -72,6 +72,23 @@ def steady(Q, P, F, A, rounds=30):
     return P + up + t - N * (t * N).sum(1)[:, None]
 
 
+def iron(Y, F, A, base, baseN, least, rounds=60, log=print):
+    """where the cloth has folded over onto itself (its outside turned to the body) smooth it until it lies the right way up again; everything else stays as it fell"""
+    X = Y.copy(); n = len(X); used = np.zeros(n); used[F.ravel()] = 1; G = baseN.copy(); log0 = None
+    for _ in range(6): G = A @ G
+    G /= np.maximum(np.linalg.norm(G, axis=1, keepdims=True), 1e-12); g = G[F].mean(1); flat = fill(base, F, A, used, 240); flat = flat + normals(flat, F) * (1.4 * least); near = A.copy(); near.data[:] = 1; near.setdiag(1)
+    for r in range(rounds):
+        c = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]); bad = (c * g).sum(1) < 0.08 * np.linalg.norm(c, axis=1); log0 = int(bad.sum()) if log0 is None else log0
+        if not bad.any(): break
+        m = np.zeros(n); m[F[bad].ravel()] = 1
+        for _ in range(3 + r // 12): m = np.minimum(near @ m, 1)
+        for _ in range(5): m = A @ m
+        m *= used; X += (A @ X - X) * (0.8 * m)[:, None]
+        if r > 24: X += (flat - X) * (0.5 * m)[:, None]                     # stubborn: lay it flat on the body
+        else: X += G * (np.maximum(0, least - ((X - base) * G).sum(1)) * (m > 0.02))[:, None]
+    log('ironed', log0, 'turned-over triangles ->', int(bad.sum()), 'after', r, 'rounds, moved at most mm', round(1000 * float(np.linalg.norm(X - Y, axis=1).max()), 1)); return X
+
+
 @njit(cache=True, fastmath=True)
 def relax(X, V, w, E, L, ks, kc, O, LO, kb, Bp, Bn, gap, stick, home, slip, g, rounds, damp):
     """position based cloth. E/L edges and lengths (ks when pulled, kc when squashed), O/LO bending pairs, Bp/Bn nearest body place and direction, home: where it is tacked to the body"""

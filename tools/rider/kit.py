@@ -77,6 +77,7 @@ def dress(X, S, F, W, bones, joints, seed=5, log=print):
     Y = cl.drape(X0, f, body, N, rest, w, lay, stick, slip, rounds=60, passes=24, kb=0.10)
     Af = cl.averager(f, n); near = smooth(0.012, 0.0, edge)[:, None]
     for _ in range(6): d = Af @ Y - Y; ny = cl.normals(Y, f); Y[used] += (ny * (d * ny).sum(1)[:, None] * 0.5 * near)[used]                 # no curled-up edges
+    Y = cl.iron(Y, f, Af, body, N, 0.0022, log=log)
     # ---- the layers: skin runs a centimetre under each edge (further down the collar, one can look into that), the shorts run under the jersey
     trunk = torso > 0.5; bibc = np.where(trunk & (y < 1.3), bib, -9.0); cover = np.maximum.reduce([jer, bibc, C['sock'], C['glove']]); m = lambda a: a[F].mean(1); Nx = cl.normals(X, F); wear = np.maximum(smooth(0.001, 0.008, C['glove']), smooth(0.002, 0.022, C['sock'])); Xg = cl.fill(X, F, A, wear, 60)
     flesh = X + Nx * (0.0010 * np.exp(-((np.where(cover < 0, cover, 0) + 0.008) / 0.004) ** 2) * (np.maximum(bibc, C['sleeve'] * (jer > -0.03)) > -0.02))[:, None]          # tight edges press in, the flesh next to them stands up a little
