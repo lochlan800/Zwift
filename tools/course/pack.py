@@ -188,7 +188,7 @@ def plain_checks(gates, lap, E, N, s, width, lead=None):
             text = f'{val} radius at {km(int(m.group(1)))}' + (f', taken at up to {m.group(2)} km/h' if m and m.group(2) else '') if m else det
             where = int(m.group(1)) if m and st != 'pass' else None
         elif name.startswith('Length'):
-            title = 'Lap length'; text = f'{val}; {det}'
+            title = 'Length' if on_start else 'Lap length'; text = f'{val}; {det}'
         elif name.startswith('Buildings'): title, text = 'Buildings on the line', 'none' if st == 'pass' else det
         elif name.startswith('Trees'): title, text = 'Trees left on the line', 'none (any in the way were cleared)' if st == 'pass' else det
         elif name.startswith('Walls'): title, text = 'Walls crossed without a gap', 'none' if st == 'pass' else det
@@ -240,7 +240,7 @@ def questions(gates, order, trace, E, N, s, width, stated):
         Q.append({'id': 'drift', 'km': '', 'text': f'In one place the line runs {dev:.0f} m from your map\'s line, to stay on rideable ground. Is that the right side?',
                   'yes': 'Yes', 'no': 'No, I\'ll mark it'})
     Q = Q[:2]
-    Q.append({'id': 'everywhere', 'km': '', 'text': 'Does the line follow your map everywhere else, in the right direction?',
+    Q.append({'id': 'everywhere', 'km': '', 'text': f"Does the line follow your map everywhere{' else' if Q else ''}, in the right direction?",
               'yes': 'Yes', 'no': 'No, I\'ll mark where'})
     return Q
 
@@ -288,7 +288,7 @@ def main(argv=None):
     D = {'start_m': round(lead[2][-1]) if lead else 0, 'name': C.get('name', a.line), 'line': a.line, 'km': round(s[-1] / 1000, 2), 'climb': round(bld.get('climb_m', 0)),
          'lap75': (f"{round(ref['time']) // 60}:{round(ref['time']) % 60:02d}" if ref else None),
          'counts': counts, 'checks': rows, 'notes': [{k: v for k, v in n.items() if k != 'en'} for n in notes],
-         'questions': Q, 'riders': riders, 'shots': shots,
+         'letters': bool(letters), 'questions': Q, 'riders': riders, 'shots': shots,
          'fixes': [re.sub(r'\s*\(user correction\)', '', o['reason']) for o in tr.get('overrides', []) if o.get('source') == 'user'],
          'views': {'flyer': {'fwd': fv, 'inv': iv, 'size': fsz}, 'above': {'fwd': av, 'inv': ai, 'size': asz}}}
     page = open(os.path.join(HERE, 'pack.html')).read()

@@ -28,7 +28,7 @@ const every = +arg('every', 150), [W, H] = arg('size', '960x540').split('x').map
   await page.waitForTimeout(1000);
   const L = await page.evaluate(() => window.__hb.world.route.length);
   const at = arg('at') ? arg('at').split(',').map(Number) : Array.from({ length: Math.ceil((L - 20) / every) }, (_, i) => 20 + i * every);
-  const shots = [];
+  const shots = [], save = () => fs.writeFileSync(path.join(outDir, 'shots.json'), JSON.stringify({ course: id, length: L, every, shots, errors }, null, 1));   // after every shot, so a run cut short keeps what it has
   for (const s of at) {
     const info = await page.evaluate(({ s }) => {
       const hb = window.__hb; hb.state.mode = 'ride'; hb.setS(s); hb.world.physics.v = 4; hb.sim(90, 33); hb.setS(s); hb.sim(45, 33);
@@ -38,10 +38,10 @@ const every = +arg('every', 150), [W, H] = arg('size', '960x540').split('x').map
     await page.waitForTimeout(800);
     const file = `${id}_${String(Math.round(s)).padStart(5, '0')}.jpg`;
     await page.screenshot({ path: path.join(outDir, file), type: 'jpeg', quality: 82, timeout: 600000 });
-    shots.push({ ...info, file });
+    shots.push({ ...info, file }); save();
     console.log(`shot ${Math.round(s)} m  ${info.grade} %`);
   }
-  fs.writeFileSync(path.join(outDir, 'shots.json'), JSON.stringify({ course: id, length: L, every, shots, errors }, null, 1));
+  save();
   if (errors.length) console.log('page errors:\n' + errors.join('\n'));
   await browser.close();
   process.exit(errors.length ? 1 : 0);

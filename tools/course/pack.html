@@ -91,7 +91,7 @@ footer{font-size:13px}
     </div>
     <div>
       <figure class="map" data-view="flyer"><img src="overlay.jpg" alt="Your course map with the planned line drawn over it"><div class="pins"></div></figure>
-      <p class="cap"><i>Blue</i>: the line the game will ride.<span id="capStart"></span> Arrows show the direction, a white dot every 250 m, yellow rings round the letters, <em>orange numbers</em> are things to look at (listed under Checks). Tap anywhere on the map to pin a fix.</p>
+      <p class="cap"><i>Blue</i>: the line the game will ride.<span id="capStart"></span> Arrows show the direction, a white dot every 250 m<span id="capNotes"></span>. Tap anywhere on the map to pin a fix.</p>
     </div>
   </div>
 </header>
@@ -165,6 +165,8 @@ footer{font-size:13px}
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ap = (m, x, y) => [m[0][0] * x + m[0][1] * y + m[0][2], m[1][0] * x + m[1][1] * y + m[1][2]];
 
+  if (D.letters) $('capNotes').textContent = ', yellow rings round the letters';
+  if (D.notes.length) $('capNotes').textContent += '; orange numbers are things to look at (listed under Checks)';
   // ---- figures, checks, riders, shots, questions (all from the data block)
   const c = D.counts;
   const figs = [[D.km.toFixed(2) + ' km', 'one lap'], [D.climb + ' m', 'climbing a lap'],
