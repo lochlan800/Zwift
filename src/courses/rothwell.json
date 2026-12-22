@@ -7,7 +7,7 @@
   "laps": 0,
   "surface": {
     "crr": 0.008,
-    "cornerMu": 0.6
+    "cornerMu": 0.39
   },
   "world": {
     "bundle": "rothwell",

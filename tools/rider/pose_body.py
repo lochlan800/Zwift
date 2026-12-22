@@ -50,16 +50,16 @@ def pose(b, face=(('AU_25_LipsPart', 0.55), ('AK_25_JawOpen', 0.10), ('AU_44_Squ
     def at(name, x): i = bi[B + name]; return R[i] @ (np.asarray(x) - C[i]) + D[i]
     hip0 = np.array([0, 0.945, 0.008]); hip = np.array(RIG['hip'])
     # --- pelvis and back: rounded a little more at every joint
-    lean = np.radians([33, 45, 54, 59.5]); put('Pelvis', rx(lean[0]), hip0, hip)
+    lean = np.radians(RIG['lean']); put('Pelvis', rx(lean[0]), hip0, hip)
     for nm, up, a in (('Spine', 'Pelvis', lean[1]), ('Spine1', 'Spine', lean[2]), ('Spine2', 'Spine1', lean[3])): put(nm, rx(a), j(nm), at(up, j(nm)))
-    put('Neck', rx(np.radians(33)), j('Neck'), at('Spine2', j('Neck'))); put('Head', rx(RIG['headPitch']), j('Head'), at('Neck', j('Head')))
+    put('Neck', rx(np.radians(RIG['neck'])), j('Neck'), at('Spine2', j('Neck'))); put('Head', rx(RIG['headPitch']), j('Head'), at('Neck', j('Head')))
     head = bi[B + 'Head']; info = dict(headJ=D[head].copy(), chest=at('Spine2', j('Spine2')))
     for s, S in ((1, 'L'), (-1, 'R')):
         # --- shoulders come forward and a little up when the arms reach out
-        c0 = j(S + ' Clavicle'); rc = rx(lean[3]) @ ry(-s * np.radians(19)) @ rz(s * np.radians(5)); put(S + ' Clavicle', rc, c0, at('Spine2', c0)); sh = at(S + ' Clavicle', j(S + ' UpperArm')); info['sh' + S] = sh
+        c0 = j(S + ' Clavicle'); rc = rx(lean[3]) @ ry(-s * np.radians(RIG['collar'][0])) @ rz(s * np.radians(RIG['collar'][1])); put(S + ' Clavicle', rc, c0, at('Spine2', c0)); sh = at(S + ' Clavicle', j(S + ' UpperArm')); info['sh' + S] = sh
         # --- arm: same bend plane as the solver
         u0, e0, w0 = j(S + ' UpperArm'), j(S + ' Forearm'), j(S + ' Hand'); lu, lf = np.linalg.norm(e0 - u0), np.linalg.norm(w0 - e0); wr = G['HAND' + S][:3, 3]
-        from rig import ik; bd = unit([s * RIG['armBend'][0], RIG['armBend'][1], RIG['armBend'][2]]); el = ik(sh, wr, lu, lf, bd); info['el' + S] = el
+        from rig import ik; bd = unit([s * RIG['armBend'][0], RIG['armBend'][1], RIG['armBend'][2]]); el = ik(sh, wr, lu, lf, bd); info['el' + S] = el; info['wr' + S] = wr
         h0 = np.cross(e0 - u0, w0 - e0); h1 = np.cross(el - sh, wr - el); put(S + ' UpperArm', frame(el - sh, h1) @ frame(e0 - u0, h0).T, u0, sh); fr = frame(wr - el, h1) @ frame(w0 - e0, h0).T; put(S + ' Forearm', fr, e0, el)
         # --- hand on the hood: knuckles up and out, palm down and in
         k1, k2, k4 = j(S + ' Finger1'), j(S + ' Finger2'), j(S + ' Finger4'); f0 = unit(k2 - w0); side0 = unit(k1 - k4); H = G['HAND' + S][:3, :3]; info['H' + S] = H

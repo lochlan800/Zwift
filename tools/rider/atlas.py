@@ -37,6 +37,10 @@ def islands(T, n):                                # which faces hang together, b
     e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]]]); _, c = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)), directed=False); return c[T[:, 0]]
 
 
+def rims(t):                                      # how many separate edges a panel has: 1 = a flat sheet, 2 = still a tube (it would fold over itself when flattened)
+    e, c = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0, return_counts=True); k, i = np.unique(e[c == 1], return_inverse=True); i = i.reshape(-1, 2); return connected_components(coo_matrix((np.ones(len(i)), (i[:, 0], i[:, 1])), (len(k),) * 2), directed=False)[0]
+
+
 def unroll(S, axis0, axis1, e1, r):               # around a limb, slit opposite to e1; seen from outside
     d = axis1 - axis0; d = d / np.linalg.norm(d); e1 = e1 - d * (e1 @ d); e1 = e1 / np.linalg.norm(e1); e2 = np.cross(e1, d); q = S - axis0; return np.stack([np.arctan2(q @ e2, q @ e1) * r, -(q @ d)], 1)
 

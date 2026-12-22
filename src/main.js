@@ -34,6 +34,7 @@ import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
 import { Route, Physics, sliceLine } from './ride/route.js';
+import { ridingLine, moveTrail } from './ride/smoothline.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
@@ -401,6 +402,13 @@ async function build() {
   progress(0.1, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);
+  // this course's line in the world data (features.courses.<line>, or the older top-level keys route / xc), without the traced
+  // line's wander from side to side (smoothline.js). Off the road the painted trail and all that stands along it move with it
+  const own = (o) => o && Object.prototype.hasOwnProperty.call(o, C.world.line), lines = own(features.courses) ? features.courses : own(features) ? features : null;
+  const traced = lines && lines[C.world.line];
+  if (!traced || !Array.isArray(traced.pts) || traced.pts.length < 2) { fatal('Course data missing', `The map data for ${C.name} isn't in this build.`); throw new Error('no line ' + C.world.line); }
+  const { whole, ride: routeDef } = ridingLine(traced, C, (x, z) => hf.sample(x, z));
+  if (whole !== traced) { moveTrail(features.roads, traced.pts, whole.pts); lines[C.world.line] = whole; }
   // drop duplicate / overlapping footprints (coplanar walls would z-fight)
   {
     const area = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; } return Math.abs(a / 2); };
@@ -546,11 +554,6 @@ async function build() {
   world.grass = grass;
 
   progress(0.94, 'Fitting the bike');
-  // this course's line in the world data (features.courses.<line>, or the older top-level keys route / xc)
-  let routeDef = (features.courses && Object.prototype.hasOwnProperty.call(features.courses, C.world.line) && features.courses[C.world.line])
-    || (Object.prototype.hasOwnProperty.call(features, C.world.line) && features[C.world.line]);
-  if (!routeDef || !Array.isArray(routeDef.pts) || routeDef.pts.length < 2) { fatal('Course data missing', `The map data for ${C.name} isn't in this build.`); throw new Error('no line ' + C.world.line); }
-  routeDef = sliceLine(routeDef, C.world.from, C.world.to);
   world.routeDef = routeDef;
   const route = new Route(routeDef, { closed: C.topology === 'loop' });
   world.raceLen = isP2P() ? route.length : raceLaps() > 0 ? route.lead + raceLaps() * route.lap : 0;   // 0 = no finish
@@ -625,17 +628,20 @@ async function build() {
 }
 
 // ---------------------------------------------------------------- ride logic
-const P = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), tmpQ = { seg: null, d: 0, t: 0, y: 0 };
-let prevHeading = null;
+const P = new THREE.Vector3(), tmpQ = { seg: null, d: 0, t: 0, y: 0 };
+const turnBy = (e) => (e > Math.PI ? e - Math.PI * 2 : e < -Math.PI ? e + Math.PI * 2 : e);
+// how far to lean for the bends: what balances the bend (speed^2 / radius), read about half a second ahead because a rider
+// tips in just before the turn (and the lean is eased, here and in rider.js), and easing off towards a comfortable most
+function leanAt(s, v) {
+  const { route } = world, d = v * 0.55, k = (route.bend(s + d * 0.6) + route.bend(s + d) + route.bend(s + d * 1.4)) / 3, most = C.surface.cornerMu ? 0.26 : 0.34;
+  return most * Math.tanh(Math.atan(v * v * k / 9.81) / most);
+}
 function placeRider(dt, speed) {
   const { route, rider, roadIdx, hf } = world;
   route.at(state.s, P, true);
-  route.at(state.s + 3, A); route.at(state.s - 3, B);
-  const dx = A.x - B.x, dz = A.z - B.z;
-  const heading = Math.atan2(dx, dz);
-  const l = Math.hypot(dx, dz) || 1;
+  const heading = route.heading(state.s);
   // UK: keep left of the centreline (offset scaled to the carriageway width)
-  const lx = dz / l, lz = -dx / l;
+  const lx = Math.cos(heading), lz = -Math.sin(heading);
   const rq = roadIdx.query(P.x, P.z, 1.0, null, tmpQ);
   const roadW = rq ? rq.seg.ref._w : 6;
   // route.pts is already the left-of-centre riding line when route.side is given
@@ -665,19 +671,10 @@ function placeRider(dt, speed) {
   // smooth only how far the surface lies above the route line: smoothing the height itself lags on a climb and sinks the tyres into the road
   state.liftY = dt > 0 && state.liftY != null ? state.liftY + (gy - ry - state.liftY) * Math.min(1, dt * 10) : gy - ry;
   state.groundY = ry + state.liftY;
-  // smoothed heading (map-line kinks don't snap the bike round) plus a small steer into each sideways move
-  if (state.hdg == null || !(dt > 0)) state.hdg = heading;
-  else { let e = heading - state.hdg; if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; state.hdg += e * Math.min(1, dt * 7); }
+  // the bike points along the line, plus a small steer into each sideways move
+  state.hdg = state.hdg == null || !(dt > 0) ? heading : state.hdg + turnBy(heading - state.hdg) * Math.min(1, dt * 12);
   const steer = speed > 0.5 ? Math.atan((state.offV || 0) / speed) : 0;
-  // lean from yaw rate
-  if (prevHeading !== null && dt > 0) {
-    let dh = state.hdg - prevHeading;
-    if (dh > Math.PI) dh -= Math.PI * 2; if (dh < -Math.PI) dh += Math.PI * 2;
-    const yawRate = dh / dt;
-    const target = Math.max(-0.4, Math.min(0.4, Math.atan((speed * yawRate) / 9.81)));
-    state.lean += (target - state.lean) * Math.min(1, dt * 3);
-  }
-  prevHeading = state.hdg;
+  if (dt > 0) state.lean += (leanAt(state.s, speed) - state.lean) * Math.min(1, dt * 4);
   rider.root.position.set(P.x, state.groundY, P.z);
   rider.root.rotation.set(0, 0, 0);
   rider.root.rotateY(state.hdg + steer);
@@ -687,20 +684,18 @@ function placeRider(dt, speed) {
 }
 
 // ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
-const GP = new THREE.Vector3(), GA = new THREE.Vector3(), GB = new THREE.Vector3(), gq = { seg: null, d: 0, t: 0, y: 0 };
+const GP = new THREE.Vector3(), gq = { seg: null, d: 0, t: 0, y: 0 };
 const gst = { y: null, lift: 0, hdg: null, s: 0, chipT: 0 };
 function placeGhost(gs, dt) {
   const { route, roadIdx, hf, ghost } = world;
-  route.at(gs, GP, true); route.at(gs + 3, GA); route.at(gs - 3, GB);
-  const dx = GA.x - GB.x, dz = GA.z - GB.z, l = Math.hypot(dx, dz) || 1, heading = Math.atan2(dx, dz);
-  const off = 0.95; GP.x += (dz / l) * off; GP.z += (-dx / l) * off;
+  route.at(gs, GP, true);
+  const heading = route.heading(gs), off = 0.95; GP.x += Math.cos(heading) * off; GP.z -= Math.sin(heading) * off;
   const ry = GP.y;
   const q = roadIdx.query(GP.x, GP.z, 0.5, (sg) => Math.abs((sg.ay + sg.by) * 0.5 - ry) < 1.5, gq);
   const gy = q && Math.abs(q.y - GP.y) < 1.5 ? q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06) : Math.max(GP.y + 0.05, hf.sample(GP.x, GP.z) + 0.05);
   const jump = gst.y == null || !(dt > 0) || Math.abs(gs - gst.s) > 30;
   gst.lift = jump ? gy - ry : gst.lift + (gy - ry - gst.lift) * Math.min(1, dt * 10); gst.y = ry + gst.lift;
-  if (jump) gst.hdg = heading;
-  else { let e = heading - gst.hdg; if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2; gst.hdg += e * Math.min(1, dt * 7); }
+  gst.hdg = jump ? heading : gst.hdg + turnBy(heading - gst.hdg) * Math.min(1, dt * 12);
   gst.s = gs;
   ghost.root.position.set(GP.x, gst.y, GP.z);
   ghost.root.rotation.set(0, 0, 0);
@@ -721,7 +716,7 @@ function updateGhost(dt, moving) {
     const cd = camera.position.distanceTo(g.root.position);
     g.setNear(Math.min(1, Math.max(0, (cd - 2.5) / 4)));
     const gv = Math.max(0, (ghostDist(tr, lapT + 0.5) - ghostDist(tr, lapT - 0.5)));
-    if (moving) g.update(dt, gv, 0, gv < 0.3 || lapT >= tr.lapTime ? 0 : Math.min(98, 62 + gv * 2.6), world.route.gradient(gs));
+    if (moving) g.update(dt, gv, leanAt(gs, gv), gv < 0.3 || lapT >= tr.lapTime ? 0 : Math.min(98, 62 + gv * 2.6), world.route.gradient(gs));
   }
   // HUD: time gap to the ghost at your current lap distance (negative = you're ahead)
   if (ghostNoteT > 0) ghostNoteT -= dt;
@@ -915,7 +910,7 @@ function frame(now, manual) {
       if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     const cadIn = devices.connected ? devices.get('cadence') : null;
-    rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6));
+    rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6), 0, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.crowdSpans;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above

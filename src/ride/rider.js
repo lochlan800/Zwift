@@ -104,8 +104,9 @@ function ik(a, c, l1, l2, bend, out) {
   _b.copy(bend).addScaledVector(_t, -bend.dot(_t)).normalize();
   out.copy(a).addScaledVector(_t, x).addScaledVector(_b, h);
 }
-// ankling through the stroke (toe-down positive): heel drops over the top, toes point through the bottom and back
-const ankling = (a) => 0.22 - 0.1 * Math.cos(a) - 0.13 * Math.sin(a);
+// ankling through the stroke (toe-down positive), from measured cyclists: the toes point down most as the foot comes up behind and
+// least as it pushes down in front, so the ankle itself only works through about 27 degrees
+const ankling = (a) => RIG.foot[0] + RIG.foot[1] * Math.cos(a - RIG.foot[2]);
 
 // pose all bones. crankA: crank angle (0 = right pedal at the top), stand 0..1, roll (rad).
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
@@ -121,11 +122,11 @@ function solvePose(crankA, stand, roll, opt) {
   _q2.setFromAxisAngle(UP, bind ? 0 : 0.022 * Math.sin(crankA) * (1 - stand * 0.3));             // shoulders counter-rotate against the hips
   _cq.multiply(_q2);
   W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, RIG.chestY, 0), _cq, ONE));
-  // head: steady, looking up the road (counter the shoulder twist), small slow scanning motion
-  const look = bind ? 0 : HEAD_YAW;
-  _hq.setFromAxisAngle(X, RIG.headPitch + (bind ? 0 : HEAD_NOD) - (phi + RIG.round));
-  _q2.setFromAxisAngle(UP, look - (bind ? 0 : 0.022 * Math.sin(crankA)));
-  _hq.premultiply(_q2);
+  // head: held still whatever the shoulders do, looking up the road and into the bends, eyes kept nearly level when the bike
+  // leans, with a small slow scanning motion
+  _hq.multiplyQuaternions(_sq, _cq).invert();
+  if (!bind) _hq.multiply(_q2.setFromAxisAngle(Z, HEAD_ROLL)).multiply(_q2.setFromAxisAngle(UP, HEAD_YAW));
+  _hq.multiply(_q2.setFromAxisAngle(X, RIG.headPitch + (bind ? 0 : HEAD_NOD)));
   W[B.HEAD].multiplyMatrices(W[B.CHEST], _m.compose(_c1.fromArray(RIG.head), _hq, ONE));
 
   for (const s of [-1, 1]) {
@@ -157,7 +158,7 @@ function solvePose(crankA, stand, roll, opt) {
     if (!bind) W[B.HAND[k]].premultiply(SWAY);
   }
 }
-let HEAD_YAW = 0, HEAD_NOD = 0;
+let HEAD_YAW = 0, HEAD_NOD = 0, HEAD_ROLL = 0;
 // bike rock when standing: the frame, wheels and everything bolted to it (hands, pedals, cranks) roll about the contact line
 const SWAY = new THREE.Matrix4(), _wr = new THREE.Vector3();
 
@@ -286,7 +287,7 @@ function decalTexture() {
 }
 
 // saddle: rows across from tail to nose. y = height of the top where the rider sits, z0 = tail, len = length
-const SADDLE = { y: 0.944, z0: -0.372, len: 0.262 };
+const SADDLE = { y: RIG.saddle[0], z0: RIG.saddle[1], len: RIG.saddle[2] };
 function saddleGeo(Q) {
   const rows = Q.fine ? 22 : 12, cols = Q.fine ? 20 : 10, P = [], I = [], at = (t, pts) => { let i = 0; while (i < pts.length - 2 && t > pts[i + 1][0]) i++; const [a, u] = pts[i], [b, v] = pts[i + 1], s = Math.min(1, Math.max(0, (t - a) / (b - a))); return u + (v - u) * s * s * (3 - 2 * s); };
   for (let j = 0; j <= rows; j++) {
@@ -311,7 +312,8 @@ function bikeGeo(tier) {
   const T = (a, b, r0, r1, col, seg = Q.ss) => add(tubeGeo(a, b, r0, r1, seg), col);
   const fr = 'frame', fd = 'frameDark';
   const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  const ST = [0, 0.775, -0.2468], HT0 = [0, 0.74, 0.37], HT1 = [0, 0.904, 0.360], SP = [0, 0.905, -0.2872];   // seat tube top, head tube, seat post top
+  const ST = [0, 0.775, -0.2468], HT0 = [0, 0.74, 0.37], HT1 = [0, 0.904, 0.360], sy = SADDLE.y - 0.039, SP = [0, sy, -0.2468 - (sy - 0.775) * 0.311];   // seat tube top, head tube, seat post top
+  const gy = RIG.wrist[1] - 0.985, gz = RIG.wrist[2] - 0.462;               // the bar was drawn for hands at (0.985, 0.462): it goes where the hands go
 
   // aero frame: deep, narrow tubes; dropped seat stays; black carbon fork and head tube
   AT(BB, ST, 0.018, 0.016, 0.72, 1.6, fr);                 // seat tube
@@ -328,8 +330,8 @@ function bikeGeo(tier) {
   AT([-0.045, 0.745, 0.372], [0.045, 0.745, 0.372], 0.017, 0.017, 1, 1.35, fd, Q.ss);   // fork crown
   T([-0.06, BB[1], BB[2]], [0.06, BB[1], BB[2]], 0.021, 0.021, 'alu', Q.ts);              // bottom bracket shell
   T(HT1, [0, 0.911, 0.3596], 0.0235, 0.0215, fd, Q.ts);                                     // headset cover
-  T([0, 0.911, 0.3596], [0, 0.944, 0.3575], 0.0165, 0.0165, fd, Q.ts);                      // steerer spacers
-  T([0, 0.944, 0.3575], [0, 0.953, 0.357], 0.019, 0.018, fd, Q.ts);                         // stem cap
+  T([0, 0.911, 0.3596], [0, 0.944 + gy, 0.3575], 0.0165, 0.0165, fd, Q.ts);                      // steerer spacers
+  T([0, 0.944 + gy, 0.3575], [0, 0.953 + gy, 0.357], 0.019, 0.018, fd, Q.ts);                         // stem cap
 
   // down-tube lettering on both sides (flat decal quads just off the flat tube flanks)
   {
@@ -353,12 +355,12 @@ function bikeGeo(tier) {
   T([0, ST[1] - 0.004, ST[2] + 0.001], [0, ST[1] + 0.012, ST[2] - 0.004], 0.0205, 0.0185, fd, Q.ts);                    // clamp
   AT([0, SP[1] - 0.006, SP[2] - 0.018], [0, SP[1] - 0.006, SP[2] + 0.020], 0.011, 0.011, 1.5, 0.8, fd, Q.ss + 2);
   add(saddleGeo(Q), 'saddle', (x, y, z) => (z < SADDLE.z0 + 0.012 && y > SADDLE.y - 0.018 ? K.jersey : null));
-  for (const s of [-1, 1]) add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[s * 0.024, 0.922, -0.345], [s * 0.021, 0.911, -0.315], [s * 0.021, 0.909, -0.255], [s * 0.012, 0.921, -0.170]].map(V)), Q.fine ? 12 : 6, 0.0035, 5, false), 'alu');
+  for (const s of [-1, 1]) add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[s * 0.024, SADDLE.y - 0.022, SADDLE.z0 + 0.027], [s * 0.021, SADDLE.y - 0.033, SADDLE.z0 + 0.057], [s * 0.021, SADDLE.y - 0.035, SADDLE.z0 + 0.157], [s * 0.012, SADDLE.y - 0.023, SADDLE.z0 + 0.202]].map(V)), Q.fine ? 12 : 6, 0.0035, 5, false), 'alu');
 
   // stem and drop handlebar with tape; hoods/levers in the hand frames
   const barR = [[0, 0.925, 0.445], [0.08, 0.925, 0.446], [0.138, 0.922, 0.456], [0.166, 0.915, 0.476], [0.181, 0.902, 0.502], [0.187, 0.880, 0.526],
-    [0.191, 0.845, 0.538], [0.197, 0.808, 0.526], [0.200, 0.785, 0.492], [0.200, 0.780, 0.432]];
-  AT([0, 0.932, 0.352], barR[0], 0.0175, 0.0165, 0.85, 1.1, fd, Q.ts);
+    [0.191, 0.845, 0.538], [0.197, 0.808, 0.526], [0.200, 0.785, 0.492], [0.200, 0.780, 0.432]].map(([x, y, z]) => [x, y + gy, z + gz]);
+  AT([0, 0.932 + gy, 0.352], barR[0], 0.0175, 0.0165, 0.85, 1.1, fd, Q.ts);
   const mir = (p) => [-p[0], p[1], p[2]];
   const curve = (p) => new THREE.CatmullRomCurve3(p.map(V), false, 'centripetal');
   const barTop = barR.slice(0, 4), barPts = [...barTop.slice(1).map(mir).reverse(), ...barTop];                   // (the drops are all tape)
@@ -366,7 +368,7 @@ function bikeGeo(tier) {
   const tapeR = barR.slice(2);
   add(new THREE.TubeGeometry(curve(tapeR), Q.tape, 0.0135, Q.br, false), 'bartape');
   add(new THREE.TubeGeometry(curve(tapeR.map(mir)), Q.tape, 0.0135, Q.br, false), 'bartape');
-  for (const k of [-1, 1]) T([k * 0.200, 0.780, 0.434], [k * 0.200, 0.7797, 0.4285], 0.0148, 0.0135, fd, Q.br + 2);                                  // end plugs
+  for (const k of [-1, 1]) T([k * 0.200, 0.780 + gy, 0.434 + gz], [k * 0.200, 0.7797 + gy, 0.4285 + gz], 0.0148, 0.0135, fd, Q.br + 2);                                  // end plugs
   // (hoods and levers are part of the rider's mesh: they are moulded round the hands, tools/rider/parts.py)
 
   // drivetrain (rider's right = -x): chainrings, front mech, chain, rear mech, disc calipers
@@ -538,8 +540,9 @@ export function createRider(cfg, figure, { shade = true } = {}) {
   // muscle activation through the stroke (phase 0 = that foot at the top)
   const bump = (a, c, w) => { let d = ((a - c) % TAU + TAU) % TAU; if (d > Math.PI) d -= TAU; const x = Math.abs(d) / w; return x >= 1 ? 0 : Math.pow(Math.cos(x * Math.PI / 2), 1.5); };
 
-  let crankA = 0, wheelA = 0, leanA = 0, standA = 0, clock = 0, effort = 0.5;
-  function update(dt, speed, leanTarget, cadenceRpm, grade = 0) {
+  let crankA = 0, wheelA = 0, leanA = 0, lookA = 0, standA = 0, clock = 0, effort = 0.5;
+  // turn: how far the road ahead turns away from straight on (radians, + = left)
+  function update(dt, speed, leanTarget, cadenceRpm, grade = 0, turn = 0) {
     clock += dt;
     crankA += (cadenceRpm / 60) * TAU * dt;
     wheelA += (speed / R_WHEEL) * dt;
@@ -555,7 +558,8 @@ export function createRider(cfg, figure, { shade = true } = {}) {
     const pedalling = cadenceRpm > 1 ? 1 : 0;
     effort += ((pedalling ? 0.7 + 0.3 * climb + 0.2 * standA : 0.25) - effort) * Math.min(1, dt * 1.5);
 
-    HEAD_YAW = 0.05 * Math.sin(clock * 0.31) * Math.sin(clock * 0.13 + 1.0);
+    lookA += (Math.max(-0.42, Math.min(0.42, turn * 0.55)) - lookA) * Math.min(1, dt * 2.2);
+    HEAD_YAW = lookA + 0.05 * Math.sin(clock * 0.31) * Math.sin(clock * 0.13 + 1.0); HEAD_ROLL = leanA * 0.6;
     HEAD_NOD = 0.025 * Math.sin(clock * 0.23 + 2.0);
     const sway = -0.085 * Math.sin(crankA) * standA * Math.min(1, speed / 2);
     SWAY.makeRotationZ(sway); bike.rotation.z = sway;

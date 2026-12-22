@@ -2,7 +2,7 @@
 import json, os
 import numpy as np
 
-RIG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../src/ride/rig.json')))
+RIG = json.load(open(os.environ.get('RIG_JSON') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../src/ride/rig.json')))
 
 
 def rx(a): c, s = np.cos(a), np.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
@@ -21,7 +21,7 @@ def ik(a, c, l1, l2, bend):
     b = unit(np.asarray(bend) - t * np.dot(bend, t)); return np.asarray(a) + t * x + b * h
 
 
-def ankling(a): return 0.22 - 0.1 * np.cos(a) - 0.13 * np.sin(a)
+def ankling(a): m, k, at = RIG['foot']; return m + k * np.cos(a - at)          # how far the toes point down: most as the foot comes up behind, least as it pushes down in front
 
 
 KNEE = unit([0, 0.3, 1])

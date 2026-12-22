@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import atlas, cloth as cl, design, kit, paint as pt, parts, pose_body as pb, ras, rig
+import atlas, cloth as cl, design, kit, legs, paint as pt, parts, pose_body as pb, ras, rig
 from kit import smooth
 from rig import unit
 
@@ -17,9 +17,11 @@ def f32(d): return {k: (v.astype(np.float32) if v.dtype == float else v) for k, 
 
 def body(w):
     b = pb.load(w + '/Sports_Male_01.npz'); X, I = pb.pose(b); F, UV, mat = b['F'], b['UV'], b['mat']; st = np.clip(I['W'][:, 5:34].sum(1), 0, 1)              # the head keeps its shape
-    V = dict(X=X, S=I['P0'], W=I['W'], N0=cl.normals(X, F), st=st)
+    V = dict(X=X, S=I['P0'], W=I['W'], N0=cl.normals(X, F), st=st, Q=I['q'])
     for _ in range(3): F, UV, V, st = cl.subdivide(F, UV, V, st); mat = np.tile(mat, 4)
-    J = {n[6:]: b['J'][i] for i, n in enumerate(b['bones'])}; pl = kit.Places(J)
+    J = {n[6:]: b['J'][i] for i, n in enumerate(b['bones'])}; pl = kit.Places(J); g = kit.groups(V['W'], b['bones']); q = V.pop('Q'); q /= np.linalg.norm(q, axis=1, keepdims=True)
+    lg, ar = np.clip(g['legL'] + g['legR'], 0, 1), np.clip(g['armL'] + g['armR'], 0, 1); bent = {s + n: I[k + s] for s in 'LR' for n, k in ((' UpperArm', 'sh'), (' Forearm', 'el'), (' Hand', 'wr'))}
+    d = legs.raise_muscles(V['S'], lg); V['X'] = V['X'] + pb.rotq(q, d) + legs.fill_arms(V['X'], ar, bent); V['S'] = V['S'] + d + legs.fill_arms(V['S'], ar, J)
     for ln in ('leg', 'short', 'sleeve', 'side', 'raglan'): c = pl.seams(V['S'], cl.normals(V['S'], F), kit.groups(V['W'], b['bones']))[ln]; UV, V, _ = cl.snap(F, UV, V, c)       # seams first: the hems have the last word
     for ln in ('sleeve', 'hem', 'collar', 'bib', 'sock', 'glove'): c = pl.cuts(V['S'], kit.groups(V['W'], b['bones']))[ln]; UV, V, _ = cl.snap(F, UV, V, c)
     hb = b['bones'].index('Bip01 Head'); np.savez(w + '/fine.npz', F=F, UV=UV, mat=mat, headR=I['R'][hb], headT=I['D'][hb] - I['R'][hb] @ I['C'][hb], **f32(V)); say('body', len(F), 'triangles')
@@ -88,6 +90,7 @@ def layout(w):
                 elif nm[:3] in ('leg', 'soc'): U = atlas.unroll(S[at], np.array([s * 0.108, 0.5, -0.022]), np.array([s * 0.116, 0.1, -0.030]), np.array([s * 1.0, 0, 0]), 0.05)
                 else: U = lib * 1.7
                 U = atlas.flatten(P[at], tt, tt, U, 60) * DENSITY[nm]
+            if nm[:4] in ('back', 'fron', 'slee', 'shor', 'legL', 'legR', 'sock') and atlas.rims(tt) != 1: raise SystemExit(f'the seam of {nm} is not cut all the way')
             shapes.append(U[tt] * [1000, -1000]); sel.append(q); tag.append(nm)
             if len(q) > 3000: say(nm, len(q), 'triangles, size', np.round(np.ptp(shapes[-1].reshape(-1, 2), axis=0)))
     hp = np.load(w + '/parts.npz'); own = (hp['hard'] == 0) & (hp['sw'] < 0)

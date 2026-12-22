@@ -6,7 +6,8 @@
 //   node tools/qa/laptest.mjs --spec draft/spec.json --features draft/features.json   (a draft course, not yet in src/)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Route, Physics, sliceLine } from '../../src/ride/route.js';
+import { Route, Physics } from '../../src/ride/route.js';
+import { ridingLine } from '../../src/ride/smoothline.js';
 import { normalize } from '../../src/courses/registry.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -17,7 +18,7 @@ const C = normalize(JSON.parse(readFileSync(specPath, 'utf8'))), id = C.id;
 const F = JSON.parse(readFileSync(arg('features', `${ROOT}src/data/features.json`), 'utf8'));
 const def = (F.courses && Object.prototype.hasOwnProperty.call(F.courses, C.world.line) && F.courses[C.world.line]) || F[C.world.line];
 if (!def) { console.error(`no line "${C.world.line}" in features`); process.exit(2); }
-const route = new Route(sliceLine(def, C.world.from, C.world.to), { closed: C.topology === 'loop' });
+const route = new Route(ridingLine(def, C).ride, { closed: C.topology === 'loop' });   // the smoothed line, as in the game
 if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);
 
 const BIKE_KG = 9, DT = 0.1, STALL_V = 0.3;   // under 0.3 m/s (about 1 km/h) for 5 s = stopped: a stall

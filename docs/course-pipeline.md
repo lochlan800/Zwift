@@ -95,7 +95,7 @@ That's all. Claude doesn't need corner coordinates, control points or LiDAR tile
 10. **A start section ridden once, then a lap that repeats** (Middleton): trace both, snap the start section with `--open`, and give it to `build.py --lead`. The lap line sits about 25 m past the point where they meet, so the arch leaves the way in clear.
 
 ### 2.4 Build
-- **The line.** Fillets the corners to the surface's minimum radius, resamples every 2 m and takes heights from the DTM.
+- **The line.** Fillets the corners to the surface's minimum radius, resamples every 2 m and takes heights from the DTM. When the course loads, the game takes the traced line's wander from side to side out of it (`src/ride/smoothline.js`: at most 0.85 m off the road and 0.5 m on it), moves the painted trail with it, and keeps the traced distances, so best times and ghosts don't change.
 - **Clearing.**
   - Trees standing on the riding line are removed and overhanging crowns trimmed.
   - Walls get gaps where the course goes through them.
@@ -185,7 +185,7 @@ python3 -I tools/course/pack.py     --flyer flyer.jpg --georef georef.json --ord
   "kind": "xc",                    // road | xc | mtb | gravel
   "topology": "loop",              // loop | p2p
   "laps": 0,                       // 0 = lap repeats while you ride; n = an n-lap race with a finish
-  "surface": { "crr": 0.022, "cornerMu": 0.55 },        // rolling resistance; tyre grip for corner speed (null = no limit)
+  "surface": { "crr": 0.022, "cornerMu": 0.35 },        // rolling resistance; tyre grip for corner speed (null = no limit)
   "world": { "bundle": "wakefield", "line": "xc" },      // area bundle + line in it; optional from/to (metres) for part of a line
   "layout": 4,                     // bump when the riding line changes
   "storage": null,                 // legacy key override (Horbury only)

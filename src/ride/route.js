@@ -30,6 +30,11 @@ export class Route {
       if (i === n && !closed) { this.s[n] = this.s[n - 1]; break; }
       this.s[i] = this.s[i - 1] + Math.hypot(this.x[j] - this.x[i - 1], this.y[j] - this.y[i - 1], this.z[j] - this.z[i - 1]);
     }
+    if (route.keep) {                                  // a smoothed line (smoothline.js) keeps the distances of the traced one
+      const S0 = this.s[i0], a = S0 > 0 ? route.keep.lead / S0 : 1, b = route.keep.lap / (this.s[n] - S0);
+      for (let i = 0; i <= n; i++) this.s[i] = i <= i0 ? this.s[i] * a : route.keep.lead + (this.s[i] - S0) * b;
+      if (this.i0) this.s[i0] = route.keep.lead;
+    }
     this.length = closed ? this.s[n] : this.s[n - 1];
     this.lead = this.s[i0]; this.lap = this.length - this.lead;
     // smoothed elevation for gradient display (+-12 m)
@@ -38,6 +43,17 @@ export class Route {
       let acc = 0, w = 0;
       for (let k = -6; k <= 6; k++) { const j = this._wrap(i + k); const ww = 7 - Math.abs(k); acc += this.y[j] * ww; w += ww; }
       this.ys[i] = acc / w;
+    }
+    // which way the line points at each of its points, and how tightly it turns there (1 / radius, + = to the left)
+    this.tx = new Float64Array(n); this.tz = new Float64Array(n); this.k = new Float64Array(n);
+    const len = (i, j) => Math.hypot(this.x[j] - this.x[i], this.z[j] - this.z[i]) || 1;
+    for (let i = 0; i < n; i++) {
+      const a = this._wrap(i - 1), b = this._wrap(i + 1), ab = len(a, b);
+      this.tx[i] = (this.x[b] - this.x[a]) / ab; this.tz[i] = (this.z[b] - this.z[a]) / ab;
+    }
+    for (let i = 0; i < n; i++) {
+      const a = this._wrap(i - 1), b = this._wrap(i + 1), c = this.tz[a] * this.tx[b] - this.tx[a] * this.tz[b], d = this.tx[a] * this.tx[b] + this.tz[a] * this.tz[b];
+      this.k[i] = Math.atan2(c, d) / (len(a, i) + len(i, b));
     }
     this._seg = 0;
     let mn = Infinity, mx = -Infinity; for (const v of this.y) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
@@ -91,6 +107,10 @@ export class Route {
     out.set(this.x[i] + (this.x[j] - this.x[i]) * t, this.y[i] + (this.y[j] - this.y[i]) * t, this.z[i] + (this.z[j] - this.z[i]) * t);
     return i;
   }
+  // the direction of the line at s (radians, 0 = +z, + = to the left) and its bend (1 / radius, + = to the left)
+  heading(s) { const [i, j, t] = this._part(s); return Math.atan2(this.tx[i] + (this.tx[j] - this.tx[i]) * t, this.tz[i] + (this.tz[j] - this.tz[i]) * t); }
+  bend(s) { const [i, j, t] = this._part(s); return this.k[i] + (this.k[j] - this.k[i]) * t; }
+  _part(s) { s = this.wrapS(s); const i = this._find(s); return [i, this._wrap(i + 1), (s - this.s[i]) / Math.max(1e-6, this.s[i + 1] - this.s[i])]; }
   smoothY(s) {
     s = this.wrapS(s);
     const i = this._find(s), j = this._wrap(i + 1);
@@ -133,7 +153,7 @@ export function sliceLine(def, from, to) {
   if (!from && to == null) return def;
   const out = []; let d = 0;
   def.pts.forEach((p, i) => { if (i) d += Math.hypot(p[0] - def.pts[i - 1][0], p[2] - def.pts[i - 1][2]); if (d >= from && (to == null || d <= to)) out.push(p); });
-  return { ...def, pts: out, marks: undefined, lead: undefined };
+  return { ...def, pts: out, marks: undefined, lead: undefined, keep: undefined };
 }
 
 // Constant-power cyclist physics (SPEC): 220 W, 83 kg system, CdA 0.32, Crr 0.004

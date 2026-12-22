@@ -7,7 +7,7 @@
   "laps": 0,
   "surface": {
     "crr": 0.022,
-    "cornerMu": 0.55
+    "cornerMu": 0.32
   },
   "world": {
     "bundle": "middleton",

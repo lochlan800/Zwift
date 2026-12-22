@@ -195,7 +195,7 @@ def draft_spec(trace, rep, cid, name, region, bundle, surface, blurb=None, banne
     what = ('road loop' if road else 'lap of the park paths' if park else 'cross-country lap') if loop else ('point-to-point road ride' if road else 'point-to-point off-road ride')
     return {
         'id': cid, 'name': name, 'region': region, 'kind': kind, 'topology': 'loop' if loop else 'p2p', 'laps': 0 if loop else 1,
-        'surface': {'crr': 0.004 if road else 0.008 if park else 0.022, 'cornerMu': None if road else 0.6 if park else 0.55},
+        'surface': {'crr': 0.004 if road else 0.008 if park else 0.022, 'cornerMu': None if road else 0.39 if park else 0.35},
         'world': {'bundle': bundle, 'line': cid}, 'layout': 1, 'storage': None,
         'dressing': {'riderAvoidsTraffic': road, 'xcCourse': not road, **({} if road else {'crowd': True}), **({'tape': 'start'} if park else {}), **({'banner': banner} if banner else {})},
         'hud': {'lapCounter': loop},

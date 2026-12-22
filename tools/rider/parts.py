@@ -1,6 +1,7 @@
 """Hard parts: helmet with straps, glasses, shoes, pedals and cranks. Solid shapes described by distance functions, turned into fine meshes, then flattened and painted like the clothes.
 Own designs. Head parts are in standing-body coordinates (metres, +z forward, +y up), shoes in the pedal frame (left shoe, +x outwards)."""
 import numpy as np
+import rig
 from scipy.spatial import cKDTree
 import atlas, cloth as cl, paint as pt
 from design import inside, line, over, bump, stitch
@@ -239,7 +240,8 @@ def rings():                                       # on the right-hand crank
 
 
 # ------------------------------------------------------------------------------------------- brake hood and lever, moulded round the left hand (places on the bike)
-HOOD = dict(a=np.array([0.1835, 0.9105, 0.4950]), b=np.array([0.1690, 0.9565, 0.5840]), horn=np.array([0.1645, 0.9850, 0.6090]))
+GRIP = np.array(rig.RIG['wrist']) - [0.200, 0.985, 0.462]          # the hoods were first drawn for a wrist here; they go where the hands go
+HOOD = dict(a=np.array([0.1835, 0.9105, 0.4950]) + GRIP, b=np.array([0.1690, 0.9565, 0.5840]) + GRIP, horn=np.array([0.1645, 0.9850, 0.6090]) + GRIP)
 
 
 def rod(p, a, b, r0, r1, sx=1.0):                  # capsule, thickness from r0 to r1, squeezed sideways by sx
@@ -253,7 +255,7 @@ def hood_fn(p):
 
 def hood(V, N):
     """V, N: the dressed left hand in place. The hood is a full shape with the hand taken out of it, so palm and fingers lie on it whatever they do"""
-    T = cKDTree(V); hand = lambda p: (lambda r: ((p[:, None] - V[r[1]]) * N[r[1]]).sum(2).mean(1))(T.query(p, k=5, workers=4)); fn = lambda p: smax(hood_fn(p), -hand(p) - 0.0004, 0.0020); P, F = mesh(fn, (0.135, 0.885, 0.470), (0.215, 1.020, 0.635), 0.0022); k = tidy_labels(F, np.ones(len(F), bool)); F = F[k]; at, F = np.unique(F, return_inverse=True); o = [(P[at], F.reshape(-1, 3), 'rubber')]
+    T = cKDTree(V); hand = lambda p: (lambda r: ((p[:, None] - V[r[1]]) * N[r[1]]).sum(2).mean(1))(T.query(p, k=5, workers=4)); fn = lambda p: smax(hood_fn(p), -hand(p) - 0.0004, 0.0020); P, F = mesh(fn, np.array([0.135, 0.885, 0.470]) + GRIP, np.array([0.215, 1.020, 0.635]) + GRIP, 0.0022); k = tidy_labels(F, np.ones(len(F), bool)); F = F[k]; at, F = np.unique(F, return_inverse=True); o = [(P[at], F.reshape(-1, 3), 'rubber')]
     b = HOOD['b']; path = np.array([[0, -0.016, 0.006], [0.0002, -0.032, 0.0125], [0.0015, -0.052, 0.0135], [0.0045, -0.076, 0.0070], [0.0085, -0.100, -0.0055], [0.0125, -0.121, -0.0215], [0.0150, -0.132, -0.0315]]) + b; from scipy.interpolate import CubicSpline; t = np.linspace(0, 1, len(path)); u = np.linspace(0, 1, 26); path = CubicSpline(t, path)(u)
     P, F = tube(path, np.interp(u, [0, 0.15, 0.6, 0.93, 0.98, 1], [0.0085, 0.0088, 0.0072, 0.0062, 0.0048, 0.0022]), 12, 0.36, np.tile([1.0, 0, 0], (26, 1))); o.append((P, F, 'crank')); return o
 

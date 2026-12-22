@@ -27,7 +27,7 @@ test('the picker text matches what the page has always shown', () => {
 test('per-course behaviour comes from the spec', () => {
   const h = REG.get('horbury'), t = REG.get('thornes');
   assert.equal(h.surface.crr, 0.004); assert.equal(t.surface.crr, 0.022);
-  assert.equal(h.surface.cornerMu, null); assert.equal(t.surface.cornerMu, 0.55);
+  assert.equal(h.surface.cornerMu, null); assert.equal(t.surface.cornerMu, 0.37);
   assert.equal(h.dressing.riderAvoidsTraffic, true); assert.equal(t.dressing.riderAvoidsTraffic, false);
   assert.equal(t.dressing.xcCourse, true); assert.equal(t.hud.lapCounter, true); assert.equal(h.hud.lapCounter, false);
   assert.equal(h.world.line, 'route'); assert.equal(t.world.line, 'xc');
