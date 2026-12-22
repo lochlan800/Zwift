@@ -144,7 +144,7 @@ export function leafMaterial(key) {
   patchMaterial(mat, {
     key, fragmentPars: OCC_GLSL,
     // hard cut-outs (no screen-door veil): very close to the camera and on the camera-to-rider line
-    fragment: { alphatest_fragment: `$
+    fragment: { opaque_fragment: '$\n gl_FragColor.a = 0.4;   // marks leaves for the contact-shading pass (render/post.js)', alphatest_fragment: `$
       {
         vec3 cv = vAerialWorld - cameraPosition; float Lc = length(cv);
         vec3 cr = uRiderPos + vec3(0.0, 1.0, 0.0) - cameraPosition; float Lr = length(cr); vec3 dr = cr / max(Lr, 1e-3);

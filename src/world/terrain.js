@@ -128,6 +128,8 @@ uniform sampler2D uSplatA; // atlas: left half = weights A, right half = weights
 uniform sampler2D uNoise;
 vec3 tAlb; float tRough; vec3 tNw; float tAO; float hbSun;
 vec3 lin(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
+// grass as a camera sees it: a little less pure green, a little warmer
+vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }
 float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 // voronoi: returns cell id in xy, edge distance (cell units) in z
@@ -239,15 +241,17 @@ void terrainSurface(vec3 w) {
     vec2 q = w.xz;
     float fw = length(fwidth(q));                                   // metres per pixel
     float nearB = 1.0 - smoothstep(0.03, 0.2, fw), midB = 1.0 - smoothstep(0.2, 0.9, fw);
-    float t1 = texture2D(uNoise, q / 0.29).r;
-    float t2 = texture2D(uNoise, vec2(q.x + q.y * 0.62, q.y - q.x * 0.62) / 0.11).g;
+    // the finest noise at metre-sized, unequal tiles: 3 cm blades and 8 cm clumps that never line up into a woven pattern
+    float t1 = texture2D(uNoise, q / 1.93).a;
+    float t2 = texture2D(uNoise, vec2(q.x + q.y * 0.62, q.y - q.x * 0.62) / 3.17).b;
     float t3 = texture2D(uNoise, q / 0.85 + 0.37).b;
     float t4 = texture2D(uNoise, q / 2.6 + 0.71).a;
     float blades = t1 * 0.5 + t2 * 0.5;
     vec3 tuft = mix(vec3(0.76, 0.86, 0.74), vec3(1.2, 1.14, 0.88), t3) * mix(0.85, 1.12, t4);   // greener / yellower clumps
-    float shade = mix(0.5, 1.38, smoothstep(0.28, 0.78, blades));                                // dark gaps between bright blades
+    float shade = mix(0.62, 1.30, smoothstep(0.28, 0.72, blades));                                // dark gaps between bright blades
     alb = mix(alb, alb * tuft * mix(1.0, shade, nearB * 0.9), gmask * midB);
     bmp += gmask * (nearB * blades * 0.9 + midB * t3 * 0.3);
+    alb = mix(alb, naturalGreen(alb), min(1.0, gmask));
   }
 
   // steep slopes: exposed earth
@@ -277,7 +281,7 @@ export function createTerrain(hf, textures) {
     uHeight: { value: heightTex }, uNormalTex: { value: normalTex },
     uSplatA: { value: splatA }, uSkirt: { value: 6 },
   };
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.9 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 1.7 });
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   patchMaterial(mat, {

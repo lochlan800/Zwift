@@ -45,17 +45,19 @@ export function createWater(features, hf) {
   g.computeBoundingSphere();
 
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U, uDeep: { value: new THREE.Color().setRGB(0.012, 0.022, 0.02) }, uShallow: { value: new THREE.Color().setRGB(0.05, 0.06, 0.035) } },
+    uniforms: { ...U },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */`
       attribute vec2 aF; varying vec2 vF; varying vec3 vWorld;
       void main() { vF = aF; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */`
       #include <common>
-      uniform sampler2D uNoise; uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow;
+      uniform sampler2D uNoise; uniform float uTime;
       ${AERIAL_GLSL}
       ${GRID_GLSL}
       varying vec2 vF; varying vec3 vWorld;
+      // the sky as dull water shows it: pale, never the deep blue overhead
+      vec3 paleSky(vec3 R) { vec3 c = skyLUT(vec3(R.x, min(R.y, 0.45), R.z)); return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.28) * 0.72; }
       vec2 nrm(vec2 p) {
         float e = 0.02;
         float h0 = texture2D(uNoise, p).b, hx = texture2D(uNoise, p + vec2(e, 0.0)).b, hz = texture2D(uNoise, p + vec2(0.0, e)).b;
@@ -71,29 +73,31 @@ export function createWater(features, hf) {
                + nrm(p / 1.1 + vec2(t * 0.02, -t * 0.015)) * 0.3;
         float fade = 1.0 - smoothstep(30.0, 400.0, dist);
         if (beck) g = nrm(p / 1.7 + flow * t * 0.09) * 0.42 + nrm(p / 0.62 - flow * t * 0.05) * 0.2;   // short, low riffles
-        vec3 N = normalize(vec3(g.x * 3.0 * fade, 1.0, g.y * 3.0 * fade));
+        vec3 N = normalize(vec3(g.x * (beck ? 3.0 : 1.15) * fade, 1.0, g.y * (beck ? 3.0 : 1.15) * fade));
         vec3 R = reflect(vdir, N);
         R.y = abs(R.y);
         float cosT = max(dot(-vdir, N), 0.0);
         float F = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
-        vec3 refl = skyLUT(R) * 0.95;
-        // banks/vegetation reflection: darken low-elevation reflections
-        refl *= mix(0.35, 1.0, smoothstep(0.02, 0.25, R.y));
+        vec3 amb0 = skyLUT(vec3(0.0, 1.0, 0.0)); amb0 = mix(vec3(dot(amb0, vec3(0.2126, 0.7152, 0.0722))), amb0, 0.4);
+        // what a slow northern river mirrors: tree-lined banks low down, then a pale sky
+        vec3 refl = paleSky(R);
+        refl = mix(vec3(0.040, 0.052, 0.024) * (uSunColor * 0.9 + amb0 * 1.6), refl, smoothstep(0.0, 0.62, R.y + (texture2D(uNoise, p / 23.0).r - 0.5) * 0.22));
         vec3 H = normalize(uSunDir - vdir);
-        float spec = pow(max(dot(N, H), 0.0), 600.0) * 60.0 + pow(max(dot(N, H), 0.0), 60.0) * 0.6;
+        float spec = (pow(max(dot(N, H), 0.0), 600.0) * 60.0 + pow(max(dot(N, H), 0.0), 60.0) * 0.6) * (beck ? 1.0 : 0.3);
         float sh = texture2D(uShadowBake, gridUV(vWorld.xz)).r * texture2D(uShadowBake, gridUV(vWorld.xz)).g;
-        vec3 body = mix(uShallow, uDeep, 0.6) * (0.6 + 0.4 * sh);
+        // peaty olive-brown water, lit by the sun and the sky
+        vec3 body = mix(vec3(0.030, 0.028, 0.013), vec3(0.021, 0.023, 0.013), texture2D(uNoise, p / 31.0).g) * (uSunColor * 1.5 * sh + amb0 * 2.2);
         if (beck) {
           // a shallow beck: you see the stony bed through brown, clear water; what it mirrors is mostly its own banks and
           // the trees over it, with sky only when you look nearly straight down on to it
           float av = abs(vF.y) + (texture2D(uNoise, p / 2.3).r - 0.5) * 0.35;
           vec4 b1 = texture2D(uNoise, p / 0.8 + g * 0.25), b2 = texture2D(uNoise, p / 2.9);
           vec3 bed = mix(vec3(0.026, 0.021, 0.010), vec3(0.062, 0.050, 0.026), smoothstep(0.35, 0.75, b1.r)) * (0.6 + 0.7 * b2.g);
-          vec3 amb = skyLUT(vec3(0.0, 1.0, 0.0));                       // follows the weather and the time of day
+          vec3 amb = amb0;                                             // follows the weather and the time of day
           vec3 lit = uSunColor * 1.5 * sh + amb * 2.2;
           body = bed * lit * mix(0.7, 1.35, smoothstep(0.45, 0.95, av));
           vec3 bank = vec3(0.042, 0.056, 0.024) * (uSunColor * (0.5 + 0.7 * sh) + amb * 1.6);
-          refl = mix(bank, skyLUT(R) * 0.6, smoothstep(0.16, 0.50, R.y + (b2.b - 0.5) * 0.55 + g.x * 2.2));
+          refl = mix(bank, paleSky(R) * 0.6, smoothstep(0.16, 0.50, R.y + (b2.b - 0.5) * 0.55 + g.x * 2.2));
           F = 0.03 + 0.97 * pow(1.0 - cosT, 3.6);
 
           spec *= 0.35;

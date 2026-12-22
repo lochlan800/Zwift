@@ -28,6 +28,9 @@ class AOEffect extends Effect {
       }
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         outputColor = inputColor;
+        // leaves write alpha 0.4: contact shading between thousands of overlapping leaf cards only draws a dark line
+        // round each one, so they (almost) skip it; their own shading already darkens the inside of a crown
+        float solid = 0.12 + 0.88 * smoothstep(0.45, 0.95, inputColor.a);
         if (depth > 0.99995 || uStrength < 0.001) return;   // switched off by adaptive quality: no sampling cost
         vec3 P = vpos(uv, depth);
         float dist = -P.z;
@@ -50,7 +53,7 @@ class AOEffect extends Effect {
           occ += max(ndv - 0.10, 0.0) * (1.0 - clamp(l2 / R2, 0.0, 1.0));
         }
         float ao = 1.0 - uStrength * occ / float(AO_SAMPLES) * 2.0;
-        ao = mix(clamp(ao, 0.35, 1.0), 1.0, smoothstep(uFade.x, uFade.y, dist));
+        ao = mix(1.0, mix(clamp(ao, 0.35, 1.0), 1.0, smoothstep(uFade.x, uFade.y, dist)), solid);
         outputColor.rgb = inputColor.rgb * ao;
       }`, {
       attributes: EffectAttribute.DEPTH,
@@ -108,11 +111,11 @@ class GradeEffect extends Effect {
         // dither
         float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         g += (n - 0.5) / 255.0;
-        outputColor = vec4(pow(clamp(g, 0.0, 1.0), vec3(2.2)), inputColor.a);
+        outputColor = vec4(pow(clamp(g, 0.0, 1.0), vec3(2.2)), 1.0);
       }`, {
       uniforms: new Map([
         ['uExposure', new THREE.Uniform(opts.exposure ?? 0.95)],
-        ['uContrast', new THREE.Uniform(opts.contrast ?? 0.1)],
+        ['uContrast', new THREE.Uniform(opts.contrast ?? 0.06)],
         ['uSat', new THREE.Uniform(opts.sat ?? 1.02)],
         ['uVig', new THREE.Uniform(opts.vignette ?? 0.14)],
       ]),

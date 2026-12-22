@@ -232,7 +232,7 @@ export function createSky(renderer) {
     }
     const a = new THREE.Color(r / w, g / w, b / w);
     const l = a.r * 0.2126 + a.g * 0.7152 + a.b * 0.0722;
-    a.lerp(new THREE.Color(l, l, l), 0.5).lerp(new THREE.Color(0.30, 0.40, 0.22), 0.12).multiplyScalar(1.9);
+    a.lerp(new THREE.Color(l, l, l), 0.5).lerp(new THREE.Color(0.30, 0.40, 0.22), 0.12).multiplyScalar(2.9);
     U.uSkyAmb.value.copy(a);
   } catch (e) { /* not fatal */ }
 

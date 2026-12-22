@@ -416,14 +416,14 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     // ridge tiles
     const ru = roof === 'gabled' ? O.hl + OH * 0.8 : Math.max(0, O.hl - O.hw);
     if (ru > 0.3 && BLD.level === 0) {
-      const yr = base + H;
+      const yr = base + H, yLap = base + roofH(0, 0.12) - 0.03;   // ridge tiles lap down on to the slates: no daylight under them
       const L0 = toXZ(-ru, 0), L1 = toXZ(ru, 0);
       for (const sd of [-1, 1]) {
         const A = [L0[0] + O.vx * sd * 0.12, L0[1] + O.vz * sd * 0.12], Bq = [L1[0] + O.vx * sd * 0.12, L1[1] + O.vz * sd * 0.12];
         const ids = [G.v(L0[0], yr + 0.08, L0[1], O.vx * sd * 0.7, 0.7, O.vz * sd * 0.7, -ru, 0, base, eaveAbs, cA, kind, S_RIDGE, seed),
           G.v(L1[0], yr + 0.08, L1[1], O.vx * sd * 0.7, 0.7, O.vz * sd * 0.7, ru, 0, base, eaveAbs, cA, kind, S_RIDGE, seed),
-          G.v(A[0], yr - 0.02, A[1], O.vx * sd * 0.7, 0.7, O.vz * sd * 0.7, -ru, 1, base, eaveAbs, cA, kind, S_RIDGE, seed),
-          G.v(Bq[0], yr - 0.02, Bq[1], O.vx * sd * 0.7, 0.7, O.vz * sd * 0.7, ru, 1, base, eaveAbs, cA, kind, S_RIDGE, seed)];
+          G.v(A[0], yLap, A[1], O.vx * sd * 0.7, 0.7, O.vz * sd * 0.7, -ru, 1, base, eaveAbs, cA, kind, S_RIDGE, seed),
+          G.v(Bq[0], yLap, Bq[1], O.vx * sd * 0.7, 0.7, O.vz * sd * 0.7, ru, 1, base, eaveAbs, cA, kind, S_RIDGE, seed)];
         triOriented(G, ids[0], ids[1], ids[3], O.vx * sd, 1, O.vz * sd);
         triOriented(G, ids[0], ids[3], ids[2], O.vx * sd, 1, O.vz * sd);
       }
@@ -659,7 +659,7 @@ void buildingSurface(vec3 w, vec3 Nw) {
     // stone plinth / base course
     if (!shop && !industrial) {
       float pfw = fwidth(hgt);
-      float plinth = 1.0 - smoothstep(0.5 - pfw, 0.5 + pfw, hgt);
+      float plinth = (1.0 - smoothstep(0.5 - pfw, 0.5 + pfw, hgt)) * smoothstep(-pfw, pfw, hgt);   // below floor level (sloping ground) the wall itself carries on down
       vec3 pc = (c == 10 || c == 11 || c >= 6 && c <= 7) ? lin3(vec3(0.30, 0.30, 0.31)) : (stone ? base * 0.62 : lin3(vec3(0.48, 0.40, 0.30)));
       float pj = smoothstep(0.0, 0.05 + fwidth(u / 0.9), min(fract(u / 0.9), 1.0 - fract(u / 0.9)));
       col = mix(col, pc * (0.85 + 0.15 * pj) * (0.9 + 0.15 * n4.g), plinth);
@@ -688,16 +688,16 @@ void buildingSurface(vec3 w, vec3 Nw) {
       float streak = smoothstep(0.55, 0.95, wn.b) * smoothstep(0.62, 0.9, texture2D(uNoise, vec2(u * 0.09, 0.3) + seed * 0.02).r);
       col *= 1.0 - 0.18 * streak;
       float north = clamp(-Nw.z, 0.0, 1.0);
-      float damp = (1.0 - smoothstep(0.0, 1.1 + 0.6 * n3.g, hgt));
+      float damp = (1.0 - smoothstep(0.0, 1.1 + 0.6 * n3.g, abs(hgt)));
       col = mix(col, col * vec3(0.78, 0.86, 0.72), clamp(north * 0.45 * smoothstep(0.45, 0.8, n3.g) + damp * 0.35 * smoothstep(0.4, 0.75, n4.g), 0.0, 0.6));
       col = mix(col, lin3(vec3(0.78, 0.77, 0.72)), (brick ? 0.18 : 0.0) * damp * smoothstep(0.7, 0.9, wn.a));
       bRough = clamp(bRough + 0.05 * streak, 0.0, 1.0);
     }
     // ground contact: damp band and a thin strip of dirt / weeds at the foot of the wall
     if (!shop) {
-      float gc = 1.0 - smoothstep(0.0, 0.4, hgt);
+      float gc = 1.0 - smoothstep(0.0, 0.4, abs(hgt));
       col *= 1.0 - 0.28 * gc;
-      float wd = (1.0 - smoothstep(0.0, 0.1, hgt)) * smoothstep(0.55, 0.8, texture2D(uNoise, vec2(u / 0.4, 0.5)).g);
+      float wd = (1.0 - smoothstep(0.0, 0.1, abs(hgt))) * smoothstep(0.55, 0.8, texture2D(uNoise, vec2(u / 0.4, 0.5)).g);
       col = mix(col, lin3(vec3(0.20, 0.24, 0.12)), wd * 0.7);
     }
     // baked AO (inside corners, neighbours)
@@ -850,7 +850,8 @@ void buildingSurface(vec3 w, vec3 Nw) {
           vec2 pq = vec2((lp2.x - lo.x) / wq * nx, (lp2.y - lo.y) / hq * ny);
           vec2 fq = abs(fract(pq) - 0.5) * vec2(wq / nx, hq / ny);
           vec2 fwq = fwidth(pq) * vec2(wq / nx, hq / ny);
-          float bars = max(1.0 - smoothstep(wq / nx * 0.5 - 0.018 - fwq.x, wq / nx * 0.5 - 0.018 + fwq.x, fq.x), 1.0 - smoothstep(hq / ny * 0.5 - 0.018 - fwq.y, hq / ny * 0.5 - 0.018 + fwq.y, fq.y));
+          // fq runs from 0 in the middle of a pane to half a pane at its edge: the bars are the edges
+          float bars = max(smoothstep(wq / nx * 0.5 - 0.016 - fwq.x, wq / nx * 0.5 - 0.016 + fwq.x, fq.x), smoothstep(hq / ny * 0.5 - 0.016 - fwq.y, hq / ny * 0.5 - 0.016 + fwq.y, fq.y));
           gb = max(gb, bars * glass * (1.0 - smoothstep(0.3, 0.8, max(fwq.x, fwq.y) * 10.0)));
         }
         float fade = 1.0 - smoothstep(250.0, 700.0, dist);

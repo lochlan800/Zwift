@@ -105,14 +105,19 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const uR = { value: R };
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U, uR },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, uR }, lights: true,   // lights: for the sun's shadow map
     side: THREE.DoubleSide,
     vertexShader: /* glsl */`
       #include <common>
       attribute vec4 aI; attribute vec2 aK; uniform float uR; uniform float uTime; uniform vec2 uWind; uniform sampler2D uNoise; uniform vec3 uSunDir;
       ${GRID_GLSL}
-      varying vec3 vWorld; varying vec3 vCol; varying float vT; varying float vSun; varying vec3 vN;
+      varying vec3 vWorld; varying vec3 vCol; varying float vT; varying float vFar; varying float vSun; varying vec3 vN;
+      #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+        uniform mat4 sunShadowMatrix[ 2 ]; uniform vec4 sunShadowCascade[ 2 ]; varying vec3 vShC;
+      #endif
       vec3 lin(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
+// grass as a camera sees it: a little less pure green, a little warmer
+      vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }
       float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
       void main() {
         float typ = floor(aI.w / 4.0 + 0.001);
@@ -152,7 +157,7 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
           a = mix(a, lin(0.31, 0.37, 0.10), smoothstep(0.55, 0.9, n1.r) * 0.45);
           // clover / weed patches: darker, bluer green
           float cl = smoothstep(0.60, 0.78, n3.r * 0.6 + n2.b * 0.5);
-          a = mix(a, lin(0.10, 0.22, 0.06), cl * 0.7);
+          a = mix(a, lin(0.15, 0.25, 0.07), cl * 0.5);
           float st = smoothstep(-0.3, 0.3, sin(dot(aI.xz, vec2(0.62, 0.78)) * 0.55));
           a *= 0.93 + 0.12 * st;
           // sun-dried tips on some blades
@@ -161,18 +166,30 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
           col = a * (0.88 + 0.24 * aK.y) * 0.88;
         } else {
           vec3 gr = mix(lin(0.18, 0.28, 0.06), lin(0.26, 0.36, 0.09), n2.g);
-          vec3 straw = mix(lin(0.48, 0.40, 0.16), lin(0.62, 0.52, 0.24), n3.b);
-          float gm = smoothstep(0.30, 0.75, n1.r) * 0.55 + (aK.y > 0.62 ? 0.55 : 0.0) + uv.y * uv.y * 0.35;
+          vec3 straw = mix(lin(0.45, 0.39, 0.22), lin(0.57, 0.50, 0.32), n3.b);
+          float gm = smoothstep(0.35, 0.80, n1.r) * 0.32 + (aK.y > 0.70 ? 0.45 : 0.0) + uv.y * uv.y * 0.35;
           col = mix(gr, straw, clamp(gm, 0.0, 1.0)) * (0.9 + 0.2 * aK.y);
         }
-        if (kind > 1.5 && kind < 2.5) col = lin(0.66, 0.53, 0.24) * (0.8 + 0.4 * aK.y) * mix(0.8, 1.0, uv.y);
-        if (kind > 2.5 && kind < 3.5) col = lin(0.18, 0.28, 0.07);
+        if (kind > 1.5 && kind < 2.5) col = lin(0.56, 0.48, 0.32) * (0.8 + 0.4 * aK.y) * mix(0.8, 1.0, uv.y);
+        col = naturalGreen(col);
+        if (kind > 2.5 && kind < 3.5) col = lin(0.18, 0.26, 0.09);
         if (kind > 3.5) {
           float c = aK.y;
           col = c < 0.45 ? lin(0.95, 0.94, 0.88) : (c < 0.8 ? lin(0.96, 0.78, 0.10) : lin(0.62, 0.30, 0.62));
         }
         vCol = col;
-        vSun = texture2D(uShadowBake, gridUV(aI.xz)).r * texture2D(uShadowBake, gridUV(aI.xz)).g;
+        vFar = smoothstep(uR * 0.18, uR * 0.6, d);
+        vec2 bake = texture2D(uShadowBake, gridUV(aI.xz)).rg;
+        #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+          // the same shadows as the ground the blade stands on: one tap of the sun's shadow map at the blade's foot (the
+          // 4 m baked shade is too coarse here: black tufts on sunny lawns, sunny ones in the shade)
+          vSun = bake.r;
+          float vz = -(viewMatrix * vec4(aI.xyz, 1.0)).z;
+          vec4 sc4 = (vz < sunShadowCascade[0].z ? sunShadowMatrix[0] : sunShadowMatrix[1]) * vec4(w.x, aI.y + 0.12, w.z, 1.0);
+          vShC = vz < sunShadowCascade[1].z ? sc4.xyz / sc4.w : vec3(-1.0);
+        #else
+          vSun = bake.r * smoothstep(0.25, 0.95, bake.g);
+        #endif
         vN = normalize(vec3(cs * 0.3, 1.0, sn * 0.3));
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
         if (s < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -181,16 +198,24 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
       #include <common>
       uniform vec3 uSkyAmb; uniform float uSunI;
       ${AERIAL_GLSL}
-      varying vec3 vWorld; varying vec3 vCol; varying float vT; varying float vSun; varying vec3 vN;
+      varying vec3 vWorld; varying vec3 vCol; varying float vT; varying float vFar; varying float vSun; varying vec3 vN;
+      #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+        uniform sampler2DShadow sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ]; varying vec3 vShC;
+      #endif
       void main() {
         // dark soil-shadowed base to bright sunlit tip: reads as a dense even carpet
-        vec3 alb = vCol * mix(0.55, 1.22, smoothstep(0.0, 0.85, vT));
+        // (far off, where a blade is thinner than a pixel, one even tone: dark roots and bright tips would only make dots)
+        vec3 alb = vCol * mix(mix(0.62, 1.18, smoothstep(0.0, 0.85, vT)), 0.98, vFar);
         vec3 vd = normalize(vWorld - cameraPosition);
         float ndl = max(dot(vN, uSunDir), 0.0) * 0.7 + 0.3;
         float tr = pow(max(dot(vd, uSunDir), 0.0), 4.0) * vT * 1.1;
-        vec3 col = alb * (uSunColor * uSunI * (ndl + tr) * vSun * 0.3183 + uSkyAmb * 0.55 * mix(0.5, 1.0, vT));
+        float sun = vSun;
+        #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+          if (vShC.x > 0.0) sun *= texture(sunShadowMap[0], vec3(vShC.xy, vShC.z - 0.0004));
+        #endif
+        vec3 col = alb * (uSunColor * uSunI * (ndl + tr) * sun * 0.3183 + uSkyAmb * 0.95 * mix(mix(0.6, 1.0, vT), 0.9, vFar));
         col = applyAerial(col, vWorld);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, 0.4);   // like leaves: no contact shading between blades (render/post.js)
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -212,7 +237,8 @@ export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
           const out = tmp.d - tmp.seg.hw;            // metres beyond the road/pavement edge
           if (tmp.seg.ref.k === 'xc') {
             // cross-country course: bare, trampled middle; short flattened grass creeping in from the edges
-            if (out < -1.0) p = 0; else if (out < 0.4) { p = (p || 0.6) * (0.25 + 0.75 * (out + 1.0) / 1.4); h *= 0.6; }
+            // thin and flat towards the middle, growing back to full height a couple of metres outside, so there is no edge to it
+            if (out < -1.9) p = 0; else if (out < 2.2) { const k = (out + 1.9) / 4.1; p = Math.max(p, 0.6) * Math.min(1, 0.12 + 1.5 * k); h *= 0.38 + 0.62 * k; }
           } else if (out < 0.4) p = 0;                // never on carriageway / pavement
           else if (!tmp.seg.ref._pave && cls !== 4 && cls !== 10 && cls !== 5 && cls !== 3 && cls !== 6 && cls !== 9) {
             // rural verge: long rough grass between road and field

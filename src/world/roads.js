@@ -256,6 +256,7 @@ void asphaltPhoto(vec2 xz, float scl, out vec3 d, out float rough, out vec3 nrm)
   nrm = normalize(vec3(n1.xy + n2.xy * 0.6, n1.z));
 }
 vec3 rAlb; float rRough; float rBump;
+vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }   // as in terrain.js
 vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }
 float lineAA(float d, float w) { float fw = max(fwidth(d), 1e-3); return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
 void roadSurface(vec3 w) {
@@ -432,14 +433,16 @@ void roadSurface(vec3 w) {
     float chip = smoothstep(0.62, 0.74, nF.r) * fa * (0.45 + 0.55 * (1.0 - tread)), dk = smoothstep(0.66, 0.78, nF.b) * fa;
     rAlb = fines * (1.0 + 0.34 * chip - 0.3 * dk * (0.5 + 0.5 * (1.0 - tread)) + (n5.a - 0.5) * 0.22 * fa);
     rAlb *= 1.0 - 0.24 * smoothstep(0.62, 0.8, n3.r + 0.12 * n4.r);
+    if (av > 0.80 + 0.40 * (nB.r * 0.6 + n4.b * 0.4)) discard;   // ragged edge into the grass
     float verge = smoothstep(0.74, 1.0, av + (nB.b - 0.5) * 0.5);
-    rAlb = mix(rAlb, lin3(vec3(0.19, 0.25, 0.085)) * (0.8 + 0.35 * n5.a), verge * 0.85);
+    rAlb = mix(rAlb, naturalGreen(lin3(vec3(0.19, 0.25, 0.085))) * (0.8 + 0.35 * n5.a), verge * 0.85);
     rRough = 0.95; rBump = mix(n5.a, nF.r, 0.5 * fa);
   } else if (t == ${RT.XC}) {
     // cross-country course on park grass: flattened, trampled grass that fades into the mown sward at the edges, and a
     // muddy racing line (with twin tyre ruts) that wanders across the width the way riders cut the corners
     float av = abs(v) / hw;
     vec4 nA = texture2D(uNoise, w.xz / 7.0), nB = texture2D(uNoise, w.xz / 1.3);
+    if (av > 0.70 + 0.55 * (nB.r * 0.6 + n4.b * 0.4)) discard;   // ragged edge: the park's own grass shows through
     float line = (nA.r - 0.5) * hw * 0.8 + sin(u / 31.0 + nA.g * 2.0) * hw * 0.22;
     float lq = (v - line) / (0.5 + 0.55 * nA.g);
     float mud = exp(-lq * lq) * smoothstep(0.2, 0.62, nA.b + 0.22 * n2.r);
@@ -449,7 +452,7 @@ void roadSurface(vec3 w) {
     vec3 worn = mix(lin3(vec3(0.27, 0.31, 0.12)), lin3(vec3(0.34, 0.33, 0.18)), nB.g) * (0.84 + 0.26 * n4.a);
     vec3 soil = mix(lin3(vec3(0.22, 0.165, 0.105)), lin3(vec3(0.14, 0.105, 0.07)), nB.r * 0.7 + n3.g * 0.3);
     float wear = 1.0 - smoothstep(0.3, 1.0, av + (nB.b - 0.5) * 0.4);
-    rAlb = mix(sward, worn, wear * 0.85);
+    rAlb = naturalGreen(mix(sward, worn, wear * 0.85));
     float m = clamp(mud * 0.95 + ruts * 0.55, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.92, av));
     rAlb = mix(rAlb, soil * (0.85 + 0.3 * n5.a), m);
     float sheen = m * smoothstep(0.45, 0.8, nB.a * 0.7 + nA.b * 0.3);   // wet, smeared mud catches the light
@@ -666,7 +669,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     await slicer.tick();
   }
   const geo = B.build();
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, envMapIntensity: 0.8 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, envMapIntensity: 1.1 });
   patchMaterial(mat, {
     key: 'roads',
     vertexPars: 'attribute vec4 aRoad; attribute vec4 aMark; varying vec4 vRoad; varying float vMark; varying vec3 vGw;',
