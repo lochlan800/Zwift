@@ -1109,7 +1109,7 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
           float det = dot(dpdx, r1);
           vec3 grad = sign(det) * (bx * r1 + by * r2);
           float fade = 1.0 - smoothstep(15.0, 60.0, distance(vAerialWorld, cameraPosition));
-          vec3 Nw2 = normalize(abs(det) * bNw - grad * 0.02 * fade);
+          vec3 Nw2 = abs(det) * bNw - grad * 0.02 * fade; Nw2 = dot(Nw2, Nw2) > 1e-24 ? normalize(Nw2) : bNw;
           if (uPhotoNrm > 0.5 && bPF > 0.0) {
             vec3 Tt = bPK == 2 ? normalize(cross(bNw, vec3(0.0, 1.0, 0.0)) + 1e-5) : normalize(cross(vec3(0.0, 1.0, 0.0), bNw) + 1e-5);
             vec3 Bt = normalize(cross(bNw, Tt));

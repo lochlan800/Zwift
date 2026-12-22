@@ -77,8 +77,10 @@ function figureMaterial(uniforms, bumps) {
           bool plain = vKind.y > 0.5; rdK = int(vKind.x + 0.5); rdD = texture(uDet, vRUv);
           diffuseColor.rgb = plain ? vTint.rgb * vTint.rgb : texture(uCol, vRUv).rgb; rdAo = plain ? vTint.a : rdD.z; rdRough = plain ? vKind.z / 255.0 : rdD.w;
           if (!gl_FrontFacing) { if (rdK == 4) rdK = 2; diffuseColor.rgb *= 0.30; rdAo *= 0.35; rdRough = 0.9; }                                   // looking into a sleeve, a collar or the helmet
+          if (rdK == 0) diffuseColor.rgb *= vec3(0.76, 0.65, 0.74);                                                          // the photographs are taken bright: in full sun the skin went cream
           if (rdK == 1) { diffuseColor.rgb *= 1.0 - 0.30 * uWet; rdRough = mix(rdRough, 0.42, 0.55 * uWet); } else if (rdK == 0) rdRough = mix(rdRough, 0.30, 0.7 * uWet);
         }`,
+      opaque_fragment: '$\n gl_FragColor.a = 0.6;   // as the crowd: mostly its own painted shading, little of the grainy contact shading',
       roughnessmap_fragment: 'float roughnessFactor = rdRough;',
       lights_physical_fragment: '$\n if (rdK == 1) material.specularF90 = 0.25; if (!gl_FrontFacing) { material.specularColor *= 0.3; material.specularF90 = 0.0; }',       // cloth has no glassy edge
       metalnessmap_fragment: 'float metalnessFactor = rdK == 3 ? 0.85 : rdK == 4 ? 0.85 : 0.0;',

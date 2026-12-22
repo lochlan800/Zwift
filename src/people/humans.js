@@ -172,7 +172,7 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
     patchMaterial(m, {
       key: 'human' + (near ? 0 : lod) + (T.normals ? 'N' : ''), uniforms, vertexPars: near ? VERT_NEAR : VERT_FAR, vertex: { beginnormal_vertex: VERT_NORMAL, begin_vertex: VERT_BEGIN }, fragmentPars: FRAG_PARS,
       fragment: {
-        map_fragment: FRAG_MAP,
+        map_fragment: FRAG_MAP, opaque_fragment: '$\n gl_FragColor.a = 0.6;   // people carry their own painted shading: only a little of the (grainy) contact shading (render/post.js)',
         roughnessmap_fragment: 'float roughnessFactor = mix(mix(0.86, 0.56, hbHead), 0.42, uWet * 0.6);',
         ...(near && T.normals ? { normal_fragment_maps: /* glsl */`
         {

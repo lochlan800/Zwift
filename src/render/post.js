@@ -92,7 +92,8 @@ class GradeEffect extends Effect {
         return clamp(x, 0.0, 1.0);
       }
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-        vec3 c = acesTM(max(inputColor.rgb, 0.0) * uExposure);
+        vec3 c = inputColor.rgb; if (!(c.r + c.g + c.b < 1e6)) c = vec3(0.0);   // a broken pixel stays one dark dot
+        c = acesTM(max(c, 0.0) * uExposure);
         vec3 g = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
         // S-curve
         g = mix(g, g * g * (3.0 - 2.0 * g), uContrast);
@@ -166,6 +167,10 @@ export function createPost(renderer, scene, camera, cfg) {
       blendFunction: BlendFunction.ADD, intensity: cfg.tier === 'high' ? 0.28 : 0.22,
       luminanceThreshold: 3.4, luminanceSmoothing: 0.6, mipmapBlur: true, radius: 0.55, levels: cfg.tier === 'high' ? 6 : 4,
     });
+    // one broken (not-a-number) pixel must not be spread into a black square by the glow
+    const lm = bloom.luminancePass.fullscreenMaterial, k = 'vec4 texel=texture2D(inputBuffer,vUv);';
+    if (lm.fragmentShader.includes(k)) lm.fragmentShader = lm.fragmentShader.replace(k, k + 'if(!(texel.r+texel.g+texel.b<1e6))texel=vec4(0.0);');
+    else console.warn('glow: broken-pixel guard not fitted');
     effects.push(bloom);
   }
 

@@ -255,7 +255,7 @@ vec4 foliageTri(vec3 w, vec3 n, vec2 org, float scale) {
 }
 // photoreal leafy surface: returns linear albedo, coverage in .a (gaps show dark twigs/interior)
 vec4 foliageSurface(vec3 w, vec2 org, float scale, vec3 tint) {
-  vec3 n = normalize(cross(dFdx(w), dFdy(w)));
+  vec3 n = cross(dFdx(w), dFdy(w)); n = dot(n, n) > 1e-24 ? normalize(n) : vec3(0.0, 1.0, 0.0);
   vec4 a = foliageTri(w, n, org, scale);
   vec4 b = foliageTri(w + vec3(0.37, 0.21, 0.53), n, org, scale * 0.42);
   float cov = clamp(a.a * 0.8 + b.a * 0.5, 0.0, 1.0);

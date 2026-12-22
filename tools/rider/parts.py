@@ -86,7 +86,7 @@ def helmet_cols(S):                                # colour, height, roughness o
     o, q, up, s, v, w, tail = shell(S); n = len(S); col = np.tile(C['white'], (n, 1)); h = np.zeros(n, np.float32); rough = np.full(n, 0.17, np.float32); z = q[:, 2]
     over(col, C['navy'], inside(tail)); over(col, C['orange'], line(tail + 0.0046, 0.0030)); over(col, C['yellow'], line(tail + 0.0100, 0.0009))
     lo = inside(0.0125 - up); over(col, C['ink'], lo); rough = rough + 0.25 * lo; h -= 0.0004 * bump(up - 0.0130, 0.0008)
-    sg = np.sign(q[:, 0]); over(col, C['navy'], put(stamp('HORBURY', 0.0090), -sg * (z - 0.018), (0.0880 - s), 0.0090) * (s > 0.05))
+    sg = np.sign(q[:, 0]); over(col, C['white'], put(stamp('HORBURY', 0.0135), -sg * (z + 0.0980), (0.1010 - s), 0.0135) * (s > 0.05) * (z < -0.045))
     back = (z < -0.09).astype(np.float32); over(col, C['orange'], back * inside(np.minimum(0.0022 - np.abs(q[:, 1] + 0.0285), 0.030 - np.abs(q[:, 0])))); over(col, C['white'], back * put(stamp('WF4', 0.0085), -q[:, 0], q[:, 1] - 0.0235, 0.0085) * (np.abs(q[:, 0]) < 0.014) * 0)
     ed = smooth(-0.0016, -0.0024, o); over(col, SW['foam'][1], ed); rough = rough + (0.9 - rough) * ed; return col, h, rough
 
@@ -94,7 +94,7 @@ def helmet_cols(S):                                # colour, height, roughness o
 def helmet():
     P, F = mesh(helmet_fn, (-0.118, 1.655, -0.165), (0.118, 1.845, 0.160), 0.0019); P = onto(P, F, shell(P)[0] + 0.0034); fo = shell(P)[0][F].mean(1); lab = tidy_labels(F, fo > -0.0034)
     f = F[lab]; k, g = np.unique(f, return_inverse=True); g = g.reshape(-1, 3); Q = P[k]; e = 4e-4; near = lambda p: (lambda r: np.minimum(r[4], r[5]))(shell(p)); gv = unit_rows(np.stack([near(Q + np.eye(3)[i] * e) - near(Q - np.eye(3)[i] * e) for i in range(3)], 1)); deep = np.clip(-shell(Q)[0], 0, 0.004) * (near(Q) < 0.006); d = Q - gv * deep[:, None] * 1.1 - HC + [0, 0.045, 0.004]; r = np.linalg.norm(d, axis=1); e = np.arccos(np.clip(d[:, 1] / r, -1, 1)); hh = np.maximum(np.hypot(d[:, 0], d[:, 2]), 1e-9); U = (np.stack([d[:, 0], -d[:, 2]], 1) / hh[:, None] * (e * (1 - 0.085 * e))[:, None]) * 0.150      # seen from inside the head: nothing can overlap
-    uv = U[g] * 1120; full = np.zeros((len(F), 3, 2)); full[lab] = uv; full[~lab] = np.nan; return P, F, full, helmet_cols
+    uv = U[g] * 1300; full = np.zeros((len(F), 3, 2)); full[lab] = uv; full[~lab] = np.nan; return P, F, full, helmet_cols
 
 
 def onto(P, F, d): return cl.snap(F, np.zeros((len(F), 3, 2)), dict(P=P), d)[1]['P']            # slide mesh points onto the line d = 0

@@ -83,7 +83,7 @@ function masonryMat(kind, uAxis) {
         vec3 r1 = cross(dpy, Nw2), r2 = cross(Nw2, dpx);
         float det = dot(dpx, r1);
         float fade = 1.0 - smoothstep(8.0, 40.0, distance(vAerialWorld, cameraPosition));
-        Nw2 = normalize(abs(det) * Nw2 - sign(det) * (bx * r1 + by * r2) * 0.05 * fade);
+        vec3 Nb = abs(det) * Nw2 - sign(det) * (bx * r1 + by * r2) * 0.05 * fade; if (dot(Nb, Nb) > 1e-24) Nw2 = normalize(Nb);
         normal = normalize((viewMatrix * vec4(Nw2, 0.0)).xyz);
       }`,
     },

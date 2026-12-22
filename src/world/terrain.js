@@ -265,7 +265,8 @@ void terrainSurface(vec3 w) {
   float det = dot(dpdx, r1);
   vec3 grad = sign(det) * (bx * r1 + by * r2);
   float fade = 1.0 - smoothstep(60.0, 220.0, distance(w, cameraPosition));
-  tNw = normalize(abs(det) * N - grad * 0.04 * fade);
+  tNw = abs(det) * N - grad * 0.04 * fade;
+  tNw = dot(tNw, tNw) > 1e-24 ? normalize(tNw) : N;   // seen exactly edge-on: no slope to read (0/0)
   tAlb = alb;
   tRough = rough;
   hbSun = bakedSun(w);

@@ -252,7 +252,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
           vec3 r1 = cross(dpdy, Nw), r2 = cross(Nw, dpdx);
           float det = dot(dpdx, r1);
           float fade = 1.0 - smoothstep(10.0, 50.0, distance(vAerialWorld, cameraPosition));
-          Nw = normalize(abs(det) * Nw - sign(det) * (bx * r1 + by * r2) * 0.06 * fade);
+          vec3 Nb = abs(det) * Nw - sign(det) * (bx * r1 + by * r2) * 0.06 * fade; if (dot(Nb, Nb) > 1e-24) Nw = normalize(Nb);
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
         }`,
       lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;'),

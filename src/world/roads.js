@@ -690,7 +690,8 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
           float det = dot(dpdx, r1);
           vec3 grad = sign(det) * (bx * r1 + by * r2);
           float fade = 1.0 - smoothstep(20.0, 90.0, distance(vAerialWorld, cameraPosition));
-          Nw = normalize(abs(det) * Nw - grad * 0.015 * fade * (1.0 - rPhotoF));
+          vec3 Nb = abs(det) * Nw - grad * 0.015 * fade * (1.0 - rPhotoF);
+          if (dot(Nb, Nb) > 1e-24) Nw = normalize(Nb);   // surfaces seen exactly edge-on have no slope to read (0/0 made black squares)
           if (uAsNormal > 0.5 && rPhotoF > 0.0) {
             vec3 pn = rNrm;
             float k = rPhotoF * (1.0 - 0.6 * rPaintAmt);
