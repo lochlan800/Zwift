@@ -47,3 +47,18 @@ eyeballs, collars, painted hair and new coat patterns, and brought down to fewer
 used. The way they walk is worked out in `src/people/dogs.js` and does not come from dm_control.
 
 The notice and the whole licence are also inside the game's page (a comment in `index.html`), because the page is what people receive.
+
+## Cars, van, camper and buses: vehicles of the CARLA simulator
+
+The eleven vehicles in `src/cars/cars.bin` are made from vehicles of the [CARLA simulator](https://carla.org)
+([source](https://github.com/carla-simulator/carla)). CARLA's own assets are published under the
+[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+
+What was changed (see `tools/cars`): badges, lettering and the original number plates were taken off; the steering wheel sits on the
+right and the number plates are British and made up; lamps, grilles, wheels and colours are new or repainted; the photo-like pictures of
+the older cars are not used, only their shapes and plain average colours; the shading is worked out again; every vehicle was brought
+down from some 15,000-136,000 triangles to three light versions. The makers of the real vehicles have nothing to do with this game.
+
+The man and the woman at the wheel come from the Microsoft Rocketbox avatar library (MIT licence, above), sat down by `tools/cars/driver.py`.
+
+The street that is mirrored in the paint (`src/cars/street.webp`) was photographed inside this game (`tools/cars/street.py`).

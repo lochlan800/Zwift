@@ -46,13 +46,14 @@ function plateSheet(px) {
 // ---------------------------------------------------------------- shader pieces
 const V_PARS = /* glsl */`
 attribute vec4 aC;       // colour (square root) and roughness
-attribute vec4 aD;       // kind, openness to the sky, metal, wheel (1 front right, 2 front left, 3 back right, 4 back left)
+attribute vec4 aD;       // kind, openness to the sky, metal, wheel (1 front right, 2 front left, 3 back right, 4 back left), 5 / 6 a man / a woman at the wheel
 attribute vec4 aI;       // wheel turn, steering, lights (FLAG), number + how far it has come (part of a STREET)
 attribute vec4 aCol;     // paint and how metallic it is
 attribute vec4 aCol2;    // second colour (roof)
 attribute vec4 aW;       // wheels: half track, z front, z rear, radius
 vec3 onWheel(vec3 p, bool place) {
   float w = aD.w; if (w < 0.5) return p;
+  if (w > 4.5) return mod(floor(aI.z / 32.0), 2.0) > 0.5 && abs(mod(floor(aI.w), 2.0) - (w - 5.0)) < 0.5 ? p : place ? vec3(0.0, 0.5, 0.0) : p;                          // nobody sits in a parked car
   bool front = w < 2.5; float side = mod(w, 2.0) < 0.5 ? 1.0 : -1.0, c = cos(aI.x), s = sin(aI.x); p.yz = vec2(c * p.y - s * p.z, s * p.y + c * p.z);
   if (front) { c = cos(aI.y); s = sin(aI.y); p.xz = vec2(c * p.x + s * p.z, c * p.z - s * p.x); }
   return place ? p + vec3(side * aW.x, aW.w, front ? aW.y : aW.z) : p;
@@ -70,7 +71,7 @@ vec3 transformed = onWheel(position, true);
 {
   float kd = aD.x, f = aI.z + 0.5, brake = mod(floor(f), 2.0), fl = mod(floor(f / 2.0), 2.0), fr = mod(floor(f / 4.0), 2.0), night = mod(floor(f / 8.0), 2.0), run = mod(floor(f / 32.0), 2.0), blink = position.x > 0.0 ? fl : fr;
   vec3 c = kd > 10.5 && kd < 11.5 ? aC.rgb : aC.rgb * aC.rgb, e = vec3(0.0); float ro = aC.a, me = aD.z / 255.0;
-  if (kd < 0.5) { c = aCol.rgb; me = aCol.a; ro = 0.42; }
+  if (kd < 0.5) { c = aCol.rgb; me = aCol.a; ro = 0.42 + 0.14 * me; }
   else if (kd < 1.5) { c = aCol2.rgb; me = aCol2.a; ro = 0.42; }
   else if (kd < 2.5) {}
   else if (kd < 3.5) { c = vec3(0.012, 0.014, 0.016); ro = 0.04; me = 0.0; }
@@ -80,7 +81,8 @@ vec3 transformed = onWheel(position, true);
   else if (kd < 7.5) { e = vec3(1.0, 0.17, 0.0) * blink * 1.7; c = mix(vec3(0.5, 0.17, 0.015), vec3(0.95, 0.33, 0.0), blink); ro = 0.12; me = 0.0; }
   else if (kd < 8.5) { c = vec3(0.62, 0.63, 0.64); ro = 0.1; me = 0.0; }
   else if (kd < 10.5) { e = vec3(1.0, 0.17, 0.0) * blink * 1.9; c = mix(c, vec3(0.95, 0.33, 0.0), blink); }
-  vK = vec4(kd, mod(floor(f / 16.0), 2.0), floor(aI.w), aD.w > 0.5 ? aW.w : 0.0); vF = vec4(normalize(instanceMatrix[2].xz), fract(aI.w) * 99.0 + floor(aI.w) * 7.3, 0.0); vC = vec4(c, ro); vO = vec4(position, aD.y / 255.0); vE = vec4(e, me);
+  else if (kd > 13.5) { float h = mod(floor(aI.w) * 7.0, 11.0); c *= h < 1.0 ? vec3(0.05, 0.09, 0.22) : h < 2.0 ? vec3(0.9) : h < 3.0 ? vec3(0.05) : h < 4.0 ? vec3(0.45, 0.05, 0.07) : h < 5.0 ? vec3(0.30, 0.34, 0.38) : h < 6.0 ? vec3(0.07, 0.17, 0.10) : h < 7.0 ? vec3(0.16, 0.26, 0.42) : h < 8.0 ? vec3(0.55, 0.45, 0.30) : h < 9.0 ? vec3(0.75, 0.80, 0.90) : h < 10.0 ? vec3(0.10, 0.11, 0.13) : vec3(0.42, 0.20, 0.30); }
+  vK = vec4(kd, mod(floor(f / 16.0), 2.0), floor(aI.w), aD.w > 0.5 && aD.w < 4.5 ? aW.w : 0.0); vF = vec4(normalize(instanceMatrix[2].xz), fract(aI.w) * 99.0 + floor(aI.w) * 7.3, 0.0); vC = vec4(c, ro); vO = vec4(position, aD.y / 255.0); vE = vec4(e, me);
 }
 `;
 // what shiny paint and glass mirror: a row of houses and trees nine metres away on both sides (street.webp, 99 m long and 14 m high, made from the game's own streets by
@@ -174,7 +176,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
       const geo = new THREE.BufferGeometry(); for (const k in g.attrs) geo.setAttribute(k, g.attrs[k]); for (const k in rows) geo.setAttribute(k, rows[k]); geo.setIndex(new THREE.BufferAttribute(g.n > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
       const m = new THREE.InstancedMesh(geo, mat, cap); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.matrixAutoUpdate = false; m.count = 0; m.visible = false; m.receiveShadow = true; m.renderOrder = order; m.name = `fleet-${t.name}-${level}${name}`; group.add(m); return m;
     };
-    const solid = make(level ? g.solid : D.seat ? g.solid.concat(g.inside) : g.solid.concat(g.glass), matS, '', 0), glass = level || !D.seat ? null : make(g.glass, matG, '-glass', 5); if (glass) glass.instanceMatrix = solid.instanceMatrix;
+    const solid = make(level ? g.solid : D.seat ? g.solid.concat(g.inside) : g.solid.concat(g.glass), matS, '', 0), glass = level || !D.seat ? null : make(g.glass.concat(g.cover), matG, '-glass', 5); if (glass) glass.instanceMatrix = solid.instanceMatrix;
     const S = { solid, glass, rows, cap, n: 0, own: 0, list: [] };
     if (level >= CASTER) { solid.castShadow = true; solid.customDepthMaterial = depth; }
     // the shadow of a near car is drawn with its lighter version: those cars are added at the end of that list and only counted while shadows are drawn

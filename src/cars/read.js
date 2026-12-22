@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { readPack, unpackLists } from '../people/pack.js';
 
 const unzz = (z) => (z >>> 1) ^ -(z & 1);
-export const KIND = { PAINT: 0, PAINT2: 1, SOLID: 2, GLASS: 3, LAMP: 4, HEAD: 5, TAIL: 6, AMBER: 7, CLEAR: 8, TURNF: 9, TURNR: 10, PLATE: 11, RUBBER: 12, DISC: 13 };
+export const KIND = { PAINT: 0, PAINT2: 1, SOLID: 2, GLASS: 3, LAMP: 4, HEAD: 5, TAIL: 6, AMBER: 7, CLEAR: 8, TURNF: 9, TURNR: 10, PLATE: 11, RUBBER: 12, DISC: 13, CLOTH: 14 };
 
 function readMesh(pk, c) {
   const n = c.nv, pr = new Int32Array(n * 3).fill(-1), ix = unpackLists(pk.cut(c.ix), c.nc, c.info.map((i) => i[2]), pr);
@@ -47,7 +47,7 @@ class Build {
     for (let k = 0; k < 4; k++) { this.c[b + k] = c[k]; this.d[b + k] = d[k]; } return n;
   }
   /** adds a stored mesh; flip = its mirror image; s = size; wheel = which wheel it belongs to; used = [[triangles, their light directions, which list], …] */
-  mesh(m, step, pal, used, flip, s, wheel, plain) {
+  mesh(m, step, pal, used, flip, s, wheel, plain, at = [0, 0, 0]) {
     const first = new Int32Array(m.n).fill(-1), next = [], f = flip ? -1 : 1, d = [0, 0, 0, wheel], base = this.n;
     for (const [from, dirs, to] of used) {
       const L = this.list(to); if (!from) continue;
@@ -56,7 +56,7 @@ class Build {
         while (q >= 0) { const b = q * 4; if ((this.nr[b] * f * x + this.nr[b + 1] * y + this.nr[b + 2] * z) > 32767 * 0.9995) break; q = next[q - base]; }                        // the same point facing the same way is used again
         if (q < 0 || q === undefined) {
           const pi = m.K[v * 3 + 1], col = pi === 255 ? pal.black : pal[pi]; d[0] = plain ? KIND.DISC : m.K[v * 3]; d[1] = m.K[v * 3 + 2]; d[2] = col[4];
-          q = this.pt(m.P[v * 3] * step * s * f, m.P[v * 3 + 1] * step * s, m.P[v * 3 + 2] * step * s, x * f, y, z, col, d); next[q - base] = first[v]; first[v] = q;
+          q = this.pt(m.P[v * 3] * step * s * f + at[0], m.P[v * 3 + 1] * step * s + at[1], m.P[v * 3 + 2] * step * s + at[2], x * f, y, z, col, d); next[q - base] = first[v]; first[v] = q;
         }
         L.push(q);
       }
@@ -120,16 +120,17 @@ function plates(B, car, to) {
 
 /** -> [{ name, L, W, H, wheel, half (body, without mirrors), geo: [near, middle, far] }]; near has separate lists for the bodywork, what is inside, and glass (windows and lamp covers) */
 export async function readCars(bytes, pause = null) {
-  const pk = readPack(bytes, 'CAR1'), pal = pk.pal.map((c) => [b255(Math.sqrt(c[0])), b255(Math.sqrt(c[1])), b255(Math.sqrt(c[2])), b255(c[3]), b255(c[4])]), rims = pk.rims.map((r) => { const m = readMesh(pk, r); return { ...m, R: r.R, r: r.r, dirs: m.lists.map((l) => l.rim && facing(m, l.rim, 0.8, false)) }; }), out = []; pal.black = [0, 0, 0, 255, 0];
+  const pk = readPack(bytes, 'CAR1'), pal = pk.pal.map((c) => [b255(Math.sqrt(c[0])), b255(Math.sqrt(c[1])), b255(Math.sqrt(c[2])), b255(c[3]), b255(c[4])]), rims = pk.rims.map((r) => { const m = readMesh(pk, r); return { ...m, R: r.R, r: r.r, dirs: m.lists.map((l) => l.rim && facing(m, l.rim, 0.8, false)) }; }), folk = pk.folk.map((r) => { const m = readMesh(pk, r); return { ...m, dirs: facing(m, m.lists[0].who, 0.2, false) }; }), out = []; pal.black = [0, 0, 0, 255, 0];
   for (const c of pk.cars) {
     const m = readMesh(pk, c), sides = c.full ? [false] : [false, true];
     const geo = [0, 1, 2].map((level) => {
       const L = m.lists[level], cos = [0.78, 0.68, 0.4][level], F = {}; let most = 0; for (const k in L) { F[k] = facing(m, L[k], k.startsWith('win') || k.startsWith('lamp') ? 0.4 : cos, !c.full && !k.endsWith('*')); most += L[k].length; }
-      const B = new Build(Math.min(most, m.n * 3) * sides.length + (level < 2 ? rims[c.rim].n * 8 + 2600 : 900)), G = level ? 'solid' : 'glass', add = (l, f) => B.mesh(m, pk.step, pal, l.map(([k, to]) => [k && L[k], F[k], to]), f, 1, 0);
-      for (const f of sides) add([['ext', 'solid'], ['inn', 'inside'], ['core', 'solid'], ['win', G], [level ? null : 'lamp', G]], f);
-      if (!c.full) add([['ext*', 'solid'], ['inn*', 'inside'], ['win*', G], [level ? null : 'lamp*', G]], false);
+      const B = new Build(Math.min(most, m.n * 3) * sides.length + (level < 2 ? rims[c.rim].n * 8 + 2600 : 900) + (level ? 0 : folk.reduce((a, f) => a + f.n * 2, 0))), G = level ? 'solid' : 'glass', add = (l, f) => B.mesh(m, pk.step, pal, l.map(([k, to]) => [k && L[k], F[k], to]), f, 1, 0);
+      for (const f of sides) add([['ext', 'solid'], ['inn', 'inside'], ['core', 'solid'], ['win', G], [level ? null : 'lamp', 'cover']], f);
+      if (!c.full) add([['ext*', 'solid'], ['inn*', 'inside'], ['win*', G], [level ? null : 'lamp*', 'cover']], false);
+      if (!level) folk.forEach((m, i) => B.mesh(m, pk.step, pal, [[m.lists[0].who, m.dirs, 'inside']], false, 1, 5 + i, false, c.seat));                          // a man and a woman at the wheel; the shader shows one of them, or nobody
       wheels(B, c, rims[c.rim], level, pk.step, pal); if (level < 2) plates(B, c, 'solid');
-      return { attrs: B.done(), solid: B.list('solid'), inside: B.list('inside'), glass: B.list('glass'), n: B.n };
+      return { attrs: B.done(), solid: B.list('solid'), inside: B.list('inside'), glass: B.list('glass'), cover: B.list('cover'), n: B.n };
     });
     out.push({ name: c.name, W: c.size[0], H: c.size[1], L: c.size[2], wheel: c.wheel, half: Math.abs(c.wheel[0]) + c.wheel[4] + 0.05, geo }); if (pause) await pause();
   }

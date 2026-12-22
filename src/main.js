@@ -397,7 +397,7 @@ async function build() {
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
-  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted.';
+  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted. Cars, van, camper and buses: vehicles of the CARLA simulator (carla.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed: badges taken off, moved to the British side, repainted and made lighter.';
   progress(0.1, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);

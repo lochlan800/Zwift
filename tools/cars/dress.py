@@ -16,6 +16,8 @@ LENS = dict(merc=9, patrol=9, bus=1.3)
 ZONES['merc'] = [(TAIL, 1, [(0.842, TAIL), (0.872, TURNR), (9, TAIL)])]; ZONES['patrol'] = [(TAIL, 1, [(1.125, TAIL), (1.165, CLEAR), (1.215, TURNR), (9, TAIL)])]
 # round reflectors behind the lamp cover: x, y, radius, kind
 BOWLS = dict(c3=[(-0.585, 0.795, 0.058, HEAD), (-0.680, 0.840, 0.046, HEAD), (-0.725, 0.775, 0.024, AMBER)], leon=[(-0.655, 0.700, 0.046, HEAD), (-0.555, 0.705, 0.038, HEAD), (-0.735, 0.705, 0.024, AMBER)])
+# the same, but the lamp's many small facets behind the cover are taken out first: x, y, radius, kind, how far behind the cover, how big a piece may be to go
+SWAP = dict(mini=[(-0.779, 0.873, 0.122, HEAD, 0.050, 0.60)], t2=[(-0.524, 0.743, 0.098, HEAD, 0.034, 0.21), (-0.636, 0.989, 0.047, AMBER, 0.022, 0.10)])
 PLATE_W, PLATE_H = 0.52, 0.111
 
 
@@ -74,6 +76,14 @@ def dress(name, d):
         for x, y, r, kd in BOWLS[name]:
             hh = heights(B, np.array([0, 0, 1.0]), np.array([x, y, 0.0]), 2 * r, 2 * r, 0.004)[0]; yy, xx = np.mgrid[0:hh.shape[0], 0:hh.shape[1]]; xx, yy = (xx + 0.5 - hh.shape[1] / 2) * 0.004, (yy + 0.5 - hh.shape[0] / 2) * 0.004; m = ~np.isnan(hh) & (np.hypot(xx, yy) < r) & (hh > np.nanmax(hh) - 0.15); A = np.stack([xx[m], yy[m], np.ones(m.sum())], 1); k = np.linalg.lstsq(A, hh[m], rcond=None)[0]; n = np.array([-k[0], -k[1], 1.0]); n /= np.linalg.norm(n); up = np.percentile(hh[m] - A @ k, 97) * n[2] + 0.003; p, m = bowl(np.array([x, y, k[2]]) + n * up, n, r); col = (0.85, 0.42, 0.10) if kd == AMBER else (0.80, 0.80, 0.82)
             for sg in (1, -1): d = add(d, p[:, ::sg] * [sg, 1, 1], m[:, ::sg] * [sg, 1, 1], kd, col, 0.14, 1.0)
+    if name in SWAP:
+        cover = d['P'][(d['kind'] == LAMP) & (d['P'][..., 2].min(1) > 1.4)]
+        for x, y, r, kd, back, big in SWAP[name]:
+            lo, hi, cnt = bits.boxes(d['P'], d['part']); s, c = hi - lo, (lo + hi) / 2; go = (np.hypot(np.abs(c[:, 0]) + x, c[:, 1] - y) < 0.06) & (s[:, 0] < big) & (c[:, 2] > 1.4) & ~((name == 'mini') & (s[:, 0] > 0.29) & (c[:, 2] > 1.86)); d['ok'][go[d['part']] & np.isin(d['kind'], (HEAD, AMBER, SOLID))] = False
+            hh = heights(cover, np.array([0, 0, 1.0]), np.array([x, y, 0.0]), 2 * r, 2 * r, 0.004)[0]; yy, xx = np.mgrid[0:hh.shape[0], 0:hh.shape[1]]; xx, yy = (xx + 0.5 - hh.shape[1] / 2) * 0.004, (yy + 0.5 - hh.shape[0] / 2) * 0.004; m = ~np.isnan(hh) & (np.hypot(xx, yy) < r); A = np.stack([xx[m], yy[m], np.ones(m.sum())], 1); k = np.linalg.lstsq(A, hh[m], rcond=None)[0]; n = np.array([-k[0], -k[1], 1.0]); n /= np.linalg.norm(n); p, m = bowl(np.array([x, y, k[2]]) - n * back, n, r)
+            for sg in (1, -1): d = add(d, p[:, ::sg] * [sg, 1, 1], m[:, ::sg] * [sg, 1, 1], kd, (0.85, 0.42, 0.10) if kd == AMBER else (0.80, 0.80, 0.82), 0.14, 1.0)
+    if name in ('mini', 'bus'):                                                                              # a grille of shiny threads sparkles from afar: dark plastic
+        lo, hi, cnt = bits.boxes(d['P'], d['part']); s, c = hi - lo, (lo + hi) / 2; g = ((s[:, 1] < 0.045) & (s[:, 0] > 0.35) & (c[:, 2] > 2.05) & (np.abs(c[:, 1] - 0.75) < 0.1) & (cnt > 150)) if name == 'mini' else ((s[:, 0] > 1.2) & (s[:, 1] < 0.35) & (s[:, 2] < 0.05) & (c[:, 2] > 3.4) & (c[:, 1] < 0.95)); q = g[d['part']] & (d['kind'] == SOLID); d['rgb'][q] = 0.022; d['metal'][q] = 0; d['rough'][q] = 0.5; print('   dark grille', int(g.sum()), 'pieces')
     if name == 't2':                                                                                         # upper half and the V on the nose in the second colour, bumpers too
         d = split(d, d['kind'] == PAINT, 1, 1.262); lo, hi, cnt = bits.boxes(d['P'], d['part']); s = hi - lo; c = d['P'].mean(1); p = d['part']; v = (hi[:, 2] > 2.10) & (hi[:, 1] > 1.34) & (lo[:, 1] < 0.52); bump = (hi[:, 1] < 0.60) & (np.abs((lo + hi)[:, 2]) > 3.0); d['kind'][(d['kind'] == PAINT) & ((c[:, 1] > 1.262) | v[p] | bump[p])] = PAINT2
     if name == 'bus': d = split(d, d['kind'] == PAINT, 1, 2.62); d['kind'][(d['kind'] == PAINT) & (d['P'].mean(1)[:, 1] > 2.62)] = PAINT2          # the roof

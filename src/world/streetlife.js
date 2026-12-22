@@ -463,7 +463,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
         const p = !b ? 0.03 : b.k === 'terrace' ? 0.6 : b.k === 'house' ? 0.2 : 0.08;
         if (rnd() > p) return;
         if (!routeClear(px, pz, 2.5 + 1.0)) return;
-        if (roadIdx.query(x, z, 9, (q) => q.ref !== r && q.ref._w >= 2.5, tmp)) return;
+        if (roadIdx.query(x, z, 13, (q) => q.ref !== r && q.ref._w >= 2.5, tmp)) return;                          // nobody parks in the bend of a junction
         const yaw = Math.atan2(tx * side, tz * side) + (rnd() - 0.5) * 0.04;
         const h = [-1.3, 1.3].map((e) => { const q = roadIdx.query(x + tx * e, z + tz * e, 1, (w) => w.ref === r, tmp); return q ? q.y : y; });          // it stands on the slope of the road
         if (fleet) { fleet.park(px, y + 0.06, pz, yaw, Math.atan((h[1] - h[0]) / 2.6) * side, rnd); parked++; }
