@@ -229,6 +229,16 @@ function aeroTube(a, b, r0, r1, lat, deep, seg) {
   return g.applyMatrix4(new THREE.Matrix4().compose(a, q, ONE));
 }
 
+// the same, but its last 30 % curves sideways by `side` metres, square into whatever it joins there
+function bentTube(a, b, r0, r1, lat, deep, seg, side) {
+  const g = new THREE.CylinderGeometry(r1, r0, 1, seg, 4, false), P = g.attributes.position, len = V(a).distanceTo(V(b)), share = (y) => { const t = y + 0.5; return t <= 0.25 ? t * 2.8 : 0.7 + (t - 0.25) * 0.4; };     // five rings, four of them in the curve
+  for (let i = 0; i < P.count; i++) P.setY(i, share(P.getY(i)) * len);
+  const q = new THREE.Quaternion().setFromUnitVectors(UP, _t.subVectors(V(b), V(a)).normalize()), d = _t.clone(), n = new THREE.Vector3(), t = Array.from({ length: P.count }, (_, i) => Math.max(0, P.getY(i) / len - 0.7) / 0.3);
+  g.scale(lat, 1, deep).applyMatrix4(new THREE.Matrix4().compose(V(a), q, ONE)); const N = g.attributes.normal;
+  for (let i = 0; i < P.count; i++) { P.setX(i, P.getX(i) + side * t[i] * t[i] * (3 - 2 * t[i])); n.fromBufferAttribute(N, i); n.addScaledVector(d, -n.x * side * 6 * t[i] * (1 - t[i]) / (0.3 * len)).normalize(); N.setXYZ(i, n.x, n.y, n.z); }
+  return g;
+}
+
 // surface of revolution around the x axis from a profile of [x, r] points (repeat a point for a crease)
 function revolveX(prof, seg, uvOf) {
   const nP = prof.length, cols = seg + 1;
@@ -352,7 +362,7 @@ function bikeGeo(tier) {
   const stJ = lerp(BB, ST, 0.83);
   for (const s of [-1, 1]) {
     AT([s * 0.04, BB[1], BB[2]], [s * 0.065, RA[1], RA[2]], 0.012, 0.009, 1, 1.25, fr, Q.ss + 2);    // chainstay
-    AT([s * 0.022, stJ[1], stJ[2]], [s * 0.065, RA[1] + 0.01, RA[2] + 0.005], 0.0095, 0.007, 0.6, 1.6, fr, Q.ss + 2);  // seatstay
+    add(bentTube([s * 0.065, RA[1] + 0.01, RA[2] + 0.005], [s * 0.022, stJ[1], stJ[2]], 0.007, 0.0095, 0.6, 1.6, Q.ss + 2, s * -0.017), fr);  // seatstay: past the tyre with room to spare, then in to the seat tube
     AT([s * 0.045, 0.74, 0.37], [s * 0.05, FA[1], FA[2]], 0.014, 0.009, 0.6, 1.55, fd, Q.ss + 2);    // fork blade
     T([s * 0.04, RA[1] + 0.008, RA[2] - 0.005], [s * 0.072, RA[1] + 0.008, RA[2] - 0.005], 0.009, 0.009, fr, Q.ss);  // dropout
   }

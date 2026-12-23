@@ -24,7 +24,7 @@ export async function loadFigure(bytes, tier, renderer) {
     for (let a = 0; a < 3; a++) position[i * 3 + a] = pk.lo[a] + P[i * 3 + a] * k;
     dirTo(normal, i * 4, s8(O[i * 2]) / QN, s8(O[i * 2 + 1]) / QN); uv[i * 2] = Math.round(T[i * 2] / QU * 65535); uv[i * 2 + 1] = Math.round(T[i * 2 + 1] / QU * 65535);
     let rest = QW; for (let a = 0; a < 3; a++) { bw[i * 4 + a + 1] = W3[i * 3 + a]; rest -= W3[i * 3 + a]; } bw[i * 4] = Math.max(0, rest);
-    const c = code[i], p = c > 2 ? pk.plain[c - 3] : null;                // painted (0 skin, 1 cloth, 2 glossy) or a plain colour
+    const c = code[i], p = c > 2 ? pk.plain[c - 3] : null;                // painted (0 skin, 1 cloth, 2 glossy) or a plain colour; the last number: openness of a plain part, strength of the bumps on a painted one
     for (let a = 0; a < 3; a++) tint[i * 4 + a] = p ? Math.round(Math.sqrt(p[a]) * 255) : 255; tint[i * 4 + 3] = p ? ao[i] : 255; mat[i * 4] = p ? p[4] : c; mat[i * 4 + 1] = p ? 1 : 0; mat[i * 4 + 2] = p ? Math.round(p[3] * 255) : 0;
   }
   const lists = unpackLists(at('ix'), pk.nc, pk.lods.map((l) => l[1] / 3)), from = pk.lods.slice(0, lod).reduce((s, l) => s + l[1], 0);
@@ -43,9 +43,20 @@ export async function loadFigure(bytes, tier, renderer) {
 // where the middle of the glasses is, for the first-person view
 function lensAt(P, mat, n) { const s = [0, 0, 0]; let c = 0; for (let i = 0; i < n; i++) if (mat[i * 4] === 4) { c++; for (let a = 0; a < 3; a++) s[a] += P[i * 3 + a]; } return new THREE.Vector3(...s.map((v) => v / Math.max(1, c))); }
 
+// The bumps are painted for the resting position. In the crook of the knee the skin folds and stretches with every turn of the pedals, and bumps from
+// another position show up there as sharp corners: they fade out towards the crease.
+function calmCrook(geo, Bm, B) {
+  const P = geo.attributes.position, K = geo.attributes.aMat.array, T = geo.attributes.aTint, v = new THREE.Vector3(), inv = B.SH.map((b) => Bm[b].clone().invert());
+  for (let i = 0; i < P.count; i++) if (K[i * 4] === 0 && K[i * 4 + 1] === 0) for (const m of inv) {
+    v.fromBufferAttribute(P, i).applyMatrix4(m); if (Math.abs(v.x) > 0.09) continue;                    // the shin's own directions: y down the bone from the knee, z forward
+    T.array[i * 4 + 3] = Math.min(T.array[i * 4 + 3], Math.round(255 * THREE.MathUtils.smoothstep(Math.hypot(v.y - 0.02, v.z + 0.05), 0.065, 0.13)));
+  }
+  T.needsUpdate = true;
+}
+
 // muscles that swell a few millimetres as the legs push, and a chest that breathes: offsets along the surface direction, worked out from where a point lies on its limb
 function addMuscles(geo, Bm, B, { thigh, shin }) {
-  if (geo.morphAttributes.position) return; const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, D = Array.from({ length: MUSCLES }, () => new Float32Array(n * 3)), inv = Bm.map((m) => m.clone().invert()), v = new THREE.Vector3(), q = new THREE.Vector3(), bell = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array;
+  if (geo.morphAttributes.position) return; calmCrook(geo, Bm, B); const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, D = Array.from({ length: MUSCLES }, () => new Float32Array(n * 3)), inv = Bm.map((m) => m.clone().invert()), v = new THREE.Vector3(), q = new THREE.Vector3(), bell = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array;
   const share = (i, b) => { let s = 0; for (let a = 0; a < 4; a++) if (BI[i * 4 + a] === b) s += BW[i * 4 + a] / 255; return s; };
   for (let i = 0; i < n; i++) {
     v.fromBufferAttribute(P, i); const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), push = (m, a) => { if (Math.abs(a) < 2e-5) return; const o = i * 3; D[m][o] = nx * a; D[m][o + 1] = ny * a; D[m][o + 2] = nz * a; };
@@ -91,7 +102,7 @@ function figureMaterial(uniforms, bumps) {
         if (vKind.y < 0.5) {
           vec3 q0 = dFdx(vViewPosition), q1 = dFdy(vViewPosition); vec2 st0 = dFdx(vRUv), st1 = dFdy(vRUv);
           vec3 q1p = cross(q1, normal), q0p = cross(normal, q0), tT = q1p * st0.x + q0p * st1.x, tB = q1p * st0.y + q0p * st1.y;
-          vec2 nm = rdD.xy * 2.0 - 1.0; if (dot(nm, nm) < 0.0002 || (!gl_FrontFacing && !rdIn)) nm = vec2(0.0);
+          vec2 nm = (rdD.xy * 2.0 - 1.0) * vTint.a; if (dot(nm, nm) < 0.0002 || (!gl_FrontFacing && !rdIn)) nm = vec2(0.0);
           float lb = dot(tB, tB); if (lb > 0.0) {                                                                             // the same two directions the picture was made with: along u, and square to it
             tB *= inversesqrt(lb); tT -= tB * dot(tT, tB); float lt = dot(tT, tT);
             if (lt > 0.0) normal = normalize(normal * sqrt(max(0.05, 1.0 - dot(nm, nm))) + (tT * (nm.x * inversesqrt(lt)) + tB * nm.y) * faceDirection);
