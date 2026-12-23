@@ -112,7 +112,7 @@ const ankling = (a) => RIG.foot[0] + RIG.foot[1] * Math.cos(a - RIG.foot[2]);
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
 function solvePose(crankA, stand, roll, opt) {
   const bind = !!opt;
-  const phi = RIG.phi - stand * 0.17;
+  const phi = RIG.phi - stand * 0.07;
   _qz.setFromAxisAngle(Z, roll);
   _qx.setFromAxisAngle(X, phi);
   _sp.set(0, RIG.hip[1] + stand * 0.024, RIG.hip[2] + stand * 0.160);

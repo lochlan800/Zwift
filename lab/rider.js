@@ -21,6 +21,8 @@ console.info('rider ready in', Math.round(performance.now() - t0), 'ms', JSON.st
 const post = createPost(renderer, scene, cam, cfg); post.composer.setSize(W, H);
 const sa = num('sun', 40) * Math.PI / 180, se = num('sunel', 32) * Math.PI / 180; if (q.has('sun')) { sun.position.set(Math.sin(sa) * Math.cos(se), Math.sin(se), Math.cos(sa) * Math.cos(se)); U.uSunDir.value.copy(sun.position); }
 window.look = (x, y, z, tx, ty, tz, fov) => { cam.position.set(x, y, z); if (fov) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(); };
-let at = 0; window.crank = (a) => { R.update(((a - at + 4 * Math.PI) % (2 * Math.PI)) / (90 / 60 * 2 * Math.PI), 8, 0, 90); at = a; };           // turn the cranks to this angle
+const grade = num('grade', 0);                                                       // over 0.08 the rider stands up on the pedals
+let at = 0; window.crank = (a) => { R.update(((a - at + 4 * Math.PI) % (2 * Math.PI)) / (90 / 60 * 2 * Math.PI), 8, 0, 90, grade); at = a; };    // turn the cranks to this angle
+if (grade) for (let i = 0; i < 90; i++) R.update(2 / 90, 8, 0, 90, grade);              // two whole turns and time to stand up
 window.draw = () => post.composer.render(0.016);
 window.ready = true;
