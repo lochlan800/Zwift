@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { tubeGeo } from './bodykit.js';
 import RIG from './rig.json';
 import { MUSCLES } from './figure.js';
+import { Legs, footAngle, restingFoot, kneeOut, toeOut } from './pedalling.js';
 
 // Procedural road bike and rider (original design). Local frame: +z forward, +y up, +x = rider's left.
 // Draw calls for the rider: bike (1), wheels (2), body (1). The body with its clothes, helmet, shoes, pedals and
@@ -75,6 +76,7 @@ const _m = new THREE.Matrix4(), _qx = new THREE.Quaternion(), _qz = new THREE.Qu
 const _cq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 const _sp = new THREE.Vector3(), _c0 = new THREE.Vector3(), _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3();
 const _t = new THREE.Vector3(), _b = new THREE.Vector3(), _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3();
+const _hx = new THREE.Vector3(), _toe = new THREE.Quaternion(), _pq = new THREE.Quaternion();
 const _hip = new THREE.Vector3(), _pedal = new THREE.Vector3(), _ankle = new THREE.Vector3(), _knee = new THREE.Vector3();
 const _axle = new THREE.Vector3(), _shJ = new THREE.Vector3(), _elbow = new THREE.Vector3(), _shoe = new THREE.Vector3();
 const NEG_X = new THREE.Vector3(-1, 0, 0);
@@ -104,23 +106,50 @@ function ik(a, c, l1, l2, bend, out) {
   _b.copy(bend).addScaledVector(_t, -bend.dot(_t)).normalize();
   out.copy(a).addScaledVector(_t, x).addScaledVector(_b, h);
 }
-// ankling through the stroke (toe-down positive), from measured cyclists: the toes point down most as the foot comes up behind and
-// least as it pushes down in front, so the ankle itself only works through about 27 degrees
-const ankling = (a) => RIG.foot[0] + RIG.foot[1] * Math.cos(a - RIG.foot[2]);
+// one leg: hip and ankle are given, the knee bends like a hinge. out: how far (m) the knee stands off to the side, away from the bike.
+// Thigh and shin share the hinge, so the kneecap always looks the way the knee bends.
+function legM(mTh, mSh, hip, ankle, s, out) {
+  const l1 = RIG.thigh, l2 = RIG.shin;
+  _t.subVectors(ankle, hip);
+  const d = _t.length(), dd = Math.min(d, l1 + l2 - 1e-3), x = (l1 * l1 - l2 * l2 + dd * dd) / (2 * dd), h = Math.sqrt(Math.max(1e-9, l1 * l1 - x * x));
+  _t.multiplyScalar(1 / d);
+  _b.copy(KNEE_BEND).addScaledVector(_t, -KNEE_BEND.dot(_t)).normalize();
+  _hx.crossVectors(_t, _b);                                                                       // the hinge, towards the rider's right
+  const sn = s * Math.max(-0.5, Math.min(0.5, out / h)), cs = Math.sqrt(1 - sn * sn);
+  _c2.copy(_b).multiplyScalar(cs).addScaledVector(_hx, -sn);
+  _hx.multiplyScalar(cs).addScaledVector(_b, sn);
+  _knee.copy(hip).addScaledVector(_t, x).addScaledVector(_c2, h);
+  _ay.subVectors(_knee, hip).normalize(); mTh.makeBasis(_hx, _ay, _az.crossVectors(_hx, _ay)).setPosition(hip);
+  _ay.subVectors(ankle, _knee).normalize(); mSh.makeBasis(_hx, _ay, _az.crossVectors(_hx, _ay)).setPosition(_knee);
+}
+// how far the toes point down in the rest pose the body was built in (tools/rider/rig.py)
+const restFoot = (a) => RIG.foot[0] + RIG.foot[1] * Math.cos(a - RIG.foot[2]);
 
-// pose all bones. crankA: crank angle (0 = right pedal at the top), stand 0..1, roll (rad).
+// What the pose needs besides the crank angle, set by update() (so nothing is made per frame):
+// drive 0..1 how much they are pushing, beat = size of the hip and shoulder movement, hill 0..1, stand 0..1
+const MOVE = { drive: 0, beat: 0, hill: 0, stand: 0 };
+// The hips work with the legs. Measured in the saddle: with every push the pelvis turns about 3 degrees and tips about 2 towards the leg that
+// pushes, which together is a twist about the line of the back: that hip goes down and forward, the shoulders stay where they are.
+const TIP = 0.036, TURN = 0.054, SHIFT = 0.003;
+
+// pose all bones. crankA: crank angle (0 = right pedal at the top); how they move comes from MOVE.
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
-function solvePose(crankA, stand, roll, opt) {
-  const bind = !!opt;
+function solvePose(crankA, opt) {
+  const bind = !!opt, { drive, beat, hill } = MOVE, stand = bind ? 0 : MOVE.stand;
+  const push = bind ? 0 : Math.sin(crankA - 0.26) * beat, tip = TIP * push, turn = bind ? 0 : TURN * Math.sin(crankA - 0.5) * beat;   // + = the right leg pushes
   const phi = RIG.phi - stand * 0.07;
-  _qz.setFromAxisAngle(Z, roll);
+  _qz.setFromAxisAngle(Z, tip);
   _qx.setFromAxisAngle(X, phi);
-  _sp.set(0, RIG.hip[1] + stand * 0.024, RIG.hip[2] + stand * 0.160);
-  _sq.multiplyQuaternions(_qz, _qx);
+  // rocking on the saddle moves the hips a little to the side of the push as well
+  _sp.set(-0.105 * tip - SHIFT * push, RIG.hip[1] + stand * 0.024, RIG.hip[2] + stand * 0.160);
+  _sq.setFromAxisAngle(UP, turn).multiply(_qz).multiply(_qx);
   W[B.SPINE].compose(_sp, _sq, ONE);
-  _cq.setFromAxisAngle(X, RIG.round + (bind ? 0 : 0.006 * Math.sin(2 * crankA)));          // slight torso bob twice per revolution
-  _q2.setFromAxisAngle(UP, bind ? 0 : 0.022 * Math.sin(crankA) * (1 - stand * 0.3));             // shoulders counter-rotate against the hips
-  _cq.multiply(_q2);
+  // the small of the back takes up the twist: the shoulders turn slightly the other way and tip much less, with a slight bob twice per turn
+  if (bind) _cq.setFromAxisAngle(X, RIG.round);
+  else {
+    _cq.setFromAxisAngle(UP, -0.18 * turn).multiply(_q2.setFromAxisAngle(Z, 0.3 * tip)).multiply(_q2.setFromAxisAngle(X, phi + RIG.round + 0.006 * beat * Math.sin(2 * crankA)));
+    _cq.premultiply(_q3.copy(_sq).invert());
+  }
   W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, RIG.chestY, 0), _cq, ONE));
   // head: held still whatever the shoulders do, looking up the road and into the bends, eyes kept nearly level when the bike
   // leans, with a small slow scanning motion
@@ -134,15 +163,15 @@ function solvePose(crankA, stand, roll, opt) {
     const a = bind ? opt.legPhase : crankA + (s > 0 ? Math.PI : 0);
     _hip.set(s * RIG.hipX, 0, 0).applyMatrix4(W[B.SPINE]);
     _pedal.set(s * RIG.stance, BB[1] + Math.cos(a) * CRANK, BB[2] + Math.sin(a) * CRANK);
-    _q3.setFromAxisAngle(X, ankling(a));
+    // pushing, the foot follows the stroke: heels a little lower on a hill, toes well down when standing
+    _q3.setFromAxisAngle(X, bind ? restFoot(a) : restingFoot(a) + (footAngle(a) - 0.05 * hill + (0.12 + 0.09 * Math.cos(a - 5.6)) * stand - restingFoot(a)) * drive);
+    _pq.copy(_q3); if (!bind) _q3.premultiply(_toe.setFromAxisAngle(UP, s * toeOut(a)));                  // the pedal stays square to the bike, the foot does not
     _shoe.set(0, RIG.cleat, 0).applyQuaternion(_q3).add(_pedal);
     _ankle.copy(ANKLE).applyQuaternion(_q3).add(_shoe);
     if (!bind) _ankle.applyMatrix4(SWAY);
-    ik(_hip, _ankle, RIG.thigh, RIG.shin, KNEE_BEND, _knee);
-    aimM(W[B.TH[k]], _hip, _knee);
-    aimM(W[B.SH[k]], _knee, _ankle);
+    legM(W[B.TH[k]], W[B.SH[k]], _hip, _ankle, s, bind ? 0 : kneeOut(a) * (0.4 + 0.6 * drive));
     W[B.SHOE[k]].compose(_shoe, _q3, ONE);
-    W[B.PEDAL[k]].compose(_pedal, _q3, ONE);
+    W[B.PEDAL[k]].compose(_pedal, _pq, ONE);
     _axle.set(s * RIG.axle, BB[1], BB[2]); _pedal.x = _axle.x;                            // the crank turns parallel to the bike
     aimM(W[B.CRANK[k]], _axle, _pedal);
     if (!bind) { W[B.SHOE[k]].premultiply(SWAY); W[B.PEDAL[k]].premultiply(SWAY); W[B.CRANK[k]].premultiply(SWAY); }
@@ -397,10 +426,9 @@ function bikeGeo(tier) {
   add(xf(new THREE.BoxGeometry(0.016, 0.03, 0.052), [0.062, FA[1] + 0.055, FA[2] - 0.035], new THREE.Quaternion().setFromAxisAngle(X, 0.55)), fd);
   add(xf(new THREE.BoxGeometry(0.016, 0.03, 0.052), [0.068, RA[1] + 0.045, RA[2] + 0.055], new THREE.Quaternion().setFromAxisAngle(X, -0.75)), fd);
 
-  // bottle and cage on the down tube
-  const bc = [0.0, 0.5, 0.21];
-  const bd = new THREE.Vector3(0, 0.47, 0.46).normalize();
-  const bcV = V(bc).addScaledVector(new THREE.Vector3(0, bd.z, -bd.y), -0.055);
+  // bottle and cage on the down tube, inside the frame
+  const bd = new THREE.Vector3(...HT0).sub(V(BB)).normalize();
+  const bcV = V(BB).addScaledVector(bd, 0.275).addScaledVector(new THREE.Vector3(0, bd.z, -bd.y), 0.067);
   const bq = new THREE.Quaternion().setFromUnitVectors(UP, bd);
   {
     const prof = [[0, -0.11], [0.026, -0.11], [0.0305, -0.1], [0.0305, 0.06], [0.026, 0.085], [0.012, 0.1], [0.011, 0.118], [0.006, 0.124], [0, 0.124]]
@@ -513,7 +541,7 @@ export function createRider(cfg, figure, { shade = true } = {}) {
   const bikeMat = bikeMaterial();
 
   // bind pose: symmetric legs (both at the crank-forward phase), no twist
-  solvePose(0, 0, 0, { legPhase: Math.PI / 2 });
+  solvePose(0, { legPhase: Math.PI / 2 });
   for (let b = 0; b < NB; b++) Bm[b].copy(W[b]);
 
   // static bike: one mesh; wheels: one mesh each
@@ -540,36 +568,37 @@ export function createRider(cfg, figure, { shade = true } = {}) {
   // muscle activation through the stroke (phase 0 = that foot at the top)
   const bump = (a, c, w) => { let d = ((a - c) % TAU + TAU) % TAU; if (d > Math.PI) d -= TAU; const x = Math.abs(d) / w; return x >= 1 ? 0 : Math.pow(Math.cos(x * Math.PI / 2), 1.5); };
 
-  let crankA = 0, wheelA = 0, leanA = 0, lookA = 0, standA = 0, clock = 0, effort = 0.5;
+  const legs = new Legs();
+  let wheelA = 0, leanA = 0, lookA = 0, rolling = 0, clock = 0, effort = 0.5;
+  // cadenceRpm: how fast the legs are asked to go round (0 = freewheel, null = hold still); grade: slope of the road, 0.08 = 8 %
   // turn: how far the road ahead turns away from straight on (radians, + = left)
   function update(dt, speed, leanTarget, cadenceRpm, grade = 0, turn = 0) {
     clock += dt;
-    crankA += (cadenceRpm / 60) * TAU * dt;
+    legs.step(dt, cadenceRpm, grade);
+    const { a: crankA, drive, hill, stand: standA } = legs;
     wheelA += (speed / R_WHEEL) * dt;
     wR.rotation.x = wheelA; wF.rotation.x = wheelA;
     leanA += (leanTarget - leanA) * Math.min(1, dt * 4);
     lean.rotation.z = -leanA;
 
-    // out of the saddle for a few seconds at a time on steep climbs (grade as a fraction, 0.08 = 8%)
-    const climb = Math.min(1, Math.max(0, ((grade || 0) - 0.03) / 0.07));
-    const standWant = (grade || 0) > 0.08 && clock % 30 < 9 ? 1 : 0;
-    standA += (standWant - standA) * Math.min(1, dt * 2);
-    const roll = Math.sin(crankA) * (0.015 + 0.03 * climb + 0.04 * standA) * Math.min(1, speed / 4);
-    const pedalling = cadenceRpm > 1 ? 1 : 0;
-    effort += ((pedalling ? 0.7 + 0.3 * climb + 0.2 * standA : 0.25) - effort) * Math.min(1, dt * 1.5);
+    effort += (0.25 + drive * (0.45 + 0.3 * hill + 0.2 * standA) - effort) * Math.min(1, dt * 1.5);
+    // no two strokes are quite the same size
+    if (cadenceRpm != null) rolling += (Math.min(1, speed / 3) - rolling) * Math.min(1, dt * 4);
+    const live = 1 + 0.14 * Math.sin(clock * 0.53) * Math.sin(clock * 0.19 + 1);
+    MOVE.drive = drive; MOVE.hill = hill; MOVE.stand = standA; MOVE.beat = drive * live * (0.45 + 0.55 * rolling) * (1 + 0.35 * hill + 0.5 * standA);
 
     lookA += (Math.max(-0.42, Math.min(0.42, turn * 0.55)) - lookA) * Math.min(1, dt * 2.2);
     HEAD_YAW = lookA + 0.05 * Math.sin(clock * 0.31) * Math.sin(clock * 0.13 + 1.0); HEAD_ROLL = leanA * 0.6;
     HEAD_NOD = 0.025 * Math.sin(clock * 0.23 + 2.0);
-    const sway = -0.085 * Math.sin(crankA) * standA * Math.min(1, speed / 2);
+    const sway = -Math.sin(crankA - 0.2) * drive * live * rolling * (0.004 + 0.006 * hill + 0.055 * standA);        // standing, they rock the bike under them; in the saddle it barely stirs
     SWAY.makeRotationZ(sway); bike.rotation.z = sway;
-    solvePose(crankA, standA, roll);
+    solvePose(crankA);
     for (let b = 0; b < NB; b++) bones[b].matrixWorld.copy(W[b]);
 
     // morphs: calves (0/1), quads (2/3), hamstrings (4/5) per leg [right, left]; breathing (6)
     for (let k = 0; k < 2; k++) {
       const a = crankA + (k ? Math.PI : 0);
-      const act = pedalling ? effort : 0.3;
+      const act = 0.3 + (effort - 0.3) * drive;
       infl[k] = Math.min(1, 0.15 + act * bump(a, 2.3, 1.9));
       infl[2 + k] = Math.min(1, 0.1 + act * bump(a, 0.45, 1.9));
       infl[4 + k] = Math.min(1, 0.05 + act * bump(a, 3.4, 1.6));
@@ -579,5 +608,5 @@ export function createRider(cfg, figure, { shade = true } = {}) {
   update(0, 0, 0, 0);
   // first-person eye: just in front of the glasses in the rest pose (rider-local; steady, unaffected by pedalling)
   const eyeLocal = figure.lens.clone().add(new THREE.Vector3(0, 0.01, 0.03));
-  return { root, update, body: bodyMesh, stats: figure.stats, _nm: MUSCLES, eyeLocal };
+  return { root, update, legs, body: bodyMesh, stats: figure.stats, _nm: MUSCLES, eyeLocal };
 }

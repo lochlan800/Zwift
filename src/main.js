@@ -34,6 +34,7 @@ import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
 import { Route, Physics, turnBy } from './ride/route.js';
+import { easyCadence, Freewheel } from './ride/pedalling.js';
 import { ridingLine, moveTrail } from './ride/smoothline.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
@@ -715,7 +716,7 @@ function updateGhost(dt, moving) {
     const cd = camera.position.distanceTo(g.root.position);
     g.setNear(Math.min(1, Math.max(0, (cd - 2.5) / 4)));
     const gv = Math.max(0, (ghostDist(tr, lapT + 0.5) - ghostDist(tr, lapT - 0.5)));
-    if (moving) g.update(dt, gv, leanAt(gs, gv), gv < 0.3 || lapT >= tr.lapTime ? 0 : Math.min(98, 62 + gv * 2.6), world.route.gradient(gs));
+    if (moving) g.update(dt, gv, leanAt(gs, gv), gv < 0.3 || lapT >= tr.lapTime ? 0 : easyCadence(gv, world.route.gradient(gs)), world.route.gradient(gs));
   }
   // HUD: time gap to the ghost at your current lap distance (negative = you're ahead)
   if (ghostNoteT > 0) ghostNoteT -= dt;
@@ -849,6 +850,7 @@ const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
 let lastHeld = null, rideClockFrom = 0, shownLap = -1;
+const freewheel = new Freewheel();
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
@@ -867,8 +869,8 @@ function frame(now, manual) {
   const { route, physics, rider, chase } = world;
   if (state.mode === 'ride') {
     state.grade = route.gradient(state.s);
-    let v;
-    const src = devices.source;
+    let v, slowing = 0;
+    const src = devices.source, v0 = physics.v;
     if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
       physics.P = devices.get('power') ?? 0; physics.minV = 0;
       v = physics.step(rdt, state.grade);
@@ -877,7 +879,7 @@ function frame(now, manual) {
       physics.v += (target - physics.v) * Math.min(1, rdt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
     } else { physics.P = 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
     // off-road: no faster round a bend than the grass grip allows (brake into it, then power out again)
-    { const vm = route.vmax(state.s); if (physics.v > vm) { physics.v = vm; v = vm; } }
+    { const vm = route.vmax(state.s); if (physics.v > vm) { physics.v = vm; v = vm; slowing = rdt > 0 ? (v0 - vm) / rdt : 0; } }
     // with a trainer connected the rider only sets off once you pedal: standing still (start of the ride, or after
     // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
     if (devices.connected) {
@@ -908,8 +910,11 @@ function frame(now, manual) {
     { const lapNo = !rec ? shownLap : route.lead && !rec._onLap ? 0 : rec.laps + 1;   // 0 = still on the start section
       if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
-    const cadIn = devices.connected ? devices.get('cadence') : null;
-    rider.update(vdt, v, lean, cadIn != null ? cadIn : (devices.source === 'power' && physics.P < 5) ? 0 : Math.min(98, 62 + v * 2.6), 0, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
+    // the legs turn as fast as yours do. Without a trainer (or a cadence from it) they do what a rider would: slower up a hill, and no
+    // pedalling with the brakes on for a bend or flat out downhill. Only for show: the speed is settled above.
+    const cadIn = devices.connected ? devices.get('cadence') : null, glide = freewheel.step(vdt, v, slowing);
+    const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.connected && glide) ? 0 : easyCadence(v, state.grade);
+    rider.update(vdt, v, lean, rpm, state.grade, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.crowdSpans;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
@@ -935,7 +940,7 @@ function frame(now, manual) {
   } else if (state.mode === 'paused' || state.mode === 'finished') {
     devices.updateGrade(0);
     updateGhost(dt, false);
-    rider.update(dt, 0, state.lean, 0);
+    rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
   camera.updateMatrixWorld();
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER

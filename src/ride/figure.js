@@ -69,27 +69,29 @@ function figureMaterial(uniforms, bumps) {
     fragmentPars: /* glsl */`
       uniform sampler2D uCol; uniform sampler2D uDet; uniform float uWet;
       varying vec2 vRUv; varying vec4 vTint; flat varying vec3 vKind;
-      int rdK; float rdAo, rdRough; vec4 rdD;`,
+      int rdK; bool rdIn; float rdAo, rdRough; vec4 rdD;`,
     fragment: {
       map_fragment: /* glsl */`
         {
           // 0 skin, 1 cloth, 2 glossy, 3 metal, 4 mirror lens
           bool plain = vKind.y > 0.5; rdK = int(vKind.x + 0.5); rdD = texture(uDet, vRUv);
           diffuseColor.rgb = plain ? vTint.rgb * vTint.rgb : texture(uCol, vRUv).rgb; rdAo = plain ? vTint.a : rdD.z; rdRough = plain ? vKind.z / 255.0 : rdD.w;
-          if (!gl_FrontFacing) { if (rdK == 4) rdK = 2; diffuseColor.rgb *= 0.30; rdAo *= 0.35; rdRough = 0.9; }                                   // looking into a sleeve, a collar or the helmet
+          rdIn = !gl_FrontFacing && rdK != 0;                                                                                // skin is never seen from inside: where a bent knee folds it over, it is still skin
+          if (rdIn) { if (rdK == 4) rdK = 2; diffuseColor.rgb *= 0.30; rdAo *= 0.35; rdRough = 0.9; }                                   // looking into a sleeve, a collar or the helmet
           if (rdK == 0) diffuseColor.rgb *= vec3(0.76, 0.65, 0.74);                                                          // the photographs are taken bright: in full sun the skin went cream
           if (rdK == 1) { diffuseColor.rgb *= 1.0 - 0.30 * uWet; rdRough = mix(rdRough, 0.42, 0.55 * uWet); } else if (rdK == 0) rdRough = mix(rdRough, 0.30, 0.7 * uWet);
         }`,
       opaque_fragment: '$\n gl_FragColor.a = 0.6;   // as the crowd: mostly its own painted shading, little of the grainy contact shading',
       roughnessmap_fragment: 'float roughnessFactor = rdRough;',
-      lights_physical_fragment: '$\n if (rdK == 1) material.specularF90 = 0.25; if (!gl_FrontFacing) { material.specularColor *= 0.3; material.specularF90 = 0.0; }',       // cloth has no glassy edge
+      lights_physical_fragment: '$\n if (rdK == 1) material.specularF90 = 0.25; if (rdIn) { material.specularColor *= 0.3; material.specularF90 = 0.0; }',       // cloth has no glassy edge
       metalnessmap_fragment: 'float metalnessFactor = rdK == 3 ? 0.85 : rdK == 4 ? 0.85 : 0.0;',
       normal_fragment_maps: /* glsl */`
+        if (!gl_FrontFacing && !rdIn) normal = -normal;
         #ifdef RD_BUMPS
         if (vKind.y < 0.5) {
           vec3 q0 = dFdx(vViewPosition), q1 = dFdy(vViewPosition); vec2 st0 = dFdx(vRUv), st1 = dFdy(vRUv);
           vec3 q1p = cross(q1, normal), q0p = cross(normal, q0), tT = q1p * st0.x + q0p * st1.x, tB = q1p * st0.y + q0p * st1.y;
-          vec2 nm = rdD.xy * 2.0 - 1.0; if (dot(nm, nm) < 0.0002) nm = vec2(0.0);
+          vec2 nm = rdD.xy * 2.0 - 1.0; if (dot(nm, nm) < 0.0002 || (!gl_FrontFacing && !rdIn)) nm = vec2(0.0);
           float lb = dot(tB, tB); if (lb > 0.0) {                                                                             // the same two directions the picture was made with: along u, and square to it
             tB *= inversesqrt(lb); tT -= tB * dot(tT, tB); float lt = dot(tT, tT);
             if (lt > 0.0) normal = normalize(normal * sqrt(max(0.05, 1.0 - dot(nm, nm))) + (tT * (nm.x * inversesqrt(lt)) + tB * nm.y) * faceDirection);

@@ -1,0 +1,53 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import { easyCadence, footAngle, kneeOut, hillness, Legs, Freewheel } from '../src/ride/pedalling.js';
+
+const TAU = Math.PI * 2, deg = (r) => r * 180 / Math.PI;
+// rides for some seconds; rpm may be a function of the time. Returns every step.
+function ride(legs, secs, rpm, grade = 0, dt = 1 / 30) {
+  const out = []; for (let t = 0; t < secs; t += dt) { const from = legs.a; legs.step(dt, typeof rpm === 'function' ? rpm(t) : rpm, grade); out.push({ t, turn: legs.a - from, rate: legs.rate, stand: legs.stand, drive: legs.drive }); } return out;
+}
+
+test('the rhythm: brisk on the flat, slower uphill, never faster than the gears allow', () => {
+  assert.ok(easyCadence(6.4) > 75 && easyCadence(6.4) < 85); assert.equal(easyCadence(20), 98); assert.equal(easyCadence(0), 0);
+  assert.ok(easyCadence(1) < 25, 'setting off is slow'); assert.ok(easyCadence(2, 0.12) > 45 && easyCadence(2, 0.12) < 58, 'grinding up a steep hill');
+  for (const g of [-0.1, 0, 0.05, 0.12]) for (let v = 0; v < 16; v += 0.1) assert.ok(easyCadence(v + 0.1, g) >= easyCadence(v, g) - 1e-9, 'speeding up never slows the legs');
+  assert.equal(hillness(-0.05), 0); assert.equal(hillness(0.2), 1);
+});
+
+test('one turn: heels sink in front and rise behind, knees come in on the push and out on the way up', () => {
+  const at = (f, d) => f(d / 180 * Math.PI);
+  assert.ok(deg(at(footAngle, 95)) > 4 && deg(at(footAngle, 95)) < 9); assert.ok(deg(at(footAngle, 285)) > 29 && deg(at(footAngle, 285)) < 35); assert.ok(at(footAngle, 180) > at(footAngle, 90) && at(footAngle, 180) < at(footAngle, 270));
+  assert.ok(at(kneeOut, 95) < 0 && at(kneeOut, 280) > 0.015); for (let d = 0; d < 360; d += 5) assert.ok(Math.abs(at(kneeOut, d)) < 0.025);
+});
+
+test('the legs wind up and ease off, and keep the rhythm asked for', () => {
+  for (const dt of [1 / 60, 1 / 30, 0.1]) {
+    const l = new Legs(), start = ride(l, 3, 85, 0, dt); for (let i = 1; i < start.length; i++) assert.ok(start[i].rate - start[i - 1].rate < 30 * dt, 'no jerk at the start');
+    const a = l.a; ride(l, 20, 85, 0, dt); const rpm = (l.a - a) / TAU * 3; assert.ok(Math.abs(rpm - 85) < 2.5, `${rpm.toFixed(1)} rpm at ${(1 / dt).toFixed(0)} pictures a second`);
+    const h = new Legs(); ride(h, 6, 50, 0.12, dt); const b = h.a; ride(h, 24, 50, 0.12, dt); const up = (h.a - b) / TAU * 2.5; assert.ok(Math.abs(up - 50) < 2.5, `${up.toFixed(1)} rpm uphill`);
+  }
+  // a trainer that reports in steps, once a second, still gives an even turn
+  const t = new Legs(); ride(t, 4, 80); const o = ride(t, 10, (s) => 70 + 10 * (Math.floor(s) % 3)); for (let i = 1; i < o.length; i++) assert.ok(Math.abs(o[i].rate - o[i - 1].rate) < 0.03 * o[i].rate);
+});
+
+test('stopping: never backwards, pedals level within two seconds, then quite still', () => {
+  for (let k = 0; k < 24; k++) for (const dt of [1 / 60, 0.1]) {
+    const l = new Legs(); ride(l, 2 + k / 12, 60 + k, 0, dt); const o = ride(l, 2, 0, 0, dt);
+    if (dt < 0.02) for (let i = 1; i < o.length; i++) assert.ok(o[i - 1].rate - o[i].rate < 0.4, 'eases off, no jolt');
+    assert.ok(o.every((x) => x.turn >= 0)); assert.ok(Math.abs(Math.cos(l.a)) < 0.02, `rests at ${deg(l.a % TAU).toFixed(0)}`); assert.equal(ride(l, 0.5, 0, 0, dt).reduce((s, x) => s + x.turn, 0), 0);
+  }
+  const p = new Legs(); ride(p, 2, 80); const a = p.a; ride(p, 1, null); assert.equal(p.a, a, 'paused: held'); const still = new Legs(), s = still.a; ride(still, 5, 0); assert.equal(still.a, s, 'waiting at the start: nothing moves');
+});
+
+test('steep climbs: up for a spell, down for a rest, seated everywhere else', () => {
+  const l = new Legs(), o = ride(l, 90, 60, 0.1), up = o.filter((x) => x.stand > 0.5).length / o.length; assert.ok(up > 0.2 && up < 0.45, `${(up * 100).toFixed(0)} % standing`);
+  assert.ok(ride(l, 5, 60, 0.02).pop().stand < 0.01); assert.ok(ride(new Legs(), 90, 80, 0.05).every((x) => x.stand < 0.01)); assert.ok(ride(new Legs(), 60, 0, 0.12).every((x) => x.stand < 0.01), 'never without pedalling');
+});
+
+test('freewheeling: only with the brakes on or flat out downhill, and never a flicker', () => {
+  const f = new Freewheel(), go = (secs, v, slowing) => { const o = []; for (let t = 0; t < secs; t += 1 / 30) o.push(f.step(1 / 30, v, slowing)); return o; };
+  assert.ok(go(5, 8, 0).every((x) => !x)); assert.ok(go(0.15, 8, 2).every((x) => !x), 'a touch of the brakes is ignored'); go(1, 8, 0);
+  const b = go(1.5, 7, 2); assert.ok(b.pop()); assert.ok(go(1, 7, 0).pop() === false, 'pedals again out of the bend');
+  assert.ok(go(1, 15, 0).pop()); assert.ok(go(1, 14, 0).pop(), 'stays easy while still fast'); assert.ok(!go(1, 13, 0).pop());
+  const flick = new Freewheel(); let n = 0, last = false; for (let i = 0; i < 900; i++) { const on = flick.step(1 / 30, 8, i % 9 < 4 ? 2 : 0); if (on !== last) n++; last = on; } assert.ok(n < 60 && n % 1 === 0);
+});

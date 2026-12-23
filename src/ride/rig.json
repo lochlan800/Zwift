@@ -1,5 +1,5 @@
 {
-  "note": "The rider's joints, shared by the pose solver (rider.js) and the body builder (tools/rider). Metres and radians; +z forward, +y up, +x the rider's left. foot: how far the toes point down (mean, swing, crank angle where most). saddle: height of the top, tail, length. lean (pelvis, three parts of the back), neck, collar (shoulders forward, up): degrees, for the body builder only.",
+  "note": "The rider's joints, shared by the pose solver (rider.js) and the body builder (tools/rider). Metres and radians; +z forward, +y up, +x the rider's left. foot: how far the toes point down (mean, swing, crank angle where most) for the rest pose; the ride's own pattern is in pedalling.js. saddle: height of the top, tail, length. lean (pelvis, three parts of the back), neck, collar (shoulders forward, up): degrees, for the body builder only.",
   "crank": 0.1725, "bb": [0, 0.27, -0.09],
   "hip": [0, 1.04, -0.312], "hipX": 0.0925, "phi": 0.855, "chestY": 0.235, "round": 0.21,
   "thigh": 0.445, "shin": 0.42, "upper": 0.286, "fore": 0.271,

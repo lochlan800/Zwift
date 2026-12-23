@@ -1,4 +1,5 @@
-"""The rider's pose solver, the same sums as src/ride/rider.js, so the body can be shaped in exactly the position the game uses at rest."""
+"""The rider's pose solver, the same sums as src/ride/rider.js, so the body can be shaped in exactly the position the game uses at rest.
+   The pedal turn here is only for checking the body in other positions: the ride's own movement (hips, knees, feet) is in src/ride/pedalling.js and rider.js."""
 import json, os
 import numpy as np
 
