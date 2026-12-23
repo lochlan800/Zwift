@@ -66,3 +66,14 @@ export class Freewheel {
     return this.on;
   }
 }
+
+/** Some trainers send power but a rhythm that is always 0. After a few seconds of that the reading is no use, until a real one comes in. */
+export class DeadRhythm {
+  constructor() { this.dead = false; this.t = 0; }
+  /** rpm: the reading (null = none sent); watts: the rider's power. -> true: do not go by the reading */
+  step(dt, rpm, watts) {
+    this.t = rpm === 0 && watts > 40 ? this.t + dt : 0;
+    if (rpm !== 0) this.dead = false; else if (this.t > 2.5) this.dead = true;
+    return this.dead;
+  }
+}

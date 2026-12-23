@@ -1,5 +1,5 @@
 import { test } from 'node:test'; import assert from 'node:assert/strict';
-import { easyCadence, footAngle, kneeOut, hillness, Legs, Freewheel } from '../src/ride/pedalling.js';
+import { easyCadence, footAngle, kneeOut, hillness, Legs, Freewheel, DeadRhythm } from '../src/ride/pedalling.js';
 
 const TAU = Math.PI * 2, deg = (r) => r * 180 / Math.PI;
 // rides for some seconds; rpm may be a function of the time. Returns every step.
@@ -50,4 +50,11 @@ test('freewheeling: only with the brakes on or flat out downhill, and never a fl
   const b = go(1.5, 7, 2); assert.ok(b.pop()); assert.ok(go(1, 7, 0).pop() === false, 'pedals again out of the bend');
   assert.ok(go(1, 15, 0).pop()); assert.ok(go(1, 14, 0).pop(), 'stays easy while still fast'); assert.ok(!go(1, 13, 0).pop());
   const flick = new Freewheel(); let n = 0, last = false; for (let i = 0; i < 900; i++) { const on = flick.step(1 / 30, 8, i % 9 < 4 ? 2 : 0); if (on !== last) n++; last = on; } assert.ok(n < 60 && n % 1 === 0);
+});
+
+test('a trainer that always says rhythm 0: not believed for long while the power says otherwise', () => {
+  const run = (d, secs, rpm, watts) => { let r; for (let t = 0; t < secs; t += 1 / 30) r = d.step(1 / 30, rpm, watts); return r; };
+  const d = new DeadRhythm(); assert.equal(run(d, 2, 0, 200), false); assert.equal(run(d, 1, 0, 200), true); assert.equal(run(d, 5, 0, 0), true, 'still no use when they stop'); assert.equal(run(d, 0.1, 80, 200), false, 'a real reading counts at once');
+  const e = new DeadRhythm(); run(e, 20, 85, 220); assert.equal(run(e, 1.5, 0, 150), false, 'stopping, with the power still dying away'); assert.equal(run(e, 60, 0, 0), false, 'a real stop is a real stop');
+  assert.equal(run(new DeadRhythm(), 10, null, 200), false, 'no reading at all is nothing to doubt');
 });

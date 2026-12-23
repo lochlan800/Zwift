@@ -34,7 +34,7 @@ import { createBirds } from './world/birds.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
 import { Route, Physics, turnBy } from './ride/route.js';
-import { easyCadence, Freewheel } from './ride/pedalling.js';
+import { easyCadence, Freewheel, DeadRhythm } from './ride/pedalling.js';
 import { ridingLine, moveTrail } from './ride/smoothline.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
@@ -850,7 +850,7 @@ const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
 let lastHeld = null, rideClockFrom = 0, shownLap = -1;
-const freewheel = new Freewheel();
+const freewheel = new Freewheel(), deadRhythm = new DeadRhythm();
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
@@ -912,7 +912,7 @@ function frame(now, manual) {
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     // the legs turn as fast as yours do. Without a trainer (or a cadence from it) they do what a rider would: slower up a hill, and no
     // pedalling with the brakes on for a bend or flat out downhill. Only for show: the speed is settled above.
-    const cadIn = devices.connected ? devices.get('cadence') : null, glide = freewheel.step(vdt, v, slowing);
+    const sent = devices.connected ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
     const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.connected && glide) ? 0 : easyCadence(v, state.grade);
     rider.update(vdt, v, lean, rpm, state.grade, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
     chase.lean = state.lean; chase.place = world.place; chase.climbs = world.crowdSpans;
