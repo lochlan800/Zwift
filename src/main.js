@@ -36,6 +36,7 @@ import { createTraffic } from './world/traffic.js'; // street life (traffic / pe
 import { Route, Physics, turnBy } from './ride/route.js';
 import { easyCadence, Freewheel, DeadRhythm } from './ride/pedalling.js';
 import { ridingLine, moveTrail } from './ride/smoothline.js';
+import { RideGround, meetRide, surfaceAt } from './world/crossings.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
@@ -433,6 +434,10 @@ async function build() {
   const st = horbury ? markStorrs(features) : null;
   if (st) console.info('storrs hill segments', st.roads.length, 'verge nodes', storrsVerge(st, hf, data.landcover));
   if (tc) console.info('town centre', tc.roads.length, 'roads,', tc.fronting, 'fronting buildings, paved', tc.paved, 'crossings', tc.crossings.map((c) => c.note).join('; '));
+  // every road and path the ride passes over comes to the height and the slope of the ride, so that none is drawn over the wheels
+  const route = new Route(routeDef, { closed: C.topology === 'loop' }), under = new RideGround(route);
+  if (!C.surface.cornerMu) under.follow(features.roads);
+  { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
   const roadIdx = buildRoadIndex(features);
   conformTerrain(hf, features);
   carveWater(hf, features);
@@ -556,7 +561,6 @@ async function build() {
 
   progress(0.94, 'Fitting the bike');
   world.routeDef = routeDef;
-  const route = new Route(routeDef, { closed: C.topology === 'loop' });
   world.raceLen = isP2P() ? route.length : raceLaps() > 0 ? route.lead + raceLaps() * route.lap : 0;   // 0 = no finish
   if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
   world.route = route;
@@ -630,6 +634,7 @@ async function build() {
 
 // ---------------------------------------------------------------- ride logic
 const P = new THREE.Vector3(), tmpQ = { seg: null, d: 0, t: 0, y: 0 };
+const liftOf = (r) => roadInfo(r)?.lift ?? 0.06;   // the layer a road is drawn in
 // how far to lean for the bends: what balances the bend (speed^2 / radius), read about half a second ahead because a rider
 // tips in just before the turn (and the lean is eased, here and in rider.js), and easing off towards a comfortable most
 function leanAt(s, v) {
@@ -638,7 +643,7 @@ function leanAt(s, v) {
 }
 function placeRider(dt, speed) {
   const { route, rider, roadIdx, hf } = world;
-  route.at(state.s, P, true);
+  route.at(state.s, P, true); P.y = route.groundY(state.s);
   const heading = route.heading(state.s);
   // UK: keep left of the centreline (offset scaled to the carriageway width)
   const lx = Math.cos(heading), lz = -Math.sin(heading);
@@ -662,12 +667,8 @@ function placeRider(dt, speed) {
   if (tc) tc.applied = state.offX;
   const off = state.off + state.offX;
   P.x += lx * off; P.z += lz * off;
-  // ground: road surface under the wheels if available
-  let gy = P.y;
-  const ry = P.y;
-  const q = roadIdx.query(P.x, P.z, 0.5, (s) => Math.abs((s.ay + s.by) * 0.5 - ry) < 1.5, tmpQ);
-  if (q && Math.abs(q.y - P.y) < 1.5) gy = q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06);
-  else gy = Math.max(P.y + 0.05, hf.sample(P.x, P.z) + 0.05);
+  // ground: road surface under the wheels if available. Every road the ride passes over was brought to its height (crossings.js)
+  const ry = P.y, gy = surfaceAt(roadIdx, P.x, P.z, ry, liftOf) ?? Math.max(ry + 0.05, hf.sample(P.x, P.z) + 0.05);
   // smooth only how far the surface lies above the route line: smoothing the height itself lags on a climb and sinks the tyres into the road
   state.liftY = dt > 0 && state.liftY != null ? state.liftY + (gy - ry - state.liftY) * Math.min(1, dt * 10) : gy - ry;
   state.groundY = ry + state.liftY;
@@ -678,21 +679,21 @@ function placeRider(dt, speed) {
   rider.root.position.set(P.x, state.groundY, P.z);
   rider.root.rotation.set(0, 0, 0);
   rider.root.rotateY(state.hdg + steer);
-  rider.root.rotateX(-Math.atan(state.grade));
+  const tilt = route.tilt(state.s); state.tilt = state.tilt == null || !(dt > 0) ? tilt : state.tilt + (tilt - state.tilt) * Math.min(1, dt * 12);
+  rider.root.rotateX(-Math.atan(state.tilt));
   state.heading = heading;
   return state.lean;
 }
 
 // ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
-const GP = new THREE.Vector3(), gq = { seg: null, d: 0, t: 0, y: 0 };
-const gst = { y: null, lift: 0, hdg: null, s: 0, chipT: 0 };
+const GP = new THREE.Vector3();
+const gst = { y: null, lift: 0, hdg: null, tilt: 0, s: 0, chipT: 0 };
 function placeGhost(gs, dt) {
   const { route, roadIdx, hf, ghost } = world;
-  route.at(gs, GP, true);
+  route.at(gs, GP, true); GP.y = route.groundY(gs);
   const heading = route.heading(gs), off = 0.95; GP.x += Math.cos(heading) * off; GP.z -= Math.sin(heading) * off;
   const ry = GP.y;
-  const q = roadIdx.query(GP.x, GP.z, 0.5, (sg) => Math.abs((sg.ay + sg.by) * 0.5 - ry) < 1.5, gq);
-  const gy = q && Math.abs(q.y - GP.y) < 1.5 ? q.y + (roadInfo(q.seg.ref)?.lift ?? 0.06) : Math.max(GP.y + 0.05, hf.sample(GP.x, GP.z) + 0.05);
+  const gy = surfaceAt(roadIdx, GP.x, GP.z, ry, liftOf) ?? Math.max(ry + 0.05, hf.sample(GP.x, GP.z) + 0.05);
   const jump = gst.y == null || !(dt > 0) || Math.abs(gs - gst.s) > 30;
   gst.lift = jump ? gy - ry : gst.lift + (gy - ry - gst.lift) * Math.min(1, dt * 10); gst.y = ry + gst.lift;
   gst.hdg = jump ? heading : gst.hdg + turnBy(heading - gst.hdg) * Math.min(1, dt * 12);
@@ -700,7 +701,8 @@ function placeGhost(gs, dt) {
   ghost.root.position.set(GP.x, gst.y, GP.z);
   ghost.root.rotation.set(0, 0, 0);
   ghost.root.rotateY(gst.hdg);
-  ghost.root.rotateX(-Math.atan(route.gradient(gs)));
+  gst.tilt = jump ? route.tilt(gs) : gst.tilt + (route.tilt(gs) - gst.tilt) * Math.min(1, dt * 12);
+  ghost.root.rotateX(-Math.atan(gst.tilt));
 }
 const ghostEl = { chip: $('ghostChip'), label: $('gcLabel'), gap: $('gcGap') };
 function updateGhost(dt, moving) {

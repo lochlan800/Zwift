@@ -2,6 +2,7 @@
 // assigns the local facade palette, paves frontages and defines the crossings.
 // Everything here is procedural, from written observations only.
 import { SegmentIndex, hash2 } from './heightfield.js';
+import { ownPoints } from './crossings.js';
 
 // Palette codes understood by the building shader (see buildings.js brickCol):
 //   8 = Victorian red brick with white-painted dressings, 9 = honey/buff Yorkshire sandstone ashlar
@@ -127,8 +128,9 @@ export function quarryTrees(qh, hf, bIdx) {
   for (const r of qh.roads) {
     const hw = r._w / 2 + r._pave + r._verge;
     let acc = 0;
-    for (let i = 0; i + 1 < r.p.length; i++) {
-      const a = r.p[i], b = r.p[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const p = ownPoints(r);
+    for (let i = 0; i + 1 < p.length; i++) {
+      const a = p[i], b = p[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L;
       acc += L;
       if (acc < 15) continue;
@@ -197,8 +199,9 @@ export function storrsTrees(st, hf, bIdx) {
   for (const r of st.roads) {
     const side = -r._paveSide, hw = r._w / 2;
     let acc = 0;
-    for (let i = 0; i + 1 < r.p.length; i++) {
-      const a = r.p[i], b = r.p[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const p = ownPoints(r);
+    for (let i = 0; i + 1 < p.length; i++) {
+      const a = p[i], b = p[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]);
       acc += L; if (acc < 9) continue; acc = 0;
       const tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L, nx = tz * side, nz = -tx * side;
       if (hash2(a[0] * 0.3, a[2] * 0.7) > 0.55) continue;

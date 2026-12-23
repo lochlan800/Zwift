@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { patchMaterial, U } from './shared.js';
 import { setPose } from './lifeutil.js';
 import { mulberry32 } from './heightfield.js';
+import { ownPoints } from './crossings.js';
 
 // ---------------------------------------------------------------------------------------------
 // Birds: flocks circling over fields / the valley, a few crossing the sky, and pigeons on the High
@@ -111,8 +112,8 @@ export function createBirds(scene, hf, lc, features, cfg) {
   // pigeons on High Street pavements
   const hs = (features.roads || []).filter((r) => r.n === 'High Street' && r._pave > 0 && r.p.length > 1);
   const perchSpots = [];
-  for (const r of hs) for (let i = 0; i + 1 < r.p.length; i++) {
-    const a = r.p[i], b = r.p[i + 1], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, tx = (b[0] - a[0]) / l, tz = (b[2] - a[2]) / l;
+  for (const r of hs) for (let i = 0, p = ownPoints(r); i + 1 < p.length; i++) {
+    const a = p[i], b = p[i + 1], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, tx = (b[0] - a[0]) / l, tz = (b[2] - a[2]) / l;
     for (const side of [-1, 1]) { const o = r._w / 2 + r._pave * (0.4 + rnd() * 0.3); perchSpots.push([a[0] + tz * side * o, a[1] + 0.17, a[2] - tx * side * o]); }
   }
   for (let i = 0; i < nPig; i++) {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SegmentIndex, splitByCell } from './heightfield.js';
 import { PHOTO, PHOTO_GLSL } from './phototex.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
+import { tiltAt } from './crossings.js';
 
 // type codes used by the road shader
 export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16 };
@@ -86,7 +87,7 @@ export function buildRoadIndex(features) {
     const hw = r._w / 2 + (r._pave || 0) + (r._verge || 0);
     for (let i = 0; i + 1 < r.p.length; i++) {
       const a = r.p[i], b = r.p[i + 1];
-      idx.add(a[0], a[1], a[2], b[0], b[1], b[2], hw, r);
+      idx.add(a[0], a[1], a[2], b[0], b[1], b[2], hw, r).i = i;
     }
   }
   return idx;
@@ -98,7 +99,7 @@ export function conformTerrain(hf, features) {
   const n = cols * rows;
   const target = new Float32Array(n);
   const weight = new Float32Array(n); // 0 = untouched, 1 = fully set to target
-  const consider = (ax, ay, az, bx, by, bz, core, blend, dy = -0.18) => {
+  const consider = (ax, ay, az, bx, by, bz, core, blend, dy = -0.18, lie = null) => {
     const R = core + blend;
     const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - hf.x0) / res)), i1 = Math.min(cols - 1, Math.ceil((Math.max(ax, bx) + R - hf.x0) / res));
     const j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - hf.z0) / res)), j1 = Math.min(rows - 1, Math.ceil((Math.max(az, bz) + R - hf.z0) / res));
@@ -113,7 +114,7 @@ export function conformTerrain(hf, features) {
       let w = d <= core ? 1 : 1 - (d - core) / blend;
       w = w * w * (3 - 2 * w);
       const k = j * cols + i;
-      const y = ay + (by - ay) * t + dy;
+      const y = ay + (by - ay) * t + dy + (lie ? lie(t, -px, -pz) : 0);
       if (w > weight[k] + 1e-4 || (Math.abs(w - weight[k]) < 1e-4 && y < target[k])) { weight[k] = w; target[k] = y; }
     }
   };
@@ -123,11 +124,11 @@ export function conformTerrain(hf, features) {
     const core = r._w / 2 + (r._pave || 0) + vg + 1.2;
     const blend = r._w > 4 ? 7 : 4;
     for (let i = 0; i + 1 < r.p.length; i++) {
-      const a = r.p[i], b = r.p[i + 1];
+      const a = r.p[i], b = r.p[i + 1], lie = r._meet && (r._meet.tilt[i] > 0 || r._meet.tilt[i + 1] > 0) ? (t, ox, oz) => tiltAt(r, i, ox, oz) * (1 - t) + tiltAt(r, i + 1, ox, oz) * t : null;   // a crossing lies in the slope of the ride
       if (vg) {
-        consider(a[0], a[1], a[2], b[0], b[1], b[2], r._w / 2 + 0.6, 0.5);
-        consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend, 0.12);
-      } else consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend);
+        consider(a[0], a[1], a[2], b[0], b[1], b[2], r._w / 2 + 0.6, 0.5, -0.18, lie);
+        consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend, 0.12, lie);
+      } else consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend, -0.18, lie);
     }
   }
   for (const r of features.rail || []) {
@@ -220,14 +221,14 @@ function strip(B, p, F, o0, o1, dy, type, hw, markFn, keepFn) {
   }
 }
 /** vertical wall along offset o from y0 to y1 facing direction sign (+1 = faces left) */
-function wall(B, p, F, o, y0, y1, face, type, hw, keepFn) {
+function wall(B, p, F, o, y0, y1, face, type, hw, keepFn, lie = null) {
   let prev = null;
   for (let i = 0; i < p.length; i++) {
     if (keepFn && !keepFn(i)) { prev = null; continue; }
     const x = p[i][0] + F.nx[i] * o, z = p[i][2] + F.nz[i] * o;
-    const nx = F.nx[i] * face, nz = F.nz[i] * face;
-    const a = B.vert(x, p[i][1] + y0, z, nx, 0, nz, F.L[i], y0, hw, type, 1);
-    const b = B.vert(x, p[i][1] + y1, z, nx, 0, nz, F.L[i], y1, hw, type, 1);
+    const nx = F.nx[i] * face, nz = F.nz[i] * face, y = p[i][1] + (lie ? lie(i, o) : 0);
+    const a = B.vert(x, y + y0, z, nx, 0, nz, F.L[i], y0, hw, type, 1);
+    const b = B.vert(x, y + y1, z, nx, 0, nz, F.L[i], y1, hw, type, 1);
     if (prev) {
       if (face > 0) B.idx.push(prev[0], prev[1], a, a, prev[1], b);
       else B.idx.push(prev[0], a, prev[1], prev[1], a, b);
@@ -536,9 +537,11 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     if (!K || r.tu || r.p.length < 2) continue;
     const p = r.p, F = frames(p), hw = r._w / 2;
     const lift = K.lift;
+    // where the road crosses the ride it lies in the slope of the ride (crossings.js): how much higher it is o metres to the left of point i
+    const lie = r._meet ? (i, o) => tiltAt(r, i, F.nx[i] * o, F.nz[i] * o) : null, laid = (dy) => (!lie ? dy : typeof dy === 'function' ? (i, o) => dy(i, o) + lie(i, o) : (i, o) => dy + lie(i, o));
     // markings/pavements suppressed where another road crosses
     const other = (i, extra) => {
-      const q = roadIdx.query(p[i][0], p[i][2], extra, (s) => s.ref !== r && s.ref._w >= 2.5, tmp);
+      const q = roadIdx.query(p[i][0], p[i][2], extra, (s) => s.ref !== r && s.ref._w >= 2.5 && s.ref.k !== 'xc', tmp);   // (a grass trail is no junction)
       return q !== null;
     };
     const markFn = (i) => (other(i, 1.0) ? 0 : 1); // plain asphalt near junctions -> overlapping ribbons look identical
@@ -568,18 +571,18 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     const g0 = gwEnd(p[0], false), g1 = gwEnd(p[p.length - 1], true);
     if ((g0 >= 0 || g1 >= 0) && L > 15) {
       B.gw = { g0, g1, L };
-      const addSign = (i, g, dir) => {
-        // sign on the approach lane's left verge
-        const k = Math.max(0, Math.min(p.length - 1, i));
+      const addSign = (u, g, dir) => {
+        // sign on the approach lane's left verge, at the road's point nearest to u metres along it
+        let k = 0; while (k + 1 < p.length && Math.abs(F.L[k + 1] - u) <= Math.abs(F.L[k] - u)) k++;
         giveWays.push({ x: p[k][0], y: p[k][1], z: p[k][2], nx: F.nx[k], nz: F.nz[k], dir, hw: hw + (r._pave || 0), g });
       };
-      if (g0 >= 0) addSign(Math.round((g0 + 1.5) / Math.max(0.5, L / (p.length - 1))), g0, -1);
-      if (g1 >= 0) addSign(p.length - 1 - Math.round((g1 + 1.5) / Math.max(0.5, L / (p.length - 1))), g1, 1);
+      if (g0 >= 0) addSign(g0 + 1.5, g0, -1);
+      if (g1 >= 0) addSign(L - g1 - 1.5, g1, 1);
     } else B.gw = null;
     B.cross = r._cross != null ? r._cross : null;
     // footways / paths / cycleways that run inside a wider carriageway are not drawn there (they showed as pale strips)
     const onCarriage = K.t >= RT.FOOT && K.t !== RT.TRACK ? (i) => !roadIdx.query(p[i][0], p[i][2], -0.4, (q) => q.ref !== r && q.ref._w >= 4 && (KIND[q.ref.k] || {}).t <= 3, tmp) : null;
-    strip(B, p, F, -hw, hw, lift, ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && tt <= 3 ? 20 : 0), hw, markFn, onCarriage);
+    strip(B, p, F, -hw, hw, laid(lift), ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && tt <= 3 ? 20 : 0), hw, markFn, onCarriage);
     B.gw = null;
     // round caps at both ends: fill junction corners / dead ends seamlessly
     for (const e of [0, p.length - 1]) {
@@ -588,7 +591,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
       const ring = [];
       for (let k = 0; k <= seg; k++) {
         const a = (k / seg) * Math.PI * 2;
-        ring.push(B.vert(c[0] + Math.cos(a) * hw, y, c[2] + Math.sin(a) * hw, 0, 1, 0, F.L[e], hw, hw, K.t, 0.5));
+        ring.push(B.vert(c[0] + Math.cos(a) * hw, y + (r._meet ? tiltAt(r, e, Math.cos(a) * hw, Math.sin(a) * hw, true) : 0), c[2] + Math.sin(a) * hw, 0, 1, 0, F.L[e], hw, hw, K.t, 0.5));
       }
       // cos/sin in (x,z): increasing angle is clockwise seen from above -> (ci, k+1, k) faces up
       for (let k = 0; k < seg; k++) B.idx.push(ci, ring[k + 1], ring[k]);
@@ -610,9 +613,9 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         // dropped kerbs at driveways (same deterministic cells as the garden-wall gaps in streetlife.js)
         const drive = (i) => !vg && !r._tc && r.k === 'residential' && isDriveway(F.L[i], side, r._w / 2);
         const pdy = (i, o) => lift + (vg ? 0.1 : 0.12) - (drive(i) && Math.abs(Math.abs(o) - hw) < 0.05 ? 0.08 : 0);
-        strip(B, p, F, o0, o1, pdy, paveT, hw + vg, null, paved);
-        wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => paved(i) && !drive(i));
-        wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => paved(i) && drive(i));
+        strip(B, p, F, o0, o1, laid(pdy), paveT, hw + vg, null, paved);
+        wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => paved(i) && !drive(i), lie);
+        wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => paved(i) && drive(i), lie);
 
         // town centre: pave forecourts right up to the building line
         if (r._tc && bIdx) {
@@ -625,7 +628,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
               if (roadIdx.query(x, z, 0, (q) => q.ref !== r, tmp)) break;
             }
             if (d < 0 || !paved(i)) { prev = null; continue; }
-            const y0 = p[i][1] + lift + 0.12;
+            const y0 = p[i][1] + lift + 0.12 + (lie ? lie(i, side * (hw + pw)) : 0);
             const ox = p[i][0] + F.nx[i] * side * (hw + pw + d), oz = p[i][2] + F.nz[i] * side * (hw + pw + d);
             const y1 = Math.max(y0, hf.sample(ox, oz) + 0.06);
             const inner = B.vert(p[i][0] + F.nx[i] * side * (hw + pw), y0, p[i][2] + F.nz[i] * side * (hw + pw), 0, 1, 0, F.L[i], side * (hw + pw), hw, RT.BLOCK, 1);

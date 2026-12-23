@@ -27,9 +27,11 @@ export function buildGraph(features) {
   const hash = new Map();
   const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
   const vroad = new Int32Array(nv);
+  // points that were only added where a road meets the ride (crossings.js) carry a height, nothing more: no junctions, no bends
+  const own = (r, j) => !r._meet || r._meet.own[j] === 1;
   for (let i = 0; i < roads.length; i++) for (let j = 0; j < roads[i].p.length; j++) {
     const v = base[i] + j, p = roads[i].p[j];
-    vroad[v] = i;
+    vroad[v] = i; if (!own(roads[i], j)) continue;
     const k = key(Math.floor(p[0] / C), Math.floor(p[2] / C));
     let a = hash.get(k); if (!a) { a = []; hash.set(k, a); } a.push(v);
   }
@@ -77,14 +79,16 @@ export function buildGraph(features) {
           }
           e.len = e.cum[m - 1];
           if (e.len > 2) {
+            const real = (q) => q <= 0 || q >= m - 1 || own(r, start + q), back = (q) => { do q--; while (!real(q)); return Math.max(0, q); }, on = (q) => { do q++; while (!real(q)); return Math.min(m - 1, q); };
             for (let q = 0; q < m; q++) {
-              const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
+              if (!real(q)) continue; const a = back(q), b = on(q);
               let dx = e.x[b] - e.x[a], dz = e.z[b] - e.z[a]; const l = Math.hypot(dx, dz) || 1;
               e.tx[q] = dx / l; e.tz[q] = dz / l;
             }
             for (let q = 0; q < m; q++) {
               if (q === 0 || q === m - 1) { e.cap[q] = 99; continue; }
-              const d0x = e.x[q] - e.x[q - 1], d0z = e.z[q] - e.z[q - 1], d1x = e.x[q + 1] - e.x[q], d1z = e.z[q + 1] - e.z[q];
+              const a = back(q), b = on(q); if (!real(q)) { const t = (e.cum[q] - e.cum[a]) / (e.cum[b] - e.cum[a] || 1); e.cap[q] = 99; e.tx[q] = e.tx[a] + (e.tx[b] - e.tx[a]) * t; e.tz[q] = e.tz[a] + (e.tz[b] - e.tz[a]) * t; continue; }
+              const d0x = e.x[q] - e.x[a], d0z = e.z[q] - e.z[a], d1x = e.x[b] - e.x[q], d1z = e.z[b] - e.z[q];
               const l0 = Math.hypot(d0x, d0z) || 1, l1 = Math.hypot(d1x, d1z) || 1;
               const ang = Math.acos(Math.min(1, Math.max(-1, (d0x * d1x + d0z * d1z) / (l0 * l1))));
               const R = (l0 + l1) * 0.5 / Math.max(ang, 1e-3);

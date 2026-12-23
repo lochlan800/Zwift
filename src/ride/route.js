@@ -55,6 +55,9 @@ export class Route {
       const a = this._wrap(i - 1), b = this._wrap(i + 1), c = this.tz[a] * this.tx[b] - this.tx[a] * this.tz[b], d = this.tx[a] * this.tx[b] + this.tz[a] * this.tz[b];
       this.k[i] = Math.atan2(c, d) / (len(a, i) + len(i, b));
     }
+    // the height of the ground under the wheels: the line's own, or that of the road it runs on (world/crossings.js sets that).
+    // What is ridden (distance, climbing, gradient) always comes from the line itself
+    this.ry = this.y;
     this._seg = 0;
     let mn = Infinity, mx = -Infinity; for (const v of this.y) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
     this.minY = mn; this.maxY = mx;
@@ -110,6 +113,12 @@ export class Route {
   // the direction of the line at s (radians, 0 = +z, + = to the left) and its bend (1 / radius, + = to the left)
   heading(s) { const [i, j, t] = this._part(s); return Math.atan2(this.tx[i] + (this.tx[j] - this.tx[i]) * t, this.tz[i] + (this.tz[j] - this.tz[i]) * t); }
   bend(s) { const [i, j, t] = this._part(s); return this.k[i] + (this.k[j] - this.k[i]) * t; }
+  groundY(s) { const [i, j, t] = this._part(s); return this.ry[i] + (this.ry[j] - this.ry[i]) * t; }
+  // the slope of the ground right under a bike at s, so that both wheels stay on it (gradient() is what the legs feel: the average of a longer stretch)
+  tilt(s) {
+    const a = this.closed && !this.lead ? s - 2.5 : Math.max(0, s - 2.5), b = this.closed ? s + 2.5 : Math.min(this.length, s + 2.5);
+    return (this.groundY(b) - this.groundY(a)) / Math.max(1, b - a);
+  }
   _part(s) { s = this.wrapS(s); const i = this._find(s); return [i, this._wrap(i + 1), (s - this.s[i]) / Math.max(1e-6, this.s[i + 1] - this.s[i])]; }
   smoothY(s) {
     s = this.wrapS(s);
