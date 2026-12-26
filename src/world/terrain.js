@@ -176,7 +176,8 @@ void terrainSurface(vec3 w) {
   // ---- grass of every kind, one colour rule (ground.js)
   vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);                  // what stands on it, near the camera
   float rough = (wg + sa.r) * meadow(w.xz, 0.56) + sb.r * meadow(w.xz, 0.605) + sb.g + sa.g * 0.5; rough = mix(rough, here.z, hk);
-  vec3 grass = grassTone(n1, n2, n3, clamp(rough, 0.0, 1.0));
+  vec2 slope; float hgt; bool photo = uGOn > 0.5 && fw < 0.14;
+  vec3 grass = turfGround(w.xz, n1, n2, n3, n4, clamp(rough, 0.0, 1.0), clamp(sb.r + sa.b, 0.0, 1.0), gx, gy, slope, hgt);
   // fields: each its own green, some with the lines of the last cut
   if (sa.r > 0.01) {
     vec3 v = voro(w.xz / 165.0); float h = h12(v.xy), ang = h12(v.xy + 7.7) * 3.14159;
@@ -184,24 +185,15 @@ void terrainSurface(vec3 w) {
     if (h > 0.45) c *= 0.955 + 0.09 * smoothstep(-0.25, 0.25, sin(dot(w.xz, vec2(cos(ang), sin(ang))) * 0.70));
     grass = mix(grass, mix(grass * vec3(0.80, 0.88, 0.80), c, smoothstep(0.012, 0.035, v.z)), sa.r);
   }
-  // mown parks and lawns: the faint stripes a mower leaves, and a little greener
-  { float st = smoothstep(-0.35, 0.35, sin(dot(w.xz, vec2(0.62, 0.785)) * 1.30 + n1.g * 2.0)); grass *= mix(vec3(1.0), vec3(0.93, 1.0, 0.95) * (0.955 + 0.085 * st), clamp(sb.r + sa.b, 0.0, 1.0) * (1.0 - rough)); }
   grass *= mix(1.0, 0.80 + 0.25 * n3.b, sb.g);
-  vec2 slope = vec2(0.0); float hgt = 0.5;
-  bool photo = uGOn > 0.5 && fw < 0.14;
-  if (photo) { vec2 s; vec4 t = gPhoto2(w.xz, 4.0, 2.0, n4.r * 0.6 + n3.a * 0.4, gx, gy, s); grass *= t.rgb / G_TURF; slope = s * 0.85; hgt = t.a; }
-  else { float t1 = texture2D(uNoise, w.xz / 1.93).a, t3 = texture2D(uNoise, w.xz / 0.85 + 0.37).b, k = 1.0 - smoothstep(0.03, 0.4, fw); grass *= mix(1.0, 0.72 + 0.56 * t1, k) * mix(1.0, 0.86 + 0.28 * t3, k); }
-  // clumps a stride or two across: what is left of the blades further off
-  grass *= mix(0.86 + 0.28 * n4.b, 1.0, smoothstep(0.10, 0.5, fw)) * (0.90 + 0.20 * n3.g);
-  // among standing blades the turf lies in their shade
-  float blades = hk * here.w * smoothstep(0.0, 0.10, here.y) * smoothstep(0.0, 0.10, here.x) * (1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist));
-  grass *= 1.0 - 0.42 * blades;
+  float blades = bladeShade(here, hk, dist); grass *= 1.0 - blades;   // among standing blades the turf lies in their shade
 
   // ---- bare and hard ground
   // woodland floor: fallen leaves over dark soil, moss and ivy in patches
   vec3 wood = mix(lin(0.17, 0.15, 0.09), lin(0.25, 0.18, 0.10), n3.g) * (0.8 + 0.4 * n4.b);
-  if (photo && sa.g > 0.01) { vec2 s; vec4 t = gPhoto2(w.xz, 3.0, 2.3, n4.g * 0.7 + n3.r * 0.3, gx, gy, s); wood = t.rgb * mix(vec3(1.25, 1.12, 1.0), vec3(1.7, 1.30, 1.0), n3.g); slope = mix(slope, s, sa.g); }
+  if (photo && sa.g > 0.01) { vec2 s; vec4 t = gPhoto2(w.xz, 3.0, 2.3, n4.g * 0.7 + n3.r * 0.3, gx, gy, s); wood = t.rgb * mix(vec3(0.95, 0.98, 1.0), vec3(1.30, 1.12, 1.0), n3.g); slope = mix(slope, s, sa.g); }
   wood = mix(wood, grass * vec3(0.72, 0.80, 0.70), smoothstep(0.50, 0.74, n3.b * 0.55 + n2.g * 0.45) * 0.75);
+  wood = mix(wood, grass, hk * smoothstep(0.35, 0.90, here.w));
   // yards and car parks: mostly tarmac and concrete, now and then gravel, weeds only at the edges
   vec4 nY = texture2D(uNoise, w.xz / 140.0);
   vec3 tarmac = mix(lin(0.30, 0.30, 0.30), lin(0.33, 0.33, 0.32), nY.g) * (0.96 + 0.06 * n4.a);
@@ -217,13 +209,13 @@ void terrainSurface(vec3 w) {
 
   float gw = wg + sa.r + sa.b + sb.r + sb.g;
   vec3 alb = grass * gw + wood * sa.g + hard * sa.a + earth * sb.b + allot * sb.a;
-  float veg = gw + sa.g * 0.5 + sa.a * green + sb.a * 0.5;
+  float veg = gw + sa.g * mix(0.25, 1.0, hk * smoothstep(0.35, 0.90, here.w)) + sa.a * green + sb.a * 0.5;
   float rgh = mix(0.92, 0.80, sa.a * (1.0 - green));
   // trodden edge along paths and roads: soil shows between thinner grass
   { float e = hk * (1.0 - smoothstep(0.02, 0.34, here.x + (n4.r - 0.5) * 0.30)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.75); veg *= 1.0 - 0.75 * e; }
   float steep = smoothstep(0.86, 0.70, N.y); alb = mix(alb, earth * 0.85, steep * 0.5); veg *= 1.0 - 0.5 * steep;   // banks: mostly grown over, earth only in patches
 
-  tNw = normalize(N + vec3(slope.x, 0.0, slope.y) * (1.0 - 0.5 * blades));
+  tNw = normalize(N + vec3(slope.x, 0.0, slope.y) * (1.0 - blades));
   tAlb = alb; tRough = rgh; tVeg = clamp(veg, 0.0, 1.0);
   hbSun = bakedSun(w);
 }
@@ -238,6 +230,7 @@ export function createTerrain(hf, textures) {
     uHeight: { value: heightTex }, uNormalTex: { value: normalTex },
     uSplatA: { value: splatA }, uSkirt: { value: 6 }, ...GROUND,
   };
+  GROUND.uLandN.value = normalTex;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.9 });
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;')

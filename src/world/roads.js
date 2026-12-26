@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SegmentIndex, splitByCell } from './heightfield.js';
 import { PHOTO, PHOTO_GLSL } from './phototex.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
+import { GROUND, GROUND_GLSL } from './ground.js';
 import { tiltAt } from './crossings.js';
 
 // type codes used by the road shader
@@ -241,6 +242,8 @@ const ROAD_FRAG = /* glsl */`
 varying vec4 vRoad; varying float vMark; varying vec3 vGw;
 uniform sampler2D uNoise;
 ${PHOTO_GLSL}
+${GROUND_GLSL}
+uniform vec3 uSkyAmb;
 uniform sampler2D uAsD; uniform sampler2D uAsNR;
 uniform float uAsOn; uniform float uAsNormal; uniform float uAsMean;
 vec3 rNrm = vec3(0.0, 0.0, 1.0); float rPhotoF = 0.0; float rPaintAmt = 0.0;
@@ -257,6 +260,14 @@ void asphaltPhoto(vec2 xz, float scl, out vec3 d, out float rough, out vec3 nrm)
   nrm = normalize(vec3(n1.xy + n2.xy * 0.6, n1.z));
 }
 vec3 rAlb; float rRough; float rBump;
+float rVeg = 0.0, rPud = 0.0, rOwn = 0.0, rMud = 0.0; vec3 rNw = vec3(0.0, 1.0, 0.0), hbSunC = vec3(0.0);   // how much of it is grass, standing water, own normal
+uniform sampler2D uLandN;
+vec3 landN(vec3 w, vec2 slope) { vec3 n = texture2D(uLandN, gridUV(w.xz)).xyz * 2.0 - 1.0; return normalize(normalize(n) + vec3(slope.x, 0.0, slope.y)); }
+// what a puddle shows: the sky above, and near the edge of view the dark line of the trees
+vec3 puddle(vec3 w, vec3 n) {
+  vec3 rd = normalize(w - cameraPosition), r = reflect(rd, n); float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 5.0);
+  return mix(uSkyAmb * vec3(0.030, 0.042, 0.018), skyLUT(r), smoothstep(0.10, 0.24, r.y + (texture2D(uNoise, r.xz * 1.7).g - 0.5) * 0.16)) * f;
+}
 vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }   // as in terrain.js
 vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }
 float lineAA(float d, float w) { float fw = max(fwidth(d), 1e-3); return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
@@ -415,50 +426,61 @@ void roadSurface(vec3 w) {
       rRough = mix(rRough, 0.6, yl);
     }
   } else if (t == ${RT.TRACK}) {
-    float rq = (abs(v) - 0.8) / 0.35; float ruts = exp(-rq * rq);
-    vec3 grav = lin3(vec3(0.40, 0.38, 0.33)) * (0.75 + 0.35 * n4.a);
-    vec3 grassy = lin3(vec3(0.30, 0.36, 0.15)) * (0.8 + 0.3 * n3.g);
-    float gm = clamp(1.0 - ruts * 1.6 + (n3.r - 0.5), 0.0, 1.0) * smoothstep(0.2, 0.6, abs(v) / hw + 0.3 * (1.0 - ruts));
-    rAlb = mix(grav, grassy, gm * 0.8); rRough = 0.95; rBump = n4.a;
+    // farm and park tracks: two wheel ways of stone, grass left standing between them and at the sides
+    vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, ss = vec2(0.0); float fw = length(gx) + length(gy), hg; vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
+    if (abs(v) / hw > 0.84 + 0.36 * (d.r * 0.6 + n4.b * 0.4)) discard;
+    vec3 grav = vec3(0.150, 0.132, 0.104) * (0.8 + 0.35 * n4.a); if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g, gx, gy, ss); grav = g.rgb * 0.33 * (0.8 + 0.35 * c.g); }
+    vec3 turf = turfGround(w.xz, a, b, c, d, 0.25, 0.0, gx, gy, sg, hg); float rq = (abs(v) - 0.8) / 0.42, m = smoothstep(0.30, 0.62, exp(-rq * rq) * 1.1 + (d.b - 0.5) * 0.7 + (c.r - 0.5) * 0.5);
+    rAlb = mix(turf * vec3(1.06, 1.0, 0.95), grav, m); rRough = 0.94; rVeg = 1.0 - m; rOwn = 1.0; rNw = landN(w, mix(sg, ss * 0.9, m));
   } else if (t == ${RT.FOOT} || t == ${RT.CYCLE}) {
     rAlb = asph * (t == ${RT.CYCLE} ? vec3(1.35, 0.85, 0.8) : vec3(1.1));
   } else if (t == ${RT.PATH}) {
-    rAlb = mix(lin3(vec3(0.27, 0.225, 0.16)), lin3(vec3(0.14, 0.18, 0.065)), clamp(smoothstep(0.3, 0.65, n3.g) * 0.75 + 0.15, 0.0, 1.0)) * (0.75 + 0.4 * n4.a); rRough = 0.97; rBump = n4.a; // worn path: grass, leaf litter, little bare earth
+    // a path that feet have made: worn turf, soil in the middle of it, grass coming in from both sides
+    vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg; vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
+    if (av > 0.62 + 0.55 * (d.r * 0.6 + n4.b * 0.4)) discard;
+    vec3 turf = turfGround(w.xz, a, b, c, d, 0.0, 1.0, gx, gy, sg, hg), worn = turf * vec3(1.35, 1.05, 0.95), soil = vec3(0.105, 0.080, 0.052) * (0.8 + 0.4 * d.a);
+    if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, c.r, gx, gy, sm); worn = g.rgb * 0.85; soil = m.rgb * 1.05; }
+    float mid = 1.0 - smoothstep(0.15, 0.75, av + (c.b - 0.5) * 0.6), bare = mid * smoothstep(0.42, 0.62, c.g * 0.6 + d.b * 0.4);
+    rAlb = mix(mix(turf, worn, smoothstep(0.95, 0.35, av)), soil, bare); rRough = 0.95; rVeg = 1.0 - bare; rOwn = 1.0; rNw = landN(w, mix(mix(sg, sw, 0.7), sm, bare));
   } else if (t == ${RT.STONE}) {
-    // rolled limestone fines: pale and compact where feet and wheels go, darker and looser at the edges, chippings on
-    // top that fade out with distance, a few damp hollows and grass creeping in over the last hand's width
-    float av = abs(v) / hw;
-    vec4 nB = texture2D(uNoise, w.xz / 1.3), nF = texture2D(uNoise, w.xz / 0.16);
-    float tread = 1.0 - smoothstep(0.35, 0.85, av + (nB.g - 0.5) * 0.35);
-    vec3 fines = mix(lin3(vec3(0.40, 0.375, 0.325)), lin3(vec3(0.50, 0.475, 0.42)), tread) * (0.88 + 0.2 * n4.b + 0.08 * n2.g);
-    float chip = smoothstep(0.62, 0.74, nF.r) * fa * (0.45 + 0.55 * (1.0 - tread)), dk = smoothstep(0.66, 0.78, nF.b) * fa;
-    rAlb = fines * (1.0 + 0.34 * chip - 0.3 * dk * (0.5 + 0.5 * (1.0 - tread)) + (n5.a - 0.5) * 0.22 * fa);
-    rAlb *= 1.0 - 0.24 * smoothstep(0.62, 0.8, n3.r + 0.12 * n4.r);
+    // rolled limestone fines: pale and compact where feet and wheels go, darker and looser at the edges, a few damp hollows,
+    // soil and grass creeping in over the last hand's width
+    vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), ss = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy); vec4 nB = texture2D(uNoise, w.xz / 1.3), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
     if (av > 0.80 + 0.40 * (nB.r * 0.6 + n4.b * 0.4)) discard;   // ragged edge into the grass
-    float verge = smoothstep(0.74, 1.0, av + (nB.b - 0.5) * 0.5);
-    rAlb = mix(rAlb, naturalGreen(lin3(vec3(0.19, 0.25, 0.085))) * (0.8 + 0.35 * n5.a), verge * 0.85);
-    rRough = 0.95; rBump = mix(n5.a, nF.r, 0.5 * fa);
+    float tread = 1.0 - smoothstep(0.30, 0.85, av + (nB.g - 0.5) * 0.35), verge = smoothstep(0.70, 1.02, av + (nB.b - 0.5) * 0.5);
+    vec3 fines = mix(vec3(0.165, 0.138, 0.103), vec3(0.235, 0.200, 0.152), tread) * (0.88 + 0.2 * n4.b + 0.08 * n2.g);
+    if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g * 0.5 + c.a * 0.5, gx, gy, ss); fines *= mix(vec3(1.0), g.rgb / G_PATH, 1.15); }
+    fines *= 1.0 - 0.30 * smoothstep(0.60, 0.80, c.r + 0.12 * n4.r);            // damp
+    fines *= 1.0 - 0.10 * exp(-pow((abs(v) - 0.55) / 0.30, 2.0)) * smoothstep(0.35, 0.6, c.g);   // where most wheels run
+    vec3 soil = vec3(0.092, 0.070, 0.046) * (0.8 + 0.4 * d.a); if (uGOn > 0.5 && fw < 0.14) { vec2 s; soil *= gPhoto(w.xz, 0.0, 1.3, gx, gy, s).rgb / G_MUD; ss = mix(ss, s, verge); }
+    rAlb = mix(fines, soil, verge * 0.8); rRough = 0.95; rOwn = 1.0; rNw = landN(w, ss * 0.9);
   } else if (t == ${RT.XC}) {
-    // cross-country course on park grass: flattened, trampled grass that fades into the mown sward at the edges, and a
-    // muddy racing line (with twin tyre ruts) that wanders across the width the way riders cut the corners
-    float av = abs(v) / hw;
-    vec4 nA = texture2D(uNoise, w.xz / 7.0), nB = texture2D(uNoise, w.xz / 1.3);
-    if (av > 0.70 + 0.55 * (nB.r * 0.6 + n4.b * 0.4)) discard;   // ragged edge: the park's own grass shows through
-    float line = (nA.r - 0.5) * hw * 0.8 + sin(u / 31.0 + nA.g * 2.0) * hw * 0.22;
-    float lq = (v - line) / (0.5 + 0.55 * nA.g);
-    float mud = exp(-lq * lq) * smoothstep(0.2, 0.62, nA.b + 0.22 * n2.r);
-    float rq1 = (v - line - 0.32) / 0.11, rq2 = (v - line + 0.32) / 0.11;
-    float ruts = (exp(-rq1 * rq1) + exp(-rq2 * rq2)) * smoothstep(0.3, 0.7, nA.g) * (0.6 + 0.4 * n4.r);
-    vec3 sward = mix(lin3(vec3(0.21, 0.30, 0.09)), lin3(vec3(0.265, 0.355, 0.11)), n3.b * 0.5 + n2.g * 0.3) * (0.95 + 0.08 * n4.b) * 0.88;
-    vec3 worn = mix(lin3(vec3(0.27, 0.31, 0.12)), lin3(vec3(0.34, 0.33, 0.18)), nB.g) * (0.84 + 0.26 * n4.a);
-    vec3 soil = mix(lin3(vec3(0.22, 0.165, 0.105)), lin3(vec3(0.14, 0.105, 0.07)), nB.r * 0.7 + n3.g * 0.3);
-    float wear = 1.0 - smoothstep(0.3, 1.0, av + (nB.b - 0.5) * 0.4);
-    rAlb = naturalGreen(mix(sward, worn, wear * 0.85));
-    float m = clamp(mud * 0.95 + ruts * 0.55, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.92, av));
-    rAlb = mix(rAlb, soil * (0.85 + 0.3 * n5.a), m);
-    float sheen = m * smoothstep(0.45, 0.8, nB.a * 0.7 + nA.b * 0.3);   // wet, smeared mud catches the light
-    rRough = mix(0.97, 0.5, sheen);
-    rBump = mix(nB.a * 0.8 + n5.a * 0.2, n5.a, m);
+    // cross-country course on park grass: trodden turf that fades into the sward at the edges, and a muddy racing line that
+    // wanders across the width the way riders cut the corners, with the grooves of their tyres in it and water in the hollows
+    vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg, hm = 0.5, line;
+    vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7), e = texture2D(uNoise, w.xz / 5.3);
+    float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.a - 0.5) * 0.4); if (trod < 0.03 + 0.10 * d.g) discard;
+    float mud = mudLine(w.xz, v, hw, line); vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);
+    vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = turf * vec3(1.18, 0.94, 0.88), soil = vec3(0.098, 0.073, 0.047) * (0.75 + 0.5 * d.a);
+    turf *= 1.0 - bladeShade(here, hk, dist) * 0.8;
+    if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, e.g * 0.6 + c.a * 0.4, gx, gy, sm); worn = mix(worn, g.rgb * vec3(0.66, 0.70, 0.66), 0.72); soil = m.rgb * vec3(1.02, 0.96, 0.90); hm = m.a; }
+    float close = 1.0 - smoothstep(0.2, 1.0, abs(v - line) / (0.7 + hw * 0.45)), wear = smoothstep(0.05, 0.9, trod) * (0.35 + 0.65 * close);   // most worn along the racing line
+    float m = smoothstep(0.30, 0.56, mud * 1.12 + (d.g - 0.5) * 0.35 + (0.5 - hg) * 0.22 + (0.5 - hm) * 0.12);
+    // tyre grooves: each wanders its own way and comes and goes
+    float groove = 0.0, rs = 0.0;
+    if (fw < 0.030) for (int k = 0; k < 6; k++) {
+      float fk = float(k), at = line + (fk - 2.5) * 0.20 + (texture2D(uNoise, vec2(u / 19.0 + fk * 0.37, fk * 0.213)).r - 0.5) * 1.1, q = (v - at) / 0.027;
+      if (abs(q) < 3.2) { float on = smoothstep(0.38, 0.56, texture2D(uNoise, vec2(u / 31.0 + fk * 0.61, fk * 0.37 + 0.5)).g), g = exp(-0.5 * q * q * q * q), rim = exp(-3.0 * (abs(q) - 1.75) * (abs(q) - 1.75));
+        float knob = smoothstep(0.35, 0.5, abs(fract(u / 0.036 + abs(v - at) / 0.045) - 0.5) * 2.0); groove = max(groove, g * on * (0.70 + 0.30 * knob)); rs += on * (q * q * q * g * 1.5 - sign(q) * (abs(q) - 1.75) * rim * 1.6); }
+    }
+    float fine = 1.0 - smoothstep(0.012, 0.030, fw), mid = 1.0 - smoothstep(0.03, 0.10, fw); groove *= fine; rs *= fine;
+    vec3 dirt = soil * (1.0 - 0.34 * groove); float wet = m * smoothstep(0.36, 0.66, b.a * 0.35 + c.r * 0.65);
+    float pud = smoothstep(0.55, 0.92, m * mud) * smoothstep(0.560, 0.600, texture2D(uNoise, w.xz / 11.0 + 0.4).g * 0.60 + d.b * 0.24 + (0.5 - hm) * 0.36 + 0.10) * mid;
+    rAlb = mix(mix(turf, worn, wear * 0.85) * (1.0 + 0.14 * groove), dirt * mix(1.0, 0.50, wet), m); rAlb = mix(rAlb, dirt * 0.30, pud);
+    rRough = mix(0.96, mix(0.92, 0.56, wet * mid), m); rRough = mix(rRough, 0.05, pud); rVeg = (1.0 - m) * (1.0 - 0.55 * wear); rPud = pud; rOwn = 1.0; rMud = m;
+    // across the trail, on the ground: the way v grows
+    float det = gx.x * gy.y - gx.y * gy.x; vec2 dv = vec2(dFdx(v), dFdy(v)), across = abs(det) > 1e-12 ? vec2(dv.x * gy.y - dv.y * gx.y, dv.y * gx.x - dv.x * gy.x) / det : vec2(0.0);
+    vec2 sl = mix(mix(sg, sw, wear), sm * 1.25, m) - across * clamp(rs, -1.6, 1.6) * mix(0.10, 0.55, m); rNw = landN(w, sl * (1.0 - pud));
   } else if (t == ${RT.PAVE}) {
     // paving flags 0.6 x 0.9
     vec2 fl = vec2(u / 0.9, (abs(v) - hw) / 0.6);
@@ -682,7 +704,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     // shadow hook (sky/lighting): long-range baked sun shadow (terrain + buildings + trees) beyond the realtime cascades
     fragmentPars: GRID_GLSL + '\nfloat hbSun;\nvec3 hbNw;\n' + ROAD_FRAG + WET_GLSL, // WEATHER: wet GLSL appended
     fragment: {
-      lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;'),
+      lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;').replace(/(getSunShadow\([^;]*;\s*#endif)/, '$1\n hbSunC += directLight.color;'),
       // WEATHER: wetness (darker, glossy, puddles in gutters/dips).
       map_fragment: 'hbSun = bakedSun(vAerialWorld); roadSurface(vAerialWorld); hbApplyWet(vAerialWorld, rAlb, rRough, rBump, smoothstep(0.55, 1.0, abs(vRoad.y) / max(vRoad.z, 0.5)), 1.0, 1.0); diffuseColor.rgb = rAlb;',
       roughnessmap_fragment: 'float roughnessFactor = rRough;',
@@ -703,14 +725,19 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
             vec3 Np = normalize(vec3(pn.x, 0.0, pn.y) * 1.4 + Nw * pn.z);
             Nw = normalize(mix(Nw, Np, k));
           }
+          if (rOwn > 0.5) Nw = rNw;
           Nw = hbWetNormal(Nw); // WEATHER: puddle ripples
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
           hbNw = Nw;
         }`,
-      aomap_fragment: '$\n reflectedLight.indirectDiffuse *= vRoad.w > ' + (RT.XC - 0.5).toFixed(1) + ' ? 1.75 : 1.2;   // as the ground beside it (terrain.js)\n reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection\n if (vRoad.w > ' + (RT.XC - 0.5).toFixed(1) + ') { reflectedLight.directSpecular *= 0.12; reflectedLight.indirectSpecular *= 0.5; } // grass trail: no sheen',
-      emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); // WEATHER: sky reflection in wet road / puddles',
+      aomap_fragment: `$
+        if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
+        reflectedLight.indirectDiffuse *= mix(1.2, 1.45, rVeg);
+        reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
+        { float matt = max(rVeg, rOwn * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.62 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud); }`,
+      emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
     },
-    uniforms: { ...ASPHALT, ...PHOTO },
+    uniforms: { ...ASPHALT, ...PHOTO, ...GROUND },
   });
   const mesh = new THREE.Group();
   mesh.name = 'roads';

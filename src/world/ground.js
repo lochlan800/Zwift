@@ -22,6 +22,7 @@ export const GROUND = {
   uGCol: { value: one(THREE.RGBAFormat, 4) }, uGSlope: { value: one(THREE.RGFormat, 2) }, uGOn: { value: 0 },
   uTurf: { value: null }, uTurfC: { value: new THREE.Vector3(1e7, 1e7, HALF) },
   uBladeR: { value: 40 },   // how far out blades of grass stand on the turf
+  uLandN: { value: null },  // which way the land faces (terrain.js)
 };
 
 // photographs -> two stacks of layers. false when they cannot be had: the ground is then drawn by code alone
@@ -56,8 +57,8 @@ const sstep = (a, b, x) => { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : 
 const meadow = (x, z, a) => sstep(a, a + 0.06, nz(0, x / 190, z / 190) * 0.55 + nz(1, x / 57, z / 57) * 0.45);
 // The racing line on grass: where wheels have cut through to the mud. v: metres to the left of the middle; hw: half the width
 const mudLine = (x, z, v, hw) => {
-  const line = (nz(0, x / 61, z / 61) - 0.5) * hw * 1.5, w = 0.30 + 0.85 * nz(1, x / 29, z / 29) * (0.45 + 0.55 * nz(2, x / 13, z / 13));
-  const q = (v - line) / w; return Math.exp(-q * q) * (0.30 + 0.70 * sstep(0.40, 0.60, nz(1, x / 71 + 0.3, z / 71)));
+  const line = (nz(0, x / 61, z / 61) - 0.5) * hw * 0.9, w = 0.36 + 0.95 * nz(1, x / 29, z / 29) * (0.45 + 0.55 * nz(2, x / 13, z / 13));
+  const q = (v - line) / w; return Math.exp(-q * q) * (0.48 + 0.52 * sstep(0.40, 0.60, nz(1, x / 71 + 0.3, z / 71)));
 };
 
 export const GROUND_GLSL = /* glsl */`
@@ -80,8 +81,8 @@ vec4 turfAt(vec2 xz) { vec4 m = textureLod(uTurf, xz / ${TURF_M.toFixed(1)}, 0.0
 float turfHere(vec2 xz) { vec2 d = abs(xz - uTurfC.xy); return 1.0 - smoothstep(uTurfC.z - 9.0, uTurfC.z - 3.0, max(d.x, d.y)); }
 float meadow(vec2 xz, float a) { return smoothstep(a, a + 0.06, texture2D(uNoise, xz / 190.0).r * 0.55 + texture2D(uNoise, xz / 57.0).g * 0.45); }
 float mudLine(vec2 xz, float v, float hw, out float line) {
-  line = (texture2D(uNoise, xz / 61.0).r - 0.5) * hw * 1.5; float w = 0.30 + 0.85 * texture2D(uNoise, xz / 29.0).g * (0.45 + 0.55 * texture2D(uNoise, xz / 13.0).b);
-  float q = (v - line) / w; return exp(-q * q) * (0.30 + 0.70 * smoothstep(0.40, 0.60, texture2D(uNoise, xz / 71.0 + vec2(0.3, 0.0)).g));
+  line = (texture2D(uNoise, xz / 61.0).r - 0.5) * hw * 0.9; float w = 0.36 + 0.95 * texture2D(uNoise, xz / 29.0).g * (0.45 + 0.55 * texture2D(uNoise, xz / 13.0).b);
+  float q = (v - line) / w; return exp(-q * q) * (0.48 + 0.52 * smoothstep(0.40, 0.60, texture2D(uNoise, xz / 71.0 + vec2(0.3, 0.0)).g));
 }
 // The colour of the grass at a place: one rule for the ground, the blades and the trodden trail.
 // a: noise at 260 m, b: at 41 m, c: at 7.3 m; rough: 0 lawn .. 1 long grass with straw in it
@@ -92,6 +93,20 @@ vec3 grassTone(vec4 a, vec4 b, vec4 c, float rough) {
   g = mix(g, vec3(0.140, 0.126, 0.0520), smoothstep(0.64, 0.90, c.r) * 0.30);
   return mix(g, vec3(0.158, 0.144, 0.0580), rough * (0.22 + 0.34 * b.b));
 }
+// The turf at a place: colour, which way it faces, how high it stands (0..1). n1..n4: noise at 260, 41, 7.3 and 1.7 m;
+// rough: 0 lawn .. 1 long grass; mown: how much of it is kept short by a mower; gx, gy: how the place changes from pixel to pixel
+vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float mown, vec2 gx, vec2 gy, out vec2 slope, out float hgt) {
+  float fw = length(gx) + length(gy); vec3 g = grassTone(n1, n2, n3, rough);
+  // the faint stripes a mower leaves, and a little greener
+  float st = smoothstep(-0.35, 0.35, sin(dot(p, vec2(0.62, 0.785)) * 1.30 + n1.g * 2.0)); g *= mix(vec3(1.0), vec3(0.93, 1.0, 0.95) * (0.955 + 0.085 * st), mown * (1.0 - rough));
+  slope = vec2(0.0); hgt = 0.5;
+  if (uGOn > 0.5 && fw < 0.14) { vec2 s; vec4 t = gPhoto2(p, 4.0, 2.0, n4.r * 0.6 + n3.a * 0.4, gx, gy, s); g *= t.rgb / G_TURF; slope = s * 0.85; hgt = t.a; }
+  else { float t1 = texture2D(uNoise, p / 1.93).a, t3 = texture2D(uNoise, p / 0.85 + 0.37).b, k = 1.0 - smoothstep(0.03, 0.4, fw); g *= mix(1.0, 0.72 + 0.56 * t1, k) * mix(1.0, 0.86 + 0.28 * t3, k); }
+  // clumps a stride or two across: what is left of the blades further off
+  return g * mix(0.86 + 0.28 * n4.b, 1.0, smoothstep(0.10, 0.5, fw)) * (0.90 + 0.20 * n3.g);
+}
+// how much the blades that stand on the turf shade it (they end at uBladeR)
+float bladeShade(vec4 here, float hk, float dist) { return hk * here.w * smoothstep(0.0, 0.10, here.y) * smoothstep(0.0, 0.10, here.x) * (1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist)) * mix(0.42, 0.80, here.z); }
 // light on a stretch of standing grass seen as one surface: upright blades catch a low sun better than flat ground does, and
 // against the light it shines through them
 vec3 grassFar(vec3 alb, vec3 N, vec3 rd, vec3 sunDir) {
@@ -106,6 +121,7 @@ const LAND = {
   0: [0.125, 0.12, 1.0, 0.56], 1: [0.14, 0.15, 1.0, 0.56], 2: [0.20, 0.60, 0.30, 0], 3: [0.085, 0.0, 0.95, 0], 6: [0.078, 0.0, 1.0, 0.605],
   7: [0.50, 1.0, 1.0, 0], 8: [0.14, 0.2, 0.7, 0], 9: [0.080, 0.0, 1.0, 0],
 };
+const XC_LIFT = 0.05;   // the painted trail lies this much above the ground (roads.js)
 const BL = 8, NB = TEX / BL, BM = BL * TURF_M / TEX;   // filled in blocks of 8 x 8 readings (4 m)
 
 export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }) {
@@ -118,11 +134,13 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }) {
   function fill(bx, bz) {
     const sx = ((bx % NB) + NB) % NB, sz = ((bz % NB) + NB) % NB, sl = sz * NB + sx; slot[sl * 2] = bx; slot[sl * 2 + 1] = bz; let any = 0;
     const near = []; if (trees) trees.each(bx * BM - 1.6, bz * BM - 1.6, (bx + 1) * BM + 1.6, (bz + 1) * BM + 1.6, (x, z, h) => near.push([x, z, Math.min(0.6, 0.022 * h)]));
+    let crowd = 0; if (trees) trees.each(bx * BM - 7, bz * BM - 7, (bx + 1) * BM + 7, (bz + 1) * BM + 7, (x, z, h) => { if (h > 5) crowd++; }); const dense = sstep(2, 7, crowd);
     for (let j = 0; j < BL; j++) for (let i = 0; i < BL; i++) {
       const x = (bx * BL + i + 0.5) * R, z = (bz * BL + j + 0.5) * R, o = ((sz * BL + j) * TEX + sx * BL + i) * 4;
       // land class, read with a wobble so that no edge follows the 4 m squares of the map
       const ci = Math.round((x + (nz(2, x / 9.1, z / 9.1) - 0.5) * 5 - hf.x0) / hf.res), cj = Math.round((z + (nz(2, x / 9.1 + 0.37, z / 9.1 + 0.11) - 0.5) * 5 - hf.z0) / hf.res);
       const cls = ci >= 0 && cj >= 0 && ci < hf.cols && cj < hf.rows ? lc[cj * hf.cols + ci] : -1, C = LAND[cls]; let sd = C ? 4 : -1, h = C ? C[0] : 0.1, kind = C ? C[1] : 0, cover = C ? C[2] : 0;
+      if (cls === 2) { h = lerp(0.12, 0.20, dense); kind = lerp(0.2, 0.6, dense); cover = lerp(0.97, 0.26, dense); }   // single trees in a park stand on grass, only a real wood has a floor of leaves
       const nA = nz(3, x / 5.3, z / 5.3), nB = nz(1, x / 11.7, z / 11.7); h *= 0.80 + 0.45 * nB;
       if (C && C[3]) { const m = meadow(x, z, C[3]); if (m > 0) { h = lerp(h, 0.40 + 0.26 * nB, m); kind = lerp(kind, 0.95, m); } }
       if (sd > 0 || C) {
@@ -139,7 +157,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }) {
           const trod = 1 - sstep(0.66, 1.06, t.d / w + (nA - 0.5) * 0.4), mud = t.d < w ? mudLine(x, z, v, w) : 0;
           // the strip along the tape that no mower and no wheel reaches
           const tape = 1 - sstep(0.16, 0.42, Math.abs(t.d - w - 0.55)); if (tape > 0) { h = Math.max(h, (0.13 + 0.13 * nA) * tape); kind = Math.max(kind, 0.4 * tape); }
-          h = lerp(h, 0.046, trod); kind = lerp(kind, 0, trod); cover = lerp(cover, 0.60, trod) * (1 - sstep(0.14, 0.50, mud));
+          h = lerp(h, 0.046, trod) + XC_LIFT * sstep(0.0, 0.25, trod); kind = lerp(kind, 0, trod); cover = lerp(cover, 0.60, trod) * (1 - sstep(0.14, 0.50, mud));
         }
         if (wallIdx.query(x, z, 0.35, null, q3)) { h = Math.max(h, 0.26 + 0.12 * nA); kind = Math.max(kind, 0.65); }
         for (const t of near) { const d = Math.hypot(x - t[0], z - t[1]) - t[2]; if (d < 0.75) { if (d < -0.12) cover = 0; else { const k = 1 - sstep(0.25, 0.75, d); h = Math.max(h, (0.15 + 0.15 * nA) * k); kind = Math.max(kind, 0.5 * k); } } }

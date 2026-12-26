@@ -40,7 +40,7 @@ function flowerGeometry(P, total, count) {
 const COMMON = /* glsl */`
 #include <common>
 attribute vec4 aB; attribute vec2 aT;
-uniform highp sampler2D uHeight; uniform sampler2D uNoise; uniform float uTime, uPix, uWide, uSunI; uniform vec2 uWind; uniform vec3 uSkyAmb, uRiderPos;
+uniform highp sampler2D uHeight; uniform sampler2D uNoise; uniform float uTime, uPix, uWide, uSunI, uZoom; uniform vec2 uWind; uniform vec3 uSkyAmb, uRiderPos;
 varying vec3 vCol;
 ${AERIAL_GLSL}
 ${GRID_GLSL}
@@ -87,15 +87,15 @@ void main() {
   vec4 r; vec2 rz = rootOf(r); vec4 m = turfAt(rz);
   if (m.x + (r.y - 0.5) * 0.22 < 0.05 || r.z > m.w * turfHere(rz)) return;
   vec3 gn; float y = groundAt(rz, gn); vec3 root = vec3(rz.x, y - 0.012, rz.y); float dist = distance(cameraPosition, root);
-  float keep = min(1.0, pow(4.3 / dist, 1.38)), s = smoothstep(0.0, 0.25, 1.0 - aB.z / keep) * (1.0 - smoothstep(uBladeR * 0.70, uBladeR, dist));
+  float keep = min(1.0, pow(4.3 / (dist * uZoom), 1.38)), s = smoothstep(0.0, 0.25, 1.0 - aB.z / keep) * (1.0 - smoothstep(uBladeR * 0.70, uBladeR, dist));
   if (s <= 0.0) return;
   float t = position.y, long_ = smoothstep(0.15, 0.7, m.z), stalk = step(0.90, r.w) * step(0.35, long_);
-  float h = m.y * (0.55 + 0.80 * r.x) * s * mix(1.0, 1.35, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h));
+  float h = m.y * mix(0.55 + 0.80 * r.x, 0.80 + 0.45 * r.x, long_) * s * mix(1.0, 1.30, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h));
   // how it hangs: its own lean, and the wind
   float a1 = r.y * 6.2832, a2 = r.w * 40.0; vec2 lean = vec2(cos(a1), sin(a1)) * mix(0.30 + 0.60 * r.z, 0.22 + 0.42 * r.z, long_) + windAt(rz, r.x) * mix(0.14, 0.62, smoothstep(0.08, 0.5, h));
   lean *= min(1.0, 1.05 / max(length(lean), 1e-3)); float b2 = dot(lean, lean);
   vec3 p = root + vec3(lean.x * h * t * t, h * (t - 0.40 * b2 * t * t), lean.y * h * t * t), T = normalize(vec3(2.0 * lean.x * t, 1.0 - 0.80 * b2 * t, 2.0 * lean.y * t)), W = vec3(cos(a2), 0.0, sin(a2));
-  float hw = 0.5 * mix(0.0050, 0.0078, long_) * (0.70 + 0.60 * r.x) * uWide * pow(keep, -0.62) * (1.0 - 0.35 * t);
+  float hw = 0.5 * mix(0.0050, 0.0125, long_) * (0.70 + 0.60 * r.x) * uWide * pow(keep, -0.62) * (1.0 - 0.35 * t);
   if (stalk > 0.5) hw *= t > 0.6 ? 1.9 : 0.42;
   hw = max(hw, 0.46 * dist * uPix); p += W * (position.x * hw);
   vec3 N = normalize(cross(W, T)); N = normalize(N + W * position.x * 0.45);
@@ -103,7 +103,7 @@ void main() {
   // colour: the ground's own rule, varied from blade to blade
   vec4 na = textureLod(uNoise, rz / 260.0, 0.0), nb = textureLod(uNoise, rz / 41.0, 0.0), nc = textureLod(uNoise, rz / 7.3, 0.0);
   vec3 alb = grassTone(na, nb, nc, m.z) * (0.70 + 0.62 * r.z) * mix(vec3(0.94, 1.0, 0.98), vec3(1.20, 1.04, 0.78), r.x * r.x);
-  float dry = step(1.0 - (0.035 + 0.17 * m.z + 0.16 * smoothstep(0.55, 0.85, nc.r)), r.y); alb = mix(alb, vec3(0.240, 0.200, 0.092) * (0.65 + 0.6 * r.x), max(dry * 0.85, stalk * smoothstep(0.35, 0.8, t)));
+  float dry = step(1.0 - (0.035 + 0.17 * m.z + 0.16 * smoothstep(0.55, 0.85, nc.r)), r.y); alb = mix(alb, vec3(0.205, 0.178, 0.098) * (0.65 + 0.6 * r.x), max(dry * 0.85, stalk * smoothstep(0.35, 0.8, t)));
   alb *= mix(0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.26, 1.10, 0.80), t * t * 0.55);
 
   // light: sun on the side we see or shining through from behind, less of it deep down between the blades; sky from above
@@ -158,12 +158,12 @@ const FRAG = 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 0.4); }
 
 export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex }) {
   const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }), group = new THREE.Group(); group.name = 'grass';
-  const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uFlowerR: { value: Q.fr }, ...GROUND };
+  const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
   const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map
   const P = places(n, 11), PF = places(Q.fl, 29), M1 = mat(BLADE_VERT), M2 = mat(FLOWER_VERT), sets = [];
   const add = (g, m, cap) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aT', a); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; group.add(mesh); const S = { g, a, cap, n: 0, mesh }; sets.push(S); return S; };
-  const near = add(bladeGeometry(P, n, n, 4), M1, 140), mid = add(bladeGeometry(P, n, Math.ceil(n * MID), 2), M1, 900), far = add(bladeGeometry(P, n, Math.ceil(n * FAR), 1), M1, 3200), fl = add(flowerGeometry(PF, Q.fl, Q.fl), M2, 1200);
+  const near = add(bladeGeometry(P, n, n, 4), M1, 260), mid = add(bladeGeometry(P, n, Math.ceil(n * MID), 2), M1, 900), far = add(bladeGeometry(P, n, Math.ceil(n * FAR), 1), M1, 3200), fl = add(flowerGeometry(PF, Q.fl, Q.fl), M2, 1200);
   const put = (S, x, z) => { if (S.n < S.cap) { S.a.array[S.n * 2] = x; S.a.array[S.n * 2 + 1] = z; S.n++; } };
   const M = new THREE.Matrix4(), F = new THREE.Frustum(), pl = new Float32Array(24); let R = Q.r;
   return {
@@ -172,14 +172,14 @@ export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, rende
     setRadius(k) { R = Q.r * k; GROUND.uBladeR.value = R; },
     update(cam) {
       const p = cam.position; if (p.y - hf.sample(p.x, p.z) > 55) { group.visible = false; return; }
-      group.visible = true; turf.update(p.x, p.z); own.uPix.value = 2 * Math.tan(cam.fov * Math.PI / 360) / Math.max(320, renderer.domElement.height);
+      group.visible = true; turf.update(p.x, p.z); const tf = Math.tan(cam.fov * Math.PI / 360), zoom = Math.min(1, Math.max(0.28, tf / 0.52)); own.uZoom.value = zoom; own.uPix.value = 2 * tf / Math.max(320, renderer.domElement.height);
       M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M); F.planes.forEach((q, i) => { pl[i * 4] = q.normal.x; pl[i * 4 + 1] = q.normal.y; pl[i * 4 + 2] = q.normal.z; pl[i * 4 + 3] = q.constant; });
       for (const S of sets) S.n = 0;
       const c = Math.ceil(R / TILE) + 1, cx = Math.floor(p.x / TILE), cz = Math.floor(p.z / TILE), rr = (R + 1.4) ** 2, fr = own.uFlowerR.value;
       for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) {
         const x = (cx + i + 0.5) * TILE, z = (cz + j + 0.5) * TILE, dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz; if (d2 > rr || !turf.grows(x, z)) continue;
         const y = hf.sample(x, z) + 0.2; let out = false; for (let k = 0; k < 20; k += 4) if (pl[k] * x + pl[k + 1] * y + pl[k + 2] * z + pl[k + 3] < -2.1) { out = true; break; } if (out) continue;
-        const d = Math.sqrt(d2 + (p.y - y) ** 2) - 1.5; put(d < D0 ? near : d < D1 ? mid : far, x - 1, z - 1); if (d < fr) put(fl, x - 1, z - 1);
+        const d = Math.sqrt(d2 + (p.y - y) ** 2) - 1.5; put(d * zoom < D0 ? near : d * zoom < D1 ? mid : far, x - 1, z - 1); if (d < fr) put(fl, x - 1, z - 1);
       }
       for (const S of sets) { S.g.instanceCount = S.n; S.mesh.visible = S.n > 0; if (S.n) { S.a.clearUpdateRanges(); S.a.addUpdateRange(0, S.n * 2); S.a.needsUpdate = true; } }
     },
