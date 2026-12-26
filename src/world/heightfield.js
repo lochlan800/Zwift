@@ -113,6 +113,20 @@ export class PolygonIndex {
     }
     return null;
   }
+  // how far it is from (x,z) to the nearest wall within max metres (0 inside): { d, ref } or null
+  near(x, z, max, out = { d: 0, ref: null }) {
+    const a = this.map.get(this._key(Math.floor(x / this.cell), Math.floor(z / this.cell))); if (!a) return null;
+    let best = max; out.ref = null;
+    for (let n = 0; n < a.length; n++) {
+      const e = a[n]; if (x < e.x0 - best || x > e.x1 + best || z < e.z0 - best || z > e.z1 + best) continue;
+      if (pointInPoly(x, z, e.poly)) { out.d = 0; out.ref = e.ref; return out; }
+      for (let i = 0, j = e.poly.length - 1; i < e.poly.length; j = i++) {
+        const ax = e.poly[j][0], az = e.poly[j][1], dx = e.poly[i][0] - ax, dz = e.poly[i][1] - az, l = dx * dx + dz * dz, t = l > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l)) : 0, d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+        if (d < best) { best = d; out.d = d; out.ref = e.ref; }
+      }
+    }
+    return out.ref ? out : null;
+  }
 }
 
 export function pointInPoly(x, z, poly) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isDriveway } from './gardens.js';
 import { SegmentIndex, splitByCell } from './heightfield.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
@@ -51,10 +52,6 @@ export function loadAsphalt(renderer, normals = true) {
   });
   ASPHALT.uAsNR.value = loader.load(asNRUrl, (t) => { setup(t, false); done(); });
   done();
-}
-export function isDriveway(u, side, hw) {
-  const x = Math.sin((Math.floor(u / 6) + side * 0.37 + hw * 1.7) * 12.9898) * 43758.5453;
-  return x - Math.floor(x) < 0.14;
 }
 export function roadInfo(r) { return KIND[r.k] || null; }
 export function roadWidth(r) { const K = KIND[r.k]; return Math.max(1.2, r.w || (K ? K.w : 4)); }
@@ -632,6 +629,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         const pdy = (i, o) => lift + (vg ? 0.1 : 0.12) - (drive(i) && Math.abs(Math.abs(o) - hw) < 0.05 ? 0.08 : 0);
         strip(B, p, F, o0, o1, laid(pdy), paveT, hw + vg, null, paved);
         wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => paved(i) && !drive(i), lie);
+        if (vg) wall(B, p, F, side * (hw + vg), lift - 0.22, lift + 0.1, -side, RT.KERB, hw, paved, lie);   // the concrete edging between a verge and its pavement
         wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => paved(i) && drive(i), lie);
 
         // town centre: pave forecourts right up to the building line
@@ -660,12 +658,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     B.cross = null;
     if (r.br) {
       const ow = hw + (r._pave || 0.3);
-      for (const side of [-1, 1]) {
-        wall(B, p, F, side * ow, lift - 1.0, lift + 1.0, side, RT.PARAPET, hw, null);
-        wall(B, p, F, side * (ow - 0.3), lift, lift + 1.0, -side, RT.PARAPET, hw, null);
-        strip(B, p, F, side > 0 ? ow - 0.3 : -ow, side > 0 ? ow : -ow + 0.3, lift + 1.0, RT.PARAPET, hw, null, null);
-      }
-      // underside
+      // underside (the walls along both edges are stone like the garden walls: walls.js)
       const Bu = B; const pr = p.map((q) => [q[0], q[1] - 1.0, q[2]]);
       const F2 = frames(pr);
       let prev = null;

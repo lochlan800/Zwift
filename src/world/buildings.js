@@ -562,7 +562,7 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
       metalnessmap_fragment: 'float metalnessFactor = bMetal;',
       normal_fragment_begin: '$\n normal = normalize((viewMatrix * vec4(bN, 0.0)).xyz);',
       lights_fragment_begin: lightsBegin,
-      aomap_fragment: 'reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO;',
+      aomap_fragment: 'reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO; reflectedLight.directSpecular *= 1.0 - 0.6 * smoothstep(0.45, 0.70, bRough);',
       emissivemap_fragment: '$\n totalEmissiveRadiance += bEmis;',
     },
   });

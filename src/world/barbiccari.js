@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { blossomMound } from './flowers.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
 
@@ -127,7 +128,7 @@ export function createBarBiccari(features, hf, cfg) {
     glass: plainMat(0x1c262d, 0.06, 0.7, { envMapIntensity: 1.4, side: THREE.DoubleSide }), frame: plainMat(0xe9e6dc, 0.5), door: plainMat(0x7a0f2a, 0.32, 0.05),
     iron: plainMat(0x121314, 0.45, 0.6), joint: plainMat(0x4a3c2a, 0.95), brass: plainMat(0xc9a14a, 0.3, 0.9), dark: plainMat(0x0d0c0b, 0.95),
     lamp: plainMat(0xfff1cc, 0.4, 0, { emissive: new THREE.Color(0xffd28a), emissiveIntensity: 0.6 }),
-    clock: plainMat(0xf2efe6, 0.6, 0, { side: THREE.DoubleSide }), soil: plainMat(0x3a2a1c, 1.0), flowers: plainMat(0xffffff, 0.8, 0, { vertexColors: true }),
+    clock: plainMat(0xf2efe6, 0.6, 0, { side: THREE.DoubleSide }), soil: plainMat(0x3a2a1c, 1.0), flowers: plainMat(0xffffff, 0.8, 0, { vertexColors: true, side: THREE.DoubleSide }),
   };
   const bins = new Map();
   let M = new THREE.Matrix4();
@@ -147,18 +148,7 @@ export function createBarBiccari(features, hf, cfg) {
   const slab = (shape, z0, depth, mat) => { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 14 }); g.translate(0, 0, z0); push(g, mat); };
   const archPath = (P2, cx, ya, w, ySpring) => { const r = w / 2; P2.moveTo(cx - r, ya); P2.lineTo(cx + r, ya); P2.lineTo(cx + r, ySpring); P2.absarc(cx, ySpring, r, 0, Math.PI, false); P2.lineTo(cx - r, ya); return P2; };
   const rectPath = (P2, x0, ya, x1, yb) => { P2.moveTo(x0, ya); P2.lineTo(x1, ya); P2.lineTo(x1, yb); P2.lineTo(x0, yb); P2.lineTo(x0, ya); return P2; };
-  const flowersAt = (x0, x1, y, z0, z1, n, seed) => {
-    let s = seed; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-    const cols = [[0.92, 0.25, 0.55], [0.85, 0.12, 0.3], [0.98, 0.6, 0.78], [0.95, 0.95, 0.9], [0.55, 0.18, 0.62], [0.2, 0.42, 0.14], [0.16, 0.36, 0.12]];
-    for (let i = 0; i < n; i++) {
-      const g = new THREE.IcosahedronGeometry(0.07 + rnd() * 0.06, 0);
-      const c = cols[(rnd() * cols.length) | 0], nv = g.attributes.position.count, ca = new Float32Array(nv * 3);
-      for (let k = 0; k < nv; k++) { ca[k * 3] = c[0]; ca[k * 3 + 1] = c[1]; ca[k * 3 + 2] = c[2]; }
-      g.setAttribute('color', new THREE.BufferAttribute(ca, 3));
-      g.translate(x0 + rnd() * (x1 - x0), y + rnd() * 0.18 - (rnd() < 0.3 ? 0.25 : 0), z0 + rnd() * (z1 - z0));
-      push(g, MAT.flowers);
-    }
-  };
+  const flowersAt = (x0, x1, y, z0, z1, n, seed) => push(blossomMound({ rx: (x1 - x0) / 2 + 0.04, ry: 0.22, rz: (z1 - z0) / 2 + 0.06, n: n * (low ? 3 : 7), seed, trail: 0.9, x: (x0 + x1) / 2, y: y + 0.06, z: (z0 + z1) / 2 }), MAT.flowers);
 
   // ------------------------------------------------------------------ one facade (front or side), in its own frame
   // len: facade length; bays: centres of the window bays; centre: true for the stone centre bay with door / clock

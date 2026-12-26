@@ -156,8 +156,8 @@ void main() {
 }`;
 const FRAG = 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 0.4); }';   // 0.4: like leaves, no contact shading between blades (render/post.js)
 
-export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex }) {
-  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }), group = new THREE.Group(); group.name = 'grass';
+export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens }) {
+  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens }), group = new THREE.Group(); group.name = 'grass';
   const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
   const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map

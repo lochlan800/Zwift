@@ -14,6 +14,7 @@ import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
 import { createGrass } from './world/grass.js';
 import { groundTextures } from './world/ground.js';
+import { layGardens } from './world/gardens.js';
 import { masonryTextures } from './world/masonry.js';
 import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
@@ -483,6 +484,7 @@ async function build() {
     features.trees = features.trees.filter((t) => t[3] > 0);
     console.info('trees moved off roads', moved);
   }
+  const gardens = layGardens(features, hf, roadIdx, bIdx); console.info('drives', gardens.drives.length);
   const routeIdx = new SegmentIndex(24);
   for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) { if (!R || !R.pts) continue; const rp = R.pts; for (let i = 0; i + 1 < rp.length; i++) routeIdx.add(rp[i][0], rp[i][1], rp[i][2], rp[i + 1][0], rp[i + 1][1], rp[i + 1][2], 0, null); }
 
@@ -544,7 +546,7 @@ async function build() {
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
-  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet);
+  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives);
   if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees, 'gap fills', buildings.fills);
   scene.add(street.group);
   world.street = street;
@@ -564,7 +566,7 @@ async function build() {
 
   progress(0.9, 'Growing grass');
   await nextFrame();
-  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex });
+  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
 

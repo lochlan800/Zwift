@@ -3,9 +3,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 import { hash2, mulberry32 } from './heightfield.js';
-import { isDriveway } from './roads.js';
-import { foliageTexture, FOLIAGE_GLSL } from './leaves.js';
-import { scrubGeometry, clippedHedgeGeometry, leafMaterial } from './vegbush.js';
+import { isDriveway } from './gardens.js';
+import { scrubGeometry, clippedHedgeGeometry, gardenShrubGeometry, leafMaterial } from './vegbush.js';
+import { MASON, MASON_GLSL } from './masonry.js';
+import { blossomMound } from './flowers.js';
 
 // ------------------------------------------------------------------ helpers
 const fract = (x) => x - Math.floor(x);
@@ -124,7 +125,9 @@ export function generateHedgerows(features, hf, lc, roadIdx, bIdx) {
 
 // ------------------------------------------------------------------ instanced props near the camera
 class NearSet {
-  constructor(geo, mat, items, max, radius, hf, shadow = true) {
+  // tilt: how much the ground rises per metre along each piece (its z axis), for walls and hedges that follow a slope
+  constructor(geo, mat, items, max, radius, hf, shadow = true, tilt = null) {
+    this.tilt = tilt;
     this.items = items; // Float32Array stride 10: x y z yaw sx sy sz r g b
     this.n = items.length / 10;
     this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, Math.min(max, this.n)));
@@ -167,7 +170,7 @@ class NearSet {
         const cs = Math.cos(it[i + 3]), sn = Math.sin(it[i + 3]), o = n * 16;
         e[o] = cs * it[i + 4]; e[o + 1] = 0; e[o + 2] = -sn * it[i + 4]; e[o + 3] = 0;
         e[o + 4] = 0; e[o + 5] = it[i + 5]; e[o + 6] = 0; e[o + 7] = 0;
-        e[o + 8] = sn * it[i + 6]; e[o + 9] = 0; e[o + 10] = cs * it[i + 6]; e[o + 11] = 0;
+        e[o + 8] = sn * it[i + 6]; e[o + 9] = this.tilt ? this.tilt[i / 10] * it[i + 6] : 0; e[o + 10] = cs * it[i + 6]; e[o + 11] = 0;
         e[o + 12] = it[i]; e[o + 13] = it[i + 1]; e[o + 14] = it[i + 2]; e[o + 15] = 1;
         col[n * 3] = it[i + 7]; col[n * 3 + 1] = it[i + 8]; col[n * 3 + 2] = it[i + 9];
         n++;
@@ -192,13 +195,13 @@ function box(w, h, d, x, y, z, col) { const g = new THREE.BoxGeometry(w, h, d); 
 
 function lampGeometry() {
   const D = [0.16, 0.17, 0.18], H = [0.85, 0.82, 0.7];
-  const pole = new THREE.CylinderGeometry(0.06, 0.09, 6.0, 8); pole.translate(0, 3.0, 0);
+  const pole = new THREE.CylinderGeometry(0.06, 0.095, 6.7, 8); pole.translate(0, 2.65, 0);   // posts go into the ground: no gap on a slope
   const arm = new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6); arm.rotateX(Math.PI / 2); arm.translate(0, 5.95, 0.5);
   return mergeGeometries([colored(pole, ...D), colored(arm, ...D), box(0.22, 0.12, 0.55, 0, 5.92, 1.05, D), box(0.18, 0.02, 0.45, 0, 5.85, 1.05, H)]);
 }
 function signGeometry() {
   const D = [0.35, 0.36, 0.37], Rd = [0.6, 0.04, 0.04], W = [0.9, 0.9, 0.9];
-  const post = new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6); post.translate(0, 1.15, 0);
+  const post = new THREE.CylinderGeometry(0.04, 0.04, 2.8, 6); post.translate(0, 0.9, 0);
   const tri = new THREE.CylinderGeometry(0.5, 0.5, 0.04, 3); tri.rotateX(Math.PI / 2); tri.translate(0, 2.15, 0.03);
   const triW = new THREE.CylinderGeometry(0.32, 0.32, 0.02, 3); triW.rotateX(Math.PI / 2); triW.translate(0, 2.15, 0.06);
   return mergeGeometries([colored(post, ...D), colored(tri, ...Rd), colored(triW, ...W)]);
@@ -210,14 +213,8 @@ function basketGeometry() {
   const D = [0.16, 0.17, 0.18];
   const arm = new THREE.CylinderGeometry(0.025, 0.025, 0.6, 6); arm.rotateX(Math.PI / 2); arm.translate(0, 3.95, 0.3);
   const chain = new THREE.CylinderGeometry(0.01, 0.01, 0.45, 4); chain.translate(0, 3.72, 0.55);
-  const bowl = new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bowl.translate(0, 3.5, 0.55);
-  const flowers = new THREE.IcosahedronGeometry(0.33, 3); flowers.scale(1, 0.75, 1); flowers.translate(0, 3.45, 0.55);
-  const fn = flowers.index ? flowers.toNonIndexed() : flowers;
-  const n = fn.attributes.position.count, c = new Float32Array(n * 3);
-  const pal = [[0.62, 0.16, 0.38], [0.42, 0.14, 0.45], [0.55, 0.08, 0.1], [0.12, 0.26, 0.07], [0.15, 0.3, 0.08], [0.1, 0.22, 0.06], [0.14, 0.28, 0.08], [0.7, 0.45, 0.6]];
-  for (let i = 0; i < n; i += 3) { const p = pal[Math.floor(Math.abs(Math.sin(i * 12.9898) * 43758.5) % 1 * pal.length)]; for (let k = 0; k < 3; k++) { c[(i + k) * 3] = p[0]; c[(i + k) * 3 + 1] = p[1]; c[(i + k) * 3 + 2] = p[2]; } }
-  fn.setAttribute('color', new THREE.BufferAttribute(c, 3)); fn.deleteAttribute('uv');
-  return mergeGeometries([colored(arm, ...D), colored(chain, ...D), colored(bowl, 0.05, 0.05, 0.05), fn]);
+  const bowl = new THREE.SphereGeometry(0.24, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bowl.translate(0, 3.46, 0.55);
+  return mergeGeometries([colored(arm, ...D), colored(chain, ...D), colored(bowl, 0.05, 0.045, 0.03), blossomMound({ rx: 0.34, ry: 0.27, rz: 0.34, n: 260, seed: 5, trail: 0.9, y: 3.46, z: 0.55 })]);
 }
 function beaconPoleGeometry() {
   const parts = [];
@@ -283,19 +280,28 @@ function projSignGeometry() {
   const plq = new THREE.BoxGeometry(0.06, 0.32, 0.36); plq.translate(0, 3.6, 0.45); parts.push(colored(plq, 2.6, 2.5, 2.2));
   return mergeGeometries(parts);
 }
+// pieces of wall. aP says which part a corner belongs to: 0 the wall, 1 the stones on top
+const part = (g, k) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); g.deleteAttribute('color'); g.computeVertexNormals(); g.setAttribute('aP', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(k), 1)); return g; };
+// a long stone with a weathered (sloping) top: half width, from height y0 to y1, along z
+const copingStone = (hw, y0, y1, L) => { const s = new THREE.Shape(); const m = y0 + (y1 - y0) * 0.55; s.moveTo(-hw, y0); s.lineTo(hw, y0); s.lineTo(hw, m); s.lineTo(hw * 0.5, y1); s.lineTo(-hw * 0.5, y1); s.lineTo(-hw, m); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: L, bevelEnabled: false }); g.translate(0, 0, -L / 2); return g; };
+function gardenWallGeometry() {   // unit piece: scaled to its thickness, height and length
+  const b = new THREE.BoxGeometry(1, 0.91, 1); b.translate(0, 0.455, 0);
+  return mergeGeometries([part(b, 0), part(copingStone(0.63, 0.905, 1.0, 1), 1)]);
+}
+function gardenPierGeometry() {
+  const b = new THREE.BoxGeometry(0.40, 0.9, 0.40); b.translate(0, 0.45, 0); const s = new THREE.BoxGeometry(0.50, 0.055, 0.50); s.translate(0, 0.925, 0);
+  const c = new THREE.ConeGeometry(0.33, 0.10, 4); c.rotateY(Math.PI / 4); c.translate(0, 1.0, 0); return mergeGeometries([part(b, 0), part(s, 1), part(c, 1)]);
+}
 function coursedWallGeometry() {
-  // 1 m section: dressed sandstone wall 0.75 m high, 0.32 thick, flat projecting coping (local z = along road)
-  const S = [0.66, 0.56, 0.41];
+  // 1 m section: dressed sandstone wall 0.75 m high, 0.32 thick, projecting coping (local z = along road)
   const body = new THREE.BoxGeometry(0.32, 0.8, 1.0); body.translate(0, 0.4, 0);
-  const cop = new THREE.BoxGeometry(0.42, 0.1, 1.0); cop.translate(0, 0.85, 0);
-  return mergeGeometries([colored(body, ...S), colored(cop, S[0] * 1.08, S[1] * 1.08, S[2] * 1.08)]);
+  return mergeGeometries([part(body, 0), part(copingStone(0.21, 0.80, 0.90, 1), 1)]);
 }
 function pillarGeometry() {
-  const S = [0.66, 0.56, 0.41];
   const b = new THREE.BoxGeometry(0.5, 1.15, 0.5); b.translate(0, 0.575, 0);
   const cap = new THREE.ConeGeometry(0.4, 0.28, 4); cap.rotateY(Math.PI / 4); cap.translate(0, 1.29, 0);
   const slab = new THREE.BoxGeometry(0.58, 0.08, 0.58); slab.translate(0, 1.19, 0);
-  return mergeGeometries([colored(b, ...S), colored(slab, S[0] * 1.1, S[1] * 1.1, S[2] * 1.1), colored(cap, S[0] * 1.05, S[1] * 1.05, S[2] * 1.05)]);
+  return mergeGeometries([part(b, 0), part(slab, 1), part(cap, 1)]);
 }
 function railingGeometry() {
   const K = [0.025, 0.025, 0.028];
@@ -311,13 +317,13 @@ function pubBoardGeometry() {
 
 function tallLampGeometry() {
   const D = [0.14, 0.15, 0.16], H = [0.9, 0.85, 0.7];
-  const pole = new THREE.CylinderGeometry(0.07, 0.13, 10.0, 8); pole.translate(0, 5.0, 0);
+  const pole = new THREE.CylinderGeometry(0.07, 0.135, 10.8, 8); pole.translate(0, 4.6, 0);
   const arm = new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6); arm.rotateX(Math.PI / 2 - 0.12); arm.translate(0, 10.05, 0.95);
   return mergeGeometries([colored(pole, ...D), colored(arm, ...D), box(0.28, 0.13, 0.75, 0, 10.1, 2.0, D), box(0.22, 0.02, 0.6, 0, 10.03, 2.0, H)]);
 }
 function poleGeometry() {
-  const W = [0.30, 0.22, 0.15], K = [0.1, 0.1, 0.1];
-  const p = new THREE.CylinderGeometry(0.11, 0.15, 8.6, 8); p.translate(0, 4.3, 0);
+  const W = [0.092, 0.070, 0.050], K = [0.1, 0.1, 0.1];   // dark, weathered wood
+  const p = new THREE.CylinderGeometry(0.11, 0.155, 9.3, 10); p.translate(0, 3.95, 0);
   const parts = [colored(p, ...W), box(1.5, 0.1, 0.1, 0, 8.05, 0, W)];
   for (const d of [-0.55, 0, 0.55]) parts.push(box(0.06, 0.1, 0.06, d, 8.15, 0, K));
   return mergeGeometries(parts);
@@ -330,9 +336,7 @@ function dirSignGeometry() {
   return mergeGeometries(parts);
 }
 function planterGeometry() {
-  const parts = [box(0.9, 0.45, 0.45, 0, 0.22, 0, [0.12, 0.1, 0.08])];
-  const g = new THREE.IcosahedronGeometry(0.42, 1); g.scale(1.1, 0.7, 0.6); g.translate(0, 0.6, 0); parts.push(colored(g, 0.1, 0.22, 0.06));
-  return mergeGeometries(parts);
+  return mergeGeometries([box(0.9, 0.45, 0.45, 0, 0.22, 0, [0.075, 0.052, 0.034]), box(0.94, 0.05, 0.49, 0, 0.44, 0, [0.06, 0.042, 0.028]), blossomMound({ rx: 0.5, ry: 0.30, rz: 0.27, n: 300, seed: 9, trail: 0.4, y: 0.47 })]);
 }
 
 function bushGeometry() {
@@ -401,7 +405,7 @@ function ossettTexture() {
 }
 
 // ------------------------------------------------------------------ main
-export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null) {
+export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = []) {
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const rnd = mulberry32(99);
   const walls = [], hedges = [], lamps = [], signs = []; let parked = 0;
@@ -410,33 +414,45 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   const baskets = [], beacons = [], bollards = [], rails = [], aboards = [], awnings = [];
   const push = (arr, x, y, z, yaw, sx, sy, sz, c) => arr.push(x, y, z, yaw, sx, sy, sz, c[0], c[1], c[2]);
   const routeClear = (x, z, m) => !routeIdx.query(x, z, m, null, tmp);
+  // garden walls and hedges follow the slope of the ground; what a wall is made of travels in the colour (kind / 4, wall number)
+  const wallTilt = [], hedgeTilt = [], piers = [], shrubs = [], shrubsF = [];
+  const pier = (w, end) => push(piers, w.px + w.tx * end * 1.02, w.gy + w.rise * end - 0.2, w.pz + w.tz * end * 1.02, w.yaw, 1, w.h + 0.22, 1, [w.kind, w.id, 0]);
 
   for (const r of features.roads) {
     if (r.tu || !r._pave || r.br) continue;
     const hw = r._w / 2, pw = r._pave, lift = 0.06;
     for (const side of [-1, 1]) {
-      // --- front garden boundaries
+      // --- front garden boundaries: a wall of the stone or brick of the house, or a hedge; a pier at every gap; shrubs behind
+      let run = null;   // the wall that is being laid: where it stands and what it is made of
+      const close = () => { if (run) pier(run, 1); run = null; };
       if (!r._tc) walk(r.p, 2.0, (x, y, z, tx, tz, s) => {
         const nx = tz * side, nz = -tx * side; // side=+1 -> left of travel
         const o = hw + pw + 0.25;
         const px = x + nx * o, pz = z + nz * o;
-        if (bIdx.find(px + nx * 0.6, pz + nz * 0.6)) return; // house fronts the pavement
-        let b = null;
-        for (const d of [3, 5.5, 8, 11]) { b = bIdx.find(px + nx * d, pz + nz * d); if (b) break; }
-        if (!b || !(b.k === 'house' || b.k === 'terrace' || b.k === 'residential')) return;
-        if (roadIdx.query(px, pz, 1.0, (q) => q.ref !== r, tmp)) return;
-        if (isDriveway(s, side, hw)) return; // driveway gaps (match dropped kerbs in roads.js)
-        const gy = hf.sample(px, pz);
-        const yaw = Math.atan2(tx, tz);
+        if (bIdx.find(px + nx * 0.6, pz + nz * 0.6)) return close(); // house fronts the pavement
+        let b = null, bd = 0;
+        for (const d of [3, 5.5, 8, 11]) { b = bIdx.find(px + nx * d, pz + nz * d); if (b) { bd = d; break; } }
+        if (!b || !(b.k === 'house' || b.k === 'terrace' || b.k === 'residential')) return close();
+        if (roadIdx.query(px, pz, 1.0, (q) => q.ref !== r, tmp)) return close();
+        if (isDriveway(s, side, hw)) return close(); // driveway gaps (match dropped kerbs in roads.js)
+        const yaw = Math.atan2(tx, tz), ya = hf.sample(px - tx, pz - tz), yb = hf.sample(px + tx, pz + tz), gy = (ya + yb) / 2, rise = (yb - ya) / 2;
+        const h1 = hash2(b.p[0][0], b.p[0][1]), h2 = hash2(b.p[0][1], b.p[0][0]);
         if ((b.c % 3) === 0) {
-          const hh = 0.95 + hash2(b.p[0][0], b.p[0][1]) * 0.35;
-          push(hedges, px + nx * 0.15, gy - 0.1, pz + nz * 0.15, yaw, 0.65, hh, 2.08, [0.75 + hash2(x, z) * 0.3, 0.9 + hash2(z, x) * 0.2, 0.8]);
+          close(); const hh = 0.95 + h1 * 0.35;
+          push(hedges, px + nx * 0.15, gy - 0.1, pz + nz * 0.15, yaw, 0.65, hh, 2.08, [0.78 + h1 * 0.34, 0.86 + h2 * 0.26, 0.72 + h1 * 0.3]); hedgeTilt.push(rise);
         } else {
-          const stone = b.c === 4 || b.c === 5;
-          const col = stone ? [0.52, 0.46, 0.36] : b.c >= 6 ? [0.68, 0.66, 0.6] : [0.48, 0.24, 0.16];
-          push(walls, px, gy - 0.25, pz, yaw, 0.3, 0.85 + hash2(b.p[0][1], b.p[0][0]) * 0.3, 2.04, col);
+          const stone = b.c === 4 || b.c === 5 || b.c === 9 || h1 > 0.62, kind = stone ? 1 : b.c === 6 || b.c === 7 || b.c === 10 ? 3 : 2, w = { px, pz, gy, yaw, tx, tz, rise, kind: kind / 4 - 0.02, id: Math.floor(h2 * 199), h: 0.80 + h2 * 0.32 };
+          push(walls, px, gy - 0.25, pz, yaw, 0.28, w.h, 2.04, [w.kind, w.id, 0]); wallTilt.push(rise);
+          if (!run || run.id !== w.id) { close(); pier(w, -1); }
+          run = w;
+        }
+        // shrubs between the wall and the house, never where they would lean on the pavement
+        if (bd >= 3 && h2 < 0.7 && hash2(px * 1.3, pz * 1.7) < 0.34) {
+          const f = hash2(pz, px), q = 0.95 + f * Math.max(0, bd - 2.6), sx = px + nx * q + tx * (f - 0.5), sz = pz + nz * q + tz * (f - 0.5), k = 0.65 + 0.75 * hash2(sx, sz), loose = hash2(sz, sx) < 0.55;
+          if (!bIdx.find(sx, sz, 0.35) && !roadIdx.query(sx, sz, 0.7, null, tmp)) push(loose ? shrubsF : shrubs, sx, hf.sample(sx, sz) - 0.05, sz, f * 6.283, k, k * (0.75 + 0.45 * f), k, [0.80 + 0.45 * h1, 0.80 + 0.35 * f, 0.70 + 0.5 * h2]);
         }
       });
+      close();
       // --- street lamps every ~30 m, alternating sides
       walk(r.p, r._storrs ? 38 : 30, (x, y, z, tx, tz, s) => {
         if (r._storrs ? side !== r._paveSide : (Math.round(s / 30) & 1) !== (side > 0 ? 1 : 0)) return;
@@ -469,6 +485,11 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
         if (fleet) { fleet.park(px, y + 0.06, pz, yaw, Math.atan((h[1] - h[0]) / 2.6) * side, rnd); parked++; }
       });
     }
+  }
+  // --- cars on the drives, most of them nose to the house
+  if (fleet) for (const d of drives) {
+    if (d.deep < 5.4 || rnd() > 0.42) continue; const k = Math.min(d.deep - 2.6, 3.0 + rnd() * 1.6), x = d.x + d.nx * k, z = d.z + d.nz * k, f = rnd() < 0.72 ? 1 : -1; if (!routeClear(x, z, 3.5)) continue;
+    const a = hf.sample(x + d.nx * 1.3 * f, z + d.nz * 1.3 * f), b = hf.sample(x - d.nx * 1.3 * f, z - d.nz * 1.3 * f); fleet.park(x, (a + b) / 2 + 0.01, z, Math.atan2(d.nx * f, d.nz * f) + (rnd() - 0.5) * 0.06, Math.atan((a - b) / 2.6), rnd); parked++;
   }
   // --- give-way signs
   for (const g of giveWays) {
@@ -686,75 +707,38 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   const R = cfg.propRadius;
   // shared props material (vertex colours x instance colour)
   const propMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, envMapIntensity: 1.0 }), { key: 'props', fragmentPars: OCC_GLSL, fragment: OCC_FRAG });
-  const boundaryMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
-    key: 'gwall',
-    fragmentPars: OCC_GLSL + 'uniform sampler2D uNoise; vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }',
+  // walls of every kind, painted with photographed stone and brick (masonry.js). aP: 1 on the coping stones
+  const boundaryMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), {
+    key: 'gwall', uniforms: MASON,
+    vertexPars: 'attribute float aP; varying vec4 vWk; varying vec3 vAx;', vertex: { begin_vertex: '$\n vWk = vec4(instanceColor.rg, aP, instanceMatrix[3].y); vAx = vec3(instanceMatrix[2].x, 0.0, instanceMatrix[2].z);' },
+    fragmentPars: `${OCC_GLSL} uniform sampler2D uNoise; varying vec4 vWk; varying vec3 vAx; ${MASON_GLSL} vec2 gwS, gwX, gwY; float gwO;`,
     fragment: {
       ...OCC_FRAG,
       color_fragment: `$
         {
-          vec3 w = vAerialWorld;
-          vec4 n = texture2D(uNoise, (w.xz + w.y) / 0.9);
-          vec2 st = vec2((w.x + w.z) / 0.42, w.y / 0.16);
-          vec2 f = fract(st + vec2(fract(floor(st.y) * 0.5), 0.0));
-          float j = smoothstep(0.0, 0.1, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
-          diffuseColor.rgb = lin3(diffuseColor.rgb) * (0.65 + 0.35 * j) * (0.8 + 0.35 * n.r);
+          vec3 w = vAerialWorld, N = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz), A = normalize(vAx), T = abs(N.y) > 0.6 ? A : normalize(vec3(N.z, 0.0, -N.x));
+          vec2 p = vec2(dot(w.xz, T.xz), abs(N.y) > 0.6 ? dot(w.xz, vec2(-A.z, A.x)) : w.y); gwX = dFdx(p); gwY = dFdy(p);
+          vec4 bg = texture2D(uNoise, vec2(p.x * 0.17, p.y * 0.21) + vWk.y * 0.071), bf = texture2D(uNoise, p / 1.3 + 0.2);
+          int kind = vWk.x > 0.9 ? 1 : int(vWk.x * 4.0 + 0.5);
+          diffuseColor.rgb = wallPaint(kind, vWk.z > 0.5, p, w.y - vWk.w - 0.2, vWk.x > 0.9 ? 7.0 : vWk.y, gwX, gwY, bg, bf, gwS, gwO);
         }`,
+      normal_fragment_begin: `$
+        { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); Nw = mTilt(Nw, dFdx(vAerialWorld), dFdy(vAerialWorld), gwX, gwY, gwS); normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz); }`,
+      lights_fragment_end: '$\n reflectedLight.indirectDiffuse *= gwO; reflectedLight.indirectSpecular *= gwO;',
     },
   });
-  // garden hedges (privet / beech) and scrub (hawthorn, bramble, elder): the painted leaf atlas, photoreal olive
-  const hedgeMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), {
-    key: 'ghedge', uniforms: { uFoliage: { value: foliageTexture() } },
-    fragmentPars: OCC_GLSL + FOLIAGE_GLSL + 'uniform sampler2D uNoise;',
-    fragment: {
-      ...OCC_FRAG,
-      color_fragment: `$
-        {
-          vec3 w = vAerialWorld;
-          vec4 m = texture2D(uNoise, (w.xz - w.y) / 2.3);
-          vec3 inst = diffuseColor.rgb;
-          vec3 tint = mix(vec3(0.78, 0.84, 0.68), vec3(1.12, 1.06, 0.84), m.g) * (0.8 + 0.3 * inst.g);
-          // mix of small privet-like and broad bramble/elder leaves by position
-          vec4 fs = foliageSurface(w, m.b > 0.5 ? 15.0 : 14.0, 0.75, tint * vec3(0.95, 0.92, 0.85));
-          diffuseColor.rgb = fs.rgb;
-        }`,
-    },
-  });
-  let _bsm = null;
-  function boundaryStoneMat() {
-    if (_bsm) return _bsm;
-    _bsm = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), {
-      key: 'bstone', fragmentPars: OCC_GLSL + 'uniform sampler2D uNoise; vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }',
-      fragment: { ...OCC_FRAG, color_fragment: `$
-        {
-          vec3 w = vAerialWorld;
-          float row = floor(w.y / 0.22);
-          float ux = (w.x * 0.7 + w.z * 0.71) / 0.45 + fract(row * 0.37) * 3.0;
-          vec2 f = vec2(fract(ux), fract(w.y / 0.22)); vec2 fw = fwidth(vec2(ux, w.y / 0.22));
-          float j = max(1.0 - smoothstep(0.0, 0.04 + fw.x, min(f.x, 1.0 - f.x)), 1.0 - smoothstep(0.0, 0.06 + fw.y, min(f.y, 1.0 - f.y)));
-          float h = fract(sin(floor(ux) * 12.9898 + row * 78.233) * 43758.5453);
-          vec4 n = texture2D(uNoise, (w.xz + w.y) / 2.1);
-          diffuseColor.rgb = lin3(diffuseColor.rgb) * (0.86 + 0.2 * h) * mix(1.0, 0.72, j) * (0.9 + 0.15 * n.g) * mix(1.0, 0.85, smoothstep(0.6, 0.85, n.r));
-        }` },
-    });
-    return _bsm;
-  }
-  const unitBox = new THREE.BoxGeometry(1, 1, 1); unitBox.translate(0, 0.5, 0);
-  const hedgeGeo = new THREE.BoxGeometry(1, 1, 1, 1, 2, 2); hedgeGeo.translate(0, 0.5, 0);
-  {
-    // round the hedge tops a little
-    const p = hedgeGeo.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.99) p.setX(i, p.getX(i) * 0.75);
-    hedgeGeo.computeVertexNormals();
-  }
-  const mk = (geo, mat, arr, max, rad, shadow) => {
+  const mk = (geo, mat, arr, max, rad, shadow, tilt = null) => {
     if (!arr.length) return;
-    const s = new NearSet(geo, mat, new Float32Array(arr), max, rad, hf, shadow);
+    const s = new NearSet(geo, mat, new Float32Array(arr), max, rad, hf, shadow, tilt && new Float32Array(tilt));
     sets.push(s); group.add(s.mesh);
   };
   const lowF = cfg.tier === 'low' ? 0.5 : 1;
-  mk(unitBox, boundaryMat, walls, 3000 * lowF, R * 0.7, true);
-  mk(clippedHedgeGeometry(cfg.tier), leafMaterial('gleafH', true), hedges, 2000 * lowF, R * 0.7, true);
+  const leafMat = leafMaterial('gleafH');
+  mk(gardenWallGeometry(), boundaryMat, walls, 3000 * lowF, R * 0.7, true, wallTilt);
+  mk(gardenPierGeometry(), boundaryMat, piers, 600 * lowF, R * 0.6, true);
+  mk(clippedHedgeGeometry(cfg.tier), leafMat, hedges, 2000 * lowF, R * 0.7, true, hedgeTilt);
+  mk(gardenShrubGeometry(cfg.tier, false), leafMat, shrubs, 500 * lowF, R * 0.5, true);
+  mk(gardenShrubGeometry(cfg.tier, true), leafMat, shrubsF, 500 * lowF, R * 0.5, true);
   mk(lampGeometry(), propMat, lamps, 600 * lowF, R, true);
   mk(signGeometry(), propMat, signs, 200, R * 0.6, false);
   if (tc) {
@@ -768,8 +752,8 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     mk(aboardGeometry(), propMat, aboards, 60, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
     mk(awningGeometry(), patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), { key: 'awning', fragmentPars: OCC_GLSL, fragment: OCC_FRAG }), awnings, 120, R * 0.6, true);
     mk(projSignGeometry(), propMat, psigns, 80, R * 0.5, false) /* perf: tiny prop, no shadow pass */;
-    mk(coursedWallGeometry(), boundaryStoneMat(), stoneWalls, 1500, R * 0.6, true);
-    mk(pillarGeometry(), boundaryStoneMat(), pillars, 400, R * 0.6, true);
+    mk(coursedWallGeometry(), boundaryMat, stoneWalls, 1500, R * 0.6, true);
+    mk(pillarGeometry(), boundaryMat, pillars, 400, R * 0.6, true);
     mk(railingGeometry(), propMat, railings, 800, R * 0.4, false);
     mk(pubBoardGeometry(), propMat, pubBoards, 10, R * 0.6, false);
     mk(planterGeometry(), propMat, planters, 20, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
@@ -804,7 +788,10 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     m.position.set(ossett.x, ossett.y, ossett.z); m.rotation.y = ossett.yaw; m.castShadow = true; group.add(m);
   }
   {
-    mk(poleGeometry(), propMat, poles, 60, R * 1.2, true);
+    // weathered wood: grey streaks down the grain, dark at the foot
+    const poleMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, envMapIntensity: 0.8 }), { key: 'polewood', fragmentPars: `${OCC_GLSL} uniform sampler2D uNoise;`, fragment: { ...OCC_FRAG,
+      color_fragment: '$\n { vec3 w = vAerialWorld; vec4 g = texture2D(uNoise, vec2(w.x * 1.9 + w.z * 2.3, w.y * 0.045)), h = texture2D(uNoise, vec2(w.x * 0.7 - w.z * 0.9, w.y * 0.16)); diffuseColor.rgb *= 0.45 + 0.75 * g.a + 0.35 * g.g; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.104) * (0.5 + 0.8 * g.a), 0.45 * smoothstep(0.45, 0.75, h.g)); }' } });
+    mk(poleGeometry(), poleMat, poles, 60, R * 1.2, true);
     mk(dirSignGeometry(), propMat, dsigns, 10, R, false) /* perf: tiny prop, no shadow pass */;
     if (wirePos.length) {
       const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wirePos, 3));
@@ -817,7 +804,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     one(shelterGeometry(), shelter);
     one(clockGeometry(), clock);
   }
-  const counts = { stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, dsigns: dsigns.length / 10, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: parked, signs: signs.length / 10 };
+  const counts = { walls: walls.length / 10, piers: piers.length / 10, hedges: hedges.length / 10, shrubs: (shrubs.length + shrubsF.length) / 10, stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, dsigns: dsigns.length / 10, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: parked, signs: signs.length / 10 };
   let scale = 1;
   return {
     group, counts, hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)

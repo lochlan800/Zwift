@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 import { splitByCell } from './heightfield.js';
-import { foliageTexture, FOLIAGE_GLSL } from './leaves.js';
-import { leafMaterial } from './vegbush.js';
+import { leafMaterial, LEAF_GLSL, LEAF_SUN } from './vegbush.js';
+import { MASON, MASON_GLSL } from './masonry.js';
+import { roadInfo } from './roads.js';
 
 // Hedges, dry-stone walls and fences as extruded profiles along polylines.
 const SPEC = { hedge: { w: 1.0, h: 1.45, t: 0 }, wall: { w: 0.5, h: 1.15, t: 1 }, fence: { w: 0.08, h: 1.1, t: 2 },
   sandstone: { w: 0.46, h: 1.34, t: 3 }, oldfence: { w: 0.12, h: 1.12, t: 4 } };
+
+// posts every 2.2 m and three rails; metres along and up
+const FENCE = 'bool fenceGap(vec2 q) { return mod(q.x, 2.2) > 0.11 && abs(q.y - 0.36) > 0.05 && abs(q.y - 0.68) > 0.05 && abs(q.y - 1.0) > 0.05; }';
 
 // 1D value noise for hedge silhouettes
 function vn(x, seed) {
@@ -27,9 +31,9 @@ function resample(p, step) {
 }
 
 export async function createWalls(features, slicer, castShadow = true, roadIdx = null, tier = 'high') {
-  const list = features.walls || [];
-  if (!list.length) return null;
-  const pos = [], at = [], idx = [];
+  const list = features.walls || [], bridges = features.roads.filter((r) => r.br && !r.tu && roadInfo(r) && r.p.length > 1);
+  if (!list.length && !bridges.length) return null;
+  const pos = [], at = [], idx = [], around = [];   // around: metres over the profile from the foot (from either side), for the pictures
   let v = 0;
   // leaf cards on hedge surfaces (medium/high): ragged leafy silhouette like the scrub
   const cpos = [], cnor = [], cuv = [], ccol = [], cidx = [];
@@ -62,7 +66,8 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     if (Bset) dv += 4; else cv += 4;
   };
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
-  const vert = (x, y, z, u, hh, t, run) => { pos.push(x, y, z); at.push(u, hh, t, run); return v++; };
+  const vert = (x, y, z, u, hh, t, run, ar = 0) => { pos.push(x, y, z); at.push(u, hh, t, run); around.push(ar); return v++; };
+  const overProfile = (q) => { const a = [0]; for (let i = 1; i < q.length; i++) a.push(a[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return a.map((d) => Math.min(d, a[a.length - 1] - d)); };
   const hstep = tier === 'low' ? 1.6 : 1.1;
   let seedN = 1;
   // oriented box: centre line P0->P1, half-extent vectors U and V (perpendicular to it); every face gets its own vertices (hard edges)
@@ -118,7 +123,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     const seed = (seedN++ * 7919) | 0;
     const run = vn(seed * 0.37, 11);
     const hBase = isHedge ? 1.3 + run * 0.6 : S.h;
-    const p = resample(w.p, isHedge ? hstep : 3);
+    const p = resample(w.p, isHedge ? hstep : S.t === 1 ? 1.2 : 3);
     let L = 0, prev = null;
     for (let i = 0; i < p.length; i++) {
       const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
@@ -140,16 +145,17 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
         const prof = [[hw * 0.8, -0.35, 0], [hw + bl, h * 0.45, 0.45], [hw * 0.75 + bl * 0.5, h * 0.85, 0.85], [0.05 * (n2 - 0.5), h, 1],
           [-(hw * 0.75 + bl * 0.4), h * 0.86, 0.85], [-(hw + bl * 0.9), h * 0.42, 0.45], [-hw * 0.8, -0.35, 0]];
         prof0 = prof;
-        ids = prof.map(([o, yy, rel]) => vert(x + nx * o, y + yy, z + nz * o, L, rel, 0, run));
+        const ar = overProfile(prof); ids = prof.map(([o, yy, rel], k) => vert(x + nx * o, y + yy, z + nz * o, L, rel, 0, run, ar[k]));
       } else if (S.t === 3) {
         // coursed sandstone with a rounded (half-round) coping that overhangs slightly; duplicated points give hard edges
         const hw = S.w / 2, cw = hw + 0.045, b = S.h - 0.16;
         const prof = [[hw, -0.4], [hw, b], [hw, b], [cw, b], [cw, b], [cw, b + 0.06], [cw * 0.62, S.h - 0.025], [0, S.h], [-cw * 0.62, S.h - 0.025], [-cw, b + 0.06], [-cw, b], [-cw, b], [-hw, b], [-hw, b], [-hw, -0.4]];
-        ids = prof.map(([o, yy]) => vert(x + nx * o, y + yy, z + nz * o, L, yy, 3, run));
+        const ar = overProfile(prof); ids = prof.map(([o, yy], k) => vert(x + nx * o, y + yy, z + nz * o, L, yy, 3, run, ar[k]));
       } else {
-        const hw = S.w / 2, y0 = y - 0.4, y1 = y + S.h;
-        ids = [vert(x + nx * hw, y0, z + nz * hw, L, 0, S.t, run), vert(x + nx * hw, y1, z + nz * hw, L, 0.9, S.t, run),
-          vert(x, y1 + 0.05, z, L, 1, S.t, run), vert(x - nx * hw, y1, z - nz * hw, L, 0.9, S.t, run), vert(x - nx * hw, y0, z - nz * hw, L, 0, S.t, run)];
+        // dry stone: leaning in a little, rough stones laid on edge along the top. Fence: a thin board
+        const hw = S.w / 2, w = S.t === 1 ? [hw * 1.12, hw * 0.86, hw * 0.92, hw * 0.55] : [hw, hw, hw, hw * 0.6], b = S.h - (S.t === 1 ? 0.17 : 0.05);
+        const prof = [[w[0], -0.4], [w[1], b], [w[1], b], [w[2], b + 0.02], [w[3], S.h + 0.03], [-w[3], S.h + 0.03], [-w[2], b + 0.02], [-w[1], b], [-w[1], b], [-w[0], -0.4]], ar = overProfile(prof), jag = S.t === 1 ? (vn(L / 0.9, seed) - 0.5) * 0.10 : 0;
+        ids = prof.map(([o, yy], k) => vert(x + nx * o, y + yy + (yy > b ? jag : 0), z + nz * o, L, yy, S.t, run, ar[k]));
       }
       if (prev && prev.length === ids.length) for (let k = 0; k + 1 < ids.length; k++) { const a0 = prev[k], a1 = prev[k + 1], b0 = ids[k], b1 = ids[k + 1]; idx.push(a0, a1, b0, b0, a1, b1); }
       if (isHedge && cardsPerRing && (ringN++ % 3) === 0) {
@@ -170,63 +176,48 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     }
     await slicer.tick();
   }
+  // the walls of bridges: dressed stone standing on both edges of the deck, down past its side; the coping starts 1.18 m up in the paint
+  for (const r of bridges) {
+    const lift = roadInfo(r).lift, ow = r._w / 2 + (r._pave || 0.3), p = resample(r.p, 3), run = vn(r.p[0][0] * 0.37, 11), H = 1.0, b = H - 0.16;
+    for (const side of [-1, 1]) {
+      let L = 0, prev = null;
+      for (let i = 0; i < p.length; i++) {
+        const a = p[Math.max(0, i - 1)], q = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(q[0] - a[0], q[2] - a[2]) || 1, nx = (q[2] - a[2]) / l, nz = -(q[0] - a[0]) / l, c = side * (ow - 0.15), y = p[i][1] + lift; if (i > 0) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]);
+        const hw = 0.17, cw = 0.215, lo = (o) => (o * side > 0 ? -1.05 : -0.06), prof = [[hw, lo(1)], [hw, b], [hw, b], [cw, b], [cw, b], [cw, b + 0.07], [cw * 0.62, H - 0.02], [0, H], [-cw * 0.62, H - 0.02], [-cw, b + 0.07], [-cw, b], [-cw, b], [-hw, b], [-hw, b], [-hw, lo(-1)]];
+        const ar = overProfile(prof), ids = prof.map(([o, yy], k) => vert(p[i][0] + nx * (c + o), y + yy, p[i][2] + nz * (c + o), L, yy + 0.34, 3, run, ar[k]));
+        if (prev) for (let k = 0; k + 1 < ids.length; k++) idx.push(prev[k], prev[k + 1], ids[k], ids[k], prev[k + 1], ids[k + 1]);
+        prev = ids;
+      }
+    }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('aWl', new THREE.Float32BufferAttribute(at, 4));
+  g.setAttribute('aWl', new THREE.Float32BufferAttribute(at, 4)); g.setAttribute('aAr', new THREE.Float32BufferAttribute(around, 1));
   g.setIndex(v > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   g.computeVertexNormals();
   g.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   patchMaterial(mat, {
-    key: 'walls', uniforms: { uFoliage: { value: foliageTexture() } },
-    vertexPars: 'attribute vec4 aWl; varying vec4 vWl;',
-    vertex: { begin_vertex: '$\n vWl = aWl;' },
-    fragmentPars: `${GRID_GLSL} ${OCC_GLSL} ${FOLIAGE_GLSL} varying vec4 vWl; uniform sampler2D uNoise; float hbSun; float wBump;
+    key: 'walls', uniforms: MASON,
+    vertexPars: 'attribute vec4 aWl; attribute float aAr; varying vec4 vWl; varying float vAr;',
+    vertex: { begin_vertex: '$\n vWl = aWl; vAr = aAr;' },
+    fragmentPars: `${GRID_GLSL} ${OCC_GLSL} uniform sampler2D uNoise; ${MASON_GLSL} ${LEAF_GLSL} varying vec4 vWl; varying float vAr; float hbSun; float wBump, wAO; int wT; ${FENCE}
       vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }`,
     fragment: {
       map_fragment: `{
         vec4 n = texture2D(uNoise, vAerialWorld.xz / 1.3 + vAerialWorld.y * 0.4);
-        vec4 m = texture2D(uNoise, vAerialWorld.xz / 0.35 + vAerialWorld.y * 0.9);
-        int t = int(vWl.z + 0.5);
+        int t = int(vWl.z + 0.5); wT = t;
         vec3 c;
-        wBump = 0.0;
+        wBump = 0.0; wAO = 1.0;
         if (t == 0) {
-          vec3 w = vAerialWorld;
-          // hawthorn / blackthorn / privet: small painted leaves on twiggy dark interior
-          float l3 = texture2D(uNoise, w.xz / 3.5 + w.y * 0.2).g;
-          vec3 tint = mix(vec3(0.80, 0.84, 0.70), vec3(1.15, 1.08, 0.82), mix(l3, vWl.w, 0.5));
-          vec4 fs = foliageSurface(w, 14.0, 0.70, tint * vec3(1.0, 0.98, 0.9));
-          float cav = fs.a;
-          if (fs.a < mix(0.12, 0.6, smoothstep(0.4, 0.95, vWl.y))) discard; // ragged, leafy top/side silhouette: gaps show the inside of the hedge
-          c = fs.rgb * mix(0.35, 1.05, smoothstep(0.0, 0.75, vWl.y)) * mix(0.8, 1.15, smoothstep(0.3, 0.7, vWl.y * l3 + vWl.y * 0.3));
-          wBump = cav;
+          // field hedges: hawthorn, blackthorn, a little lighter and looser than a garden hedge, bare and dark at the foot
+          c = hedgeColour(vec2(vWl.x, vAr) * 0.8, vAerialWorld) * mix(vec3(0.92, 0.94, 0.86), vec3(1.16, 1.08, 0.92), vWl.w);
+          if (lfOut < 0.50 * smoothstep(0.72, 1.0, vWl.y)) discard;   // ragged along the top: gaps show the inside of the hedge
+          float low = smoothstep(0.0, 0.45, vWl.y); c *= mix(0.42, 1.0, low); wAO = mix(0.5, 1.0, low);
         }
-        else if (t == 1) { vec2 st = vec2(vWl.x / 0.35, vAerialWorld.y / 0.18); vec2 f = fract(st + vec2(fract(floor(st.y) * 0.37), 0.0));
-          float j = smoothstep(0.0, 0.12, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
-          c = lin3(vec3(0.42, 0.39, 0.33)) * (0.6 + 0.4 * j) * (0.75 + 0.35 * m.b); }
-        else if (t == 3) {
-          // Yorkshire sandstone: honey/ochre blocks, irregular course heights, sooty weathering low down and on the coping
-          float hh = vWl.y;
-          float cope = step(1.17, hh);
-          float course = mix(0.2 + 0.07 * texture2D(uNoise, vec2(floor(hh / 0.21) * 0.137, 0.3)).r, 0.9, cope);
-          float row0 = floor((hh + 0.4) / course);
-          float bw = mix(0.38 + 0.3 * texture2D(uNoise, vec2(row0 * 0.21, 0.9)).b, 0.92, cope);
-          vec2 st = vec2(vWl.x / bw, (hh + 0.4) / course);
-          float row = floor(st.y);
-          st.x += fract(row * 0.618) + 0.2 * texture2D(uNoise, vec2(row * 0.31, 0.7)).g;
-          vec2 cell = floor(st), f = fract(st);
-          vec4 h = texture2D(uNoise, cell * vec2(0.173, 0.291) + vWl.w);
-          float jw = mix(0.045, 0.02, cope);
-          float j = smoothstep(0.0, jw, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y) * course / 0.2));
-          vec3 honey = mix(vec3(0.52, 0.43, 0.31), vec3(0.64, 0.54, 0.40), h.r);
-          honey = mix(honey, vec3(0.44, 0.40, 0.35), smoothstep(0.3, 0.9, h.g) * 0.7);                 // grey-brown blocks
-          float soot = smoothstep(0.45, 0.85, n.g * 0.7 + h.b * 0.4 + 0.2 * (1.0 - smoothstep(-0.4, 0.6, hh)) + 0.25 * cope);
-          honey = mix(honey, vec3(0.22, 0.20, 0.17), soot * 0.8);               // blackened weathering
-          float moss = smoothstep(0.62, 0.9, m.r) * (1.0 - smoothstep(0.0, 0.5, hh)) + cope * smoothstep(0.7, 0.95, n.b) * 0.6;
-          honey = mix(honey, vec3(0.30, 0.34, 0.17), clamp(moss, 0.0, 1.0) * 0.7);
-          float face = 0.85 + 0.3 * m.b * m.g;                                    // pitched/tooled face texture
-          c = lin3(honey) * face * mix(0.55, 1.0, j) * 0.85;
-          wBump = j * 0.9 + m.b * 0.25;
+        else if (t == 1 || t == 3) {
+          vec4 bg = texture2D(uNoise, vec2(vWl.x * 0.13, vAr * 0.21) + vWl.w * 7.0); lfX = dFdx(vec2(vWl.x, vAr)); lfY = dFdy(vec2(vWl.x, vAr));
+          c = wallPaint(t == 1 ? 0 : 1, vWl.y > (t == 1 ? 0.99 : 1.175), vec2(vWl.x, vAr), vWl.y, floor(vWl.w * 61.0), lfX, lfY, bg, n, lfSl, wAO);
         }
         else if (t == 4) {
           // weathered, silvered timber: grain along the rail (vWl.x) or up the post (world y)
@@ -239,7 +230,10 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
           c = lin3(wood) * (0.7 + 0.45 * grain) * (0.85 + 0.25 * vWl.w);
           wBump = grain * 0.8;
         }
-        else { float post = step(fract(vWl.x / 2.4), 0.05); c = lin3(vec3(0.33, 0.26, 0.18)) * (0.7 + 0.3 * n.r) * (1.0 - 0.3 * post); }
+        else {   // post and rail: only the wood of the board is drawn
+          if (fenceGap(vWl.xy)) discard;
+          float gr = texture2D(uNoise, vec2(vWl.x * 0.11, vWl.y * 3.1)).r; c = lin3(vec3(0.42, 0.38, 0.31)) * (0.62 + 0.5 * gr) * (0.85 + 0.3 * n.g); wBump = gr * 0.6;
+        }
         diffuseColor.rgb = c;
         hbSun = bakedSun(vAerialWorld);
         if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;
@@ -247,21 +241,33 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
       normal_fragment_begin: `$
         {
           vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          if (wT == 0 || wT == 1 || wT == 3) Nw = mTilt(Nw, dFdx(vAerialWorld), dFdy(vAerialWorld), lfX, lfY, lfSl * (wT == 0 ? 0.8 : 1.0));
+          else {
           vec3 dpdx = dFdx(vAerialWorld), dpdy = dFdy(vAerialWorld);
           float bx = dFdx(wBump), by = dFdy(wBump);
           vec3 r1 = cross(dpdy, Nw), r2 = cross(Nw, dpdx);
           float det = dot(dpdx, r1);
           float fade = 1.0 - smoothstep(10.0, 50.0, distance(vAerialWorld, cameraPosition));
           vec3 Nb = abs(det) * Nw - sign(det) * (bx * r1 + by * r2) * 0.06 * fade; if (dot(Nb, Nb) > 1e-24) Nw = normalize(Nb);
+          }
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
         }`,
-      lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;'),
+      lights_fragment_begin: LEAF_SUN.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;'),
+      lights_fragment_end: `$
+      if (wT == 0) { reflectedLight.directDiffuse += leafGlow(diffuseColor.rgb, normalize((vec4(normal, 0.0) * viewMatrix).xyz), normalize(cameraPosition - vAerialWorld)); float o = mix(0.30, 1.0, smoothstep(0.10, 0.75, lfOut)); wAO *= o; reflectedLight.directDiffuse *= mix(0.55, 1.0, o); }
+      reflectedLight.indirectDiffuse *= wAO; reflectedLight.indirectSpecular *= wAO;`,
     },
   });
+  // the shadow of a fence has the same gaps
+  const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+  depth.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aWl; varying vec4 vWl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWl = aWl;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vWl; ${FENCE}`).replace('#include <map_fragment>', '#include <map_fragment>\nif (vWl.z > 1.5 && vWl.z < 2.5 && fenceGap(vWl.xy)) discard;');
+  };
   const mesh = new THREE.Group();
   mesh.name = 'walls';
   for (const sg of splitByCell(g, 400)) {
-    const m = new THREE.Mesh(sg, mat);
+    const m = new THREE.Mesh(sg, mat); m.customDepthMaterial = depth;
     m.castShadow = castShadow; m.receiveShadow = true; m.matrixAutoUpdate = false;
     mesh.add(m);
   }

@@ -247,7 +247,7 @@ void roofSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int look, float see
   float moss = smoothstep(0.52, 0.80, n.g * 0.55 + big.r * 0.55 - 0.10 * m.a) * (old ? 0.55 : 0.28) * (0.6 + 0.7 * clamp(-Nw.z, 0.0, 1.0)) * (1.0 - 0.5 * smoothstep(0.0, 3.5, up));
   col = mix(col, vec3(0.070, 0.082, 0.026), moss); col = mix(col, vec3(0.34, 0.31, 0.20), smoothstep(0.80, 0.92, n.b) * (old ? 0.35 : 0.12) * (1.0 - smoothstep(30.0, 60.0, dist)));
   col *= mix(0.74, 1.0, smoothstep(-0.1, 0.8, up)) * (1.0 - 0.18 * smoothstep(0.55, 0.85, texture2D(uNoise, vec2(p.x * 0.5, p.y * 0.05)).b));
-  bAO = mix(0.6, 1.0, cav); bRough = l == ${MAS.slate} ? 0.62 : 0.86; bRough = mix(bRough, 0.95, moss); vec2 nn = sl * 1.1;
+  bAO = mix(0.6, 1.0, cav); bRough = l == ${MAS.slate} ? 0.76 : 0.88; bRough = mix(bRough, 0.95, moss); vec2 nn = sl * 1.1;
   // roof-lights, and here and there solar panels on the sunny side
   { float ca = floor(p.x / 6.5), hs = hb(ca * 3.1 + seed * 0.37); vec2 q = vec2(p.x - ca * 6.5 - 3.25, up); float a = boxAA(q, vec2(-0.32, 0.98), vec2(0.32, 1.92), fw) * step(hs, 0.16), b = boxAA(q, vec2(-0.27, 1.03), vec2(0.27, 1.87), fw) * step(hs, 0.16);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(normalize(cameraPosition - w), Nw), 0.0), 5.0); col = mix(col, vec3(0.045), a); col = mix(col, vec3(0.012), b); bEmis += mirrorStreet(reflect(normalize(w - cameraPosition), Nw), seed) * F * b; bRough = mix(bRough, 0.12, b); nn *= 1.0 - a; bAO *= 1.0 - b; }

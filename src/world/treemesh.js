@@ -59,7 +59,7 @@ function woodGeo(tree, sides, step = 1) {
         // roots: the foot of the trunk is ribbed, not round
         const r = t.r[i] * (t.order === 0 ? 1 + 0.16 * Math.exp(-Math.max(0, p[1]) / 0.55) * Math.cos(an * 5 + tree.R) + 0.03 * Math.sin(an * 3 + i) : 1);
         pos.push(p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r); nor.push(i8(n[0]), i8(n[1]), i8(n[2]), 0); uv.push(k / S * turns, len / 0.9);
-        for (let q = 0; q < 4; q++) sun.push(u8(t.sun[i][q])); mis.push(u8(t.ao[i] * (t.order === 0 ? 0.55 + 0.45 * Math.min(1, Math.max(0, p[1]) / 0.9) : 1)), u8(t.order / 3), 0, u8(Math.min(1, t.r[i] / 0.12)));
+        for (let q = 0; q < 4; q++) sun.push(u8(t.sun[i][q])); mis.push(u8(Math.max(t.order ? 0 : 0.34, t.ao[i]) * (t.order === 0 ? 0.6 + 0.4 * Math.min(1, Math.max(0, p[1]) / 0.6) : 1)), u8(t.order / 3), 0, u8(Math.min(1, t.r[i] / 0.12)));
         if (w && k) idx.push(v - S - 2, v - S - 1, v - 1, v - S - 1, v, v - 1); v++;
       }
     });
@@ -100,9 +100,9 @@ float treeSize() { return clamp(iB.y * uKind.y / 12.0, 0.55, 1.7); }
 const LEAFLIGHT = /* glsl */`
 uniform float uSunI; uniform vec3 uSkyAmb;
 vec3 leafLight(vec3 alb, vec3 nl, vec3 nc, float vis, float ao, vec3 toEye, float detail, float gloss, float leafy) {
-  vec3 thr = alb * mix(vec3(0.5), vec3(1.34, 1.18, 0.42), leafy);                                         // light that has come through a leaf is yellower
+  vec3 thr = alb * mix(vec3(0.5), vec3(1.14, 1.12, 0.46), leafy);                                         // light that has come through a leaf is yellower
   float c = dot(nl, uSunDir), cc = dot(nc, uSunDir), into = pow(clamp(dot(-toEye, uSunDir), 0.0, 1.0), 3.0);
-  vec3 near = alb * max(c, 0.0) + thr * max(-c, 0.0) * (0.75 + 0.9 * into), avg = alb * (0.27 + 0.25 * cc) + thr * (0.20 - 0.17 * cc) * (0.8 + 1.0 * into);
+  vec3 near = alb * max(c, 0.0) + thr * max(-c, 0.0) * (0.72 + 0.65 * into), avg = alb * (0.27 + 0.25 * cc) + thr * (0.20 - 0.17 * cc) * (0.8 + 0.8 * into);
   vec3 sun = uSunColor * uSunI * 0.3183 * vis;
   vec3 h = normalize(uSunDir + toEye); float sp = pow(max(dot(nl, h), 0.0), 34.0) * 0.07 * gloss * detail;
   vec3 col = sun * (mix(avg, near * 0.72 + avg * 0.36, detail) + sp);
@@ -117,10 +117,11 @@ const LEAF_VERT = /* glsl */`
 attribute vec3 aO; attribute vec4 aN; attribute vec4 aF; attribute vec4 aT; attribute vec4 aL; attribute vec4 aM;
 uniform vec4 uLod;   // full detail up to, middle model from, far pictures from, share for shadows (0: not a shadow)
 uniform vec3 uEye; uniform vec3 uRiderPos;
-varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec3 vF; varying vec3 vT; varying vec4 vTint; varying vec3 vK; varying float vFade; varying float vFlip;
+varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec3 vF; varying vec3 vT; varying vec4 vTint; varying vec3 vK; varying float vFade; varying float vFlip; varying float vFine;
 ${PLACE}
 void main() {
   float d = distance(iA.xyz + vec3(0.0, iB.y * uKind.y * 0.5, 0.0), uEye) / treeSize();
+  vFine = smoothstep(mix(uLod.x, uLod.y, 0.2), uLod.y, d);
   float share = uLod.w > 0.0 ? uLod.w : d < uLod.y ? mix(1.0, ${S1.toFixed(3)}, smoothstep(uLod.x, uLod.y, d)) : mix(${S1.toFixed(3)}, ${S2.toFixed(3)}, smoothstep(uLod.y, uLod.z, d));
   float top = share * 1.08, keep = 1.0 - smoothstep(top - 0.08 * share - 0.01, top, aM.y), grow = pow(share, -${GROW.toFixed(3)}) * keep * iB.z;
   vec3 p = position; p.y = liftY(p.y); p *= iB.xyx; float hh = p.y; p = turnY(p) + iA.xyz + sway(hh, aM.w * 3.0);
@@ -136,23 +137,43 @@ void main() {
   vec3 w = p + o;
   vUv = uv; vW = w; vN = turnY(aN.xyz); vF = f; vT = dd; vFlip = aT.w;
   float vis = dot(aL, vec4(lessThan(abs(iC.www - vec3(0.0, 1.0, 2.0)), vec3(0.5)), abs(iC.w - 3.0) < 0.5));
-  vK = vec3(vis, aM.x, iD.x); vTint = vec4(iC.rgb * mix(vec3(0.86, 0.95, 1.10), vec3(1.16, 1.05, 0.88), aM.z), 1.0);
+  vK = vec3(vis, aM.x, iD.x); vTint = vec4(iC.rgb * mix(vec3(0.90, 0.95, 1.06), vec3(1.09, 1.04, 0.92), aM.z), 1.0);
   vFade = smoothstep(uLod.z - 9.0, uLod.z, d + (iD.y - 0.5) * 12.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
 const LEAF_FRAG = /* glsl */`
 #include <common>
-uniform sampler2D uLeafA; uniform sampler2D uLeafB; uniform float uLeafN;
-varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec3 vF; varying vec3 vT; varying vec4 vTint; varying vec3 vK; varying float vFade; varying float vFlip;
+uniform sampler2D uLeafA; uniform sampler2D uLeafB; uniform sampler2D uNoise;
+varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec3 vF; varying vec3 vT; varying vec4 vTint; varying vec3 vK; varying float vFade; varying float vFlip; varying float vFine;
 ${AERIAL_GLSL} ${GRID_GLSL} ${OCC_GLSL} ${LEAFLIGHT}
+// spots as big as a leaf (g counts leaves), but never smaller than about three pixels: a crown keeps its fine grain at any distance
+vec2 leafSpots(vec2 g, vec2 dx, vec2 dy) {
+  float l = max(0.0, log2(max(length(dx), length(dy)) * 2.6)), k = exp2(-floor(l)) / 64.0;
+  return mix(textureGrad(uNoise, g * k, dx * k, dy * k).ab, textureGrad(uNoise, g * k * 0.5 + 0.37, dx * k * 0.5, dy * k * 0.5).ab, fract(l));
+}
 void main() {
-  vec4 a = texture2D(uLeafA, vUv); if (a.a < 0.5) discard;
+  // further off a card stands for more twigs: it wears its picture four times, so leaves stay as small as they are close by
+  vec2 c4 = vUv * 4.0, cell = floor(c4), l = c4 - cell, gx = dFdx(vUv), gy = dFdy(vUv), uv = vUv; float turn = 1.0, dith;
+  #ifdef RICH
+    float across = mix(10.0, 19.0, vFine); vec2 sp = leafSpots((l + vTint.xy * 7.0) * across, dFdx(c4) * across, dFdy(c4) * across); dith = clamp((sp.y - 0.2) * 1.7, 0.01, 0.99); gx *= 0.62; gy *= 0.62;
+  #else
+    vec2 sp = vec2(0.5); dith = 0.5;
+  #endif
+  if (dith < vFine) { vec2 m = l * 2.0, id = floor(m); m -= id; if (abs(id.x + id.y - 1.0) < 0.5) { m.x = 1.0 - m.x; turn = -1.0; } uv = (cell + 0.004 + 0.992 * m) * 0.25; gx *= 2.0; gy *= 2.0; }
+  vec4 a = textureGrad(uLeafA, uv, gx, gy);
+  if (a.a + (sp.x - 0.5) * 0.8 < 0.5) discard;
   if (vFade > 0.0 && ign(gl_FragCoord.xy) < vFade) discard;
-  vec4 b = texture2D(uLeafB, vUv); vec3 V = normalize(cameraPosition - vW), F = normalize(vF), T = normalize(vT - F * dot(F, vT)), R = cross(T, F) * vFlip;
-  vec2 q = b.xy * 2.0 - 1.0; vec3 nl = R * q.x + T * q.y + F * sqrt(max(0.0, 1.0 - dot(q, q))); if (dot(F, V) < 0.0) nl = -nl;
-  float dist = distance(vW, cameraPosition), detail = 1.0 - 0.75 * smoothstep(30.0, 110.0, dist);
+  vec4 b = textureGrad(uLeafB, uv, gx, gy); vec3 V = normalize(cameraPosition - vW), F = normalize(vF), T = normalize(vT - F * dot(F, vT)), R = cross(T, F) * vFlip * turn;
+  float dist = distance(vW, cameraPosition), detail = 1.0 - 0.6 * smoothstep(40.0, 130.0, dist), vis = vK.x;
+  vec2 q = b.xy * 2.0 - 1.0;
+  #ifdef RICH
+    // every leaf hangs its own way; light that gets through a crown falls as spots, some leaves bright and their neighbours in shade
+    q += (sp.yx - 0.5) * (0.5 + 0.9 * smoothstep(8.0, 40.0, dist)); q /= max(1.0, length(q) * 1.05);
+    float want = mix(0.80, 0.16, vis); vis = mix(vis, smoothstep(want - 0.11, want + 0.11, sp.x), 0.80); a.rgb *= 0.72 + 0.56 * sp.y;
+  #endif
+  vec3 nl = R * q.x + T * q.y + F * sqrt(max(0.0, 1.0 - dot(q, q))); if (dot(F, V) < 0.0) nl = -nl;
   vec3 alb = a.rgb * mix(vec3(1.0), vTint.rgb, b.a), nc = normalize(vN);
-  float vis = vK.x * neighbourShade(vW.y, vK.z) * texture2D(uShadowBake, gridUV(vW.xz)).r;
+  vis *= neighbourShade(vW.y, vK.z) * texture2D(uShadowBake, gridUV(vW.xz)).r;
   vec3 col = leafLight(alb, nl, nc, vis, vK.y * mix(1.0, b.z, 0.75), V, detail, b.a, b.a);
   gl_FragColor = vec4(applyAerial(col, vW), 0.4);   // 0.4 marks leaves for the contact shading (render/post.js)
 }`;
@@ -181,7 +202,7 @@ void main() {
   vec4 t = texture(uBark, vec3(vUv, uKind.w)); vec3 V = normalize(cameraPosition - vW), n = normalize(vN); float dist = distance(vW, cameraPosition);
   // cracks in the bark: tilt the surface by how the depth picture changes
   { vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1), hx = dFdx(t.a), hy = dFdy(t.a); n = normalize(abs(det) * n - sign(det) * (hx * r1 + hy * r2) * 0.028 * (1.0 - smoothstep(8.0, 40.0, dist))); }
-  vec3 alb = t.rgb * mix(0.34, 1.0, smoothstep(0.05, 0.60, t.a)) * 0.66;
+  vec3 alb = t.rgb * mix(0.36, 1.0, smoothstep(0.05, 0.60, t.a)) * (uKind.w > 4.5 ? vec3(0.62, 0.72, 0.80) : vec3(0.82));
   // broad stains running down the trunk
   { float g1 = texture2D(uNoise, vec2(vUv.x * 0.21 + uKind.w * 0.3, vUv.y * 0.045)).g, g2 = texture2D(uNoise, vec2(vUv.x * 0.55, vUv.y * 0.11 + 0.4)).b; alb *= 0.62 + 0.55 * g1 + 0.30 * g2; }
   alb = mix(vec3(dot(alb, vec3(0.33))) * vec3(0.86, 0.80, 0.70) * (uKind.w > 2.5 && uKind.w < 3.5 ? 0.45 : 0.9), alb, smoothstep(0.1, 0.55, vThin));        // twigs are plain brown
@@ -233,9 +254,9 @@ void main() {
 }`;
 const SHADOW_FRAG_LEAF = /* glsl */`uniform sampler2D uLeafA; varying vec2 vUv; void main() { if (texture2D(uLeafA, vUv).a < 0.5) discard; gl_FragColor = vec4(1.0); }`;
 
-export function treeMaterials(kind, atlas, bark, lod) {
+export function treeMaterials(kind, atlas, bark, lod, rich = true) {
   const uKind = { value: new THREE.Vector4(kind.base, kind.H, kind.R, kind.bark) }, uni = { ...U, uKind, uLod: lod.uLod, uEye: lod.uEye, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark } };
-  const leaf = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: LEAF_VERT, fragmentShader: LEAF_FRAG, side: THREE.DoubleSide }), wood = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: WOOD_VERT, fragmentShader: WOOD_FRAG });
+  const leaf = new THREE.ShaderMaterial({ uniforms: uni, defines: rich ? { RICH: 1 } : {}, vertexShader: LEAF_VERT, fragmentShader: LEAF_FRAG, side: THREE.DoubleSide }), wood = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: WOOD_VERT, fragmentShader: WOOD_FRAG });
   const shade = (share, w) => new THREE.ShaderMaterial({ uniforms: { ...uni, uLod: { value: new THREE.Vector4(0, 0, 1e9, share) } }, defines: { SHADOW: 1 }, vertexShader: w ? WOOD_VERT : LEAF_VERT, fragmentShader: w ? 'void main() { gl_FragColor = vec4(1.0); }' : SHADOW_FRAG_LEAF, side: THREE.DoubleSide });
   return { leaf, wood, shadeLeaf: [shade(S1 * 0.83, false), shade(SHADOW_FAR_SHARE / 1.08, false)], shadeWood: shade(0, true) };
 }

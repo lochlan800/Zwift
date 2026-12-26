@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from './shared.js';
 import { hash2, SegmentIndex } from './heightfield.js';
+import { STRIP } from './gardens.js';
 import { hdStack, flatStack } from '../render/hd.js';
 
 // =====================================================================================
@@ -93,6 +94,12 @@ vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float m
 }
 // tarmac under and between the painted streets: marked by "long grass" where there is no room for any
 float tarHere(vec4 here, float hk) { return hk * smoothstep(0.10, 0.32, here.z) * (1.0 - smoothstep(-0.08, 0.03, here.x)); }
+// what the hard ground is made of: tarmac, or (in gardens) worn concrete or gravel
+vec3 hardHere(vec4 here, vec2 xz, vec4 n4, vec4 n3, bool photo, vec2 gx, vec2 gy, out vec2 slope, out float rough) {
+  slope = vec2(0.0); rough = 0.80; vec3 c = vec3(0.0562, 0.0553, 0.0525) * (0.92 + 0.16 * n4.a); if (here.y < 0.15) return c;
+  if (here.y < 0.36) { rough = 0.9; return vec3(0.262, 0.250, 0.222) * (0.74 + 0.36 * n3.g + 0.18 * n4.a) * (1.0 - 0.35 * smoothstep(0.55, 0.8, n4.r * 0.5 + n3.b * 0.5)); }
+  rough = 0.95; c = vec3(0.300, 0.268, 0.215); if (photo) { vec4 t = gPhoto(xz, 1.0, 1.05, gx, gy, slope); c *= t.rgb / G_PATH; } return c * (0.80 + 0.36 * n3.g);
+}
 // how much the blades that stand on the turf shade it (they end at uBladeR)
 float bladeShade(vec4 here, float hk, float dist) { return hk * here.w * smoothstep(0.0, 0.10, here.y) * smoothstep(0.0, 0.10, here.x) * (1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist)) * mix(0.42, 0.80, here.z); }
 // light on a stretch of standing grass seen as one surface: upright blades catch a low sun better than flat ground does, and
@@ -112,12 +119,12 @@ const LAND = {
 const XC_LIFT = 0.05;   // the painted trail lies this much above the ground (roads.js)
 const BL = 8, NB = TEX / BL, BM = BL * TURF_M / TEX;   // filled in blocks of 8 x 8 readings (4 m)
 
-export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }) {
+export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens }) {
   const data = new Uint8Array(TEX * TEX * 4), tex = new THREE.DataTexture(data, TEX, TEX, THREE.RGBAFormat, THREE.UnsignedByteType), R = TURF_M / TEX;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true; GROUND.uTurf.value = tex;
   const slot = new Int32Array(NB * NB * 2).fill(-1e9), grows = new Uint8Array(NB * NB), wallIdx = new SegmentIndex(16);
   for (const w of features.walls || []) for (let i = 0; i + 1 < w.p.length; i++) { const a = w.p[i], b = w.p[i + 1]; if (Math.hypot(b[0] - a[0], b[2] - a[2]) < 200) wallIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 0.3, w); }
-  const q1 = { seg: null, d: 0, t: 0, y: 0 }, q2 = { ...q1 }, q3 = { ...q1 }, hard = (s) => s.ref.k !== 'xc', trail = (s) => s.ref.k === 'xc';
+  const q1 = { seg: null, d: 0, t: 0, y: 0 }, q2 = { ...q1 }, q3 = { ...q1 }, bn = { d: 0, ref: null }, hard = (s) => s.ref.k !== 'xc', trail = (s) => s.ref.k === 'xc';
   const RURAL = (c) => c !== 4 && c !== 10 && c !== 5 && c !== 3 && c !== 6 && c !== 9;
   function fill(bx, bz) {
     const sx = ((bx % NB) + NB) % NB, sz = ((bz % NB) + NB) % NB, sl = sz * NB + sx; slot[sl * 2] = bx; slot[sl * 2 + 1] = bz; let any = 0;
@@ -143,12 +150,18 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }) {
             // a side road cuts the verge; the corner between two paved streets is tarmac, like all ground under paved streets (tarHere)
             const o = sd > 0 && !bare && roadIdx.query(x, z, 3.6, (g) => g.ref !== r && hard(g), q3);
             if (o) { const g = o.seg, d = o.d - g.hw; if (verge) sd = Math.min(sd, d); else if (!vg && g.ref._pave > 0 && !g.ref._verge && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) > 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az)) sd = Math.min(sd, Math.max(sd, d) - 2.4); }
-            if (sd <= 0) { kind = 1; cover = 0; }
+            if (sd <= 0) { kind = 1; cover = 0; h = 0; }
           }
           if (sd > 0 && !r._pave && RURAL(cls)) { const k = 1 - Math.max(0, sd - 0.3) / 3.6; if (k > 0) { h = Math.max(h, 0.55 * (0.45 + 0.55 * k) * (0.75 + 0.5 * nA)); kind = Math.max(kind, 0.55 + 0.45 * k); cover = 1; } }
           else if (sd > 0 && sd < 0.6) h = Math.max(h, 0.13 * (1 - sd / 0.6) + h * sd / 0.6);
         }
-        if (sd > 0 && bIdx.find(x, z)) sd = -1;
+        // drives and the paved strip round a house: ground without grass, h says of what (0 tarmac, 0.25 concrete, 0.5 gravel; see hardHere)
+        let paved = -1;
+        if (sd > -0.5) {
+          const g = gardens && gardens.idx.query(x, z, 1.2, null, q3); if (g && g.d - g.seg.hw < sd) { sd = Math.max(-1, g.d - g.seg.hw); paved = g.seg.ref.kind; }
+          const n = bIdx.near(x, z, 2.2, bn), w = n ? STRIP(n.ref) : 0; if (n && n.d - w < sd) { sd = n.d <= 0 ? -1 : Math.max(-1, n.d - w); if (w === 0) paved = -1; else if (paved < 0) paved = w < 1.2 ? 1 : 0; }
+          if (sd <= 0 && paved >= 0) { kind = 1; cover = 0; h = paved * 0.25; }
+        }
         const t = sd > -0.5 ? roadIdx.query(x, z, 1.4, trail, q2) : null;
         if (t) {
           const s = t.seg, w = s.hw, L = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1, v = ((x - s.ax) * (s.bz - s.az) - (z - s.az) * (s.bx - s.ax)) / L;

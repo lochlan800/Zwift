@@ -144,8 +144,8 @@ export function createTrees(features, hf, opts) {
     // the sun comes in low: neighbours and houses towards it shade everything below this height
     let shade = -1e3; if (dsm) for (let d = Math.max(5, r + 1.5); d < 60; d += 4) { const ii = Math.round((x + sx * d - hf.x0) / hf.res), jj = Math.round((z + sz * d - hf.z0) / hf.res); if (ii < 0 || jj < 0 || ii >= hf.cols || jj >= hf.rows) break; const q = dsm[jj * hf.cols + ii] - 1.2 - d * tanEl; if (q > shade) shade = q; }
     // tint: healthy greens, now and then a tree touched by early autumn
-    const ta = hash2(x * 0.37, z * 0.71), tb = hash2(x * 1.3 + 9, z * 0.2), tc = hash2(z * 0.9, x * 1.1 + 5); let cr = 0.90 + 0.22 * tb, cg = 0.92 + 0.16 * tc, cb = 0.86 + 0.24 * ta;
-    if (kind !== 'conifer') { const au = kind === 'birch' ? 0.86 : 0.94; if (ta > au) { const k = 0.30 + 0.35 * tb; cr += (1.75 - cr) * k; cg += (1.02 - cg) * k; cb += (0.60 - cb) * k; } }
+    const ta = hash2(x * 0.37, z * 0.71), tb = hash2(x * 1.3 + 9, z * 0.2), tc = hash2(z * 0.9, x * 1.1 + 5); const dk = 0.80 + 0.36 * hash2(x * 0.51, z * 1.7); let cr = (0.90 + 0.15 * tb) * dk, cg = (0.94 + 0.12 * tc) * dk, cb = (0.88 + 0.24 * ta) * dk;
+    if (kind !== 'conifer') { const au = kind === 'birch' ? 0.92 : 0.975; if (ta > au) { const k = 0.22 + 0.30 * tb; cr += (1.75 - cr) * k; cg += (1.02 - cg) * k; cb += (0.60 - cb) * k; } }
     const q = Math.floor(hs * 3.999), yaw = q * Math.PI / 2 + (hash2(x * 0.77, z * 1.9) - 0.5) * 0.9, sr = r / K.R, sh = h / K.H;
     base.set([x, y - 0.12, z, yaw, sr, sh, Math.min(1.7, Math.max(0.42, Math.cbrt(sr * sr * sh))), lift, cr, cg, cb, q, shade, hash2(x * 2.9, z * 0.31), v, 0], i * 16);
     tx[i] = x; ty[i] = y; tz[i] = z; th[i] = h; tr[i] = r; tv[i] = v;
@@ -167,7 +167,7 @@ export function createTrees(features, hf, opts) {
     if (cast) S.mesh.forEach((m, i) => { m.castShadow = true; m.customDepthMaterial = i ? mats.shadeWood : mats.shadeLeaf[cast - 1]; }); sets.push(S); return S;
   };
   const HID = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-  const all = kinds.map((K, v) => { const m = treeMaterials(K, atlas, opts.bark, lod); return { l0: mkSet(v, 0, 0, m, 0), l1: mkSet(v, 1, 1, m, 0), s0: mkSet(v, 2, 2, m, 1), s1: mkSet(v, 3, 3, m, 2) }; });
+  const all = kinds.map((K, v) => { const m = treeMaterials(K, atlas, opts.bark, lod, !low); return { l0: mkSet(v, 0, 0, m, 0), l1: mkSet(v, 1, 1, m, 0), s0: mkSet(v, 2, 2, m, 1), s1: mkSet(v, 3, 3, m, 2) }; });
   // shadow-only drawings are switched on just while the shadows are drawn: they cost nothing in the picture itself
   { const sm = renderer.shadowMap, draw = sm.render.bind(sm); sm.render = (...a) => { shadows.visible = true; draw(...a); shadows.visible = false; }; }
   const put = (S, i) => { if (S.n >= S.cap) { const old = S.buf.array; S.cap *= 2; S.buf = wire(S.geos, S.cap); S.buf.array.set(old); } S.buf.array.set(base.subarray(i * STR, i * STR + STR), S.n++ * STR); };

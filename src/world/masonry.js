@@ -10,6 +10,7 @@ const L = [
   ['pitch', 1.62, 1.62, 0.4500, 0.3498, 0.2475, 0.36, 0.23], ['rubble', 2.9, 2.9, 0.2307, 0.1924, 0.1310, 0.30, 0.18], ['ashlar', 1.75, 1.75, 0.1901, 0.1499, 0.1017, 0.55, 0.35],
   ['dash', 1.7, 1.7, 0.2731, 0.2515, 0.1885, 0.02, 0.02], ['slate', 2.4, 2.4, 0.1928, 0.1994, 0.1979, 0.26, 0.218], ['plain', 3.0, 2.69, 0.1622, 0.1559, 0.1372, 0.165, 0.103],
   ['pantile', 2.75, 2.05, 0.2537, 0.1848, 0.1286, 0.25, 0.34], ['conc', 7.6, 9.0, 0.1096, 0.1063, 0.0975, 0.33, 0.33],
+  ['hedge', 1.6, 1.6, 0.0655, 0.0985, 0.0278, 0.03, 0.03],   // the face of a clipped hedge: not a photograph, grown leaf by leaf for this game
 ];
 export const MAS = Object.fromEntries(L.map((l, i) => [l[0], i]));
 export const MASON = { uMCol: { value: flatStack(THREE.RGBAFormat, 4, L.length) }, uMSlope: { value: flatStack(THREE.RGFormat, 2, L.length) }, uMOn: { value: 0 } };
@@ -44,5 +45,31 @@ vec4 mPhoto(int l, vec2 p, float seed, vec2 gx, vec2 gy, out vec2 slope) {
   else if (l == 5) row = row * 5.0 + step(0.206, f) + step(0.406, f) + step(0.613, f) + step(0.814, f);
   vec3 q = vec3(p.x / S.x + mHash(row * 1.7 + seed * 0.131 + 4.0), t, float(l)); vec2 a = vec2(gx.x, -gx.y) / S, b = vec2(gy.x, -gy.y) / S;
   slope = textureGrad(uMSlope, q, a, b).rg * 2.0 - 1.0039; vec4 c = textureGrad(uMCol, q, a, b); return vec4(c.rgb / M_MEAN[l], c.a);
+}
+// turns a normal by the slope of a picture laid over any shape (p: place on the picture; dx, dy, gx, gy: steps from pixel to pixel)
+vec3 mTilt(vec3 N, vec3 dx, vec3 dy, vec2 gx, vec2 gy, vec2 sl) {
+  vec3 a = cross(dy, N), b = cross(N, dx), T = a * gx.x + b * gy.x, B = a * gx.y + b * gy.y; float d = max(dot(T, T), dot(B, B));
+  return d < 1e-20 ? N : normalize(N * sqrt(max(0.06, 1.0 - dot(sl, sl))) + (T * sl.x + B * sl.y) * inversesqrt(d));
+}
+// the face of a hedge or a bush: the picture laid twice, and of the two the leaf that stands further out is seen. rgb: tone, a: 0 deep inside .. 1
+vec4 hedgePhoto(vec2 p, vec2 gx, vec2 gy, out vec2 sl) {
+  sl = vec2(0.0); if (uMOn < 0.5) { vec2 q = p / 0.035; float h = mHash(floor(q.x + 0.5 * mod(floor(q.y), 2.0)) * 1.3 + floor(q.y) * 71.7); h = mix(h, 0.6, smoothstep(0.3, 1.0, (abs(gx.x) + abs(gy.y)) / 0.035)); return vec4(vec3(0.62 + 0.62 * h), 0.25 + 0.7 * h); }
+  const float K = 1.0 / 1.6, K2 = 0.83 / 1.6; vec2 a = vec2(gx.x, -gx.y), b = vec2(gy.x, -gy.y), q = vec2(p.x, -p.y); vec3 u = vec3(q * K, ${MAS.hedge}.0), v = vec3(q * K2 + vec2(0.37, 0.61), ${MAS.hedge}.0);
+  vec4 A = textureGrad(uMCol, u, a * K, b * K), B = textureGrad(uMCol, v, a * K2, b * K2); float m = smoothstep(-0.12, 0.12, B.a - A.a);
+  sl = mix(textureGrad(uMSlope, u, a * K, b * K).rg, textureGrad(uMSlope, v, a * K2, b * K2).rg, m) * 2.0 - 1.0039; vec4 c = mix(A, B, m); return vec4(c.rgb / M_MEAN[${MAS.hedge}], c.a);
+}
+// garden, field and churchyard walls. kind: 0 dry stone, 1 coursed sandstone, 2 brick, 3 render; cope: one of the stones along the top
+// p: metres along and up, up: metres above the ground, id: a number for each wall, bg and bf: large and small blotches
+vec3 wallPaint(int kind, bool cope, vec2 p, float up, float id, vec2 gx, vec2 gy, vec4 bg, vec4 bf, out vec2 sl, out float ao) {
+  vec3 t = kind == 0 ? vec3(0.170, 0.152, 0.120) : kind == 1 ? vec3(0.262, 0.222, 0.155) : kind == 2 ? vec3(0.205, 0.108, 0.076) : vec3(0.38, 0.365, 0.325), c; float h = mHash(id + 1.0), fw = abs(gx.x) + abs(gy.x);
+  t *= (0.80 + 0.36 * h) * mix(vec3(1.05, 1.0, 0.93), vec3(0.95, 1.0, 1.06), mHash(id * 1.7 + 2.0));
+  if (cope) {
+    float L = kind == 0 ? 0.34 : 0.62 + 0.2 * h, k = p.x / L + id * 0.37, f = fract(k) * L; vec4 d = mPhoto(${MAS.dash}, p * 0.8, 3.0, gx * 0.8, gy * 0.8, sl); vec3 w = kind == 2 ? mix(vec3(0.29, 0.265, 0.215), t * 1.05, step(0.55, h)) : t * 1.08;
+    c = w * mix(vec3(1.0), d.rgb, 0.9) * (0.80 + 0.40 * mHash(floor(k) + id)) * mix(1.0, mix(0.42, 1.0, smoothstep(0.003, 0.012 + fw, min(f, L - f))), clamp(0.02 / max(fw, 1e-4), 0.0, 1.0)); sl *= 0.7; ao = 1.0;
+  } else { int l = kind == 0 ? ${MAS.rubble} : kind == 1 ? ${MAS.pitch} : kind == 2 ? ${MAS.brick} : ${MAS.dash}; vec4 d = mPhoto(l, p, id, gx, gy, sl); c = t * d.rgb; ao = mix(0.5, 1.0, smoothstep(0.05, 0.6, d.a)); sl *= 1.1; }
+  // soot and age in drifts, a damp green foot, moss along the top
+  c *= 1.0 - (kind == 2 ? 0.30 : kind == 3 ? 0.18 : 0.46) * smoothstep(0.38, 0.72, bg.g * 0.6 + bf.r * 0.4) - (cope ? 0.10 : 0.0);
+  float foot = 1.0 - smoothstep(0.0, 0.14 + 0.40 * bf.g, up); c *= mix(vec3(1.0), vec3(0.50, 0.60, 0.42), foot * 0.85); ao *= 0.55 + 0.45 * smoothstep(-0.05, 0.40, up);
+  float moss = smoothstep(0.50, 0.68, bf.g * 0.65 + bg.r * 0.35) * (cope ? 0.75 : 0.22); return mix(c, vec3(0.066, 0.082, 0.024) * (0.7 + 0.6 * bf.b), moss);
 }
 `;
