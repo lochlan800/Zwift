@@ -432,7 +432,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
         if (bIdx.find(px + nx * 0.6, pz + nz * 0.6)) return close(); // house fronts the pavement
         let b = null, bd = 0;
         for (const d of [3, 5.5, 8, 11]) { b = bIdx.find(px + nx * d, pz + nz * d); if (b) { bd = d; break; } }
-        if (!b || !(b.k === 'house' || b.k === 'terrace' || b.k === 'residential')) return close();
+        if (!b || b.landmarkModel || !(b.k === 'house' || b.k === 'terrace' || b.k === 'residential')) return close();
         if (roadIdx.query(px, pz, 1.0, (q) => q.ref !== r, tmp)) return close();
         if (isDriveway(s, side, hw)) return close(); // driveway gaps (match dropped kerbs in roads.js)
         const yaw = Math.atan2(tx, tz), ya = hf.sample(px - tx, pz - tz), yb = hf.sample(px + tx, pz + tz), gy = (ya + yb) / 2, rise = (yb - ya) / 2;

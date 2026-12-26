@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { blossomMound } from './flowers.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
+import { MAS, MASON, MASON_GLSL } from './masonry.js';
 
 // ---------------------------------------------------------------------------------------------
 // Bar Biccari, High Street / Highfield Road, Horbury: a late-Victorian former bank. Red-brown brick with honey
@@ -13,82 +14,27 @@ import { patchMaterial, OCC_GLSL } from './shared.js';
 
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 
-// world-space masonry: brick (running bond), ashlar sandstone, slate. Horizontal coordinate follows the facade axis.
+// photographed brick, dressed stone and slate (masonry.js) laid along the front: picture, colour
+const PAINT = [[MAS.brick, 'vec3(0.158, 0.055, 0.036)'], [MAS.ashlar, 'vec3(0.330, 0.262, 0.172)'], [MAS.slate, 'vec3(0.100, 0.106, 0.116)']];
 function masonryMat(kind, uAxis) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: kind === 2 ? 0.55 : 0.88, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: kind === 2 ? 0.76 : 0.92, metalness: 0 });
   return patchMaterial(mat, {
-    key: 'bb-' + kind, uniforms: { uFacU: { value: uAxis } },
-    fragmentPars: OCC_GLSL + 'uniform sampler2D uNoise; uniform vec2 uFacU; vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); } float hh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+    key: 'bb-' + kind, uniforms: { ...MASON, uFacU: { value: uAxis } },
+    fragmentPars: `${OCC_GLSL} uniform sampler2D uNoise; uniform vec2 uFacU; ${MASON_GLSL} vec2 bbS, bbX, bbY; float bbO;`,
     fragment: {
       ...OCC_FRAG,
       color_fragment: `$
       {
-        vec3 w = vAerialWorld;
-        vec3 Nw = normalize(cross(dFdx(w), dFdy(w)));
-        vec2 perp = vec2(-uFacU.y, uFacU.x);
-        vec2 tg = length(Nw.xz) > 0.2 ? normalize(vec2(-Nw.z, Nw.x)) : uFacU; float h = dot(w.xz, tg);
-        float v = w.y;
-        if (abs(Nw.y) > 0.75 && ${kind} != 2) { h = dot(w.xz, uFacU); v = dot(w.xz, perp); }
-        vec4 n = texture2D(uNoise, (w.xz + w.y) / 3.1), m = texture2D(uNoise, (w.xz - w.y) / 0.4);
-        vec3 c;
-        ${kind === 0 ? `
-        // brick: 215 x 65 mm + 10 mm joints, deep red-brown with some dark and orange headers
-        vec2 st = vec2(h / 0.225, v / 0.075);
-        float row = floor(st.y);
-        st.x += fract(row * 0.5);
-        vec2 f = fract(st), id = floor(st);
-        vec2 fw = fwidth(st);
-        float j = smoothstep(0.0, 0.06 + fw.x, min(f.x, 1.0 - f.x)) * smoothstep(0.0, 0.14 + fw.y, min(f.y, 1.0 - f.y));
-        float r1 = hh(id), r2 = hh(id + 7.3);
-        vec3 b = mix(vec3(0.40, 0.16, 0.11), vec3(0.52, 0.23, 0.15), r1);
-        b = mix(b, vec3(0.27, 0.11, 0.08), step(0.82, r2) * 0.8);
-        b = mix(b, vec3(0.58, 0.30, 0.18), step(0.93, r1) * 0.6);
-        b *= 0.85 + 0.3 * m.b;
-        vec3 mortar = vec3(0.50, 0.47, 0.42) * (0.8 + 0.3 * m.g);
-        c = mix(mortar, b, j);
-        c *= mix(1.0, 0.7, smoothstep(0.55, 0.85, n.g));                       // weathering / soot
-        wB = j;` : kind === 1 ? `
-        // ashlar sandstone: honey blocks, fine joints, soot under projections
-        vec2 st = vec2(h / 0.5, v / 0.27);
-        float row = floor(st.y);
-        st.x += fract(row * 0.618);
-        vec2 f = fract(st), id = floor(st);
-        vec2 fw = fwidth(st);
-        float j = smoothstep(0.0, 0.025 + fw.x, min(f.x, 1.0 - f.x)) * smoothstep(0.0, 0.05 + fw.y, min(f.y, 1.0 - f.y));
-        float r1 = hh(id);
-        vec3 b = mix(vec3(0.72, 0.60, 0.42), vec3(0.80, 0.69, 0.51), r1);
-        b = mix(b, vec3(0.55, 0.48, 0.38), smoothstep(0.4, 0.9, hh(id + 3.1)) * 0.4);
-        float soot = smoothstep(0.5, 0.85, n.r * 0.8 + m.r * 0.35);
-        b = mix(b, vec3(0.36, 0.31, 0.24), soot * 0.3);
-        b *= 0.88 + 0.22 * m.b;
-        c = b * mix(0.72, 1.0, j);
-        wB = j * 0.6 + m.b * 0.2;` : `
-        // Welsh slate: dark blue-grey courses with a little variation and moss low down
-        vec2 st = vec2(h / 0.3, v / 0.13);
-        float row = floor(st.y);
-        st.x += fract(row * 0.5);
-        vec2 f = fract(st), id = floor(st);
-        float j = smoothstep(0.0, 0.05, min(f.x, 1.0 - f.x)) * smoothstep(0.0, 0.12, f.y);
-        float r1 = hh(id);
-        vec3 b = mix(vec3(0.17, 0.18, 0.20), vec3(0.25, 0.26, 0.28), r1) * (0.9 + 0.2 * m.b);
-        b = mix(b, vec3(0.22, 0.24, 0.16), smoothstep(0.7, 0.95, n.g) * 0.4);
-        c = b * mix(0.55, 1.0, j);
-        wB = j;`}
-        diffuseColor.rgb = lin3(c);
+        vec3 w = vAerialWorld, N = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz); vec2 tg = length(N.xz) > 0.2 ? normalize(vec2(-N.z, N.x)) : uFacU, p = vec2(dot(w.xz, tg), w.y${kind === 2 ? ' / max(0.25, length(N.xz))' : ''});
+        if (abs(N.y) > 0.75 && ${kind} != 2) p = vec2(dot(w.xz, uFacU), dot(w.xz, vec2(-uFacU.y, uFacU.x)));
+        bbX = dFdx(p); bbY = dFdy(p); vec4 t = mPhoto(${PAINT[kind][0]}, p, ${kind}.0, bbX, bbY, bbS), n = texture2D(uNoise, (w.xz + w.y) / 3.1), run = texture2D(uNoise, vec2(p.x / 1.9, p.y / 21.0));
+        // a century of soot, washed off in streaks by the rain
+        diffuseColor.rgb = ${PAINT[kind][1]} * t.rgb * (0.86 + 0.28 * n.g) * mix(1.0, 0.66, smoothstep(0.50, 0.85, n.r * 0.55 + run.g * 0.55)); bbO = mix(0.6, 1.0, smoothstep(0.05, 0.5, t.a));
       }`,
       normal_fragment_begin: `$
-      {
-        vec3 Nw2 = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-        vec3 dpx = dFdx(vAerialWorld), dpy = dFdy(vAerialWorld);
-        float bx = dFdx(wB), by = dFdy(wB);
-        vec3 r1 = cross(dpy, Nw2), r2 = cross(Nw2, dpx);
-        float det = dot(dpx, r1);
-        float fade = 1.0 - smoothstep(8.0, 40.0, distance(vAerialWorld, cameraPosition));
-        vec3 Nb = abs(det) * Nw2 - sign(det) * (bx * r1 + by * r2) * 0.05 * fade; if (dot(Nb, Nb) > 1e-24) Nw2 = normalize(Nb);
-        normal = normalize((viewMatrix * vec4(Nw2, 0.0)).xyz);
-      }`,
+      { vec3 Nb = normalize((vec4(normal, 0.0) * viewMatrix).xyz); Nb = mTilt(Nb, dFdx(vAerialWorld), dFdy(vAerialWorld), bbX, bbY, bbS); normal = normalize((viewMatrix * vec4(Nb, 0.0)).xyz); }`,
+      lights_fragment_end: '$\n reflectedLight.indirectDiffuse *= bbO; reflectedLight.indirectSpecular *= bbO; reflectedLight.directSpecular *= 0.5;',
     },
-    onShader: (sh) => { sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'float wB = 0.0;\nvoid main() {'); },
   });
 }
 
@@ -125,7 +71,7 @@ export function createBarBiccari(features, hf, cfg) {
 
   const MAT = {
     brick: masonryMat(0, new THREE.Vector2(ux, uz)), stone: masonryMat(1, new THREE.Vector2(ux, uz)), slate: masonryMat(2, new THREE.Vector2(ux, uz)),
-    glass: plainMat(0x1c262d, 0.06, 0.7, { envMapIntensity: 1.4, side: THREE.DoubleSide }), frame: plainMat(0xe9e6dc, 0.5), door: plainMat(0x7a0f2a, 0.32, 0.05),
+    glass: plainMat(0x23272a, 0.07, 0.5, { envMapIntensity: 1.4, side: THREE.DoubleSide }), frame: plainMat(0xe9e6dc, 0.5), door: plainMat(0x7a0f2a, 0.32, 0.05),
     iron: plainMat(0x121314, 0.45, 0.6), joint: plainMat(0x4a3c2a, 0.95), brass: plainMat(0xc9a14a, 0.3, 0.9), dark: plainMat(0x0d0c0b, 0.95),
     lamp: plainMat(0xfff1cc, 0.4, 0, { emissive: new THREE.Color(0xffd28a), emissiveIntensity: 0.6 }),
     clock: plainMat(0xf2efe6, 0.6, 0, { side: THREE.DoubleSide }), soil: plainMat(0x3a2a1c, 1.0), flowers: plainMat(0xffffff, 0.8, 0, { vertexColors: true, side: THREE.DoubleSide }),

@@ -40,6 +40,10 @@ vec4 mDraw(int l, vec2 p, float seed, vec2 fw) {
 vec4 mPhoto(int l, vec2 p, float seed, vec2 gx, vec2 gy, out vec2 slope) {
   if (uMOn < 0.5) { slope = vec2(0.0); return mDraw(l, p, seed, abs(gx) + abs(gy)); }
   vec2 S = M_SIZE[l]; float t = -p.y / S.y, row = floor(t), f = t - row;
+  if (l == 6) {   // render has no courses to hide a join in: two layers of it at different sizes, their stains cancel out
+    vec2 a = vec2(gx.x, -gx.y) / S, b = vec2(gy.x, -gy.y) / S, u = vec2(p.x, -p.y) / S; vec3 q = vec3(u + seed * 0.131, 6.0), r = vec3(u.yx * vec2(0.61, -0.61) + seed * 0.077 + 0.4, 6.0);
+    slope = textureGrad(uMSlope, q, a, b).rg * 2.0 - 1.0039; vec4 c = mix(textureGrad(uMCol, q, a, b), textureGrad(uMCol, r, a.yx * vec2(0.61, -0.61), b.yx * vec2(0.61, -0.61)), 0.55); vec3 k = c.rgb / M_MEAN[l]; return vec4(mix(vec3(1.0), k, 0.62), c.a);
+  }
   // every repeat is pushed sideways, in the two pictures with straight courses even every course: no stone stands above its twin
   if (l == 3) row = row * 7.0 + step(0.1519, f) + step(0.3057, f) + step(0.4609, f) + step(0.6152, f) + step(0.7324, f) + step(0.8467, f);
   else if (l == 5) row = row * 5.0 + step(0.206, f) + step(0.406, f) + step(0.613, f) + step(0.814, f);
