@@ -4,7 +4,8 @@ import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { loadData, b64ToBytes, gunzip } from './data.js';
 import { HeightField, PolygonIndex, Slicer, nextFrame } from './world/heightfield.js';
 import { U, makeNoiseTexture } from './world/shared.js';
-import { createSky } from './world/sky.js';
+import { createSky, SUN_INTENSITY } from './world/sky.js';
+import { hdPanels } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
 import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
@@ -396,6 +397,7 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
+  const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
@@ -479,14 +481,14 @@ async function build() {
 
   progress(0.14, 'Building sky');
   await nextFrame();
-  const sky = createSky(renderer);
+  const sky = createSky(renderer, await skyPhoto);
   scene.add(sky.dome);
   scene.environment = sky.envMap;
-  scene.environmentIntensity = 0.92; // sky-lighting hook: open shade reads as shade, never as black
+  scene.environmentIntensity = 1.55; // sky-lighting hook: open shade reads as shade, never as black
   U.uNoise.value = makeNoiseTexture(256);
   world.sky = sky;
 
-  const sun = new SunLight(0xffffff, 6.6);
+  const sun = new SunLight(0xffffff, SUN_INTENSITY);
   sun.color.copy(sky.sunColor);
   U.uSunI.value = sun.intensity;
   sun.position.copy(sky.sunDir);

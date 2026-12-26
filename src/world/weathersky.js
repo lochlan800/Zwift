@@ -23,14 +23,18 @@ vec3 wxSky(vec3 d, vec3 col) {
   col = mix(col, uGreyCol * (1.12 + 0.3 * (1.0 - yy)), uGrey);
   float cover = 0.0;
   if (uOver > 0.003 && y > -0.03) {
-    // 2) layered overcast sheet: two drifting noise layers, thick bases darker, thin patches lighter
-    vec2 p = d.xz / (yy * 0.85 + 0.22);
-    float k = uWxTime * (0.010 + 0.030 * uStorm);
-    vec2 q1 = p * 0.85 + vec2(k, k * 0.35) + 4.0;
-    vec2 q2 = p * 2.1 + vec2(k * 2.2, k * 0.6) + 17.0;
-    q1 += 0.35 * vec2(vnoise(q1 * 1.3), vnoise(q1 * 1.3 + 5.1)) - 0.17;
-    float n1 = fbm(q1), n2 = fbm(q2);
-    float tex = n1 * 0.62 + n2 * 0.38;
+    // 2) overcast sheet: thick bases darker, thin patches lighter. Photographed (hd/sky.webp) where that is there, drawn otherwise
+    float k = uWxTime * (0.010 + 0.030 * uStorm), tex;
+    if (uPhoto > 0.5) {
+      vec3 dr = vec3(d.x * cos(k * 0.35) - d.z * sin(k * 0.35), d.y, d.x * sin(k * 0.35) + d.z * cos(k * 0.35));
+      tex = clamp(1.02 - cloudTex(dr).b * 1.35, 0.0, 1.0);          // photo: pale 0.25 .. dark 0.75
+    } else {
+      vec2 p = d.xz / (yy * 0.85 + 0.22);
+      vec2 q1 = p * 0.85 + vec2(k, k * 0.35) + 4.0;
+      vec2 q2 = p * 2.1 + vec2(k * 2.2, k * 0.6) + 17.0;
+      q1 += 0.35 * vec2(vnoise(q1 * 1.3), vnoise(q1 * 1.3 + 5.1)) - 0.17;
+      tex = fbm(q1) * 0.62 + fbm(q2) * 0.38;
+    }
     float thick = smoothstep(0.30, 0.70, tex);
     vec3 lightC = uGreyCol * mix(1.30, 1.05, uOverDark);
     vec3 darkC = uGreyCol * mix(0.62, 0.28, uOverDark);

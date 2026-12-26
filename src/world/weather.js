@@ -354,8 +354,6 @@ export function createWeather(ctx) {
   };
   const du = sky.dome.material.uniforms;
   const baseDrift = du.uWind.value.clone();
-  const baseZen = du.uZenith.value.clone(), baseHor = du.uHorizon.value.clone();
-  const deepZen = new THREE.Color(0.012, 0.095, 0.56), deepHor = new THREE.Color(0.29, 0.55, 0.95);
 
   const cur = {}, from = {}, tgt = {};
   for (const k of KEYS) { cur[k] = STATES.sunny[k]; from[k] = cur[k]; tgt[k] = cur[k]; }
@@ -691,7 +689,6 @@ export function createWeather(ctx) {
 
     // sky dome clouds
     du.uCover.value = cur.cover;
-    { const sn = clamp01(cur.sunVis) * (1 - cur.grey); du.uZenith.value.copy(baseZen).lerp(deepZen, sn); du.uHorizon.value.copy(baseHor).lerp(deepHor, sn * 0.6); } // sunny: deeper blue
     du.uWind.value.copy(baseDrift).multiplyScalar(cur.drift);
 
     // ---- particles

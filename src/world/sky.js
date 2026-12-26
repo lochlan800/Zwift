@@ -3,16 +3,19 @@ import { U } from './shared.js';
 import { detectTier } from '../render/quality.js';
 import { WX_SKY_UNIFORMS, WX_SKY_GLSL, WX_SKY_UNIFORM_OBJECTS } from './weathersky.js'; // WEATHER: overcast/storm overlay
 
-// Bright, clean, sunny afternoon: sun fairly high in the WSW, deep-blue sky with soft cumulus.
+// Bright, clear, late afternoon: a lowish warm sun in the WSW, deep-blue sky, big white cumulus.
 export const SUN_AZIMUTH_DEG = 244; // clockwise from north
-export const SUN_ELEVATION_DEG = 29;
+export const SUN_ELEVATION_DEG = 27;
 
 // ---------------------------------------------------------------------------------------------
-// Artistic (not Preetham) sky: gradient + warm sun glow + lit/shaded 2D cumulus layer.
+// The clouds are photographed (Poly Haven, CC0: hd/sky.webp): a map of how much cloud covers each point and how bright it
+// is, with the photo's own sun glow taken out. The blue between them is worked out here, with the colours measured in the
+// same photo, so it has no steps in it, the sun can glow where the game's sun is, and the clouds can drift.
+// Without the photo (page opened on its own) a drawn cumulus layer takes its place.
 // One shader serves three uses:
-//   dome   : visible background (clouds + sun disc), depth-tested at far plane so only sky pixels shade
-//   lut    : equirect 256x128 (no clouds / disc) -> aerial-perspective fog colour + ambient estimate
-//   env    : same LUT with desaturated sky + bright green-ish ground bounce -> PMREM for PBR reflections
+//   dome   : visible background (clouds + sun disc), depth-tested at the far plane so only sky pixels are shaded
+//   lut    : equirect 256x128 (no clouds / disc) -> colour of the haze in the distance + the ambient estimate
+//   env    : the same with clouds and the light coming back off grass -> PMREM for sky light and reflections
 // ---------------------------------------------------------------------------------------------
 const SKY_COMMON = /* glsl */`
 uniform vec3 uSun;
@@ -22,8 +25,9 @@ uniform float uSunDisc;
 uniform vec3 uGround;
 uniform float uDesat;
 uniform vec3 uTint;
-uniform vec3 uZenith;
-uniform vec3 uHorizon;
+uniform sampler2D uClouds;
+uniform float uPhoto;
+uniform float uTurn;
 
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -43,36 +47,44 @@ float fbm(vec2 p) {
   return s;
 }
 
-// clear-sky radiance (linear, pre-exposure)
-vec3 skyBase(vec3 d, out float hz) {
+// clear sky (linear, before exposure): the blue deepens quickly above the horizon and pales towards the sun
+vec3 skyBase(vec3 d) {
   float y = max(d.y, 0.0);
-  hz = 1.0 - pow(y, 0.5);                       // 1 at horizon -> 0 high up
-  vec3 col = mix(uHorizon, uZenith, pow(y, 0.52));
-  float mu = max(dot(d, uSun), 0.0);
-  // forward-scatter glow around the sun, warm; horizon band warms toward the sun side
-  vec3 warm = vec3(1.0, 0.80, 0.52);
-  col = mix(col, col * vec3(1.12, 0.98, 0.80) + warm * 0.10, pow(mu, 2.5) * hz);
-  col += warm * (pow(mu, 8.0) * 0.20 + pow(mu, 60.0) * 0.55 + pow(mu, 700.0) * 2.5);
-  return col;
+  float mu = dot(d, uSun), g = acos(clamp(mu, -1.0, 1.0));                 // angle from the sun
+  vec3 col = vec3(0.115, 0.215, 0.545) + vec3(0.62, 0.70, 0.62) * vec3(exp(-y / 0.135), exp(-y / 0.18), exp(-y * y / 0.075) * 0.55 + 0.45 * exp(-y / 0.22));
+  float wide = exp(-g * g / 0.52), mid = exp(-g / 0.20);
+  col *= 1.0 + 1.35 * wide;                                                  // the bright half of the sky
+  col += vec3(1.0, 0.90, 0.72) * (0.16 * wide + 0.62 * mid);                 // white haze round the sun
+  // low down on the sun's side the air is warm and pale
+  col = mix(col, vec3(1.25, 1.08, 0.86), exp(-y / 0.11) * exp(-g * g / 0.9) * 0.62);
+  return col * uScale;
 }
 
-vec3 skyColor(vec3 d) {
-  float hz;
-  vec3 col = skyBase(d, hz) * uScale;
-  float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(col, vec3(sl), uDesat) * uTint;
-  return col;
+// r cover, g brightness (1 = 2.0), b grey sky (1 = 2.0)
+vec3 cloudTex(vec3 d) {
+  float v = pow(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.6666667);
+  float u = (atan(d.x, -d.z) - atan(uSun.x, -uSun.z)) / 6.2831853 + 0.5 + uTurn;
+  return textureLod(uClouds, vec2(u, v), 0.0).rgb;
+}
+vec4 photoClouds(vec3 d) {
+  vec3 t = cloudTex(d);
+  float a = t.r, l = t.g * 2.0, g = acos(clamp(dot(d, uSun), -1.0, 1.0));
+  // brighter towards the sun (as measured), with a silver edge where the cloud is thin
+  float ph = 1.0 + 1.5 * exp(-g * g / 1.5) + (2.2 + 3.5 * (1.0 - a)) * exp(-g * g / 0.075);
+  l *= 1.12;
+  vec3 c = mix(vec3(0.70, 0.78, 0.96), vec3(1.0, 0.975, 0.93), smoothstep(0.45, 1.15, l)) * l * ph;
+  c = mix(c, c * vec3(1.06, 0.97, 0.84), exp(-g * g / 0.8) * 0.7);
+  float low = exp(-max(d.y, 0.0) / 0.055);                                   // far clouds melt into the haze
+  a *= 1.0 - 0.80 * low;
+  c = mix(c, skyBase(d) / max(uScale, 1e-3) * 1.12, low * 0.75);
+  return vec4(c * uScale * 0.96, a);
 }
 `;
 
 const SKY_VS = /* glsl */`
 varying vec3 vDir;
-#ifdef LUT
-varying vec2 vLutUv;
-#endif
 void main() {
 #ifdef LUT
-  vLutUv = uv;
   float phi = (uv.x - 0.5) * 6.2831853, th = (uv.y - 0.5) * 3.14159265;
   vDir = vec3(cos(th) * cos(phi), sin(th), cos(th) * sin(phi));
   gl_Position = vec4(position.xy, 0.0, 1.0);
@@ -89,83 +101,60 @@ varying vec3 vDir;
 ${SKY_COMMON}
 uniform vec2 uWind;
 uniform float uCover;
+uniform float uEnv;
 ${WX_SKY_UNIFORMS}${WX_SKY_GLSL}
+
+vec4 drawnClouds(vec3 d) {
+  float y = d.y, mu = dot(d, uSun);
+  vec2 p = d.xz / (y * 0.9 + 0.24);
+  p = p * 1.05 + uWind * uTime;
+  p += 0.45 * vec2(vnoise(p * 1.4), vnoise(p * 1.4 + 7.3)) - 0.22;   // billow warp
+  float n = fbm(p), th = 1.0 - uCover;
+  float a = smoothstep(th, th + 0.13, n) * smoothstep(0.008, 0.10, y);
+  if (a < 0.003) return vec4(0.0);
+  vec2 ld = normalize(normalize(uSun.xz + 1e-4) - normalize(d.xz + 1e-4) * 0.9);
+  float lit = clamp(0.55 + (n - fbm(p + ld * 0.05)) * 7.0 + (n - fbm(p + ld * 0.13)) * 3.5, 0.0, 1.0), core = smoothstep(th + 0.03, th + 0.30, n);
+  vec3 shade = vec3(0.42, 0.50, 0.66), sunl = vec3(1.40, 1.32, 1.18), cc = mix(shade, sunl, lit);
+  cc = mix(cc, shade * 0.85, core * 0.35 * (1.0 - lit));
+  cc += vec3(1.0, 0.85, 0.6) * pow(max(mu, 0.0), 8.0) * (1.0 - core) * 0.8;
+  cc = mix(cc, skyBase(d) / max(uScale, 1e-3) * 1.1, (1.0 - smoothstep(0.0, 0.22, y)) * 0.45);
+  return vec4(cc * uScale, a);
+}
 
 void main() {
   vec3 d = normalize(vDir);
-  vec3 col;
+  vec3 col = skyBase(d);
 #ifdef LUT
-  col = skyColor(d);
+  if (uEnv > 0.5 && uPhoto > 0.5 && d.y > 0.0) { vec4 c = photoClouds(d); col = mix(col, c.rgb, c.a); }
+  if (uEnv > 0.5) col = min(col, vec3(4.0));                                  // the sun itself is the scene's own light
+  float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(sl), uDesat) * uTint;
   col = mix(col, uGround, smoothstep(0.0, -0.25, d.y));
 #else
-  float hz;
-  col = skyBase(d, hz) * uScale;
   float mu = dot(d, uSun);
-
-  // sun disc (HDR, drives bloom + light shafts) with a soft limb
-  col += vec3(1.0, 0.93, 0.80) * 45.0 * smoothstep(0.99972, 0.99986, mu) * uSunDisc * uSunVis; // WEATHER: uSunVis
-
-  // ---- cumulus layer: noise on a plane, lit from the sun side/top, blue-grey bellies, hard-ish bold edges
-  if (d.y > 0.0) {
-    float y = d.y;
-    vec2 p = d.xz / (y * 0.9 + 0.24);
-    p = p * 1.05 + uWind * uTime;
-    p += 0.45 * vec2(vnoise(p * 1.4), vnoise(p * 1.4 + 7.3)) - 0.22;   // billow warp
-    float n = fbm(p);
-    float th = 1.0 - uCover;
-    float dens = smoothstep(th, th + 0.13, n);
-    float fade = smoothstep(0.008, 0.10, y);
-    float a = dens * fade;
-    if (a > 0.003) {
-      vec2 sdir = normalize(uSun.xz + 1e-4);
-      vec2 up = -normalize(d.xz + 1e-4);                 // toward zenith in plane space
-      float lit;
-#ifdef CLOUD_LIT
-      vec2 ld = normalize(sdir + up * 0.9);
-      float n2 = fbm(p + ld * 0.05), n3 = fbm(p + ld * 0.13);
-      lit = clamp(0.55 + (n - n2) * 7.0 + (n - n3) * 3.5, 0.0, 1.0);
-#else
-      lit = clamp(0.30 + 0.70 * smoothstep(th, th + 0.30, n), 0.0, 1.0);
-#endif
-      float core = smoothstep(th + 0.03, th + 0.30, n);
-      vec3 shade = vec3(0.42, 0.50, 0.66);
-      vec3 sunl = vec3(1.40, 1.32, 1.18);
-      vec3 cc = mix(shade, sunl, lit);
-      cc = mix(cc, shade * 0.85, core * 0.35 * (1.0 - lit));          // dense cores keep a grey belly
-      cc = mix(cc, sunl * 1.1, (1.0 - core) * 0.35 * pow(max(mu, 0.0), 3.0)); // thin edges glow when backlit       // thick interiors a touch darker
-      cc += vec3(1.0, 0.85, 0.6) * pow(max(mu, 0.0), 8.0) * (1.0 - core) * 0.8; // silver rim toward sun
-      cc = mix(cc, uHorizon * 1.15, (1.0 - smoothstep(0.0, 0.22, y)) * 0.45);   // distant clouds fade to haze
-      col = mix(col, cc * uScale, clamp(a, 0.0, 1.0));
-    }
-#ifdef CLOUD_LIT
-    // high streaky cirrus: stretched along the wind, thin, only in the upper sky
-    vec2 q = d.xz / (y + 0.35);
-    q = vec2(q.x * 0.55 + q.y * 0.20, q.y * 2.6 - q.x * 0.25) + uWind * uTime * 1.6;
-    float ci = smoothstep(0.52, 0.85, vnoise(q * 1.1 + 3.0) * 0.6 + vnoise(q * 3.1) * 0.4);
-    col = mix(col, vec3(1.35, 1.35, 1.40) * uScale, ci * 0.42 * smoothstep(0.14, 0.45, y) * (1.0 - dens * fade));
-#endif
-  }
+  // sun disc (HDR, drives glow + light shafts) with a soft limb
+  col += vec3(1.0, 0.93, 0.80) * 60.0 * smoothstep(0.99972, 0.99986, mu) * uSunDisc * uSunVis; // WEATHER: uSunVis
+  if (d.y > 0.0) { vec4 c = uPhoto > 0.5 ? photoClouds(d) : drawnClouds(d); col = mix(col, c.rgb, c.a); }
   col = wxSky(d, col); // WEATHER: overcast sheet, grey grade, lightning flash
 #endif
   gl_FragColor = vec4(min(col, vec3(60.0)), 1.0);
 }`;
 
-function skyMaterial({ lut, cloudOct, cloudLit }) {
+function skyMaterial({ lut, cloudOct }) {
   return new THREE.ShaderMaterial({
     name: lut ? 'SkyLUT' : 'SkyDome',
-    defines: { CLOUD_OCT: cloudOct, ...(lut ? { LUT: 1 } : {}), ...(cloudLit ? { CLOUD_LIT: 1 } : {}) },
+    defines: { CLOUD_OCT: cloudOct, ...(lut ? { LUT: 1 } : {}) },
     uniforms: {
       uSun: { value: new THREE.Vector3(0, 1, 0) },
-      uScale: { value: 1 },
+      uScale: { value: SKY_SCALE },
       uTime: { value: 0 },
       uSunDisc: { value: 1 },
-      uGround: { value: new THREE.Color(0.06, 0.07, 0.045) },
+      uGround: { value: new THREE.Color(0.10, 0.12, 0.055) },
       uDesat: { value: 0 },
       uTint: { value: new THREE.Color(1, 1, 1) },
-      uZenith: { value: new THREE.Color(0.05, 0.19, 0.58) },
-      uHorizon: { value: new THREE.Color(0.40, 0.57, 0.80) },
       uWind: { value: new THREE.Vector2(0.008, 0.0025) },
       uCover: { value: 0.50 },
+      uClouds: { value: null }, uPhoto: { value: 0 }, uTurn: { value: 0 }, uEnv: { value: 0 },
       ...WX_SKY_UNIFORM_OBJECTS, // WEATHER: shared weather uniforms
     },
     vertexShader: SKY_VS, fragmentShader: SKY_FS,
@@ -173,40 +162,49 @@ function skyMaterial({ lut, cloudOct, cloudLit }) {
     depthWrite: false, depthTest: !lut, depthFunc: THREE.LessEqualDepth, toneMapped: false,
   });
 }
+const SKY_SCALE = 0.80;
+export const SUN_INTENSITY = 8.4;                        // (times 1.25 in sunny weather) against that sky: about three parts sun to one part sky on open ground, as outdoors
+const TURN0 = -0.13, TURN_SWING = 0.075, TURN_TIME = 1500;   // clouds drift slowly to and fro (turns, seconds), never over the sun
 
 export function sunDirection() {
   const az = THREE.MathUtils.degToRad(SUN_AZIMUTH_DEG), el = THREE.MathUtils.degToRad(SUN_ELEVATION_DEG);
   return new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)).normalize();
 }
 
-export function createSky(renderer) {
+// photo: { data, w, h } from hdPanels('sky.webp', 3), or null
+export function createSky(renderer, photo = null) {
   const sunDir = sunDirection();
   U.uSunDir.value.copy(sunDir);
   const cfg = detectTier();
   const low = cfg.tier === 'low';
 
-  // Aerial perspective: keep the foreground crisp and let haze build only with distance.
-  U.uFogDensity.value = 0.000085;
+  // Aerial perspective: keep the foreground crisp and let haze build with distance.
+  U.uFogDensity.value = 0.00013;
 
-  // visible dome. Drawn AFTER opaque geometry (renderOrder 1000) with depth test at the far plane,
-  // so the (relatively expensive) cloud shader only runs on pixels that show sky.
-  const dome = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), skyMaterial({ lut: false, cloudOct: low ? 3 : 5, cloudLit: !low }));
+  let clouds = null;
+  if (photo) {
+    clouds = new THREE.DataTexture(photo.data, photo.w, photo.h, THREE.RGBAFormat, THREE.UnsignedByteType);
+    clouds.wrapS = THREE.RepeatWrapping; clouds.wrapT = THREE.ClampToEdgeWrapping; clouds.magFilter = clouds.minFilter = THREE.LinearFilter; clouds.generateMipmaps = false; clouds.needsUpdate = true;
+  }
+
+  // visible dome. Drawn AFTER opaque geometry (renderOrder 1000) with depth test at the far plane, so it only costs where sky shows.
+  const dome = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), skyMaterial({ lut: false, cloudOct: low ? 3 : 5 }));
   dome.scale.setScalar(5000);
   dome.frustumCulled = false;
   dome.renderOrder = 1000;
   const du = dome.material.uniforms;
-  du.uSun.value.copy(sunDir);
+  du.uSun.value.copy(sunDir); du.uClouds.value = clouds; du.uPhoto.value = clouds ? 1 : 0; du.uTurn.value = TURN0;
 
-  // LUT: equirect 256x128 HDR, no sun disc, no clouds -> fog colour + environment
+  // LUT: equirect 256x128 HDR, no sun disc, no clouds -> haze colour + ambient estimate
   const lutRT = new THREE.WebGLRenderTarget(256, 128, {
     type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false,
     magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false,
   });
   lutRT.texture.mapping = THREE.EquirectangularReflectionMapping;
   lutRT.texture.colorSpace = THREE.LinearSRGBColorSpace;
-  const lutMat = skyMaterial({ lut: true, cloudOct: 3, cloudLit: false });
+  const lutMat = skyMaterial({ lut: true, cloudOct: 3 });
   const lu = lutMat.uniforms;
-  lu.uSun.value.copy(sunDir);
+  lu.uSun.value.copy(sunDir); lu.uClouds.value = clouds; lu.uPhoto.value = clouds ? 1 : 0; lu.uTurn.value = TURN0;
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lutMat);
   quad.frustumCulled = false;
   const sc = new THREE.Scene(); sc.add(quad);
@@ -216,12 +214,17 @@ export function createSky(renderer) {
   renderer.setRenderTarget(null);
   U.uSkyLUT.value = lutRT.texture;
 
-  // ambient estimate: cosine-weighted upper hemisphere, pulled toward neutral so shadows stay
-  // blue-ish but not neon, with a touch of green ground bounce.
+  // environment for sky light and reflections: sky with its clouds above, sunlit grass below
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envLut = lutRT.clone();
+  lu.uEnv.value = 1; lu.uGround.value.setRGB(0.36, 0.36, 0.20); lu.uDesat.value = 0.42; lu.uTint.value.setRGB(1.03, 1.0, 0.95);   // (light in the shade has already bounced about: less blue than the sky itself)
+  renderer.setRenderTarget(envLut); renderer.render(sc, cam);
+
+  // ambient estimate for the hand-written materials (grass, far trees): cosine-weighted upper half of that sky
   const px = new Uint16Array(256 * 128 * 4);
-  U.uSkyAmb.value.setRGB(0.36, 0.50, 0.78);
+  U.uSkyAmb.value.setRGB(0.42, 0.52, 0.74);
   try {
-    renderer.readRenderTargetPixels(lutRT, 0, 0, 256, 128, px);
+    renderer.readRenderTargetPixels(envLut, 0, 0, 256, 128, px);
     const f = THREE.DataUtils.fromHalfFloat;
     let r = 0, g = 0, b = 0, w = 0;
     for (let y = 64; y < 128; y++) {
@@ -230,28 +233,19 @@ export function createSky(renderer) {
         const k = (y * 256 + x) * 4; r += wt * f(px[k]); g += wt * f(px[k + 1]); b += wt * f(px[k + 2]); w += wt;
       }
     }
-    const a = new THREE.Color(r / w, g / w, b / w);
-    const l = a.r * 0.2126 + a.g * 0.7152 + a.b * 0.0722;
-    a.lerp(new THREE.Color(l, l, l), 0.5).lerp(new THREE.Color(0.30, 0.40, 0.22), 0.12).multiplyScalar(2.9);
-    U.uSkyAmb.value.copy(a);
+    if (r > 0) U.uSkyAmb.value.setRGB(r / w, g / w, b / w).multiplyScalar(1.7);   // sky light, plus what comes back off the ground and leaves round about
   } catch (e) { /* not fatal */ }
-
-  // environment for PBR IBL: bright, softly desaturated sky + grassy ground bounce so shadowed
-  // faces pick up blue from above and warm green from below
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envLut = lutRT.clone();
-  lu.uDesat.value = 0.93; lu.uTint.value.setRGB(0.99, 1.0, 1.03); lu.uGround.value.setRGB(0.24, 0.27, 0.15); lu.uScale.value = 3.3;
-  renderer.setRenderTarget(envLut); renderer.render(sc, cam); renderer.setRenderTarget(null);
+  renderer.setRenderTarget(null);
   const envRT = pmrem.fromEquirectangular(envLut.texture);
   pmrem.dispose();
   envLut.dispose();
 
-  // Sun colour: warm but clean (high-ish sun, little reddening)
-  const sunCol = new THREE.Color().setRGB(1.0, 0.89, 0.72);
+  // Sun colour: warm late-afternoon light
+  const sunCol = new THREE.Color().setRGB(1.0, 0.865, 0.665);
   U.uSunColor.value.copy(sunCol);
 
   return {
     dome, sunDir, sunColor: sunCol, envMap: envRT.texture, lut: lutRT.texture,
-    update(t, camPos) { du.uTime.value = t; dome.position.copy(camPos); },
+    update(t, camPos) { du.uTime.value = t; du.uTurn.value = TURN0 + TURN_SWING * Math.sin(t / TURN_TIME * Math.PI * 2); dome.position.copy(camPos); },
   };
 }
