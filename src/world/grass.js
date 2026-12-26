@@ -1,273 +1,187 @@
 import * as THREE from 'three';
 import { U, AERIAL_GLSL, GRID_GLSL } from './shared.js';
-import { hash2, mulberry32 } from './heightfield.js';
+import { mulberry32 } from './heightfield.js';
+import { GROUND, GROUND_GLSL, createTurfMap } from './ground.js';
 
-// Instanced grass clumps in a toroidal ring of cells around the camera.
-// Two looks (decided per clump when the cell is filled, packed into aI.w):
-//   type 0  neat lawn / park / verge in town: short, saturated yellow-green, mown-stripe hints, a few daisies
-//   type 1  rough grass (scrub, woodland edge, rural road verges): knee-high tufts, green mixed with
-//           straw/golden blades, seed heads and wildflower specks
-// Clumps shrink and thin out towards the edge of the ring so there is no visible boundary.
-const CELL = 6;
-// landcover class -> [probability, type, height (m), flower chance]
-const CLS = {
-  0: [0.95, 0, 0.21, 0.04],   // grass / pasture
-  6: [1.0, 0, 0.15, 0.03],   // park / pitch
-  9: [1.0, 0, 0.15, 0.03],   // cemetery
-  3: [0.9, 0, 0.17, 0.03],  // residential ground (lawns, verges)
-  8: [0.7, 0, 0.18, 0.03],   // allotments / gardens
-  7: [1.0, 1, 0.62, 0.35],   // scrub / rough
-  2: [0.35, 1, 0.55, 0.20],  // woodland understorey
-  1: [0.85, 0, 0.17, 0.04],  // farmland: now grass pasture/meadow
-};
-const VERGE_BAND = 3.6;      // metres of rough grass beyond a rural road edge
+// =====================================================================================
+// Grass, blade by blade, and the flowers in it.
+//
+// Squares of 2 m hold a fixed set of blades. Close by all of them are drawn with a real curve; further off the first third of
+// the same set, then the first dozenth, each blade a little wider, so nothing pops when a square changes its version. Where a
+// blade stands, how tall it is and whether it grows at all comes from the map of what grows (ground.js), read in the vertex
+// shader: lawn, meadow, verge, the uncut strip along the tape, the trodden trail. Light is worked out per corner, so the
+// drawing itself costs next to nothing.
+// =====================================================================================
+const TILE = 2, MID = 0.37, FAR = 0.080, D0 = 9.2, D1 = 28;
+const SIZE = { low: { n: 260, r: 26, fl: 12, fr: 14 }, medium: { n: 700, r: 44, fl: 28, fr: 22 }, high: { n: 1350, r: 60, fl: 56, fr: 32 } };
 
-function clumpGeometry(nb, nt, ns) {
-  const pos = [], uv = [], kd = [], idx = [];
-  const rnd = mulberry32(2024);
-  let v = 0;
-  const blade = (kind, rootR, a, h, lean, w, br, curl) => {
-    const bx = Math.cos(a) * rootR, bz = Math.sin(a) * rootR;
-    const fa = a + 1.57 + (rnd() - 0.5) * 1.2;
-    const fx = Math.cos(fa), fz = Math.sin(fa);
-    const rows = 3;
-    const base = v;
-    for (let r = 0; r < rows; r++) {
-      const t = r / (rows - 1);
-      const ww = w * (1 - t * t * 0.92) * (r === rows - 1 ? 0.0 : 1.0);
-      const off = lean * t * t * h;
-      const ox = bx + Math.cos(a) * off + fx * curl * t * t * h, oz = bz + Math.sin(a) * off + fz * curl * t * t * h;
-      const oy = t * h * (1 - 0.1 * lean);
-      if (r === rows - 1) { pos.push(ox, oy, oz); uv.push(0.5, 1); kd.push(kind, br); v += 1; }
-      else {
-        pos.push(ox - fx * ww, oy, oz - fz * ww, ox + fx * ww, oy, oz + fz * ww);
-        uv.push(0, t, 1, t); kd.push(kind, br, kind, br); v += 2;
-      }
-    }
-    // rows: [0,1] [2,3] tip 4
-    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
-    return [bx + Math.cos(a) * lean * h, h, bz + Math.sin(a) * lean * h, fx, fz];
-  };
-  const head = (kind, x, y, z, a, len, wd, br) => {
-    // two crossed tapered quads (ear / seed head)
-    for (let q = 0; q < 2; q++) {
-      const fa = a + q * 1.5708, fx = Math.cos(fa), fz = Math.sin(fa);
-      const b = v;
-      pos.push(x - fx * wd, y, z - fz * wd, x + fx * wd, y, z + fz * wd, x + fx * wd * 0.8, y + len * 0.6, z + fz * wd * 0.8, x - fx * wd * 0.8, y + len * 0.6, z - fz * wd * 0.8, x, y + len, z);
-      uv.push(0, 1, 1, 1, 1, 1, 0, 1, 0.5, 1); for (let k = 0; k < 5; k++) kd.push(kind, br);
-      idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 3, b + 2, b + 4);
-      v += 5;
-    }
-  };
-  for (let i = 0; i < nb; i++) {
-    const a = (i / nb) * Math.PI * 2 + rnd() * 0.8;
-    blade(0, 0.04 + Math.sqrt(rnd()) * 0.42, a, 0.6 + rnd() * 0.4, 0.25 + rnd() * 0.45, 0.011 + rnd() * 0.006, rnd(), (rnd() - 0.5) * 0.25);
+// n places spread evenly over a square however many of them are used (the R2 sequence), with a little disorder
+function places(n, seed) { const r = mulberry32(seed), out = []; for (let i = 0; i < n; i++) out.push([(0.5 + i * 0.7548776662 + (r() - 0.5) * 0.05) % 1, (0.5 + i * 0.5698402910 + (r() - 0.5) * 0.05) % 1, i, r()]); return out; }
+
+function bladeGeometry(P, total, count, seg) {
+  const per = seg * 2 + 1, B = new Float32Array(count * per * 4), V = new Float32Array(count * per * 3), I = []; let v = 0;
+  for (let i = 0; i < count; i++) {
+    const b = v; for (let s = 0; s <= seg; s++) for (const sd of s === seg ? [0] : [-1, 1]) { B.set([P[i][0], P[i][1], i / total, P[i][3]], v * 4); V.set([sd, s / seg, 0], v * 3); v++; }
+    for (let s = 0; s < seg; s++) { const a = b + s * 2; if (s === seg - 1) I.push(a, a + 1, a + 2); else I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
-  for (let i = 0; i < nt; i++) {
-    const a = (i / nt) * Math.PI * 2 + rnd() * 1.2;
-    blade(1, 0.03 + Math.sqrt(rnd()) * 0.35, a, 1.0 + rnd() * 0.35, 0.12 + rnd() * 0.3, 0.012 + rnd() * 0.005, rnd(), (rnd() - 0.5) * 0.3);
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('aB', new THREE.BufferAttribute(B, 4)); g.setAttribute('position', new THREE.BufferAttribute(V, 3)); g.setIndex(I); return g;
+}
+// a flower: a stem and a head of eight petals round a middle. position = across, along, part (0 stem, 1 middle, 2 petal, 3 between petals)
+function flowerGeometry(P, total, count) {
+  const B = [], V = [], I = []; let v = 0; const put = (p, a, b, c) => { B.push(p[0], p[1], p[2] / total, p[3]); V.push(a, b, c); return v++; };
+  for (let i = 0; i < count; i++) {
+    const p = P[i], a = put(p, -1, 0, 0), b = put(p, 1, 0, 0), c = put(p, 0, 1, 0); I.push(a, b, c);
+    const m = put(p, 0, 0, 1), ring = []; for (let k = 0; k < 12; k++) { const f = k / 12 * Math.PI * 2; ring.push(put(p, Math.cos(f), Math.sin(f), k & 1 ? 3 : 2)); }
+    for (let k = 0; k < 12; k++) I.push(m, ring[k], ring[(k + 1) % 12]);
   }
-  for (let i = 0; i < ns; i++) {
-    const a = (i / Math.max(1, ns)) * Math.PI * 2 + rnd() * 2;
-    const t = blade(1, 0.04 + rnd() * 0.08, a, 1.05 + rnd() * 0.25, 0.15 + rnd() * 0.2, 0.005, rnd(), 0.12);
-    head(2, t[0], t[1] * 0.98, t[2], rnd() * 6, 0.2, 0.012, rnd());
-  }
-  // a wildflower: thin stem + small crossed kite head
-  {
-    const a = rnd() * 6.28;
-    const t = blade(3, 0.1, a, 0.8 + rnd() * 0.3, 0.1, 0.006, 0.5, 0.1);
-    head(4, t[0], t[1], t[2], rnd() * 6, 0.07, 0.035, rnd());
-  }
-  const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('aK', new THREE.Float32BufferAttribute(kd, 2));
-  g.setIndex(idx);
-  return g;
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 4)); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setIndex(I); return g;
 }
 
-export function createGrass(hf, lc, roadIdx, bIdx, cfg) {
-  if (cfg.grass <= 0) return null;
-  const R = cfg.grassRadius;
-  const n = Math.ceil(R / CELL);
-  const M = 2 * n + 1;
-  const K = Math.round(75 * cfg.grass);
-  const total = M * M * K;
-  const low = cfg.tier === 'low';
-  const geo = clumpGeometry(low ? 15 : 32, low ? 3 : 4, low ? 1 : 2); // denser lawn blades
-  const inst = new Float32Array(total * 4);
-  const attr = new THREE.InstancedBufferAttribute(inst, 4);
-  attr.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aI', attr);
-  geo.instanceCount = total;
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
-  const slotCell = new Int32Array(M * M * 2).fill(-999999);
-  const tmp = { seg: null, d: 0, t: 0, y: 0 };
-  const uR = { value: R };
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, uR }, lights: true,   // lights: for the sun's shadow map
-    side: THREE.DoubleSide,
-    vertexShader: /* glsl */`
-      #include <common>
-      attribute vec4 aI; attribute vec2 aK; uniform float uR; uniform float uTime; uniform vec2 uWind; uniform sampler2D uNoise; uniform vec3 uSunDir;
-      ${GRID_GLSL}
-      varying vec3 vWorld; varying vec3 vCol; varying float vT; varying float vFar; varying float vSun; varying vec3 vN;
-      #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
-        uniform mat4 sunShadowMatrix[ 2 ]; uniform vec4 sunShadowCascade[ 2 ]; varying vec3 vShC;
-      #endif
-      vec3 lin(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
-// grass as a camera sees it: a little less pure green, a little warmer
-      vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }
-      float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
-      void main() {
-        float typ = floor(aI.w / 4.0 + 0.001);
-        float sc = aI.w - typ * 4.0;
-        float kind = aK.x;
-        float d = distance(aI.xz, cameraPosition.xz);
-        float r1 = h11(aI.x * 0.731 + aI.z * 1.317), r2 = h11(aI.x * 1.913 - aI.z * 0.377), r3 = h11(aI.z * 2.17 + aI.x * 0.59);
-        // thin out + shrink with distance
-        float keep = 1.0 - 0.7 * smoothstep(uR * 0.4, uR, d);
-        float s = sc * (1.0 - smoothstep(uR * 0.62, uR, d)) * step(r2, keep);
-        bool rough = typ > 0.5;
-        // flower chance is stored in the fractional hash: lawns get few daisies, rough grass many wildflowers
-        float flowerP = rough ? 0.42 : 0.05;
-        if (kind > 2.5 && r3 > flowerP) s = 0.0;
-        if (kind > 0.5 && kind < 2.5 && !rough) s = 0.0;
-        float ang = r1 * 6.2831;
-        float cs = cos(ang), sn = sin(ang);
-        vec3 p = position;
-        p.xz = mat2(cs, -sn, sn, cs) * p.xz;
-        // blade widths: rough tufts are wider/fuller than the fine lawn
-        float wide = rough ? 1.15 : 1.0;
-        p.xz *= wide * mix(0.8, 1.0, min(1.0, s * 3.0));
-        p.y *= s;
-        float hgt = uv.y;
-        if (kind > 0.5 && kind < 1.5) hgt = uv.y;
-        float ph = aI.x * 0.31 + aI.z * 0.27;
-        float wv = sin(uTime * 1.7 + ph) * 0.5 + sin(uTime * 3.1 + ph * 2.3 + aK.y * 4.0) * 0.25 + 0.3;
-        float wy = (kind > 1.5) ? 1.0 : hgt * hgt;
-        if (!rough) wy *= 0.6;
-        p.xz += uWind * wv * (rough ? 0.5 : 0.28) * wy * min(1.0, s * 1.5) * (0.6 + aK.y * 0.6);
-        vec3 w = aI.xyz + p;
-        vWorld = w; vT = (kind > 1.5) ? 1.0 : uv.y;
-        vec4 n1 = texture2D(uNoise, aI.xz / 260.0), n2 = texture2D(uNoise, aI.xz / 41.0), n3 = texture2D(uNoise, aI.xz / 7.3);
-        vec3 col;
-        if (!rough) {
-          vec3 a = mix(lin(0.19, 0.30, 0.065), lin(0.27, 0.38, 0.09), n2.g);
-          a = mix(a, lin(0.31, 0.37, 0.10), smoothstep(0.55, 0.9, n1.r) * 0.45);
-          // clover / weed patches: darker, bluer green
-          float cl = smoothstep(0.60, 0.78, n3.r * 0.6 + n2.b * 0.5);
-          a = mix(a, lin(0.15, 0.25, 0.07), cl * 0.5);
-          float st = smoothstep(-0.3, 0.3, sin(dot(aI.xz, vec2(0.62, 0.78)) * 0.55));
-          a *= 0.93 + 0.12 * st;
-          // sun-dried tips on some blades
-          float dry = (aK.y > 0.55 ? 0.6 : 0.2) * smoothstep(0.55, 1.0, uv.y) * (0.4 + n1.r);
-          a = mix(a, lin(0.46, 0.40, 0.19), clamp(dry, 0.0, 0.7));
-          col = a * (0.88 + 0.24 * aK.y) * 0.88;
-        } else {
-          vec3 gr = mix(lin(0.18, 0.28, 0.06), lin(0.26, 0.36, 0.09), n2.g);
-          vec3 straw = mix(lin(0.45, 0.39, 0.22), lin(0.57, 0.50, 0.32), n3.b);
-          float gm = smoothstep(0.35, 0.80, n1.r) * 0.32 + (aK.y > 0.70 ? 0.45 : 0.0) + uv.y * uv.y * 0.35;
-          col = mix(gr, straw, clamp(gm, 0.0, 1.0)) * (0.9 + 0.2 * aK.y);
-        }
-        if (kind > 1.5 && kind < 2.5) col = lin(0.56, 0.48, 0.32) * (0.8 + 0.4 * aK.y) * mix(0.8, 1.0, uv.y);
-        col = naturalGreen(col);
-        if (kind > 2.5 && kind < 3.5) col = lin(0.18, 0.26, 0.09);
-        if (kind > 3.5) {
-          float c = aK.y;
-          col = c < 0.45 ? lin(0.95, 0.94, 0.88) : (c < 0.8 ? lin(0.96, 0.78, 0.10) : lin(0.62, 0.30, 0.62));
-        }
-        vCol = col;
-        vFar = smoothstep(uR * 0.18, uR * 0.6, d);
-        vec2 bake = texture2D(uShadowBake, gridUV(aI.xz)).rg;
-        #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
-          // the same shadows as the ground the blade stands on: one tap of the sun's shadow map at the blade's foot (the
-          // 4 m baked shade is too coarse here: black tufts on sunny lawns, sunny ones in the shade)
-          vSun = bake.r;
-          float vz = -(viewMatrix * vec4(aI.xyz, 1.0)).z;
-          vec4 sc4 = (vz < sunShadowCascade[0].z ? sunShadowMatrix[0] : sunShadowMatrix[1]) * vec4(w.x, aI.y + 0.12, w.z, 1.0);
-          vShC = vz < sunShadowCascade[1].z ? sc4.xyz / sc4.w : vec3(-1.0);
-        #else
-          vSun = bake.r * smoothstep(0.25, 0.95, bake.g);
-        #endif
-        vN = normalize(vec3(cs * 0.3, 1.0, sn * 0.3));
-        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
-        if (s < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      }`,
-    fragmentShader: /* glsl */`
-      #include <common>
-      uniform vec3 uSkyAmb; uniform float uSunI;
-      ${AERIAL_GLSL}
-      varying vec3 vWorld; varying vec3 vCol; varying float vT; varying float vFar; varying float vSun; varying vec3 vN;
-      #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
-        uniform sampler2DShadow sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ]; varying vec3 vShC;
-      #endif
-      void main() {
-        // dark soil-shadowed base to bright sunlit tip: reads as a dense even carpet
-        // (far off, where a blade is thinner than a pixel, one even tone: dark roots and bright tips would only make dots)
-        vec3 alb = vCol * mix(mix(0.62, 1.18, smoothstep(0.0, 0.85, vT)), 0.98, vFar);
-        vec3 vd = normalize(vWorld - cameraPosition);
-        float ndl = max(dot(vN, uSunDir), 0.0) * 0.7 + 0.3;
-        float tr = pow(max(dot(vd, uSunDir), 0.0), 4.0) * vT * 1.1;
-        float sun = vSun;
-        #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
-          if (vShC.x > 0.0) sun *= texture(sunShadowMap[0], vec3(vShC.xy, vShC.z - 0.0004));
-        #endif
-        vec3 col = alb * (uSunColor * uSunI * (ndl + tr) * sun * 0.3183 + uSkyAmb * vec3(1.2, 1.16, 0.92) * mix(mix(0.6, 1.0, vT), 0.9, vFar));
-        col = applyAerial(col, vWorld);
-        gl_FragColor = vec4(col, 0.4);   // like leaves: no contact shading between blades (render/post.js)
-      }`,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false;
-  mesh.name = 'grass';
+const COMMON = /* glsl */`
+#include <common>
+attribute vec4 aB; attribute vec2 aT;
+uniform highp sampler2D uHeight; uniform sampler2D uNoise; uniform float uTime, uPix, uWide, uSunI; uniform vec2 uWind; uniform vec3 uSkyAmb, uRiderPos;
+varying vec3 vCol;
+${AERIAL_GLSL}
+${GRID_GLSL}
+${GROUND_GLSL}
+#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+  uniform mat4 sunShadowMatrix[ 2 ]; uniform vec4 sunShadowCascade[ 2 ]; uniform highp sampler2DShadow sunShadowMap[ NUM_SUN_LIGHT_SHADOWS ];
+#endif
+float groundAt(vec2 xz, out vec3 n) {
+  vec2 g = clamp((xz - uGridOrigin) / uGridRes, vec2(0.0), uGridSize - 1.001), i = floor(g), f = g - i; ivec2 c = ivec2(i);
+  float a = texelFetch(uHeight, c, 0).r, b = texelFetch(uHeight, c + ivec2(1, 0), 0).r, d = texelFetch(uHeight, c + ivec2(0, 1), 0).r, e = texelFetch(uHeight, c + ivec2(1, 1), 0).r;
+  bool lo = f.x + f.y < 1.0; n = normalize(lo ? vec3(a - b, uGridRes, a - d) : vec3(d - e, uGridRes, b - e));
+  return lo ? a + (b - a) * f.x + (d - a) * f.y : e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
+}
+float sunAt(vec3 w, vec2 foot) {
+  vec2 k = texture2D(uShadowBake, gridUV(foot)).rg;
+  #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+    float vz = -(viewMatrix * vec4(w, 1.0)).z;
+    if (vz < sunShadowCascade[1].z) { vec4 s = (vz < sunShadowCascade[0].z ? sunShadowMatrix[0] : sunShadowMatrix[1]) * vec4(w, 1.0); return k.r * texture(sunShadowMap[0], vec3(s.xy / s.w, s.z / s.w - 0.0006)); }
+  #endif
+  return k.r * smoothstep(0.25, 0.95, k.g);
+}
+// the square's own turn, so that no two neighbours are alike; r: four random numbers of this blade
+vec2 rootOf(out vec4 r) {
+  float th = fract(sin(dot(aT, vec2(0.1271, 0.3117))) * 43758.5453); vec2 q = aB.xy;
+  q = th < 0.25 ? q : th < 0.5 ? vec2(1.0 - q.y, q.x) : th < 0.75 ? 1.0 - q : vec2(q.y, 1.0 - q.x);
+  r = fract(aB.wwww * vec4(1.0, 17.13, 43.71, 91.97) + th * vec4(1.0, 7.7, 3.3, 5.1)); return aT + q * ${TILE.toFixed(1)};
+}
+// wind: broad gusts that travel over the field and a flutter inside them
+vec2 windAt(vec2 xz, float own) {
+  float s = length(uWind); vec2 d = uWind / max(s, 1e-3);
+  float gust = textureLod(uNoise, (xz - d * uTime * 5.2) / 47.0, 0.0).r, flut = textureLod(uNoise, (xz - d * uTime * 2.4) / 8.3, 0.0).g;
+  return d * s * (0.05 + 1.25 * smoothstep(0.30, 0.78, gust) * (0.55 + 0.9 * flut) + 0.10 * sin(uTime * (3.0 + own * 2.5) + own * 40.0));
+}
+// nothing tall right in front of the camera or between it and the rider
+float clearView(vec3 p) {
+  vec3 v = p - cameraPosition, c = uRiderPos + vec3(0.0, 0.7, 0.0) - cameraPosition; float L = length(c); vec3 d = c / max(L, 1e-3); float t = dot(v, d);
+  float a = smoothstep(0.5, 1.6, length(v)); if (t > 0.0 && t < L) a = min(a, mix(0.25, 1.0, smoothstep(0.25, 0.9, length(v - d * t)))); return a;
+}
+`;
 
-  function fillSlot(slot, cx, cz) {
-    let o = slot * K * 4;
-    for (let k = 0; k < K; k++, o += 4) {
-      const x = (cx + hash2(cx * 7.1 + k, cz * 3.3 - k)) * CELL, z = (cz + hash2(cz * 5.7 - k * 1.3, cx * 2.9 + k)) * CELL;
-      const i = Math.round((x - hf.x0) / hf.res), j = Math.round((z - hf.z0) / hf.res);
-      let packed = 0;
-      if (i >= 0 && j >= 0 && i < hf.cols && j < hf.rows) {
-        const cls = lc[j * hf.cols + i];
-        let e = CLS[cls];
-        let p = e ? e[0] : 0, type = e ? e[1] : 0, h = e ? e[2] : 0;
-        const hit = roadIdx.query(x, z, VERGE_BAND + 0.4, null, tmp);
-        if (hit) {
-          const out = tmp.d - tmp.seg.hw;            // metres beyond the road/pavement edge
-          if (tmp.seg.ref.k === 'xc') {
-            // cross-country course: bare, trampled middle; short flattened grass creeping in from the edges
-            // thin and flat towards the middle, growing back to full height a couple of metres outside, so there is no edge to it
-            if (out < -1.9) p = 0; else if (out < 2.2) { const k = (out + 1.9) / 4.1; p = Math.max(p, 0.6) * Math.min(1, 0.12 + 1.5 * k); h *= 0.38 + 0.62 * k; }
-          } else if (out < 0.4) p = 0;                // never on carriageway / pavement
-          else if (!tmp.seg.ref._pave && cls !== 4 && cls !== 10 && cls !== 5 && cls !== 3 && cls !== 6 && cls !== 9) {
-            // rural verge: long rough grass between road and field
-            p = Math.max(p, 1.0 - (out - 0.4) / (VERGE_BAND + 0.4) * 0.9); type = 1; h = 0.55;
-          }
-        }
-        if (p > 0 && hash2(x * 1.3, z * 0.7) < p && !bIdx.find(x, z)) {
-          packed = type * 4 + h * (0.75 + hash2(z, x) * 0.5);
-        }
-      }
-      inst[o] = x; inst[o + 1] = hf.sample(x, z) - 0.04; inst[o + 2] = z; inst[o + 3] = packed;
-    }
+const BLADE_VERT = COMMON + /* glsl */`
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0);
+  vec4 r; vec2 rz = rootOf(r); vec4 m = turfAt(rz);
+  if (m.x + (r.y - 0.5) * 0.22 < 0.05 || r.z > m.w * turfHere(rz)) return;
+  vec3 gn; float y = groundAt(rz, gn); vec3 root = vec3(rz.x, y - 0.012, rz.y); float dist = distance(cameraPosition, root);
+  float keep = min(1.0, pow(4.3 / dist, 1.38)), s = smoothstep(0.0, 0.25, 1.0 - aB.z / keep) * (1.0 - smoothstep(uBladeR * 0.70, uBladeR, dist));
+  if (s <= 0.0) return;
+  float t = position.y, long_ = smoothstep(0.15, 0.7, m.z), stalk = step(0.90, r.w) * step(0.35, long_);
+  float h = m.y * (0.55 + 0.80 * r.x) * s * mix(1.0, 1.35, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h));
+  // how it hangs: its own lean, and the wind
+  float a1 = r.y * 6.2832, a2 = r.w * 40.0; vec2 lean = vec2(cos(a1), sin(a1)) * mix(0.30 + 0.60 * r.z, 0.22 + 0.42 * r.z, long_) + windAt(rz, r.x) * mix(0.14, 0.62, smoothstep(0.08, 0.5, h));
+  lean *= min(1.0, 1.05 / max(length(lean), 1e-3)); float b2 = dot(lean, lean);
+  vec3 p = root + vec3(lean.x * h * t * t, h * (t - 0.40 * b2 * t * t), lean.y * h * t * t), T = normalize(vec3(2.0 * lean.x * t, 1.0 - 0.80 * b2 * t, 2.0 * lean.y * t)), W = vec3(cos(a2), 0.0, sin(a2));
+  float hw = 0.5 * mix(0.0050, 0.0078, long_) * (0.70 + 0.60 * r.x) * uWide * pow(keep, -0.62) * (1.0 - 0.35 * t);
+  if (stalk > 0.5) hw *= t > 0.6 ? 1.9 : 0.42;
+  hw = max(hw, 0.46 * dist * uPix); p += W * (position.x * hw);
+  vec3 N = normalize(cross(W, T)); N = normalize(N + W * position.x * 0.45);
+
+  // colour: the ground's own rule, varied from blade to blade
+  vec4 na = textureLod(uNoise, rz / 260.0, 0.0), nb = textureLod(uNoise, rz / 41.0, 0.0), nc = textureLod(uNoise, rz / 7.3, 0.0);
+  vec3 alb = grassTone(na, nb, nc, m.z) * (0.70 + 0.62 * r.z) * mix(vec3(0.94, 1.0, 0.98), vec3(1.20, 1.04, 0.78), r.x * r.x);
+  float dry = step(1.0 - (0.035 + 0.17 * m.z + 0.16 * smoothstep(0.55, 0.85, nc.r)), r.y); alb = mix(alb, vec3(0.240, 0.200, 0.092) * (0.65 + 0.6 * r.x), max(dry * 0.85, stalk * smoothstep(0.35, 0.8, t)));
+  alb *= mix(0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.26, 1.10, 0.80), t * t * 0.55);
+
+  // light: sun on the side we see or shining through from behind, less of it deep down between the blades; sky from above
+  vec3 V = normalize(cameraPosition - p); float sg = dot(N, V) < 0.0 ? -1.0 : 1.0, nl = dot(N, uSunDir) * sg, far = smoothstep(8.0, 34.0, dist);
+  float deep = mix(0.20, 1.0, smoothstep(0.0, 0.80, t)); deep = mix(deep, 0.80, far * 0.8);
+  vec3 lit = alb * max(nl, 0.0) + alb * vec3(1.62, 1.38, 0.56) * max(-nl, 0.0) * 0.86; lit = mix(lit, grassFar(alb, normalize(gn + vec3(0.0, 0.6, 0.0)), -V, uSunDir) * 1.12, 0.30 + 0.62 * far);
+  float gloss = pow(max(dot(N * sg, normalize(uSunDir + V)), 0.0), 22.0) * 0.085 * t * (1.0 - 0.6 * far);
+  vec3 col = uSunColor * uSunI * RECIPROCAL_PI * sunAt(root + vec3(0.0, max(0.04, h * 0.6), 0.0), rz) * deep * (lit + gloss);
+  col += uSkyAmb * alb * mix(0.42, 1.0, mix(smoothstep(0.0, 0.8, t), 0.8, far * 0.8)) * (0.80 + 0.2 * N.y * sg);
+  vCol = applyAerial(col, p); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+
+const FLOWER_VERT = COMMON + /* glsl */`
+uniform float uFlowerR;
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0);
+  vec4 r; vec2 rz = rootOf(r); vec4 m = turfAt(rz);
+  if (m.x < 0.12 || r.z > m.w * turfHere(rz) || m.y < 0.06) return;
+  vec3 gn; float y = groundAt(rz, gn); vec3 root = vec3(rz.x, y, rz.y); float dist = distance(cameraPosition, root), s = (1.0 - smoothstep(uFlowerR * 0.6, uFlowerR, dist)) * smoothstep(0.0, 0.3, 1.0 - aB.z * smoothstep(3.0, uFlowerR, dist) * 1.3);
+  if (s <= 0.0) return;
+  // which flower: each has its own drifts
+  float f1 = textureLod(uNoise, rz / 8.3, 0.0).g, f2 = textureLod(uNoise, rz / 13.7 + 0.5, 0.0).b, f3 = textureLod(uNoise, rz / 27.0 + 0.2, 0.0).r, f4 = textureLod(uNoise, rz / 39.0 + 0.7, 0.0).g;
+  bool wild = m.z > 0.5; float R, H, notch = 0.62; vec3 petal, mid;
+  if (wild) {
+    H = m.y * (0.85 + 0.45 * r.x);
+    if (f1 > 0.50 + 0.30 * r.y) { R = 0.024; petal = vec3(0.80, 0.80, 0.74); mid = vec3(0.72, 0.42, 0.02); }           // oxeye daisy
+    else if (f3 > 0.48 + 0.30 * r.w) { R = 0.018; petal = vec3(0.34, 0.085, 0.34); mid = vec3(0.22, 0.05, 0.22); notch = 0.8; }  // knapweed
+    else if (f2 > 0.46 + 0.30 * r.y) { R = 0.014; petal = vec3(0.86, 0.58, 0.012); mid = vec3(0.70, 0.48, 0.02); notch = 0.9; }  // buttercup
+    else if (f4 > 0.66 + 0.20 * r.w) { R = 0.034; petal = vec3(0.62, 0.030, 0.012); mid = vec3(0.03, 0.015, 0.02); notch = 0.92; } // poppy
+    else return;
+  } else {
+    H = m.y * 0.95 + 0.014;
+    if (f1 > 0.50 + 0.26 * r.y) { R = 0.0125; petal = vec3(0.82, 0.81, 0.77); mid = vec3(0.78, 0.50, 0.02); }          // daisy
+    else if (f3 > 0.60 + 0.24 * r.w) { R = 0.0115; petal = vec3(0.70, 0.60, 0.56); mid = vec3(0.62, 0.50, 0.44); notch = 0.95; }  // white clover
+    else if (f2 > 0.60 + 0.24 * r.y) { R = 0.0120; petal = vec3(0.86, 0.60, 0.012); mid = vec3(0.70, 0.48, 0.02); H *= 1.25; notch = 0.9; }  // buttercup
+    else if (r.w > 0.972) { R = 0.0190; petal = vec3(0.86, 0.50, 0.010); mid = vec3(0.80, 0.42, 0.008); notch = 0.86; }  // dandelion
+    else return;
   }
+  R *= (0.80 + 0.45 * r.x) * s; R = max(R, 0.9 * dist * uPix * s); H *= mix(1.0, clearView(root + vec3(0.0, H, 0.0)), step(0.2, H));
+  float a1 = r.y * 6.2832; vec2 lean = vec2(cos(a1), sin(a1)) * 0.16 + windAt(rz, r.x) * mix(0.10, 0.42, smoothstep(0.08, 0.5, H)); vec3 top = root + vec3(lean.x * H, H * (1.0 - 0.3 * dot(lean, lean)), lean.y * H), p, N, alb;
+  vec3 V0 = normalize(cameraPosition - top);
+  if (position.z < 0.5) { vec3 side = normalize(cross(V0, vec3(0.0, 1.0, 0.0))); p = mix(root, top, position.y) + side * position.x * max(0.0012, 0.35 * dist * uPix); N = V0; alb = vec3(0.055, 0.095, 0.024); }
+  else {
+    // the head looks up, a little to the sun and a little its own way
+    vec3 F = normalize(vec3(cos(a1 * 3.0) * 0.35, 1.0, sin(a1 * 3.0) * 0.35) + uSunDir * 0.35), A = normalize(cross(F, vec3(0.31, 0.12, 0.94))), B = cross(F, A);
+    float q = position.z < 1.5 ? 0.0 : position.z < 2.5 ? 1.0 : notch; p = top + (A * position.x + B * position.y) * R * q + F * R * (position.z < 1.5 ? 0.10 : 0.0); N = normalize(F + (A * position.x + B * position.y) * 0.25 * q); alb = position.z < 1.5 ? mid : petal * (0.82 + 0.18 * q);
+  }
+  float nl = dot(N, uSunDir); vec3 col = uSunColor * uSunI * RECIPROCAL_PI * sunAt(root + vec3(0.0, H, 0.0), rz) * alb * (max(nl, 0.0) * 0.8 + 0.22) + uSkyAmb * alb * 0.85;
+  vCol = applyAerial(col, p); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+const FRAG = 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 0.4); }';   // 0.4: like leaves, no contact shading between blades (render/post.js)
+
+export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex }) {
+  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }), group = new THREE.Group(); group.name = 'grass';
+  const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uFlowerR: { value: Q.fr }, ...GROUND };
+  GROUND.uBladeR.value = Q.r;
+  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map
+  const P = places(n, 11), PF = places(Q.fl, 29), M1 = mat(BLADE_VERT), M2 = mat(FLOWER_VERT), sets = [];
+  const add = (g, m, cap) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aT', a); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; group.add(mesh); const S = { g, a, cap, n: 0, mesh }; sets.push(S); return S; };
+  const near = add(bladeGeometry(P, n, n, 4), M1, 140), mid = add(bladeGeometry(P, n, Math.ceil(n * MID), 2), M1, 900), far = add(bladeGeometry(P, n, Math.ceil(n * FAR), 1), M1, 3200), fl = add(flowerGeometry(PF, Q.fl, Q.fl), M2, 1200);
+  const put = (S, x, z) => { if (S.n < S.cap) { S.a.array[S.n * 2] = x; S.a.array[S.n * 2 + 1] = z; S.n++; } };
+  const M = new THREE.Matrix4(), F = new THREE.Frustum(), pl = new Float32Array(24); let R = Q.r;
   return {
-    mesh,
+    mesh: group, turf,
+    stats: () => ({ near: near.n, mid: mid.n, far: far.n, flowers: fl.n, ktris: Math.round(sets.reduce((s, S) => s + S.n * S.g.index.count / 3, 0) / 1000) }),
+    setRadius(k) { R = Q.r * k; GROUND.uBladeR.value = R; },
     update(cam) {
-      const ccx = Math.floor(cam.position.x / CELL), ccz = Math.floor(cam.position.z / CELL);
-      let dirty = false;
-      if (cam.position.y - hf.sample(cam.position.x, cam.position.z) > 60) { mesh.visible = false; return; }
-      mesh.visible = true;
-      for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) {
-        const cx = ccx + dx, cz = ccz + dz;
-        const slot = (((cz % M) + M) % M) * M + (((cx % M) + M) % M);
-        if (slotCell[slot * 2] !== cx || slotCell[slot * 2 + 1] !== cz) {
-          slotCell[slot * 2] = cx; slotCell[slot * 2 + 1] = cz;
-          fillSlot(slot, cx, cz); dirty = true;
-        }
+      const p = cam.position; if (p.y - hf.sample(p.x, p.z) > 55) { group.visible = false; return; }
+      group.visible = true; turf.update(p.x, p.z); own.uPix.value = 2 * Math.tan(cam.fov * Math.PI / 360) / Math.max(320, renderer.domElement.height);
+      M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M); F.planes.forEach((q, i) => { pl[i * 4] = q.normal.x; pl[i * 4 + 1] = q.normal.y; pl[i * 4 + 2] = q.normal.z; pl[i * 4 + 3] = q.constant; });
+      for (const S of sets) S.n = 0;
+      const c = Math.ceil(R / TILE) + 1, cx = Math.floor(p.x / TILE), cz = Math.floor(p.z / TILE), rr = (R + 1.4) ** 2, fr = own.uFlowerR.value;
+      for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) {
+        const x = (cx + i + 0.5) * TILE, z = (cz + j + 0.5) * TILE, dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz; if (d2 > rr || !turf.grows(x, z)) continue;
+        const y = hf.sample(x, z) + 0.2; let out = false; for (let k = 0; k < 20; k += 4) if (pl[k] * x + pl[k + 1] * y + pl[k + 2] * z + pl[k + 3] < -2.1) { out = true; break; } if (out) continue;
+        const d = Math.sqrt(d2 + (p.y - y) ** 2) - 1.5; put(d < D0 ? near : d < D1 ? mid : far, x - 1, z - 1); if (d < fr) put(fl, x - 1, z - 1);
       }
-      if (dirty) attr.needsUpdate = true;
+      for (const S of sets) { S.g.instanceCount = S.n; S.mesh.visible = S.n > 0; if (S.n) { S.a.clearUpdateRanges(); S.a.addUpdateRange(0, S.n * 2); S.a.needsUpdate = true; } }
     },
   };
 }

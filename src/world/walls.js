@@ -46,8 +46,8 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     const r = cardRnd() * 6.283, c = Math.cos(r), sn = Math.sin(r);
     const ax = ux * c + vx * sn, ay = uy * c + vy * sn, az = uz * c + vz * sn;
     const bx2 = -ux * sn + vx * c, by2 = -uy * sn + vy * c, bz2 = -uz * sn + vz * c;
-    const cell = cardRnd() < 0.75 ? 2 : 1;
-    const u0 = (cell % 2) * 0.5 + 0.002, v1 = 1 - Math.floor(cell / 2) * 512 / 1152 - 0.002, v0 = v1 - 512 / 1152 + 0.004, u1 = u0 + 0.5 - 0.004;
+    const cell = cardRnd() < 0.5 ? 12 : 13;                // hawthorn twigs (leaves.js)
+    const u0 = (cell % 4) * 0.25 + 0.002, v0 = Math.floor(cell / 4) * 0.25 + 0.002, v1 = v0 + 0.246, u1 = u0 + 0.246;
     const ci = [-1, 1, 1, -1], cj = [-1, -1, 1, 1];
     const Bset = (cardN++ & 1) === 1;
     const P = Bset ? dpos : cpos, N = Bset ? dnor : cnor, UV = Bset ? duv : cuv, C = Bset ? dcol : ccol, I = Bset ? didx : cidx, base = Bset ? dv : cv;

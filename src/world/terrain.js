@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { U, GRID_GLSL, patchMaterial, WET_GLSL } from './shared.js';
+import { GROUND, GROUND_GLSL } from './ground.js';
 
 const CHUNK = 128; // cells per chunk side (512 m)
 
@@ -126,10 +127,9 @@ ${GRID_GLSL}
 uniform sampler2D uNormalTex;
 uniform sampler2D uSplatA; // atlas: left half = weights A, right half = weights B
 uniform sampler2D uNoise;
-vec3 tAlb; float tRough; vec3 tNw; float tAO; float hbSun;
+${GROUND_GLSL}
+vec3 tAlb; float tRough; vec3 tNw; float tAO; float hbSun; float tVeg; vec3 hbSunC = vec3(0.0);
 vec3 lin(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
-// grass as a camera sees it: a little less pure green, a little warmer
-vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }
 float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 // voronoi: returns cell id in xy, edge distance (cell units) in z
@@ -152,123 +152,79 @@ float rows(vec2 xz, float ang, float period) {
   return mix(r, 0.5, smoothstep(0.05, 0.22, fw));
 }
 void terrainSurface(vec3 w) {
-  vec2 uv = gridUV(w.xz);
+  vec2 uv = gridUV(w.xz), gx = dFdx(w.xz), gy = dFdy(w.xz);
+  float fw = length(gx) + length(gy), dist = distance(w, cameraPosition);   // fw: metres per pixel
   vec4 nt = texture2D(uNormalTex, uv);
   vec3 N = normalize(nt.xyz * 2.0 - 1.0);
   tAO = nt.a;
   // keep half a texel away from the seam between the two halves
   float hx = 0.5 / (uGridSize.x * 2.0);
   float ux = clamp(uv.x, hx * 2.0, 1.0 - hx * 2.0) * 0.5;
-  vec4 sa = texture2D(uSplatA, vec2(ux, uv.y));
-  vec4 sb = texture2D(uSplatA, vec2(ux + 0.5, uv.y));
+  vec4 sa = texture2D(uSplatA, vec2(ux, uv.y));        // farmland, wood, houses and gardens, hard ground
+  vec4 sb = texture2D(uSplatA, vec2(ux + 0.5, uv.y));  // mown, scrub, water's edge, allotments
   vec4 n1 = texture2D(uNoise, w.xz / 260.0);
   vec4 n2 = texture2D(uNoise, w.xz / 41.0);
   vec4 n3 = texture2D(uNoise, w.xz / 7.3);
   vec4 n4 = texture2D(uNoise, w.xz / 1.7);
   // organic edges: push blended weights with noise
   float en = (n3.g - 0.5) * 0.35 + (n2.r - 0.5) * 0.2;
-  sa = clamp((sa - 0.5) * 1.0 + 0.5 + en * sa * (1.0 - sa) * 2.0, 0.0, 1.0) * step(0.004, sa);
-  sb = clamp((sb - 0.5) * 1.0 + 0.5 + en * sb * (1.0 - sb) * 2.0, 0.0, 1.0) * step(0.004, sb);
+  sa = clamp(sa + en * sa * (1.0 - sa) * 2.0, 0.0, 1.0) * step(0.004, sa);
+  sb = clamp(sb + en * sb * (1.0 - sb) * 2.0, 0.0, 1.0) * step(0.004, sb);
+  float wg = clamp(1.0 - dot(sa, vec4(1.0)) - dot(sb, vec4(1.0)), 0.0, 1.0);
+  float tot = max(wg + dot(sa, vec4(1.0)) + dot(sb, vec4(1.0)), 1e-3); wg /= tot; sa /= tot; sb /= tot;
 
-  // grass / pasture
-  vec3 grass = mix(lin(0.19, 0.26, 0.085), lin(0.27, 0.33, 0.115), n2.g);
-  grass = mix(grass, lin(0.38, 0.36, 0.18), smoothstep(0.55, 0.9, n1.r) * 0.5);
-  grass = mix(grass, lin(0.15, 0.22, 0.07), smoothstep(0.6, 0.9, n3.b) * 0.5);
-  grass = mix(grass, lin(0.33, 0.29, 0.16), smoothstep(0.66, 0.9, n3.r * 0.55 + n4.g * 0.5) * 0.35); // dry / worn patches
-  grass *= 0.9 + 0.2 * n4.b;
-  float grassB = 0.35 * n4.a + 0.25 * n3.b;
-
-  // farmland fields (voronoi parcels with crop rows)
-  vec3 farm = grass; float farmB = grassB;
+  // ---- grass of every kind, one colour rule (ground.js)
+  vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);                  // what stands on it, near the camera
+  float rough = (wg + sa.r) * meadow(w.xz, 0.56) + sb.r * meadow(w.xz, 0.605) + sb.g + sa.g * 0.5; rough = mix(rough, here.z, hk);
+  vec3 grass = grassTone(n1, n2, n3, clamp(rough, 0.0, 1.0));
+  // fields: each its own green, some with the lines of the last cut
   if (sa.r > 0.01) {
-    vec3 v = voro(w.xz / 165.0);
-    float h = h12(v.xy), h2 = h12(v.xy + 7.7);
-    float ang = h2 * 3.14159;
-    float r = rows(w.xz, ang, 0.7);
-    vec3 c;
-    float rb = 0.0;
-    // all fields are grass: lush pasture, mown grass with stripes, buttercup/hay meadow, grazed pasture
-    if (h < 0.35) { c = mix(lin(0.21, 0.31, 0.085), lin(0.26, 0.37, 0.10), n2.b); c = mix(c, lin(0.17, 0.26, 0.07), smoothstep(0.6, 0.85, n3.b) * 0.35); rb = grassB; }
-    else if (h < 0.60) { c = mix(lin(0.25, 0.35, 0.10), lin(0.30, 0.40, 0.12), n2.b); c *= 0.9 + 0.16 * step(0.5, fract(dot(w.xz, vec2(cos(ang), sin(ang))) / 9.0)); rb = grassB * 0.6; }
-    else if (h < 0.82) { c = mix(lin(0.28, 0.36, 0.11), lin(0.34, 0.38, 0.13), n3.g); c = mix(c, lin(0.55, 0.50, 0.12), smoothstep(0.78, 0.95, n4.r) * 0.25); rb = grassB; }
-    else { c = mix(grass, lin(0.30, 0.40, 0.12), 0.4); rb = grassB; }
-    c *= 0.9 + 0.2 * n3.r;
-    float margin = smoothstep(0.012, 0.035, v.z);
-    farm = mix(mix(grass, lin(0.22, 0.27, 0.10), 0.5), c, margin);
-    farmB = mix(grassB, rb + n4.b * 0.2, margin);
+    vec3 v = voro(w.xz / 165.0); float h = h12(v.xy), ang = h12(v.xy + 7.7) * 3.14159;
+    vec3 c = grass * mix(vec3(0.86, 0.98, 0.86), vec3(1.26, 1.10, 1.05), h);
+    if (h > 0.45) c *= 0.955 + 0.09 * smoothstep(-0.25, 0.25, sin(dot(w.xz, vec2(cos(ang), sin(ang))) * 0.70));
+    grass = mix(grass, mix(grass * vec3(0.80, 0.88, 0.80), c, smoothstep(0.012, 0.035, v.z)), sa.r);
   }
-  vec3 wood = mix(lin(0.17, 0.18, 0.08), lin(0.25, 0.18, 0.10), n3.g) * (0.8 + 0.4 * n4.b);
-  float gardenM = 1.0;
-  vec3 lawn = mix(lin(0.20, 0.285, 0.085), lin(0.26, 0.345, 0.105), n2.g) * (0.95 + 0.08 * n4.b);
-  lawn = mix(lawn, lin(0.17, 0.25, 0.08), smoothstep(0.55, 0.8, n3.r) * 0.15);
-  lawn = mix(lawn, lin(0.26, 0.28, 0.13), smoothstep(0.7, 0.92, n3.b * 0.5 + n2.r * 0.55) * 0.18);
-  lawn *= 0.88;
-  vec3 resid = lawn;
-  // tarmac / concrete hardstanding: smooth, low-contrast
-  // industrial / brownfield / car parks: tarmac yards, gravel, weedy margins and scrub patches
-  // large, low-contrast patches (tens of metres): mostly tarmac / concrete, occasional gravel, weedy only at the edges
+  // mown parks and lawns: the faint stripes a mower leaves, and a little greener
+  { float st = smoothstep(-0.35, 0.35, sin(dot(w.xz, vec2(0.62, 0.785)) * 1.30 + n1.g * 2.0)); grass *= mix(vec3(1.0), vec3(0.93, 1.0, 0.95) * (0.955 + 0.085 * st), clamp(sb.r + sa.b, 0.0, 1.0) * (1.0 - rough)); }
+  grass *= mix(1.0, 0.80 + 0.25 * n3.b, sb.g);
+  vec2 slope = vec2(0.0); float hgt = 0.5;
+  bool photo = uGOn > 0.5 && fw < 0.14;
+  if (photo) { vec2 s; vec4 t = gPhoto2(w.xz, 4.0, 2.0, n4.r * 0.6 + n3.a * 0.4, gx, gy, s); grass *= t.rgb / G_TURF; slope = s * 0.85; hgt = t.a; }
+  else { float t1 = texture2D(uNoise, w.xz / 1.93).a, t3 = texture2D(uNoise, w.xz / 0.85 + 0.37).b, k = 1.0 - smoothstep(0.03, 0.4, fw); grass *= mix(1.0, 0.72 + 0.56 * t1, k) * mix(1.0, 0.86 + 0.28 * t3, k); }
+  // clumps a stride or two across: what is left of the blades further off
+  grass *= mix(0.86 + 0.28 * n4.b, 1.0, smoothstep(0.10, 0.5, fw)) * (0.90 + 0.20 * n3.g);
+  // among standing blades the turf lies in their shade
+  float blades = hk * here.w * smoothstep(0.0, 0.10, here.y) * smoothstep(0.0, 0.10, here.x) * (1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist));
+  grass *= 1.0 - 0.42 * blades;
+
+  // ---- bare and hard ground
+  // woodland floor: fallen leaves over dark soil, moss and ivy in patches
+  vec3 wood = mix(lin(0.17, 0.15, 0.09), lin(0.25, 0.18, 0.10), n3.g) * (0.8 + 0.4 * n4.b);
+  if (photo && sa.g > 0.01) { vec2 s; vec4 t = gPhoto2(w.xz, 3.0, 2.3, n4.g * 0.7 + n3.r * 0.3, gx, gy, s); wood = t.rgb * mix(vec3(1.25, 1.12, 1.0), vec3(1.7, 1.30, 1.0), n3.g); slope = mix(slope, s, sa.g); }
+  wood = mix(wood, grass * vec3(0.72, 0.80, 0.70), smoothstep(0.50, 0.74, n3.b * 0.55 + n2.g * 0.45) * 0.75);
+  // yards and car parks: mostly tarmac and concrete, now and then gravel, weeds only at the edges
   vec4 nY = texture2D(uNoise, w.xz / 140.0);
   vec3 tarmac = mix(lin(0.30, 0.30, 0.30), lin(0.33, 0.33, 0.32), nY.g) * (0.96 + 0.06 * n4.a);
-  vec3 concrete = lin(0.46, 0.45, 0.43) * (0.95 + 0.07 * n4.a);
-  vec3 gravel = lin(0.44, 0.42, 0.38) * (0.92 + 0.1 * n4.a);
-  vec3 weeds = mix(lin(0.30, 0.34, 0.17), lin(0.25, 0.30, 0.14), n3.r);
-  vec3 hard = mix(tarmac, concrete, smoothstep(0.5, 0.7, nY.r) * 0.35);
-  hard = mix(hard, gravel, smoothstep(0.72, 0.85, nY.b) * 0.35);
-  // amenity grass between yards / car parks (large patches)
-  hard = mix(hard, mix(lin(0.28, 0.40, 0.13), lin(0.32, 0.44, 0.15), n2.g), smoothstep(0.38, 0.3, nY.r) * 0.85);
-  float edgeW = 1.0 - smoothstep(0.55, 0.85, sa.a);   // only the margins of the hard area
-  hard = mix(hard, weeds, edgeW * smoothstep(0.45, 0.65, n2.b) * 0.7);
-  float stripe = step(0.5, fract(w.x / 9.0 + n1.r * 0.05));
-  vec3 mown = mix(lin(0.21, 0.30, 0.09), lin(0.265, 0.355, 0.11), stripe * 0.6 + n3.b * 0.3) * (0.95 + 0.08 * n4.b) * 0.88;
-  vec3 scrub = mix(lin(0.17, 0.19, 0.075), lin(0.11, 0.15, 0.05), smoothstep(0.45, 0.6, n3.b)) * (0.85 + 0.3 * n4.a);
-  scrub = mix(scrub, lin(0.12, 0.2, 0.055), smoothstep(0.55, 0.8, n2.b) * 0.5);                       // nettles / rank grass
-  scrub = mix(scrub, lin(0.20, 0.155, 0.095), smoothstep(0.72, 0.9, n4.a * 0.6 + n3.g * 0.5) * 0.6); // leaf litter, little bare earth
-  vec3 mud = lin(0.22, 0.19, 0.13);
-  vec2 plot = floor(w.xz / vec2(6.0, 11.0));
-  float ph = h12(plot);
-  vec3 allot = ph < 0.5 ? lin(0.30, 0.22, 0.14) * (0.8 + 0.3 * rows(w.xz, 0.0, 0.6)) : mix(lin(0.20, 0.30, 0.10), lin(0.28, 0.34, 0.14), ph);
+  vec3 hard = mix(tarmac, lin(0.46, 0.45, 0.43) * (0.95 + 0.07 * n4.a), smoothstep(0.5, 0.7, nY.r) * 0.35);
+  hard = mix(hard, lin(0.44, 0.42, 0.38) * (0.92 + 0.1 * n4.a), smoothstep(0.72, 0.85, nY.b) * 0.35);
+  float green = smoothstep(0.38, 0.3, nY.r) * 0.9;                      // amenity grass between them (large patches)
+  green = max(green, (1.0 - smoothstep(0.55, 0.85, sa.a)) * smoothstep(0.45, 0.65, n2.b) * 0.7);
+  hard = mix(hard, grass, green);
+  // earth: riverside, allotment beds, steep banks
+  vec3 earth = lin(0.27, 0.225, 0.165) * (0.75 + 0.4 * n3.r); if (photo) { vec2 s; vec4 t = gPhoto(w.xz, 0.0, 1.3, gx, gy, s); earth *= t.rgb / G_MUD; }
+  vec2 plot = floor(w.xz / vec2(6.0, 11.0)); float ph = h12(plot);
+  vec3 allot = ph < 0.5 ? earth * (0.8 + 0.3 * rows(w.xz, 0.0, 0.6)) : mix(grass, lin(0.28, 0.34, 0.14), ph * 0.5);
 
-  float wg = clamp(1.0 - dot(sa, vec4(1.0)) - dot(sb, vec4(1.0)), 0.0, 1.0);
-  vec3 alb = grass * wg + farm * sa.r + wood * sa.g + resid * sa.b + hard * sa.a + mown * sb.r + scrub * sb.g + mud * sb.b + allot * sb.a;
-  float tot = wg + dot(sa, vec4(1.0)) + dot(sb, vec4(1.0));
-  alb /= max(tot, 1e-3);
-  float rough = mix(0.92, 0.80, (sa.a + sa.b * (1.0 - gardenM)) / max(tot, 1e-3));
-  float bmp = (grassB * (wg + sb.r + sb.g) + farmB * sa.r + (n3.g * 0.5 + n4.b * 0.5) * (sa.g + sa.a + sb.b + sa.b)) / max(tot, 1e-3);
+  float gw = wg + sa.r + sa.b + sb.r + sb.g;
+  vec3 alb = grass * gw + wood * sa.g + hard * sa.a + earth * sb.b + allot * sb.a;
+  float veg = gw + sa.g * 0.5 + sa.a * green + sb.a * 0.5;
+  float rgh = mix(0.92, 0.80, sa.a * (1.0 - green));
+  // trodden edge along paths and roads: soil shows between thinner grass
+  { float e = hk * (1.0 - smoothstep(0.02, 0.34, here.x + (n4.r - 0.5) * 0.30)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.75); veg *= 1.0 - 0.75 * e; }
+  float steep = smoothstep(0.86, 0.70, N.y); alb = mix(alb, earth * 0.85, steep * 0.5); veg *= 1.0 - 0.5 * steep;   // banks: mostly grown over, earth only in patches
 
-  // grass blade micro-texture: tufts with hue variation at mid range, individual blade streaks/gaps up close
-  {
-    float gmask = (wg + sa.r + sa.b * 0.7 + sb.r + sb.g * 0.6) / max(tot, 1e-3);
-    vec2 q = w.xz;
-    float fw = length(fwidth(q));                                   // metres per pixel
-    float nearB = 1.0 - smoothstep(0.03, 0.2, fw), midB = 1.0 - smoothstep(0.2, 0.9, fw);
-    // the finest noise at metre-sized, unequal tiles: 3 cm blades and 8 cm clumps that never line up into a woven pattern
-    float t1 = texture2D(uNoise, q / 1.93).a;
-    float t2 = texture2D(uNoise, vec2(q.x + q.y * 0.62, q.y - q.x * 0.62) / 3.17).b;
-    float t3 = texture2D(uNoise, q / 0.85 + 0.37).b;
-    float t4 = texture2D(uNoise, q / 2.6 + 0.71).a;
-    float blades = t1 * 0.5 + t2 * 0.5;
-    vec3 tuft = mix(vec3(0.76, 0.86, 0.74), vec3(1.2, 1.14, 0.88), t3) * mix(0.85, 1.12, t4);   // greener / yellower clumps
-    float shade = mix(0.62, 1.30, smoothstep(0.28, 0.72, blades));                                // dark gaps between bright blades
-    alb = mix(alb, alb * tuft * mix(1.0, shade, nearB * 0.9), gmask * midB);
-    bmp += gmask * (nearB * blades * 0.9 + midB * t3 * 0.3);
-    alb = mix(alb, naturalGreen(alb), min(1.0, gmask));
-  }
-
-  // steep slopes: exposed earth
-  float steep = smoothstep(0.86, 0.70, N.y);
-  alb = mix(alb, lin(0.22, 0.185, 0.13) * (0.8 + 0.3 * n3.r), steep * 0.5);  // banks: mostly vegetated, earth only in patches
-
-  // world-space bump from detail noise
-  vec3 dpdx = dFdx(w), dpdy = dFdy(w);
-  float bx = dFdx(bmp), by = dFdy(bmp);
-  vec3 r1 = cross(dpdy, N), r2 = cross(N, dpdx);
-  float det = dot(dpdx, r1);
-  vec3 grad = sign(det) * (bx * r1 + by * r2);
-  float fade = 1.0 - smoothstep(60.0, 220.0, distance(w, cameraPosition));
-  tNw = abs(det) * N - grad * 0.04 * fade;
-  tNw = dot(tNw, tNw) > 1e-24 ? normalize(tNw) : N;   // seen exactly edge-on: no slope to read (0/0)
-  tAlb = alb;
-  tRough = rough;
+  tNw = normalize(N + vec3(slope.x, 0.0, slope.y) * (1.0 - 0.5 * blades));
+  tAlb = alb; tRough = rgh; tVeg = clamp(veg, 0.0, 1.0);
   hbSun = bakedSun(w);
 }
 `;
@@ -280,11 +236,12 @@ export function createTerrain(hf, textures) {
   U.uGridRes.value = hf.res;
   const uniforms = {
     uHeight: { value: heightTex }, uNormalTex: { value: normalTex },
-    uSplatA: { value: splatA }, uSkirt: { value: 6 },
+    uSplatA: { value: splatA }, uSkirt: { value: 6 }, ...GROUND,
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, envMapIntensity: 0.9 });
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
-    'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
+    'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;')
+    .replace(/(getSunShadow\([^;]*;\s*#endif)/, '$1\n hbSunC += directLight.color;');   // sunlight that gets here, for the grass
   patchMaterial(mat, {
     key: 'terrain', uniforms,
     vertexPars: TERRAIN_VERT_PARS, fragmentPars: TERRAIN_FRAG_PARS + WET_GLSL, // WEATHER: wet GLSL appended
@@ -307,11 +264,13 @@ export function createTerrain(hf, textures) {
       normal_fragment_begin: `$
         normal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz); nonPerturbedNormal = normal;`,
       lights_fragment_begin: lightsBegin,
-      // grass and leaf litter have no sheen of their own: without this the standard material's grazing highlight turns
-      // whole fields near-white when you ride towards a low sun (tarmac and yards, roughness ~0.8, keep theirs)
-      aomap_fragment: `reflectedLight.indirectDiffuse *= tAO * mix(1.15, 1.75, smoothstep(0.82, 0.91, tRough));   // grass and earth in the shade: light bounces about under trees
-         reflectedLight.indirectSpecular *= tAO;
-        { float veg = smoothstep(0.82, 0.91, tRough); reflectedLight.directSpecular *= 1.0 - 0.88 * veg; reflectedLight.indirectSpecular *= 1.0 - 0.5 * veg; }`,
+      // Grass is not a flat matt sheet: its blades stand up, shine through against the light and have no gloss of their own.
+      // (the standard material's grazing highlight would turn whole fields near-white when you ride towards a low sun)
+      aomap_fragment: `{ vec3 rd = normalize(vAerialWorld - cameraPosition);
+          reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(tAlb, tNw, rd, uSunDir), tVeg); }
+        reflectedLight.indirectDiffuse *= tAO * mix(1.15, 1.45, tVeg);   // in the shade light bounces about between blades and leaves
+        reflectedLight.indirectSpecular *= tAO;
+        { float matt = max(tVeg, smoothstep(0.82, 0.91, tRough)); reflectedLight.directSpecular *= 1.0 - 0.92 * matt; reflectedLight.indirectSpecular *= 1.0 - 0.7 * matt; }`,
     },
   });
 

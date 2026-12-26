@@ -13,6 +13,7 @@ import { createTrees } from './world/trees.js';
 import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
 import { createGrass } from './world/grass.js';
+import { groundTextures } from './world/ground.js';
 import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
 import { loadPhotoTextures } from './world/phototex.js';
@@ -399,7 +400,7 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
-  leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture();
+  leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), groundPics = cfg.tier === 'low' && !cfg.mobile ? Promise.resolve(false) : groundTextures(renderer, cfg.mobile || cfg.tier === 'low');
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
@@ -515,6 +516,7 @@ async function build() {
   const normalTex = makeNormalTexture(hf);
   await slicer.tick();
   const { splatA, splatB } = makeSplatTextures(hf, data.landcover);
+  await groundPics;
   const terrain = createTerrain(hf, { heightTex, normalTex, splatA, splatB });
   terrain.setLodScale(cfg.lod);
   scene.add(terrain.group);
@@ -559,7 +561,7 @@ async function build() {
 
   progress(0.9, 'Growing grass');
   await nextFrame();
-  const grass = createGrass(hf, data.landcover, roadIdx, bIdx, cfg, heightTex);
+  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
 
@@ -970,7 +972,7 @@ function frame(now, manual) {
     if (world.walls) distanceCull(world.walls.mesh, camera.position, (cfg.tier === 'low' ? 700 : cfg.tier === 'medium' ? 1100 : 1700) * k * vk);
     if (world.walls && world.walls.update) world.walls.update(camera.position); // veg: distance-cull hedge leaf cards
   }
-  if (world.grass) world.grass.update(camera, rider.root.position);
+  if (world.grass) world.grass.update(camera);
   world.sky.update(U.uTime.value, camera.position);
   U.uRiderPos.value.copy(rider.root.position);
   if (dynres && world.place) {
