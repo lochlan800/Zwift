@@ -34,13 +34,13 @@ const SHAPE = {
 // gnarl: how crooked. gap2: distance between branches on a limb. l2: how long they are. gap3: distance between sprays.
 // spray: length of a spray (m). flat: how level the sprays lie. droop: how much twigs hang. bare: share of the inside with no leaves
 export const KINDS = {
-  oak:      { H: 14.5, R: 6.6, base: 0.13, trunk: 0.44, n1: 17, a0: 84, a1: 22, lift: 0.34, gnarl: 0.34, gap2: 0.85, l2: 0.46, gap3: 0.50, spray: 1.20, flat: 0.45, droop: 0.10, bare: 0.50, leader: 0.72 },
-  sycamore: { H: 15.5, R: 5.9, base: 0.12, trunk: 0.38, n1: 21, a0: 74, a1: 16, lift: 0.42, gnarl: 0.14, gap2: 0.80, l2: 0.44, gap3: 0.50, spray: 1.25, flat: 0.55, droop: 0.22, bare: 0.52, leader: 0.88 },
-  ash:      { H: 16.5, R: 5.4, base: 0.20, trunk: 0.34, n1: 16, a0: 56, a1: 14, lift: 0.36, gnarl: 0.16, gap2: 0.95, l2: 0.42, gap3: 0.55, spray: 1.25, flat: 0.40, droop: 0.30, bare: 0.50, leader: 0.86 },
-  birch:    { H: 14.0, R: 3.3, base: 0.17, trunk: 0.17, n1: 30, a0: 62, a1: 20, lift: 0.10, gnarl: 0.18, gap2: 0.62, l2: 0.46, gap3: 0.44, spray: 1.00, flat: 0.10, droop: 0.95, bare: 0.35, leader: 0.99 },
-  beech:    { H: 16.5, R: 6.3, base: 0.09, trunk: 0.46, n1: 24, a0: 80, a1: 14, lift: 0.36, gnarl: 0.12, gap2: 0.80, l2: 0.46, gap3: 0.48, spray: 1.20, flat: 0.75, droop: 0.20, bare: 0.52, leader: 0.90 },
-  conifer:  { H: 17.0, R: 3.5, base: 0.07, trunk: 0.26, n1: 84, a0: 104, a1: 52, lift: 0.16, gnarl: 0.05, gap2: 0.55, l2: 0.34, gap3: 0.52, spray: 1.05, flat: 0.85, droop: 0.42, bare: 0.25, leader: 0.99 },
-  thorn:    { H: 5.6, R: 3.0, base: 0.05, trunk: 0.13, n1: 20, a0: 74, a1: 14, lift: 0.30, gnarl: 0.40, gap2: 0.55, l2: 0.50, gap3: 0.40, spray: 0.95, flat: 0.35, droop: 0.10, bare: 0.40, leader: 0.80 },
+  oak:      { H: 14.5, R: 6.6, base: 0.13, trunk: 0.44, n1: 21, a0: 84, a1: 20, lift: 0.34, gnarl: 0.34, gap2: 0.521, l2: 0.46, gap3: 0.272, spray: 0.88, flat: 0.22, droop: 0.10, bare: 0.56, leader: 0.74 },
+  sycamore: { H: 15.5, R: 5.9, base: 0.12, trunk: 0.38, n1: 25, a0: 74, a1: 15, lift: 0.42, gnarl: 0.14, gap2: 0.504, l2: 0.44, gap3: 0.286, spray: 0.896, flat: 0.28, droop: 0.24, bare: 0.58, leader: 0.89 },
+  ash:      { H: 16.5, R: 5.4, base: 0.20, trunk: 0.34, n1: 21, a0: 56, a1: 13, lift: 0.36, gnarl: 0.16, gap2: 0.554, l2: 0.42, gap3: 0.286, spray: 0.92, flat: 0.16, droop: 0.34, bare: 0.56, leader: 0.87 },
+  birch:    { H: 14.0, R: 3.3, base: 0.17, trunk: 0.17, n1: 36, a0: 62, a1: 18, lift: 0.10, gnarl: 0.18, gap2: 0.42, l2: 0.46, gap3: 0.245, spray: 0.72, flat: 0.04, droop: 0.95, bare: 0.42, leader: 0.99 },
+  beech:    { H: 16.5, R: 6.3, base: 0.09, trunk: 0.46, n1: 28, a0: 80, a1: 13, lift: 0.36, gnarl: 0.12, gap2: 0.521, l2: 0.46, gap3: 0.286, spray: 0.864, flat: 0.42, droop: 0.20, bare: 0.58, leader: 0.91 },
+  conifer:  { H: 17.0, R: 3.5, base: 0.07, trunk: 0.26, n1: 92, a0: 104, a1: 52, lift: 0.16, gnarl: 0.05, gap2: 0.42, l2: 0.36, gap3: 0.34, spray: 0.8, flat: 0.55, droop: 0.42, bare: 0.30, leader: 0.99 },
+  thorn:    { H: 5.6, R: 3.0, base: 0.05, trunk: 0.13, n1: 25, a0: 76, a1: 14, lift: 0.30, gnarl: 0.40, gap2: 0.336, l2: 0.50, gap3: 0.211, spray: 0.656, flat: 0.16, droop: 0.10, bare: 0.50, leader: 0.82 },
 };
 
 export function growTree(kind, seed = 1, sunDir = [-0.8, 0.45, 0.39]) {
@@ -87,6 +87,8 @@ export function growTree(kind, seed = 1, sunDir = [-0.8, 0.45, 0.39]) {
       q = add(q, d, st); gone += st; pts.push(q); rs.push(Math.max(0.008, r0 * Math.pow(1 - gone / (L * 1.04), 0.85)));
       if (!inside(q, k)) break;
     }
+    // it may have stopped early at the edge of the crown: thin it out to a point over the length it really has
+    let a = 0; for (let i = 1; i < pts.length; i++) { a += len([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]]); rs[i] = Math.max(0.007, r0 * Math.pow(Math.max(0, 1 - a / (gone * 1.02)), 0.8)); }
     return { pts, r: rs, order, L: gone };
   };
   const at = (b, s) => { let a = 0; for (let i = 0; i + 1 < b.pts.length; i++) { const u = b.pts[i], v = b.pts[i + 1], e = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], l = len(e); if (a + l >= s || i + 2 === b.pts.length) { const t = clamp((s - a) / (l || 1), 0, 1); return { p: add(u, e, t), d: unit(e), r: b.r[i] + (b.r[i + 1] - b.r[i]) * t }; } a += l; } return { p: b.pts[0], d: [0, 1, 0], r: 0.01 }; };

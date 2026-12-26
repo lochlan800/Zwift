@@ -217,7 +217,7 @@ export function createSky(renderer, photo = null) {
   // environment for sky light and reflections: sky with its clouds above, sunlit grass below
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envLut = lutRT.clone();
-  lu.uEnv.value = 1; lu.uGround.value.setRGB(0.36, 0.36, 0.20); lu.uDesat.value = 0.42; lu.uTint.value.setRGB(1.03, 1.0, 0.95);   // (light in the shade has already bounced about: less blue than the sky itself)
+  lu.uEnv.value = 1; lu.uGround.value.setRGB(0.36, 0.36, 0.20); lu.uDesat.value = 0.60; lu.uTint.value.setRGB(1.04, 1.0, 0.92);   // (light in the shade has already bounced about: less blue than the sky itself)
   renderer.setRenderTarget(envLut); renderer.render(sc, cam);
 
   // ambient estimate for the hand-written materials (grass, far trees): cosine-weighted upper half of that sky
@@ -233,7 +233,7 @@ export function createSky(renderer, photo = null) {
         const k = (y * 256 + x) * 4; r += wt * f(px[k]); g += wt * f(px[k + 1]); b += wt * f(px[k + 2]); w += wt;
       }
     }
-    if (r > 0) U.uSkyAmb.value.setRGB(r / w, g / w, b / w).multiplyScalar(1.7);   // sky light, plus what comes back off the ground and leaves round about
+    if (r > 0) U.uSkyAmb.value.setRGB(r / w, g / w, b / w).multiplyScalar(2.7);   // sky light, plus what comes back off the ground and leaves round about
   } catch (e) { /* not fatal */ }
   renderer.setRenderTarget(null);
   const envRT = pmrem.fromEquirectangular(envLut.texture);

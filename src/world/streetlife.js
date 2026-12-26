@@ -4,7 +4,7 @@ import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 import { hash2, mulberry32 } from './heightfield.js';
 import { isDriveway } from './roads.js';
-import { foliageTexture, FOLIAGE_GLSL } from './trees.js';
+import { foliageTexture, FOLIAGE_GLSL } from './leaves.js';
 import { scrubGeometry, clippedHedgeGeometry, leafMaterial } from './vegbush.js';
 
 // ------------------------------------------------------------------ helpers
@@ -715,7 +715,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
           vec3 inst = diffuseColor.rgb;
           vec3 tint = mix(vec3(0.78, 0.84, 0.68), vec3(1.12, 1.06, 0.84), m.g) * (0.8 + 0.3 * inst.g);
           // mix of small privet-like and broad bramble/elder leaves by position
-          vec4 fs = foliageSurface(w, m.b > 0.5 ? vec2(0.5, 0.5556) : vec2(0.0, 0.1111), 0.6, tint * vec3(0.95, 0.92, 0.85));
+          vec4 fs = foliageSurface(w, m.b > 0.5 ? 15.0 : 14.0, 0.75, tint * vec3(0.95, 0.92, 0.85));
           diffuseColor.rgb = fs.rgb;
         }`,
     },

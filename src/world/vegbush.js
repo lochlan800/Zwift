@@ -2,18 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './heightfield.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
-import { foliageTexture, FOLIAGE_GLSL } from './trees.js';
+import { foliageTexture, FOLIAGE_GLSL } from './leaves.js';
 
 // Small-scale versions of the tree crown builder: opaque dark core + many alpha-tested leaf cards on the surface.
 // Used for Storrs Hill scrub (hawthorn / elder / bramble) and clipped garden hedges (privet / beech).
-// Atlas cells (see trees.js): 0 oak, 1 sycamore+beech (broad), 2 ash+birch (small leaves).
-const AH = 1152, CELLPX = 512;
-function cellUV(cell) {
-  const u0 = (cell % 2) * 0.5, v1 = 1 - Math.floor(cell / 2) * CELLPX / AH, v0 = v1 - CELLPX / AH;
-  const e = 2 / 1024, ev = 2 / AH;
-  return [u0 + e, v0 + ev, u0 + 0.5 - e, v1 - ev];
-}
-const OPAQUE_UV = [0.25, 0.05];
+// Leaf pictures (see leaves.js): 0 oak, 1 beech (broad), 2 hawthorn (small leaves).
+function cellUV(cell) { const c = [0, 8, 12][cell] + (cellUV.n = (cellUV.n || 0) + 1) % 2, x = (c % 4) / 4, y = Math.floor(c / 4) / 4, e = 0.002; return [x + e, y + e, x + 0.25 - e, y + 0.25 - e]; }
+const OPAQUE_UV = [0.625, 0.875];   // the middle of the hedge picture: leaves all over
 
 class Builder {
   constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; this.v = 0; }
@@ -151,7 +146,7 @@ export function leafMaterial(key, hedge = false) {
     fragment: { ...(hedge ? { color_fragment: `$
       {
         vec2 fu = fwidth(vMapUv);
-        vec4 fs = foliageSurface(vAerialWorld, vec2(0.0, 0.1111), 0.62, vec3(1.0, 0.98, 0.9));
+        vec4 fs = foliageSurface(vAerialWorld, 14.0, 0.75, vec3(1.0, 0.98, 0.9));
         // the box is the only part with a constant uv; its vertex colour is taken out again, the hedge's own tint stays
         if (fu.x + fu.y < 1e-6) diffuseColor = vec4(fs.rgb * vColor.rgb / vec3(0.06, 0.085, 0.035) * 0.8, 1.0);
       }` } : {}), opaque_fragment: '$\n gl_FragColor.a = 0.4;   // marks leaves for the contact-shading pass (render/post.js)', alphatest_fragment: `$

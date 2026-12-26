@@ -31,13 +31,13 @@ const STEPS = { oak: 20, birch: 13, beech: 11, leaflet: 7, lobe: 9, thorn: 12, p
 
 // albedo (linear) of the leaves and how they are set on the twigs. size: leaf length as a share of the spray
 const LOOK = {
-  oak:      { col: [0.060, 0.100, 0.021], size: 0.122, n: 11, gap: 0.036, spread: 0.98, tilt: 0.55, tuft: 4, sub: 3 },
-  sycamore: { col: [0.050, 0.094, 0.025], size: 0.122, n: 10, gap: 0.062, spread: 1.02, tilt: 0.42, tuft: 3, sub: 2 },
-  ash:      { col: [0.062, 0.110, 0.028], size: 0.215, n: 8, gap: 0.105, spread: 0.92, tilt: 0.40, tuft: 2, sub: 0 },
-  birch:    { col: [0.070, 0.116, 0.030], size: 0.070, n: 12, gap: 0.025, spread: 0.92, tilt: 0.70, tuft: 2, sub: 4 },
-  beech:    { col: [0.054, 0.096, 0.021], size: 0.092, n: 12, gap: 0.031, spread: 0.86, tilt: 0.38, tuft: 2, sub: 4 },
-  conifer:  { col: [0.034, 0.064, 0.027], size: 0.066, n: 13, gap: 0.0060, spread: 0.80, tilt: 0.5, tuft: 0, sub: 0 },
-  thorn:    { col: [0.052, 0.092, 0.022], size: 0.068, n: 11, gap: 0.024, spread: 0.98, tilt: 0.75, tuft: 3, sub: 4 },
+  oak:      { col: [0.060, 0.100, 0.021], size: 0.118, n: 9, gap: 0.040, spread: 1.00, tilt: 0.60, tuft: 4, sub: 2 },
+  sycamore: { col: [0.050, 0.094, 0.025], size: 0.118, n: 8, gap: 0.070, spread: 1.02, tilt: 0.48, tuft: 3, sub: 1 },
+  ash:      { col: [0.062, 0.110, 0.028], size: 0.200, n: 7, gap: 0.120, spread: 0.95, tilt: 0.45, tuft: 2, sub: 0 },
+  birch:    { col: [0.070, 0.116, 0.030], size: 0.062, n: 10, gap: 0.027, spread: 0.95, tilt: 0.75, tuft: 2, sub: 3 },
+  beech:    { col: [0.054, 0.096, 0.021], size: 0.084, n: 9, gap: 0.035, spread: 0.92, tilt: 0.45, tuft: 2, sub: 2 },
+  conifer:  { col: [0.034, 0.064, 0.027], size: 0.046, n: 10, gap: 0.0062, spread: 0.86, tilt: 0.5, tuft: 0, sub: 0 },
+  thorn:    { col: [0.052, 0.092, 0.022], size: 0.060, n: 9, gap: 0.027, spread: 1.02, tilt: 0.78, tuft: 3, sub: 3 },
 };
 
 class Mesh {
@@ -153,11 +153,13 @@ void main() {
     n = normalize(n);
   }
   float ao = mix(0.42, 1.0, smoothstep(-0.13, 0.07, vZ));
-  o0 = vec4(sqrt(clamp(c * 2.5, 0.0, 1.0)), 1.0); o1 = vec4(n.xy * 0.5 + 0.5, ao, 1.0 - vU.w);
+  c = clamp(c, 0.0, 1.0); c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  o0 = vec4(c, 1.0); o1 = vec4(n.xy * 0.5 + 0.5, ao, 1.0 - vU.w);
 }`;
 
 // ---- picture sizes smaller than the first one. Averaging leaf cover makes far leaves melt away; each size is topped up so that it
 // covers as much as the full-size picture does, and colour comes only from real leaf pixels
+const RAG = 0.62;
 export function coverMips(A, B, W, cellsX, cellsY, H = W, cut = 0.5, extra = []) {
   const all = [A, B, ...extra], out = all.map((d) => [{ data: d, width: W, height: H }]), CW = W / cellsX, CH = H / cellsY;
   const count = (d, w, x0, y0, cw, ch, k) => { let n = 0; for (let y = y0; y < y0 + ch; y++) for (let x = x0, o = (y * w + x0) * 4 + 3; x < x0 + cw; x++, o += 4) if (d[o] * k > cut * 255) n++; return n / (cw * ch); };
@@ -168,7 +170,8 @@ export function coverMips(A, B, W, cellsX, cellsY, H = W, cut = 0.5, extra = [])
     for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
       const p = (y * 2 * w + x * 2) * 4, q = p + 4, r = p + w * 4, s = r + 4, o = (y * nw + x) * 4, wp = a[p + 3] + 1, wq = a[q + 3] + 1, wr = a[r + 3] + 1, ws = a[s + 3] + 1, W4 = 1 / (wp + wq + wr + ws);
       for (let k = 0; k < src.length; k++) { const S = src[k], D = dst[k]; for (let c = 0; c < (k ? 4 : 3); c++) D[o + c] = (S[p + c] * wp + S[q + c] * wq + S[r + c] * wr + S[s + c] * ws) * W4 + 0.5; }
-      dst[0][o + 3] = (a[p + 3] + a[q + 3] + a[r + 3] + a[s + 3] + 2) >> 2;
+      let z = Math.imul(x + 1, 0x27d4eb2d) ^ Math.imul(y + 1, 0x165667b1) ^ Math.imul(w, 0x9e3779b1); z = Math.imul(z ^ (z >>> 15), 0x85ebca6b); z ^= z >>> 13; const pick = a[[p, q, r, s][z & 3] + 3];
+      dst[0][o + 3] = (a[p + 3] + a[q + 3] + a[r + 3] + a[s + 3]) * 0.25 * (1 - RAG) + pick * RAG;
     }
     const cw = nw / cellsX, ch = nh / cellsY, D = dst[0];
     for (let cy = 0; cy < cellsY; cy++) for (let cx = 0; cx < cellsX; cx++) {
@@ -218,9 +221,28 @@ export function leafAtlas(renderer, size = 2048) {
   // empty pixels carry no cover in the second picture: work it out before the colours are tidied
   tidyCells(A, [B], size, size, 4, 4);
   const [la, lb] = coverMips(A, B, size, 4, 4);
-  _atlas = { color: mipTexture(la, 4), facing: mipTexture(lb, 2), size };
+  _atlas = { color: mipTexture(la, 4, true), facing: mipTexture(lb, 2), size };
   return _atlas;
 }
+
+// ---------------------------------------------------------------- hedges, ivy and bushes wear the same leaves
+export function foliageTexture() { if (!_atlas) throw new Error('leafAtlas() comes first'); return _atlas.color; }
+export const HEDGE_SMALL = '14.0', HEDGE_BROAD = '15.0';
+export const FOLIAGE_GLSL = /* glsl */`
+uniform sampler2D uFoliage;
+vec4 foliageTap(vec2 u, float cell) { return textureGrad(uFoliage, (vec2(mod(cell, 4.0), floor(cell / 4.0)) + 0.004 + 0.992 * fract(u)) * 0.25, dFdx(u) * 0.25, dFdy(u) * 0.25); }
+vec4 foliageTri(vec3 w, vec3 n, float cell, float scale) {
+  vec3 an = pow(abs(n), vec3(4.0)); an /= (an.x + an.y + an.z + 1e-4);
+  return an.x * foliageTap((w.zy + w.yz * vec2(0.31, 0.0)) / scale, cell) + an.y * foliageTap(w.xz / scale, cell) + an.z * foliageTap((w.xy + w.yx * vec2(0.31, 0.0)) / scale, cell);
+}
+// leafy surface: linear colour, cover in .a (gaps show dark twigs)
+vec4 foliageSurface(vec3 w, float cell, float scale, vec3 tint) {
+  vec3 n = cross(dFdx(w), dFdy(w)); n = dot(n, n) > 1e-24 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+  vec4 a = foliageTri(w, n, cell, scale), b = foliageTri(w + vec3(0.37, 0.21, 0.53), n, cell, scale * 0.61);
+  float cov = clamp(a.a * 0.8 + b.a * 0.5, 0.0, 1.0); vec3 leaf = mix(b.rgb * 0.62, a.rgb, smoothstep(0.35, 0.65, a.a)) * tint;
+  leaf *= 0.70 + 0.60 * clamp(foliageTri(w + 3.1, n, cell, scale * 4.3).g * 8.0, 0.0, 1.0);
+  return vec4(mix(vec3(0.020, 0.026, 0.011), leaf, smoothstep(0.2, 0.55, cov)), cov);
+}`;
 
 // ---------------------------------------------------------------- bark
 // six photographs side by side down one picture (colour on the left, how deep the cracks are on the right):

@@ -10,6 +10,7 @@ import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures 
 import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
 import { createTrees } from './world/trees.js';
+import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
 import { createGrass } from './world/grass.js';
 import { createWalls } from './world/walls.js';
@@ -398,6 +399,7 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
+  leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture();
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
@@ -484,7 +486,7 @@ async function build() {
   const sky = createSky(renderer, await skyPhoto);
   scene.add(sky.dome);
   scene.environment = sky.envMap;
-  scene.environmentIntensity = 1.55; // sky-lighting hook: open shade reads as shade, never as black
+  scene.environmentIntensity = 2.5; // sky-lighting hook: open shade reads as shade, never as black
   U.uNoise.value = makeNoiseTexture(256);
   world.sky = sky;
 
@@ -545,7 +547,7 @@ async function build() {
 
   progress(0.83, 'Planting trees');
   await nextFrame();
-  const trees = createTrees(features, hf, { nearRadius: cfg.treeNear, maxNear: cfg.maxNear, tier: cfg.tier });
+  const trees = createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
 
@@ -775,7 +777,7 @@ ui.ride.addEventListener('click', startRide);
 function applyRanges(high) {
   world.sun.shadow.camera.far = high ? cfg.shadowFar * (cfg.tier === 'low' ? 1.3 : 2.2) : cfg.shadowFar;
   U.uBakeFade.value.set(world.sun.shadow.camera.far * 0.55, world.sun.shadow.camera.far * 0.95);
-  world.trees.setNearRadius(high ? (cfg.tier === 'low' ? cfg.treeNear * 1.2 : Math.max(cfg.treeNear, 260)) : cfg.treeNear);
+  world.trees.setNearRadius(high ? (cfg.tier === 'low' ? cfg.treeNear * 1.2 : Math.max(cfg.treeNear, 260)) : cfg.treeNear, world.sun.shadow.camera.far);
   world.terrain.setLodScale(high ? cfg.lod * 1.3 : cfg.lod);
   world.street.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1); if (world.fleet) world.fleet.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1);
 }
@@ -957,7 +959,7 @@ function frame(now, manual) {
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps); }
   world.terrain.update(camera);
-  world.trees.update(camera.position);
+  world.trees.update(camera.position, camera);
   world.street.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
   if ((frameNo++ & 7) === 0) {

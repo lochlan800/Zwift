@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 import { splitByCell } from './heightfield.js';
-import { foliageTexture, FOLIAGE_GLSL } from './trees.js';
+import { foliageTexture, FOLIAGE_GLSL } from './leaves.js';
 import { leafMaterial } from './vegbush.js';
 
 // Hedges, dry-stone walls and fences as extruded profiles along polylines.
@@ -195,7 +195,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
           // hawthorn / blackthorn / privet: small painted leaves on twiggy dark interior
           float l3 = texture2D(uNoise, w.xz / 3.5 + w.y * 0.2).g;
           vec3 tint = mix(vec3(0.80, 0.84, 0.70), vec3(1.15, 1.08, 0.82), mix(l3, vWl.w, 0.5));
-          vec4 fs = foliageSurface(w, vec2(0.0, 0.1111), 0.55, tint * vec3(1.0, 0.98, 0.9));
+          vec4 fs = foliageSurface(w, 14.0, 0.70, tint * vec3(1.0, 0.98, 0.9));
           float cav = fs.a;
           if (fs.a < mix(0.12, 0.6, smoothstep(0.4, 0.95, vWl.y))) discard; // ragged, leafy top/side silhouette: gaps show the inside of the hedge
           c = fs.rgb * mix(0.35, 1.05, smoothstep(0.0, 0.75, vWl.y)) * mix(0.8, 1.15, smoothstep(0.3, 0.7, vWl.y * l3 + vWl.y * 0.3));
