@@ -105,6 +105,8 @@ vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float m
   // clumps a stride or two across: what is left of the blades further off
   return g * mix(0.86 + 0.28 * n4.b, 1.0, smoothstep(0.10, 0.5, fw)) * (0.90 + 0.20 * n3.g);
 }
+// tarmac under and between the painted streets
+float tarHere(vec4 here, float hk) { return hk * smoothstep(0.72, 0.95, here.z * (1.0 - here.w)) * (1.0 - smoothstep(-0.4, 0.15, here.x)); }
 // how much the blades that stand on the turf shade it (they end at uBladeR)
 float bladeShade(vec4 here, float hk, float dist) { return hk * here.w * smoothstep(0.0, 0.10, here.y) * smoothstep(0.0, 0.10, here.x) * (1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist)) * mix(0.42, 0.80, here.z); }
 // light on a stretch of standing grass seen as one surface: upright blades catch a low sun better than flat ground does, and
@@ -146,7 +148,18 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees }) {
       if (sd > 0 || C) {
         const q = roadIdx.query(x, z, 4, hard, q1);
         if (q) {
-          sd = q.d - q.seg.hw; const r = q.seg.ref;
+          sd = q.d - q.seg.hw; const r = q.seg.ref, s = q.seg;
+          if (r._pave) {
+            // pavement on one side only: on the other side grass starts at the kerb. A verge between kerb and pavement is grass too
+            const v = (x - s.ax) * (s.bz - s.az) - (z - s.az) * (s.bx - s.ax), e = q.d - r._w / 2, bare = r._paveSide && Math.sign(v) !== r._paveSide;
+            if (bare) sd = e;
+            else if (r._verge && e > 0 && e < r._verge) { sd = 0.38 + Math.min(e, r._verge - e); h = 0.062 + 0.03 * nB; kind = 0; cover = 1; }
+            if (sd > 0 && !bare && e < q.seg.hw - r._w / 2 && roadIdx.query(x, z, 0.1, (o) => o.ref !== r && hard(o), q3)) sd = -1;   // another road crosses it here
+            // under paved ground, and in the corner between two streets, the ground is tarmac (long and uncovered: see tarHere)
+            let tar = sd <= -0.1; const L = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+            if (sd > 0 && sd < 2.4 && !r._verge && !bare) { const o = roadIdx.query(x, z, 2.4, (g) => g.ref !== r && g.ref._pave > 0 && !g.ref._verge && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) > 0.5 * L * Math.hypot(g.bx - g.ax, g.bz - g.az), q3); if (o) { tar = true; sd = -1; } }
+            if (tar) { kind = 1; cover = 0; }
+          }
           if (sd > 0 && !r._pave && RURAL(cls)) { const k = 1 - Math.max(0, sd - 0.3) / 3.6; if (k > 0) { h = Math.max(h, 0.55 * (0.45 + 0.55 * k) * (0.75 + 0.5 * nA)); kind = Math.max(kind, 0.55 + 0.45 * k); cover = 1; } }
           else if (sd > 0 && sd < 0.6) h = Math.max(h, 0.13 * (1 - sd / 0.6) + h * sd / 0.6);
         }

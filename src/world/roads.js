@@ -30,7 +30,7 @@ const RANK = { primary: 5, secondary: 4, tertiary: 3, unclassified: 2, residenti
 // ---- photo-scanned asphalt (Poly Haven, CC0), inlined into the single-file build
 import asDiffUrl from '../textures/asphalt_07_diff_1k.jpg';
 import asNRUrl from '../textures/asphalt_07_nrf_1k.webp';
-export const ASPHALT = { uAsD: { value: null }, uAsNR: { value: null }, uAsOn: { value: 0 }, uAsNormal: { value: 1 }, uAsMean: { value: 0.2 } };
+export const ASPHALT = { uAsD: { value: null }, uAsNR: { value: null }, uAsOn: { value: 0 }, uAsNormal: { value: 1 }, uAsMean: { value: new THREE.Vector3(0.2, 0.2, 0.2) } };
 export function loadAsphalt(renderer, normals = true) {
   const loader = new THREE.TextureLoader();
   const aniso = renderer.capabilities.getMaxAnisotropy();
@@ -44,9 +44,9 @@ export function loadAsphalt(renderer, normals = true) {
     try {
       const c = document.createElement('canvas'); c.width = c.height = 32;
       const g = c.getContext('2d'); g.drawImage(t.image, 0, 0, 32, 32);
-      const px = g.getImageData(0, 0, 32, 32).data; let acc = 0;
-      for (let i = 0; i < px.length; i += 4) { const l = (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; acc += Math.pow(l, 2.2); }
-      ASPHALT.uAsMean.value = acc / (px.length / 4);
+      const px = g.getImageData(0, 0, 32, 32).data; const acc = [0, 0, 0], n4 = px.length / 4;
+      for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) acc[k] += Math.pow(px[i + k] / 255, 2.2);
+      ASPHALT.uAsMean.value.set(acc[0] / n4, acc[1] / n4, acc[2] / n4);
     } catch (e) { /* keep default */ }
     done();
   });
@@ -245,7 +245,7 @@ ${PHOTO_GLSL}
 ${GROUND_GLSL}
 uniform vec3 uSkyAmb;
 uniform sampler2D uAsD; uniform sampler2D uAsNR;
-uniform float uAsOn; uniform float uAsNormal; uniform float uAsMean;
+uniform float uAsOn; uniform float uAsNormal; uniform vec3 uAsMean;
 vec3 rNrm = vec3(0.0, 0.0, 1.0); float rPhotoF = 0.0; float rPaintAmt = 0.0;
 // two decorrelated planar samples of the photo-scanned asphalt (2.7 m and 7.3 m, rotated 37 deg)
 void asphaltPhoto(vec2 xz, float scl, out vec3 d, out float rough, out vec3 nrm) {
@@ -293,10 +293,9 @@ void roadSurface(vec3 w) {
     vec3 pd; vec3 pn;
     asphaltPhoto(w.xz, (t == ${RT.FOOT} || t == ${RT.CYCLE}) ? 0.55 : 1.0, pd, photoRough, pn);
     rPhotoF = 1.0 - smoothstep(35.0, 60.0, dist);
-    float pl = dot(pd, vec3(0.2126, 0.7152, 0.0722)) / max(uAsMean, 1e-3);
     // photo detail replaces the procedural fine aggregate; macro variation stays on top
     vec3 base = lin3(vec3(0.27, 0.268, 0.265)) * (0.95 + 0.1 * n2.g);
-    asph = mix(asph, base * mix(vec3(1.0), pd / max(uAsMean, 1e-3), 0.85) * mix(1.0, pl, 0.0), rPhotoF);
+    asph = mix(asph, base * mix(vec3(1.0), pd / max(uAsMean, vec3(1e-3)), 0.90), rPhotoF);
     rNrm = pn;
   }
   // fine cracks (thin dark lines from the noise iso-contours) and longitudinal tar-seal joints
@@ -311,11 +310,11 @@ void roadSurface(vec3 w) {
   // small rectangular patch repairs (low contrast)
   vec2 pc = floor(vec2(u / 3.5, (v + hw) / 2.2));
   float ph = fract(sin(dot(pc, vec2(12.9898, 78.233)) + floor(w.x * 0.003)) * 43758.5453);
-  asph *= mix(1.0, ph > 0.5 ? 0.9 : 1.06, step(0.955, ph) * vMark);
+  asph *= mix(1.0, ph > 0.975 ? 0.92 : 1.04, step(0.955, ph) * vMark * (t <= 3 ? 1.0 : 0.0));
   float tq = (abs(v) - hw * 0.5) / (hw * 0.16); float track = exp(-tq * tq);
   track *= smoothstep(0.0, 0.5, vMark) * 0.5 + 0.5; // keep wheel paths through junction overlaps (avoid tone-shifted boxes)
   // wheel paths: binder worn off -> lighter, slightly polished
-  asph *= 1.0 + 0.07 * track;
+  asph *= 1.0 + 0.06 * track;
   // macro mottling at 2-10 m
   vec4 nm = texture2D(uNoise, w.xz / 17.0);
   asph *= 0.9 + 0.2 * nm.g;
@@ -327,7 +326,7 @@ void roadSurface(vec3 w) {
     float tu0 = cellU * 26.0 + fract(th * 3.3) * (26.0 - tl), tv0 = (fract(th * 5.9) - 0.5) * (2.0 * hw - tw - 0.4);
     vec2 tfw = vec2(fwidth(u), fwidth(v)) + 1e-4;
     float inT = smoothstep(tu0 - tfw.x, tu0 + tfw.x, u) * (1.0 - smoothstep(tu0 + tl - tfw.x, tu0 + tl + tfw.x, u))
-              * (1.0 - smoothstep(tw * 0.5 - tfw.y, tw * 0.5 + tfw.y, abs(v - tv0))) * step(0.72, th) * vMark;
+              * (1.0 - smoothstep(tw * 0.5 - tfw.y, tw * 0.5 + tfw.y, abs(v - tv0))) * step(0.72, th) * vMark * (t <= 3 ? 1.0 : 0.0);
     float edge = inT * (1.0 - smoothstep(0.0, 0.06 + tfw.y, tw * 0.5 - abs(v - tv0)));
     asph = mix(asph, asph * (0.82 + 0.1 * n5.a), inT * (0.75 + 0.25 * n3.g));
     asph *= 1.0 - 0.15 * edge;
@@ -345,7 +344,7 @@ void roadSurface(vec3 w) {
   float lq = (abs(v) - hw * 0.5) / 0.45; float lane = exp(-lq * lq) * (0.5 + 0.5 * vMark);
   float oil = smoothstep(0.72, 0.9, n3.r) * lane;
   asph *= 1.0 - 0.22 * oil;
-  rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.15 * track - 0.25 * oil; rBump = n5.a * 0.5 + n4.a * 0.3;
+  rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.05 * track * (t <= 3 ? 1.0 : 0.0) - 0.04 * oil; rBump = n5.a * 0.5 + n4.a * 0.3;
   // gully grates at the kerb every ~32 m, manhole covers in the lane every ~73 m
   if (vRoad.w < 3.5 && vMark > 0.5 && hw > 2.0) {
     float gu = abs(fract(u / 32.0 + 0.37) - 0.5) * 32.0;
@@ -435,6 +434,12 @@ void roadSurface(vec3 w) {
     rAlb = mix(turf * vec3(1.06, 1.0, 0.95), grav, m); rRough = 0.94; rVeg = 1.0 - m; rOwn = 1.0; rNw = landN(w, mix(sg, ss * 0.9, m));
   } else if (t == ${RT.FOOT} || t == ${RT.CYCLE}) {
     rAlb = asph * (t == ${RT.CYCLE} ? vec3(1.35, 0.85, 0.8) : vec3(1.1));
+    if (vRoad.w == vRoad.w && abs(v) <= hw) {
+      float in_ = hw - abs(v), wob = n4.b * 0.6 + texture2D(uNoise, w.xz / 0.83).r * 0.4; if (in_ < 0.02 + 0.16 * smoothstep(0.35, 0.75, wob)) discard;
+      float crept = 1.0 - smoothstep(0.02, 0.34, in_ + (n4.g - 0.5) * 0.22); vec3 mossy = mix(vec3(0.062, 0.050, 0.034), vec3(0.052, 0.066, 0.024), smoothstep(0.4, 0.6, n3.b)) * (0.8 + 0.4 * n5.a);
+      rAlb = mix(rAlb, mossy, crept * 0.85); rRough = mix(rRough, 0.95, crept);
+      float lf = smoothstep(0.80, 0.88, texture2D(uNoise, w.xz / 0.61).b) * smoothstep(0.45, 0.70, n2.b) * fa; rAlb = mix(rAlb, vec3(0.135, 0.080, 0.030) * (0.6 + 0.8 * n5.a), lf * 0.7);   // a few fallen leaves
+    }
   } else if (t == ${RT.PATH}) {
     // a path that feet have made: worn turf, soil in the middle of it, grass coming in from both sides
     vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg; vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
@@ -733,7 +738,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         }`,
       aomap_fragment: `$
         if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
-        reflectedLight.indirectDiffuse *= mix(1.2, 1.45, rVeg);
+        reflectedLight.indirectDiffuse *= mix(vec3(1.24, 1.19, 1.08), vec3(1.45), rVeg);
         reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
         { float matt = max(rVeg, rOwn * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.62 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',

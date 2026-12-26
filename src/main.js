@@ -121,6 +121,9 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = false;
 renderer.setClearColor(0x8fb3d9);
 
+// softer, smoother shadow edges: more readings than three.js takes (the pattern showed as dots in the half shade)
+{ const c = 'shadowmap_pars_fragment', t = THREE.ShaderChunk[c], a = t.indexOf('shadow = ('), b = t.indexOf(') * 0.2;', a), n = cfg.tier === 'high' ? 11 : cfg.tier === 'medium' ? 8 : 5;
+  if (a > 0 && b > a) THREE.ShaderChunk[c] = `${t.slice(0, a)}shadow = 0.0; for (int i = 0; i < ${n}; i++) shadow += texture(shadowMap, vec3(shadowCoord.xy + vogelDiskSample(i, ${n}, phi) * radius, shadowCoord.z)); shadow /= ${n}.0;${t.slice(b + 8)}`; else console.warn('shadow filter not fitted'); }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(cfg.mobile ? 62 : 58, 1, 0.35, 9000);
 camera.position.set(0, 200, 300);
@@ -501,7 +504,7 @@ async function build() {
   sun.shadow.camera.near = 0.5;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
-  sun.shadow.radius = cfg.tier === 'low' ? 1.5 : 2.5;
+  sun.shadow.radius = cfg.tier === 'low' ? 1.5 : 3.0;
   scene.add(sun);
   world.sun = sun;
   U.uBakeFade.value.set(cfg.shadowFar * 0.55, cfg.shadowFar * 0.95);
