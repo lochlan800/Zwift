@@ -4,7 +4,7 @@ import { easyCadence, footAngle, kneeOut, hillness, Legs, Freewheel, DeadRhythm 
 const TAU = Math.PI * 2, deg = (r) => r * 180 / Math.PI;
 // rides for some seconds; rpm may be a function of the time. Returns every step.
 function ride(legs, secs, rpm, grade = 0, dt = 1 / 30) {
-  const out = []; for (let t = 0; t < secs; t += dt) { const from = legs.a; legs.step(dt, typeof rpm === 'function' ? rpm(t) : rpm, grade); out.push({ t, turn: legs.a - from, rate: legs.rate, stand: legs.stand, drive: legs.drive }); } return out;
+  const out = []; for (let t = 0; t < secs; t += dt) { const from = legs.a; legs.step(dt, typeof rpm === 'function' ? rpm(t) : rpm, grade); out.push({ t, turn: legs.a - from, rate: legs.rate, drive: legs.drive }); } return out;
 }
 
 test('the rhythm: brisk on the flat, slower uphill, never faster than the gears allow', () => {
@@ -37,11 +37,6 @@ test('stopping: never backwards, pedals level within two seconds, then quite sti
     assert.ok(o.every((x) => x.turn >= 0)); assert.ok(Math.abs(Math.cos(l.a)) < 0.02, `rests at ${deg(l.a % TAU).toFixed(0)}`); assert.equal(ride(l, 0.5, 0, 0, dt).reduce((s, x) => s + x.turn, 0), 0);
   }
   const p = new Legs(); ride(p, 2, 80); const a = p.a; ride(p, 1, null); assert.equal(p.a, a, 'paused: held'); const still = new Legs(), s = still.a; ride(still, 5, 0); assert.equal(still.a, s, 'waiting at the start: nothing moves');
-});
-
-test('steep climbs: up for a spell, down for a rest, seated everywhere else', () => {
-  const l = new Legs(), o = ride(l, 90, 60, 0.1), up = o.filter((x) => x.stand > 0.5).length / o.length; assert.ok(up > 0.2 && up < 0.45, `${(up * 100).toFixed(0)} % standing`);
-  assert.ok(ride(l, 5, 60, 0.02).pop().stand < 0.01); assert.ok(ride(new Legs(), 90, 80, 0.05).every((x) => x.stand < 0.01)); assert.ok(ride(new Legs(), 60, 0, 0.12).every((x) => x.stand < 0.01), 'never without pedalling');
 });
 
 test('freewheeling: only with the brakes on or flat out downhill, and never a flicker', () => {

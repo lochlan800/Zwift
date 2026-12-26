@@ -21,8 +21,8 @@ console.info('rider ready in', Math.round(performance.now() - t0), 'ms', JSON.st
 const post = createPost(renderer, scene, cam, cfg); post.composer.setSize(W, H);
 const sa = num('sun', 40) * Math.PI / 180, se = num('sunel', 32) * Math.PI / 180; if (q.has('sun')) { sun.position.set(Math.sin(sa) * Math.cos(se), Math.sin(se), Math.cos(sa) * Math.cos(se)); U.uSunDir.value.copy(sun.position); }
 window.look = (x, y, z, tx, ty, tz, fov) => { cam.position.set(x, y, z); if (fov) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(); };
-const grade = num('grade', 0);                                                       // over 0.08 the rider stands up on the pedals
-for (let i = 0; i < 180; i++) R.update(1 / 30, 8, 0, 90, grade);                      // pedalling along (and on a steep hill, time to stand up)
+const grade = num('grade', 0);                                                       // slope of the road: the legs go slower and push harder on a hill
+for (let i = 0; i < 180; i++) R.update(1 / 30, 8, 0, 90, grade);                      // pedalling along
 window.crank = (a) => { R.legs.a = a; R.update(0, 8, 0, 90, grade); };                 // put the cranks at this angle
 window.draw = () => post.composer.render(0.016);
 window.ready = true;

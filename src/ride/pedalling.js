@@ -1,6 +1,5 @@
 // How a rider's legs go round, as you see it from outside: the rhythm they pick for a speed and a hill, winding up, easing off,
-// freewheeling with the pedals level and getting out of the saddle. It only moves the figure: the speed always comes from the
-// physics or from your trainer.
+// freewheeling with the pedals level. It only moves the figure: the speed always comes from the physics or from your trainer.
 // Crank angles are radians, 0 = that pedal at the top, a quarter turn = that pedal in front, pushing down.
 const TAU = Math.PI * 2;
 const SOFT = 18, LAND = 2;                 // how firmly the legs ease off (radians / s2), and below which rate (radians / s) they glide to a stop
@@ -26,9 +25,9 @@ export const kneeOut = (a) => 0.006 + 0.016 * Math.cos(a - 4.9);
 /** how far the toes point outwards: feet are never quite parallel */
 export const toeOut = (a) => 0.06 + 0.02 * Math.cos(a - 4.9);
 
-/** The cranks and the state of the rider on them. step() once a frame, then read a (angle of the right crank), drive, hill and stand (0..1). */
+/** The cranks and the state of the rider on them. step() once a frame, then read a (angle of the right crank), drive and hill (0..1). */
 export class Legs {
-  constructor() { this.a = 1.05; this.rate = 0; this.drive = 0; this.hill = 0; this.stand = 0; this.rest = this.a; this.steep = 0; }
+  constructor() { this.a = 1.05; this.rate = 0; this.drive = 0; this.hill = 0; this.rest = this.a; }
 
   /** rpm: the turns a minute asked for; 0 = freewheel (the pedals come to rest level); null = hold everything (paused) */
   step(dt, rpm, grade = 0) {
@@ -48,10 +47,6 @@ export class Legs {
     const uneven = on ? (0.025 + 0.085 * this.hill) * share((13 - this.rate) / 6) : 0;
     this.a += this.rate * (1 + uneven * Math.cos(2 * (this.a - 1.75))) * dt;
     this.drive += ((on ? 1 : 0) - this.drive) * ease(dt, 0.35);
-    // out of the saddle for a spell on a steep climb, then sitting again
-    this.steep = grade > (this.steep > 0 ? 0.055 : 0.07) ? this.steep + dt : 0;
-    const up = on && this.steep > 3 && (this.steep - 3) % 40 < 8;
-    this.stand += ((up ? 1 : 0) - this.stand) * ease(dt, 0.45);
   }
 }
 
