@@ -14,9 +14,9 @@ import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
 import { createGrass } from './world/grass.js';
 import { groundTextures } from './world/ground.js';
+import { masonryTextures } from './world/masonry.js';
 import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
-import { loadPhotoTextures } from './world/phototex.js';
 import { generateHedgerows, createStreetLife } from './world/streetlife.js';
 import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
@@ -403,7 +403,8 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
-  leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), groundPics = cfg.tier === 'low' && !cfg.mobile ? Promise.resolve(false) : groundTextures(renderer, cfg.mobile || cfg.tier === 'low');
+  leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
+  const groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
@@ -528,7 +529,6 @@ async function build() {
   progress(0.55, 'Laying roads');
   await nextFrame();
   loadAsphalt(renderer, cfg.tier !== 'low');
-  loadPhotoTextures(renderer, cfg.tier !== 'low');
   const roads = await createRoads(features, hf, data.landcover, roadIdx, slicer, bIdx);
   scene.add(roads.mesh);
 
@@ -540,7 +540,7 @@ async function build() {
   // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
   if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
   const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc && tc.tcIdx, roadIdx, bIdx, hf);
-  scene.add(buildings.group);
+  scene.add(buildings.group); await wallPics;
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }

@@ -212,7 +212,7 @@ void terrainSurface(vec3 w) {
   float veg = gw + sa.g * mix(0.25, 1.0, hk * smoothstep(0.35, 0.90, here.w)) + sa.a * green + sb.a * 0.5;
   float rgh = mix(0.92, 0.80, sa.a * (1.0 - green));
   // trodden edge along paths and roads: soil shows between thinner grass
-  { float e = hk * (1.0 - smoothstep(0.02, 0.34, here.x + (n4.r - 0.5) * 0.30)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.75); veg *= 1.0 - 0.75 * e; }
+  { float e = hk * (1.0 - smoothstep(0.01, 0.20, here.x + (n4.r - 0.5) * 0.34)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.65); veg *= 1.0 - 0.65 * e; }
   { float tar = tarHere(here, hk); alb = mix(alb, lin(0.270, 0.268, 0.262) * (0.92 + 0.16 * n4.a), tar); veg *= 1.0 - tar; rgh = mix(rgh, 0.80, tar); slope *= 1.0 - tar; }
   float steep = smoothstep(0.86, 0.70, N.y); alb = mix(alb, earth * 0.85, steep * 0.5); veg *= 1.0 - 0.5 * steep;   // banks: mostly grown over, earth only in patches
 

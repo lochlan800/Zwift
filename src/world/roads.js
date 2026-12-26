@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { SegmentIndex, splitByCell } from './heightfield.js';
-import { PHOTO, PHOTO_GLSL } from './phototex.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
 import { tiltAt } from './crossings.js';
@@ -241,7 +240,7 @@ function wall(B, p, F, o, y0, y1, face, type, hw, keepFn, lie = null) {
 const ROAD_FRAG = /* glsl */`
 varying vec4 vRoad; varying float vMark; varying vec3 vGw;
 uniform sampler2D uNoise;
-${PHOTO_GLSL}
+vec3 unpackN(vec2 xy) { vec2 n = xy * 2.0 - 1.0; return vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))); }
 ${GROUND_GLSL}
 uniform vec3 uSkyAmb;
 uniform sampler2D uAsD; uniform sampler2D uAsNR;
@@ -488,28 +487,18 @@ void roadSurface(vec3 w) {
     float det = gx.x * gy.y - gx.y * gy.x; vec2 dv = vec2(dFdx(v), dFdy(v)), across = abs(det) > 1e-12 ? vec2(dv.x * gy.y - dv.y * gx.y, dv.y * gx.x - dv.x * gy.x) / det : vec2(0.0);
     vec2 sl = mix(mix(sg, sw, wear), sm * 1.25, m) - across * clamp(rs, -1.6, 1.6) * mix(0.10, 0.55, m); rNw = landN(w, sl * (1.0 - pud));
   } else if (t == ${RT.PAVE}) {
-    // paving flags 0.6 x 0.9
-    vec2 fl = vec2(u / 0.9, (abs(v) - hw) / 0.6);
-    vec2 f = fract(fl); vec2 fw = fwidth(fl);
-    float joint = 1.0 - (1.0 - smoothstep(0.0, fw.x * 1.5 + 0.03, min(f.x, 1.0 - f.x))) * (1.0 - smoothstep(0.0, fw.y * 1.5 + 0.03, min(f.y, 1.0 - f.y)));
-    float jv = min(smoothstep(0.0, 0.04 + fw.x, min(f.x, 1.0 - f.x)), smoothstep(0.0, 0.04 + fw.y, min(f.y, 1.0 - f.y)));
-    jv = mix(jv, 1.0, clamp(max(fw.x, fw.y) * 2.0, 0.0, 1.0));
-    float fh = fract(sin(dot(floor(fl), vec2(41.3, 289.1))) * 43758.5453);
-    vec3 c = lin3(vec3(0.47, 0.465, 0.45)) * (0.92 + 0.12 * fh) * (0.93 + 0.1 * n4.a) * (0.95 + 0.08 * n2.g);
-    rAlb = c * (0.82 + 0.18 * jv); rRough = 0.92; rBump = jv * 0.4 + n4.a * 0.15;
-    if (uPhotoOn > 0.5) {
-      float pf = 1.0 - smoothstep(30.0, 55.0, dist);
-      vec2 puv = vec2(u, abs(v) - hw) / 2.4;
-      float pd = pow(texture2D(uAsNR, puv).a, 2.2) / max(uDetMean.w, 1e-3);
-      float pr = clamp(0.95 - 0.3 * pd, 0.5, 1.0);
-      rAlb = mix(rAlb, c * pd * (0.9 + 0.1 * jv), pf);
-      rRough = mix(rRough, 0.75 + 0.25 * pr, pf);
-      rBump *= 1.0 - pf;
-    }
+    // paving slabs 0.6 x 0.6, every other row set over by half a slab; each is one of the nine in the photo, with a tone of its own
+    vec2 q = vec2(u, abs(v) - hw), gu = vec2(dFdx(u), dFdx(abs(v))), gv = vec2(dFdy(u), dFdy(abs(v))); q.x += 0.3 * mod(floor(q.y / 0.6), 2.0);
+    vec2 id = floor(q / 0.6), f = abs(q / 0.6 - id - 0.5), pw = (abs(gu) + abs(gv)) / 0.6; float fh = fract(sin(dot(id, vec2(41.3, 289.1))) * 43758.5453), fh2 = fract(fh * 91.7);
+    float jv = 1.0 - max(smoothstep(0.482 - pw.x, 0.492 + pw.x, f.x), smoothstep(0.482 - pw.y, 0.492 + pw.y, f.y)); jv = mix(jv, 0.93, clamp(max(pw.x, pw.y) * 1.6, 0.0, 1.0));
+    vec3 c = vec3(0.262, 0.254, 0.232); rBump = jv * 0.4 + n4.a * 0.15; rRough = 0.92;
+    if (uGOn > 0.5) { vec2 s; vec4 t = gPhoto(q + 0.6 * vec2(floor(fh * 3.0), floor(fh2 * 3.0)), 5.0, 1.8, gu, gv, s); c *= t.rgb / G_FLAG; rBump = t.a * 0.5; } else c *= 0.72 + 0.28 * jv;
+    c *= (0.80 + 0.36 * fh) * mix(vec3(1.04, 1.0, 0.94), vec3(0.97, 1.0, 1.04), fh2); rAlb = c;
+    if (fh2 > 0.985) { rAlb = vec3(0.045, 0.044, 0.043) * (0.8 + 0.5 * n4.a); rBump = n4.a * 0.3; jv = 1.0; }   // a hole filled with tarmac
     float edgeD = abs(v) - hw;
     rAlb *= mix(0.8, 1.0, smoothstep(0.0, 0.25, edgeD));                  // grit along the kerb line
-    rAlb *= 1.0 - 0.15 * smoothstep(0.65, 0.9, n2.r);                     // staining
-    float wj = (1.0 - jv) * step(0.97, fh) * (1.0 - smoothstep(10.0, 30.0, dist));
+    rAlb *= 1.0 - 0.30 * smoothstep(0.50, 0.80, n2.r * 0.6 + n3.g * 0.4);     // staining
+    float wj = (1.0 - jv) * step(0.93, fh) * (1.0 - smoothstep(10.0, 30.0, dist));
     rAlb = mix(rAlb, lin3(vec3(0.22, 0.32, 0.11)), wj * 0.7);             // weeds in a few joints
     if (xing && abs(gxc) < 1.8) {
       float edge = abs(v) - hw;
@@ -743,7 +732,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         { float matt = max(rVeg, rOwn * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.62 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
     },
-    uniforms: { ...ASPHALT, ...PHOTO, ...GROUND },
+    uniforms: { ...ASPHALT, ...GROUND },
   });
   const mesh = new THREE.Group();
   mesh.name = 'roads';
