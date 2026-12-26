@@ -1,0 +1,166 @@
+import { mulberry32 } from './heightfield.js';
+
+// =====================================================================================
+// Grows trees the way they grow: a trunk, limbs that leave it at the angle that kind of tree has and reach out to the
+// outline of its crown, branches off the limbs, and leafy twigs ("sprays") off the branches. Nothing here knows about
+// three.js: the result is plain numbers in metres (foot of the trunk at 0,0,0, y up), so it can be tested on its own.
+//
+// Light: the leaves are put into a coarse 3D grid, and from every spray we look through that grid towards the sun and
+// towards the sky. What gets through is stored with the spray. That is what makes a crown look deep: bright sprays on the
+// sunny side, dark gaps between the limbs, a dim heart. The sun of the game never moves, so this can be worked out once
+// (for four ways of turning the tree).
+// =====================================================================================
+
+export const YAWS = 4;
+const TAU = Math.PI * 2, GOLD = 2.39996;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const len = (v) => Math.hypot(v[0], v[1], v[2]);
+const unit = (v) => { const l = len(v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const turn = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), kv = cross(k, v), kd = dot(k, v) * (1 - c); return [v[0] * c + kv[0] * s + k[0] * kd, v[1] * c + kv[1] * s + k[1] * kd, v[2] * c + kv[2] * s + k[2] * kd]; };
+
+// outline of the crown: how far out it goes (0..1 of the radius) at a height t (0 bottom of the crown .. 1 top)
+const dome = (t, belly, low) => (t < belly ? low + (1 - low) * Math.sin((t / belly) * Math.PI / 2) : Math.sqrt(Math.max(0, 1 - ((t - belly) / (1 - belly)) ** 2)));
+const SHAPE = {
+  oak: (t) => dome(t, 0.34, 0.62), sycamore: (t) => dome(t, 0.40, 0.50), ash: (t) => dome(t, 0.55, 0.34),
+  birch: (t) => dome(t, 0.30, 0.45) * (1 - 0.25 * t), beech: (t) => dome(t, 0.32, 0.66), conifer: (t) => Math.pow(1 - t, 0.82) * 0.96 + 0.04, thorn: (t) => dome(t, 0.42, 0.72),
+};
+
+// H, R: height and crown radius (m). base: where the crown starts (share of H). trunk: radius at chest height (m).
+// n1: limbs. a0/a1: angle of the lowest / highest limb from straight up (degrees). lift: how much limbs curve upwards.
+// gnarl: how crooked. gap2: distance between branches on a limb. l2: how long they are. gap3: distance between sprays.
+// spray: length of a spray (m). flat: how level the sprays lie. droop: how much twigs hang. bare: share of the inside with no leaves
+export const KINDS = {
+  oak:      { H: 14.5, R: 6.6, base: 0.13, trunk: 0.44, n1: 17, a0: 84, a1: 22, lift: 0.34, gnarl: 0.34, gap2: 0.85, l2: 0.46, gap3: 0.50, spray: 1.20, flat: 0.45, droop: 0.10, bare: 0.50, leader: 0.72 },
+  sycamore: { H: 15.5, R: 5.9, base: 0.12, trunk: 0.38, n1: 21, a0: 74, a1: 16, lift: 0.42, gnarl: 0.14, gap2: 0.80, l2: 0.44, gap3: 0.50, spray: 1.25, flat: 0.55, droop: 0.22, bare: 0.52, leader: 0.88 },
+  ash:      { H: 16.5, R: 5.4, base: 0.20, trunk: 0.34, n1: 16, a0: 56, a1: 14, lift: 0.36, gnarl: 0.16, gap2: 0.95, l2: 0.42, gap3: 0.55, spray: 1.25, flat: 0.40, droop: 0.30, bare: 0.50, leader: 0.86 },
+  birch:    { H: 14.0, R: 3.3, base: 0.17, trunk: 0.17, n1: 30, a0: 62, a1: 20, lift: 0.10, gnarl: 0.18, gap2: 0.62, l2: 0.46, gap3: 0.44, spray: 1.00, flat: 0.10, droop: 0.95, bare: 0.35, leader: 0.99 },
+  beech:    { H: 16.5, R: 6.3, base: 0.09, trunk: 0.46, n1: 24, a0: 80, a1: 14, lift: 0.36, gnarl: 0.12, gap2: 0.80, l2: 0.46, gap3: 0.48, spray: 1.20, flat: 0.75, droop: 0.20, bare: 0.52, leader: 0.90 },
+  conifer:  { H: 17.0, R: 3.5, base: 0.07, trunk: 0.26, n1: 84, a0: 104, a1: 52, lift: 0.16, gnarl: 0.05, gap2: 0.55, l2: 0.34, gap3: 0.52, spray: 1.05, flat: 0.85, droop: 0.42, bare: 0.25, leader: 0.99 },
+  thorn:    { H: 5.6, R: 3.0, base: 0.05, trunk: 0.13, n1: 20, a0: 74, a1: 14, lift: 0.30, gnarl: 0.40, gap2: 0.55, l2: 0.50, gap3: 0.40, spray: 0.95, flat: 0.35, droop: 0.10, bare: 0.40, leader: 0.80 },
+};
+
+export function growTree(kind, seed = 1, sunDir = [-0.8, 0.45, 0.39]) {
+  const P = KINDS[kind], shape = SHAPE[kind], rnd = mulberry32(seed * 7919 + kind.length * 131 + kind.charCodeAt(0));
+  const j = (a) => (rnd() * 2 - 1) * a, con = kind === 'conifer';
+  const { H, R } = P, y0 = P.base * H;
+  const reach = (y) => R * shape(clamp((y - y0) / (H - y0), 0, 1));
+  const tubes = [], sprays = [];
+
+  // ---- trunk: a slightly wandering line; radii give it a root flare and a taper
+  const N = con || P.leader > 0.95 ? 14 : 11, top = H * P.leader, tp = [], tr = [];
+  let lean = [j(0.03), 1, j(0.03)], p = [0, -0.35, 0];
+  const wob = con ? 0.012 : 0.02 + P.gnarl * 0.10;
+  for (let i = 0; i <= N; i++) {
+    const f = i / N;
+    tp.push(p); const y = Math.max(p[1], 0), h = y / top;
+    let r = P.trunk * (1 - 0.86 * Math.pow(h, con ? 0.95 : 0.8)); r *= 1 + 0.75 * Math.exp(-y / 0.32) + 0.16 * Math.exp(-y / 1.3); tr.push(Math.max(0.018, r));
+    const step = (top + 0.35) / N * (i === 0 ? 0.5 : 1); if (i === N) break;
+    lean = unit([lean[0] * 0.9 + j(wob) - p[0] * 0.02, 1, lean[2] * 0.9 + j(wob) - p[2] * 0.02]); p = add(p, lean, step); void f;
+  }
+  tubes.push({ pts: tp, r: tr, order: 0 });
+  const onTrunk = (y) => { let i = 0; while (i < tp.length - 2 && tp[i + 1][1] < y) i++; const a = tp[i], b = tp[i + 1], t = clamp((y - a[1]) / (b[1] - a[1] || 1), 0, 1); return { p: add(a, [b[0] - a[0], b[1] - a[1], b[2] - a[2]], t), r: tr[i] + (tr[i + 1] - tr[i]) * t }; };
+
+  const inside = (q, k = 1) => q[1] < H * 1.0 && Math.hypot(q[0], q[2]) < reach(q[1]) * k;
+  // depth under the outline, 0 at the outside .. 1 at the trunk
+  const depth = (q) => 1 - clamp(Math.hypot(q[0], q[2]) / Math.max(0.4, reach(q[1])), 0, 1);
+
+  // ---- a leafy twig: foot, which way it points, which way its face looks
+  const spray = (foot, dir, s, big = 1) => {
+    let d = unit(add(dir, [0, -1, 0], P.droop * (0.5 + rnd() * 0.7)));
+    // the face looks up for trees that lay their leaves flat, any way round for the others; from the outside of the crown some always face you
+    const out = unit([foot[0], (foot[1] - (y0 + H) / 2) * 0.6, foot[2]]);
+    let f = add(add([j(1), j(1), j(1)].map((v) => v * (1 - P.flat) * 0.9), [0, 1, 0], P.flat + 0.15), out, 0.62 - 0.25 * P.flat);
+    f = add(f, d, -dot(f, d)); if (len(f) < 0.05) f = cross(d, [1, 0, 0]); f = unit(f);
+    sprays.push({ p: foot, d, f, s: s * (0.84 + rnd() * 0.32) * big, cell: rnd() < 0.5 ? 0 : 1, hue: rnd(), h: rnd() });
+  };
+
+  // ---- a branch that grows from p along d for up to L metres; returns its points
+  const branch = (p0, d0, L, r0, order, lift, gn, stepLen, k) => {
+    const pts = [p0], rs = [r0]; let q = p0, d = unit(d0), gone = 0;
+    const n = Math.max(2, Math.round(L / stepLen)), st = L / n, side = [j(1), j(0.6), j(1)];
+    for (let i = 0; i < n; i++) {
+      d = unit(add(add(d, [0, 1, 0], lift * st / L * 1.6), [j(1), j(0.7), j(1)], gn * 0.30)); d = unit(add(d, side, gn * 0.07));
+      q = add(q, d, st); gone += st; pts.push(q); rs.push(Math.max(0.008, r0 * Math.pow(1 - gone / (L * 1.04), 0.85)));
+      if (!inside(q, k)) break;
+    }
+    return { pts, r: rs, order, L: gone };
+  };
+  const at = (b, s) => { let a = 0; for (let i = 0; i + 1 < b.pts.length; i++) { const u = b.pts[i], v = b.pts[i + 1], e = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], l = len(e); if (a + l >= s || i + 2 === b.pts.length) { const t = clamp((s - a) / (l || 1), 0, 1); return { p: add(u, e, t), d: unit(e), r: b.r[i] + (b.r[i + 1] - b.r[i]) * t }; } a += l; } return { p: b.pts[0], d: [0, 1, 0], r: 0.01 }; };
+
+  // ---- limbs
+  let az = rnd() * TAU;
+  for (let i = 0; i < P.n1; i++) {
+    const f = (i + 0.35 + j(0.25)) / P.n1, hy = con ? y0 + (H * 0.985 - y0) * f : y0 + 0.02 * H + (top * 0.985 - y0) * Math.pow(f, 0.92);
+    az += con ? TAU / 5.4 + j(0.25) : GOLD + j(0.35);
+    const th = (P.a0 + (P.a1 - P.a0) * Math.pow(f, con ? 1.1 : 0.85) + j(con ? 4 : 9)) * Math.PI / 180, T = onTrunk(hy);
+    const d0 = [Math.sin(th) * Math.cos(az), Math.cos(th), Math.sin(th) * Math.sin(az)];
+    // long enough to reach the outline; every limb a little different, so the outline is uneven like a real crown
+    const Lmax = con ? reach(hy) * 1.15 + 0.25 : (reach(hy + reach(hy) * 0.35) * 1.05 + (H - hy) * 0.55 * Math.cos(th)) + 0.8;
+    const L = Math.max(0.6, Lmax * (0.86 + rnd() * 0.26));
+    const r0 = Math.min(T.r * 0.78, P.trunk * (con ? 0.15 : 0.50) * Math.pow(L / (R * 1.1), 0.9) + 0.012);
+    const b1 = branch(T.p, d0, L, r0, 1, P.lift, P.gnarl, con ? 0.6 : 0.75, con ? 1.2 : 0.94 + rnd() * 0.14); tubes.push(b1);
+
+    // ---- branches off it, left and right by turns
+    let side = rnd() < 0.5 ? 1 : -1;
+    const from = con ? 0.10 : 0.22;
+    for (let s = Math.max(0.35, b1.L * from) + rnd() * 0.3; s < b1.L; s += P.gap2 * (0.75 + rnd() * 0.5)) {
+      side = -side; const q = at(b1, s), rest = b1.L - s, up = Math.abs(q.d[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+      const l2 = Math.max(0.35, (rest * P.l2 + (con ? 0.35 : 1.05)) * (0.75 + rnd() * 0.5)), ax = unit(add(up, q.d, -dot(up, q.d)));
+      let d2 = turn(q.d, ax, side * (con ? 0.95 : 0.62 + rnd() * 0.42)); d2 = unit(add(d2, [0, 1, 0], con ? -0.12 : j(0.42)));
+      const b2 = branch(q.p, d2, l2, Math.min(q.r * 0.62, 0.012 + l2 * 0.013), 2, P.lift * 0.5 - P.droop * 0.5, P.gnarl * 0.8, 0.7, 1.05 + rnd() * 0.08);
+      if (b2.L > 0.5 && !con) tubes.push(b2);
+      // leafy twigs along it and one at its end; hardly any in the shade near the trunk
+      let sd = rnd() < 0.5 ? 1 : -1;
+      for (let u = con ? 0.1 : 0.25; u < b2.L; u += P.gap3 * (0.75 + rnd() * 0.5)) {
+        sd = -sd; const t = at(b2, u), dp = depth(t.p);
+        if (dp > P.bare && rnd() < (dp - P.bare) * 3.2 + 0.25 && t.p[1] < y0 + (H - y0) * 0.86) continue;
+        const u2 = Math.abs(t.d[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], a2 = unit(add(u2, t.d, -dot(u2, t.d)));
+        spray(t.p, turn(t.d, a2, sd * (0.55 + rnd() * 0.5)), P.spray);
+      }
+      const e = at(b2, b2.L); spray(e.p, e.d, P.spray, 1.06);
+    }
+    // the end of the limb itself, and twigs along its outer part
+    const e = at(b1, b1.L); spray(e.p, e.d, P.spray, 1.1); spray(at(b1, b1.L * 0.94).p, add(e.d, [j(0.8), j(0.5), j(0.8)]), P.spray);
+    if (con) for (let s = b1.L * 0.45; s < b1.L; s += 0.42) { const q = at(b1, s); spray(q.p, add(q.d, [j(0.25), j(0.1), j(0.25)]), P.spray); }
+  }
+  { const T = onTrunk(top); for (let i = 0; i < (con ? 3 : 4); i++) spray(add(T.p, [0, -0.25 * i, 0]), [j(0.6), 1, j(0.6)], P.spray); }
+
+  light(sprays, tubes, { H, R, y0, cy: y0 + (H - y0) * 0.48, ry: (H - y0) * 0.55 }, sunDir, rnd);
+  return { kind, H, R, base: y0, cy: y0 + (H - y0) * 0.48, ry: (H - y0) * 0.55, tubes, sprays };
+}
+
+// ---------------------------------------------------------------- how much sun and sky gets to each spray
+function light(sprays, tubes, C, sun, rnd) {
+  const cs = 0.7, X = Math.ceil((C.R + 2.2) * 2 / cs), Y = Math.ceil((C.H + 2) / cs), x0 = -X * cs / 2, g = new Float32Array(X * Y * X);
+  const put = (x, y, z, a) => {
+    const fx = (x - x0) / cs - 0.5, fy = y / cs - 0.5, fz = (z - x0) / cs - 0.5, ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
+    for (let q = 0; q < 8; q++) { const i = ix + (q & 1), k = iy + ((q >> 1) & 1), l = iz + (q >> 2); if (i < 0 || k < 0 || l < 0 || i >= X || k >= Y || l >= X) continue; g[(k * X + l) * X + i] += a * Math.abs(1 - (q & 1) - (fx - ix)) * Math.abs(1 - ((q >> 1) & 1) - (fy - iy)) * Math.abs(1 - (q >> 2) - (fz - iz)); }
+  };
+  const vol = cs * cs * cs;
+  for (const s of sprays) { const a = s.s * s.s * 0.42 / vol / 3; for (const t of [0.25, 0.55, 0.85]) put(s.p[0] + s.d[0] * s.s * t, s.p[1] + s.d[1] * s.s * t, s.p[2] + s.d[2] * s.s * t, a); }
+  const D = (x, y, z) => { const i = Math.floor((x - x0) / cs), k = Math.floor(y / cs), l = Math.floor((z - x0) / cs); return i < 0 || k < 0 || l < 0 || i >= X || k >= Y || l >= X ? 0 : g[(k * X + l) * X + i]; };
+  // share of light that comes through the leaves from direction d
+  const through = (p, d, from = 0.55) => { let a = 0; for (let t = from; t < 16; t += 0.7) { const x = p[0] + d[0] * t, y = p[1] + d[1] * t, z = p[2] + d[2] * t; if (y > C.H + 1.5 || Math.abs(x) > C.R + 2 || Math.abs(z) > C.R + 2) break; a += D(x, y, z) * 0.7; } return Math.exp(-0.5 * a); };
+  const sky = []; for (let i = 0; i < 13; i++) { const y = 1 - (i + 0.5) / 13 * 1.12, r = Math.sqrt(Math.max(0, 1 - y * y)), a = i * GOLD; sky.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.55 + 0.45 * Math.max(0, y)]); }
+  const suns = []; for (let k = 0; k < YAWS; k++) { const a = -k * TAU / YAWS, c = Math.cos(a), s = Math.sin(a); suns.push([sun[0] * c + sun[2] * s, sun[1], -sun[0] * s + sun[2] * c]); }   // the sun as the turned tree sees it
+  const look = (p) => { let a = 0, w = 0; for (const d of sky) { a += through(p, d, 0.8) * d[3]; w += d[3]; } return a / w; };
+  // "outwards" here: away from where the leaves are thick, so every clump of a crown is rounded by itself
+  const grad = (p) => { const e = 0.9, d = (x, y, z) => D(p[0] + x, p[1] + y, p[2] + z); return [d(-e, 0, 0) - d(e, 0, 0) + 0.5 * (d(-2 * e, 0, 0) - d(2 * e, 0, 0)), d(0, -e, 0) - d(0, e, 0) + 0.5 * (d(0, -2 * e, 0) - d(0, 2 * e, 0)), d(0, 0, -e) - d(0, 0, e) + 0.5 * (d(0, 0, -2 * e) - d(0, 0, 2 * e))]; };
+  for (const s of sprays) {
+    const tip = add(s.p, s.d, s.s * 0.85), mid = add(s.p, s.d, s.s * 0.5);
+    s.ao = [look(s.p), look(tip)]; s.sun = [suns.map((d) => through(s.p, d)), suns.map((d) => through(tip, d))];
+    const c = unit([mid[0] / C.R, (mid[1] - C.cy) / C.ry * 0.85, mid[2] / C.R]), q = unit(grad(mid)); s.n = unit(add(add([c[0] * 0.62, c[1] * 0.62, c[2] * 0.62], q, 0.55), [0, 0.10, 0]));
+  }
+  for (const t of tubes) { t.ao = t.pts.map((p) => 0.25 + 0.75 * look(p)); t.sun = t.pts.map((p) => suns.map((d) => through(p, d, 0.3))); }
+  void rnd;
+}
+
+// fewer, bigger sprays for the version seen from further off: the crown keeps its light, its outline and how full it is
+export function thin(tree, share, seed = 5) {
+  const rnd = mulberry32(seed), k = Math.pow(1 / share, 0.46), keep = tree.sprays.filter(() => rnd() < share);
+  return { ...tree, sprays: keep.map((s) => { const big = s.s * k; return { ...s, s: big, p: add(s.p, s.d, -(big - s.s) * 0.45) }; }), tubes: tree.tubes.filter((t) => t.order < 2) };
+}
