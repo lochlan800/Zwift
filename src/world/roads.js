@@ -266,7 +266,8 @@ vec3 landN(vec3 w, vec2 slope) { vec3 n = texture2D(uLandN, gridUV(w.xz)).xyz * 
 // what a puddle shows: the sky above, and near the edge of view the dark line of the trees
 vec3 puddle(vec3 w, vec3 n) {
   vec3 rd = normalize(w - cameraPosition), r = reflect(rd, n); float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 5.0);
-  return mix(uSkyAmb * vec3(0.030, 0.042, 0.018), skyLUT(r), smoothstep(0.10, 0.24, r.y + (texture2D(uNoise, r.xz * 1.7).g - 0.5) * 0.16)) * f;
+  vec3 sky = skyLUT(r); sky = mix(vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), sky, 0.40) * vec3(1.04, 1.0, 0.94);   // cloud and haze mixed in: never a pure blue
+  return mix(uSkyAmb * vec3(0.030, 0.042, 0.018), sky, smoothstep(0.10, 0.24, r.y + (texture2D(uNoise, r.xz * 1.7).g - 0.5) * 0.16)) * f;
 }
 vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }   // as in terrain.js
 vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }
@@ -475,8 +476,8 @@ void roadSurface(vec3 w) {
     }
     float fine = 1.0 - smoothstep(0.012, 0.030, fw), mid = 1.0 - smoothstep(0.03, 0.10, fw); groove *= fine; rs *= fine;
     vec3 dirt = soil * (1.0 - 0.34 * groove); float wet = m * smoothstep(0.36, 0.66, b.a * 0.35 + c.r * 0.65);
-    float pud = smoothstep(0.55, 0.92, m * mud) * smoothstep(0.560, 0.600, texture2D(uNoise, w.xz / 11.0 + 0.4).g * 0.60 + d.b * 0.24 + (0.5 - hm) * 0.36 + 0.10) * mid;
-    rAlb = mix(mix(turf, worn, wear * 0.85) * (1.0 + 0.14 * groove), dirt * mix(1.0, 0.50, wet), m); rAlb = mix(rAlb, dirt * 0.30, pud);
+    float pud = smoothstep(0.55, 0.92, m * mud) * smoothstep(0.605, 0.650, texture2D(uNoise, w.xz / 11.0 + 0.4).g * 0.60 + d.b * 0.24 + (0.5 - hm) * 0.36 + 0.10) * mid;
+    rAlb = mix(mix(turf, worn, wear * 0.85) * (1.0 + 0.14 * groove), dirt * mix(1.0, 0.50, wet), m); rAlb = mix(rAlb, dirt * 0.42, pud);
     rRough = mix(0.96, mix(0.92, 0.56, wet * mid), m); rRough = mix(rRough, 0.05, pud); rVeg = (1.0 - m) * (1.0 - 0.55 * wear); rPud = pud; rOwn = 1.0; rMud = m;
     // across the trail, on the ground: the way v grows
     float det = gx.x * gy.y - gx.y * gy.x; vec2 dv = vec2(dFdx(v), dFdy(v)), across = abs(det) > 1e-12 ? vec2(dv.x * gy.y - dv.y * gx.y, dv.y * gx.x - dv.x * gy.x) / det : vec2(0.0);
@@ -734,7 +735,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
         reflectedLight.indirectDiffuse *= mix(1.2, 1.45, rVeg);
         reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
-        { float matt = max(rVeg, rOwn * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.62 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud); }`,
+        { float matt = max(rVeg, rOwn * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.62 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
     },
     uniforms: { ...ASPHALT, ...PHOTO, ...GROUND },

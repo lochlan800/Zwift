@@ -10,8 +10,10 @@ export const CAM_MODES = [   // menu order; ids are stable (0 chase, 1 drone are
 ];
 // shot ids (the cinematic director, mode 7, picks among the shots)
 const SH = { CHASE: 0, DRONE: 1, CLOSE: 2, SIDE: 3, FRONT: 4, FPV: 5, TRACK: 6, ORBIT: 8, LOW: 9, CRANE: 10, WIDE: 11 };
-const FOV_S = { 0: 1, 1: 1, 2: 0.95, 3: 0.72, 4: 0.95, 5: 1.22, 6: 0.6, 8: 0.95, 9: 1.05, 10: 0.9, 11: 1.12 };
+const FOV_S = { 0: 1, 1: 1, 2: 0.95, 3: 0.72, 4: 0.66, 5: 1.22, 6: 0.6, 8: 0.95, 9: 1.05, 10: 0.9, 11: 1.12 };
 const GCLEAR = { 0: 1.1, 1: 1.1, 2: 0.55, 3: 0.7, 4: 0.55, 5: 0, 6: 1.1, 8: 0.9, 9: 0.3, 10: 0.9, 11: 1.1 };
+// the lens of each shot: blur far behind the rider and close in front (share of the picture's height), shutter (seconds)
+const LENS = { 0: [0, 0, 0.0028], 1: [0, 0, 0.002], 2: [0.0085, 0.020, 0.009], 3: [0.0135, 0.030, 0.018], 4: [0.013, 0.026, 0.010], 5: [0, 0, 0.0028], 6: [0.013, 0.030, 0.012], 8: [0.0115, 0.026, 0.012], 9: [0.012, 0.030, 0.013], 10: [0.006, 0.020, 0.010], 11: [0.0035, 0.012, 0.008] };
 const CARRY = { 2: 1, 3: 1, 4: 1, 8: 1, 9: 1, 10: 1, 11: 1 };   // shots that travel with the rider
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -41,6 +43,7 @@ export class ChaseCamera {
     this.sDes = new THREE.Vector3(); this.sTar = new THREE.Vector3(); this.oLook = new THREE.Vector3();
     this.fOff = new THREE.Vector3(); this.fLookOff = new THREE.Vector3(); this.fFov = 1;
     this.cp = new THREE.Vector3(); this.cl = new THREE.Vector3();
+    this.lens = { coc: 0, near: 0, shutter: 0 };
     this.baseFov = camera.fov; this.fovLive = 1; this.fovT = 1; this.fovOut = 1; this.gc = 1.1; this.near = camera.near;
     this.sg = 1; this.sgT = 0; this.sd = 3.5; this.ang = 0; this.bobPh = 0; this.clk = 0;
     this.spot = new THREE.Vector3(); this.spotDir = new THREE.Vector3(); this.spotN = 0;
@@ -173,6 +176,7 @@ export class ChaseCamera {
     if (sh !== SH.TRACK) this.fovT = FOV_S[sh];
     if (this.fresh) this.fovLive = this.fovT;
     this.fovLive += (this.fovT - this.fovLive) * (1 - Math.exp(-dt * 3));
+    { const L = LENS[sh] || LENS[0], l = this.lens, e = this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 2.6); l.coc += (L[0] - l.coc) * e; l.near += (L[1] - l.near) * e; l.shutter += (L[2] - l.shutter) * e; }
     this.fresh = false;
     this.gc += (GCLEAR[sh] - this.gc) * (1 - Math.exp(-dt * 4));
     const cp = this.cp, cl = this.cl;

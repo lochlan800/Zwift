@@ -49,6 +49,7 @@ export function detectTier() {
     high: { tier: 'high', mobile, dprCap: 2.0, shadowMap: 2048, shadowFar: 260, treeNear: 300, grass: 1.0, lod: 1.25, smaa: true, fxaa: false, bloom: true, ao: 10, godrays: true, msaa: 0, grassRadius: 36, propRadius: 450 },
   };
   const cfg = T[tier];
+  cfg.lens = params.get('lens') === '0' || tier === 'low' ? 0 : tier === 'high' ? 26 : mobile ? 10 : 16;   // samples of the lens blur (render/lens.js)
   cfg.gpu = gpu;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = false;
@@ -63,6 +64,7 @@ export function detectTier() {
 const L_GOD = [1, 0, 0, 0, 0, 0, 0, 0];
 const L_AO = [1, 1, 0.6, 0, 0, 0, 0, 0];
 const L_BLOOM = [1, 1, 1, 1, 0, 0, 0, 0];
+const L_LENS = [1, 1, 1, 0, 0, 0, 0, 0];             // blurred background and speed streaks
 const L_SHADOW = [1, 1, 1, 1, 1, 0.85, 0.7, 0.6];   // shadow range
 const L_DETAIL = [1, 1, 1, 1, 1, 0.85, 0.7, 0.55];  // tree distance + terrain LOD
 export const MAX_QUALITY_LEVEL = 7;
@@ -77,7 +79,7 @@ export class AdaptiveQuality {
     this.target = 1000 / 58;
     this.auto = !!cfg.autoQuality;
     this._active = false;
-    this.cur = { g: 1, ao: 1, bl: 1, sh: 1, dt: 1 };          // live eased values
+    this.cur = { g: 1, ao: 1, bl: 1, ln: 1, sh: 1, dt: 1 };          // live eased values
     this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
     this.pc = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };     // eased location bias
     this.viewK = 1; this.haze = 1;
@@ -110,6 +112,7 @@ export class AdaptiveQuality {
     c.g = approach(c.g, B.godrays ? L_GOD[L] : 0, dt * 1.0);
     c.ao = approach(c.ao, B.ao ? L_AO[L] : 0, dt * 1.0);
     c.bl = approach(c.bl, B.bloom ? L_BLOOM[L] : 0, dt * 1.0);
+    c.ln = approach(c.ln, L_LENS[L], dt * 0.7);
     c.sh = approach(c.sh, L_SHADOW[L], dt * 0.15);
     c.dt = approach(c.dt, L_DETAIL[L], dt * 0.15);
     // location bias eases too (the route profile is already smoothed over ~150 m); gains above 1 need ladder headroom

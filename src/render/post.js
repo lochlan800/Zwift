@@ -4,6 +4,7 @@ import {
   BloomEffect, SMAAEffect, SMAAPreset, FXAAEffect, GodRaysEffect, KernelSize,
 } from 'postprocessing';
 import { sunDirection } from '../world/sky.js';
+import { LensPass } from './lens.js';
 import { createLensDrops } from '../world/weatherfx.js'; // WEATHER: rain-on-lens effect
 
 // ---------------------------------------------------------------------------------------------
@@ -20,6 +21,7 @@ class AOEffect extends Effect {
       uniform float uRadius;
       uniform float uStrength;
       uniform vec2 uFade;
+      uniform vec2 uSoft;   // the lens: circle at infinity (px), focus distance
       float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
       vec3 vpos(vec2 uv, float d) {
         float vz = perspectiveDepthToViewZ(d, cameraNear, cameraFar);
@@ -35,6 +37,8 @@ class AOEffect extends Effect {
         vec3 P = vpos(uv, depth);
         float dist = -P.z;
         if (dist > uFade.y) return;
+        solid *= 1.0 - smoothstep(0.8, 3.0, uSoft.x * abs(1.0 - uSoft.y / max(dist, 0.1)));   // no crisp contact shade on what is out of focus
+        if (solid < 0.01) return;
         vec3 N = normalize(cross(dFdx(P), dFdy(P)));
         float rpx = clamp(uRadius * uProj.y / dist * 0.5 * resolution.y, 3.0, 70.0);
         vec2 ruv = rpx * texelSize;
@@ -63,6 +67,7 @@ class AOEffect extends Effect {
         ['uRadius', new THREE.Uniform(1.1)],
         ['uStrength', new THREE.Uniform(0.6)],
         ['uFade', new THREE.Uniform(new THREE.Vector2(55, 150))],
+        ['uSoft', new THREE.Uniform(new THREE.Vector2(0, 5))],
       ]),
     });
     this.camera = camera;
@@ -153,6 +158,8 @@ class CASEffect extends Effect {
 export function createPost(renderer, scene, camera, cfg) {
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: cfg.msaa || 0 });
   composer.addPass(new RenderPass(scene, camera));
+  let lensPass = null;
+  if (cfg.lens) { lensPass = new LensPass(camera, cfg.lens); composer.addPass(lensPass); }
 
   const effects = [];
   let ao = null;
@@ -223,5 +230,6 @@ export function createPost(renderer, scene, camera, cfg) {
     if (godrays) { godrays.hbOn = !!w.godrays; if (!w.godrays) godrays.blendMode.opacity.value = 0; }
   };
   const setSharpen = (on) => { cas.uniforms.get('uOn').value = on ? 1 : 0; };
-  return { composer, bloom, tone, ao, godrays, setMul, setActive, setSharpen };
+  const trackLens = (dt, rider, lean, sun, shot, k) => { if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
+  return { composer, bloom, tone, ao, godrays, lens: lensPass, trackLens, setMul, setActive, setSharpen };
 }

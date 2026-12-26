@@ -857,6 +857,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
+const NO_LENS = { coc: 0, near: 0, shutter: 0 };
 let lastHeld = null, rideClockFrom = 0, shownLap = -1;
 const freewheel = new Freewheel(), deadRhythm = new DeadRhythm();
 function frame(now, manual) {
@@ -981,6 +982,7 @@ function frame(now, manual) {
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;
   }
+  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1);
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();
