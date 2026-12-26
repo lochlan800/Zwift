@@ -54,9 +54,24 @@ function calmCrook(geo, Bm, B) {
   T.needsUpdate = true;
 }
 
+// The hips do not move at all (asked for): what rests on the saddle hangs on the pelvis alone, and only from the crease down, 4 to 15 cm along the
+// thigh, does the cloth go with the leg. Left as the library has it, every stroke tugged the shorts by a centimetre, up to the small of the back.
+export function stillSeat(geo, Bm, B) {
+  const P = geo.attributes.position, BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array, v = new THREE.Vector3(), inv = B.TH.map((b) => Bm[b].clone().invert());
+  for (let i = 0; i < P.count; i++) {
+    const four = [0, 1, 2, 3].map((a) => i * 4 + a);
+    for (const a of four) for (let s = 0; s < 2; s++) {
+      if (BI[a] !== B.TH[s] || !BW[a]) continue;
+      const goes = Math.round(BW[a] * THREE.MathUtils.smoothstep(v.fromBufferAttribute(P, i).applyMatrix4(inv[s]).y, 0.04, 0.15)), stays = BW[a] - goes; if (!stays) continue;
+      const to = four.find((c) => BI[c] === B.SPINE) ?? four.find((c) => !BW[c]) ?? (goes ? -1 : a); if (to < 0) continue;
+      BW[a] = goes; BI[to] = B.SPINE; BW[to] += stays;
+    }
+  }
+}
+
 // muscles that swell a few millimetres as the legs push, and a chest that breathes: offsets along the surface direction, worked out from where a point lies on its limb
 function addMuscles(geo, Bm, B, { thigh, shin }) {
-  if (geo.morphAttributes.position) return; calmCrook(geo, Bm, B); const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, D = Array.from({ length: MUSCLES }, () => new Float32Array(n * 3)), inv = Bm.map((m) => m.clone().invert()), v = new THREE.Vector3(), q = new THREE.Vector3(), bell = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array;
+  if (geo.morphAttributes.position) return; calmCrook(geo, Bm, B); stillSeat(geo, Bm, B); const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, D = Array.from({ length: MUSCLES }, () => new Float32Array(n * 3)), inv = Bm.map((m) => m.clone().invert()), v = new THREE.Vector3(), q = new THREE.Vector3(), bell = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array;
   const share = (i, b) => { let s = 0; for (let a = 0; a < 4; a++) if (BI[i * 4 + a] === b) s += BW[i * 4 + a] / 255; return s; };
   for (let i = 0; i < n; i++) {
     v.fromBufferAttribute(P, i); const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), push = (m, a) => { if (Math.abs(a) < 2e-5) return; const o = i * 3; D[m][o] = nx * a; D[m][o + 1] = ny * a; D[m][o + 2] = nz * a; };

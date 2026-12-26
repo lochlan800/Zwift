@@ -1,4 +1,6 @@
 import { test } from 'node:test'; import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { stillSeat } from '../src/ride/figure.js';
 import { easyCadence, footAngle, kneeOut, hillness, Legs, Freewheel, DeadRhythm } from '../src/ride/pedalling.js';
 
 const TAU = Math.PI * 2, deg = (r) => r * 180 / Math.PI;
@@ -52,4 +54,15 @@ test('a trainer that always says rhythm 0: not believed for long while the power
   const d = new DeadRhythm(); assert.equal(run(d, 2, 0, 200), false); assert.equal(run(d, 1, 0, 200), true); assert.equal(run(d, 5, 0, 0), true, 'still no use when they stop'); assert.equal(run(d, 0.1, 80, 200), false, 'a real reading counts at once');
   const e = new DeadRhythm(); run(e, 20, 85, 220); assert.equal(run(e, 1.5, 0, 150), false, 'stopping, with the power still dying away'); assert.equal(run(e, 60, 0, 0), false, 'a real stop is a real stop');
   assert.equal(run(new DeadRhythm(), 10, null, 200), false, 'no reading at all is nothing to doubt');
+});
+
+test('the hips stay put: on the saddle the shorts hang on the pelvis alone, further down they go with the leg', () => {
+  const B = { SPINE: 0, TH: [9, 10] }, Bm = Array.from({ length: 11 }, () => new THREE.Matrix4()); for (const s of [0, 1]) Bm[B.TH[s]].makeRotationX(2.2).setPosition(s ? 0.09 : -0.09, 1.04, -0.31);
+  // points at so many metres down the thigh from the hip joint, each hanging on [bone, share] four times
+  const down = [-0.12, 0, 0.04, 0.095, 0.15, 0.3, 0, 0.095], hang = [[0, 200, 9, 30, 10, 25, 0, 0], [0, 128, 10, 127, 0, 0, 0, 0], [9, 255, 0, 0, 0, 0, 0, 0], [0, 55, 10, 200, 0, 0, 0, 0], [0, 55, 9, 200, 0, 0, 0, 0], [10, 255, 0, 0, 0, 0, 0, 0], [9, 100, 1, 100, 2, 30, 3, 25], [1, 55, 9, 200, 0, 0, 0, 0]];
+  const at = down.flatMap((y, i) => new THREE.Vector3(0, y, 0.05).applyMatrix4(Bm[hang[i].includes(10) ? 10 : 9]).toArray()), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(hang.flatMap((h) => [h[0], h[2], h[4], h[6]]), 4)); geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(hang.flatMap((h) => [h[1], h[3], h[5], h[7]]), 4, true));
+  stillSeat(geo, Bm, B); const I = geo.attributes.skinIndex.array, S = geo.attributes.skinWeight.array, share = (i, ...bones) => [0, 1, 2, 3].reduce((n, a) => n + (bones.includes(I[i * 4 + a]) ? S[i * 4 + a] : 0), 0);
+  for (let i = 0; i < down.length; i++) assert.equal(share(i, 0, 1, 2, 3, 9, 10), 255, 'every point still hangs on something, no more and no less');
+  assert.deepEqual([0, 1, 2, 6].map((i) => share(i, 9, 10)), [0, 0, 0, 0]); assert.equal(share(6, 0), 100); assert.deepEqual([3, 7].map((i) => share(i, 9, 10)), [100, 100]); assert.equal(share(7, 0), 100); assert.equal(share(4, 9), 200); assert.equal(share(5, 10), 255);
 });
