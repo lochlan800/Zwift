@@ -17,7 +17,7 @@ export const VARIANTS = [['oak', 1], ['oak', 4], ['sycamore', 2], ['sycamore', 5
 export const VAR_OF = { oak: [0, 1], sycamore: [2, 3], ash: [4], birch: [5], beech: [6], conifer: [7], thorn: [8, 9] };
 export const KIND_BASE = VARIANTS.map(([k]) => ({ kind: k, H: KINDS[k].H, R: KINDS[k].R, base: KINDS[k].base * KINDS[k].H }));
 const BARK_OF = { oak: 0, sycamore: 1, ash: 2, birch: 3, beech: 4, conifer: 5, thorn: 0 };
-export const S1 = 0.30, S2 = 0.11, SHADOW_FAR_SHARE = 0.05, GROW = 0.46;   // shares of the twigs: middle model starts / ends with, far shadows
+export const S1 = 0.38, S2 = 0.21, SHADOW_FAR_SHARE = 0.05, GROW = 0.46;   // shares of the twigs: middle model starts / ends with, far shadows
 const VIEWS = 8, COLS = VIEWS + 1;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -181,7 +181,9 @@ void main() {
   vec4 t = texture(uBark, vec3(vUv, uKind.w)); vec3 V = normalize(cameraPosition - vW), n = normalize(vN); float dist = distance(vW, cameraPosition);
   // cracks in the bark: tilt the surface by how the depth picture changes
   { vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1), hx = dFdx(t.a), hy = dFdy(t.a); n = normalize(abs(det) * n - sign(det) * (hx * r1 + hy * r2) * 0.028 * (1.0 - smoothstep(8.0, 40.0, dist))); }
-  vec3 alb = t.rgb * mix(0.50, 1.0, smoothstep(0.05, 0.55, t.a)) * 0.80;
+  vec3 alb = t.rgb * mix(0.34, 1.0, smoothstep(0.05, 0.60, t.a)) * 0.66;
+  // broad stains running down the trunk
+  { float g1 = texture2D(uNoise, vec2(vUv.x * 0.21 + uKind.w * 0.3, vUv.y * 0.045)).g, g2 = texture2D(uNoise, vec2(vUv.x * 0.55, vUv.y * 0.11 + 0.4)).b; alb *= 0.62 + 0.55 * g1 + 0.30 * g2; }
   alb = mix(vec3(dot(alb, vec3(0.33))) * vec3(0.86, 0.80, 0.70) * (uKind.w > 2.5 && uKind.w < 3.5 ? 0.45 : 0.9), alb, smoothstep(0.1, 0.55, vThin));        // twigs are plain brown
   // moss and green dust on the shady side and round the foot
   float ms = smoothstep(0.35, 0.8, texture2D(uNoise, vW.xz * 0.31 + vW.y * 0.17).g + 0.30 * dot(n.xz, -uSunDir.xz) + 0.45 * exp(-max(vK.w, 0.0) * 0.9) - 0.12); alb = mix(alb, vec3(0.050, 0.068, 0.018) * (0.6 + 0.8 * t.a), ms * 0.55 * vThin);
