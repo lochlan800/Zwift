@@ -125,14 +125,13 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     const hBase = isHedge ? 1.3 + run * 0.6 : S.h;
     const p = resample(w.p, isHedge ? hstep : S.t === 1 ? 1.2 : 3);
     let L = 0, prev = null;
+    // where it cannot stand: never on a carriageway or pavement; hedges get occasional gaps. How far each piece is from the nearest end or gap
+    const free = [], open = []; { let q = 0, d = 0; for (let i = 0; i < p.length; i++) { const st = i ? Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]) : 0; q += st; let b = roadIdx && roadIdx.query(p[i][0], p[i][2], isHedge ? 0.6 : 0.1, null, tmp); if (isHedge && !b && p.length > 12 && vn(q / 2.2, seed + 5) > 0.9) b = true; free.push(!b); d = b || !i ? 0 : d + (free[i - 1] ? st : 0); open.push(d); } d = 0; for (let i = p.length - 1; i >= 0; i--) { const st = i + 1 < p.length ? Math.hypot(p[i][0] - p[i + 1][0], p[i][2] - p[i + 1][2]) : 0; d = !free[i] || i + 1 === p.length ? 0 : d + (free[i + 1] ? st : 0); open[i] = Math.min(open[i], d); } }
     for (let i = 0; i < p.length; i++) {
       const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
       let dx = b[0] - a[0], dz = b[2] - a[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       if (i > 0) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]);
-      // never on a carriageway / pavement; hedges get occasional gaps
-      let blocked = roadIdx && roadIdx.query(p[i][0], p[i][2], isHedge ? 0.6 : 0.1, null, tmp);
-      if (isHedge && !blocked && p.length > 12 && vn(L / 2.2, seed + 5) > 0.9) blocked = true;
-      if (blocked) { prev = null; continue; }
+      if (!free[i]) { prev = null; continue; }
       const nx = dz, nz = -dx; // left
       const x = p[i][0], y = p[i][1], z = p[i][2];
       let ids, prof0 = null;
@@ -141,9 +140,10 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
         let bump = Math.max(0, vn(L / 4.5, seed + 3) - 0.72) * 2.6; // hawthorn-like crowns
         const top = y + hBase * (0.82 + 0.3 * n3) + (n1 - 0.5) * 0.4 + (n2 - 0.5) * 0.24 + (vn(L / 0.37, seed + 9) - 0.5) * 0.12 + bump * 0.6;
         const hw = 0.42 + n1 * 0.17 + bump * 0.15 + (vn(L / 0.5, seed + 4) - 0.5) * 0.12, bl = 0.16 + n2 * 0.18;
-        const h = top - y;
-        const prof = [[hw * 0.8, -0.35, 0], [hw + bl, h * 0.45, 0.45], [hw * 0.75 + bl * 0.5, h * 0.85, 0.85], [0.05 * (n2 - 0.5), h, 1],
-          [-(hw * 0.75 + bl * 0.4), h * 0.86, 0.85], [-(hw + bl * 0.9), h * 0.42, 0.45], [-hw * 0.8, -0.35, 0]];
+        // at an end and beside a gap it is rounded off, all the way to the ground
+        const e = open[i] < 2.2 ? Math.sqrt(1 - (1 - (open[i] + 0.09) / 2.29) ** 2) : 1, h = (top - y) * e, w = 0.25 + 0.75 * e;
+        const prof = [[hw * 0.8 * w, -0.35, 0], [(hw + bl) * w, h * 0.45, 0.45], [(hw * 0.75 + bl * 0.5) * w, h * 0.85, 0.85], [0.05 * (n2 - 0.5), h, 1],
+          [-(hw * 0.75 + bl * 0.4) * w, h * 0.86, 0.85], [-(hw + bl * 0.9) * w, h * 0.42, 0.45], [-hw * 0.8 * w, -0.35, 0]];
         prof0 = prof;
         const ar = overProfile(prof); ids = prof.map(([o, yy, rel], k) => vert(x + nx * o, y + yy, z + nz * o, L, rel, 0, run, ar[k]));
       } else if (S.t === 3) {
@@ -158,6 +158,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
         ids = prof.map(([o, yy], k) => vert(x + nx * o, y + yy + (yy > b ? jag : 0), z + nz * o, L, yy, S.t, run, ar[k]));
       }
       if (prev && prev.length === ids.length) for (let k = 0; k + 1 < ids.length; k++) { const a0 = prev[k], a1 = prev[k + 1], b0 = ids[k], b1 = ids[k + 1]; idx.push(a0, a1, b0, b0, a1, b1); }
+      if (isHedge && (!prev || i + 1 === p.length || !free[i + 1])) for (let k = 1; k + 1 < ids.length; k++) idx.push(ids[0], ids[k], ids[k + 1]);
       if (isHedge && cardsPerRing && (ringN++ % 3) === 0) {
         const nOut = prof0.length;
         for (let k = 0; k < cardsPerRing; k++) {

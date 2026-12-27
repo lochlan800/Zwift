@@ -20,7 +20,7 @@ function canvasTex(w, h, draw, srgb = true) {
   return t;
 }
 
-export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd = false, tape = 'all', bIdx = null, trees = [] }) {
+export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd = false, tape = 'all', bIdx = null, trees = [], ground = (x, z) => hf.sample(x, z) }) {
   const hw = (def.width || 5) / 2, off = hw + 0.55;       // def.width: a park path, narrower than a taped lane
   const L = route.length;
   const P = new THREE.Vector3(), A = new THREE.Vector3(), Bv = new THREE.Vector3();
@@ -237,7 +237,7 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd 
         const x = f.x + f.lx * sg * o, z = f.z + f.lz * sg * o;
         if (nearCourse(x, z, hw + 0.75) || (bIdx && bIdx.find(x, z)) || byTree(x, z)) continue;
         const look = 0.25 + rnd() * 0.5;                                       // towards the riders coming up the course
-        stand.push({ x, y: hf.sample(x, z), z, fx: -f.lx * sg - f.tx * look, fz: -f.lz * sg - f.tz * look, front: r === 0 });
+        stand.push({ x, y: ground(x, z), z, fx: -f.lx * sg - f.tx * look, fz: -f.lz * sg - f.tz * look, front: r === 0 });
       }
     };
     zone(0, 62, 3, 0.8, [-1, 1]);

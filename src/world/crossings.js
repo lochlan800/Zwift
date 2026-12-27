@@ -58,6 +58,27 @@ export function tiltAt(r, i, ox, oz, end = false) {
   const p = r.p[i]; return slopeOf(m.ground, p[0], p[2], p[1], ox, oz) * w;
 }
 
+/** On the map a side path often stops at the edge of the path it leads to, and a strip of grass was left between the two. Here such
+ *  an end is carried on into that path. soft(r): is it a path (no kerb, no pavement)? reach: the widest strip that is closed. */
+export function joinEnds(roads, soft, reach = 2.6) {
+  const idx = new SegmentIndex(24); let done = 0;
+  for (const r of roads) if (!r.tu && !r.br && r._w > 0 && soft(r)) for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], b = r.p[i + 1]; idx.add(a[0], a[1], a[2], b[0], b[1], b[2], r._w / 2 + reach, r); }
+  for (const r of roads) {
+    if (r.tu || r.br || !(r._w > 0) || r._w > 4 || r.p.length < 2 || !soft(r)) continue;
+    for (const first of [true, false]) {
+      const p = first ? r.p[0] : r.p[r.p.length - 1]; let best = null, d0 = Infinity;
+      for (const s of idx.map.get(idx._key(Math.floor(p[0] / idx.cell), Math.floor(p[2] / idx.cell))) || []) {
+        if (s.ref === r) continue; const dx = s.bx - s.ax, dz = s.bz - s.az, t = Math.max(0, Math.min(1, ((p[0] - s.ax) * dx + (p[2] - s.az) * dz) / (dx * dx + dz * dz || 1))), x = s.ax + dx * t, z = s.az + dz * t, d = Math.hypot(x - p[0], z - p[2]);
+        if (d < d0) { d0 = d; best = { r: s.ref, x, z, y: s.ay + (s.by - s.ay) * t }; }
+      }
+      if (!best || d0 < JOIN || d0 > best.r._w / 2 + reach || Math.abs(best.y - p[1]) > 0.6) continue;
+      const k = Math.max(0, best.r._w / 2 - 0.5) / d0; if (k >= 1) continue;
+      const q = [best.x + (p[0] - best.x) * k, best.y, best.z + (p[2] - best.z) * k]; if (first) r.p.unshift(q); else r.p.push(q); done++;
+    }
+  }
+  return done;
+}
+
 /** The points a road came with, without those that were added where it meets the ride: for whatever is planted or put up point by point. */
 export const ownPoints = (r) => (r._meet ? r.p.filter((_, i) => r._meet.own[i] === 1) : r.p);
 

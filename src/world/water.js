@@ -268,7 +268,7 @@ export function stoneMaterial() {
 
 // Lower terrain under water so the (flat) water surface never z-fights the LiDAR water returns.
 // line: the ride; becks near it are given their course here (createWater draws them)
-export function carveWater(hf, features, line = []) {
+export function carveWater(hf, features, line = [], roadIdx = null) {
   const { cols, rows, res } = hf;
   for (const w of features.water) {
     if (!w.p || !w.p.length || w.p[0].length < 3) continue;
@@ -308,6 +308,14 @@ export function carveWater(hf, features, line = []) {
         hf.h[k] = Math.min(hf.h[k], y - (d < hw ? 0.6 : 0.25));
       }
     }
+  }
+  // the land is a net of 4 m squares: where a slope of it still stands above a beck, its corners go down until it does not
+  const tmp = {}, { x0, z0 } = hf;
+  for (const w of features.waterways) if (w.beck) for (let pass = 0; pass < 3; pass++) for (const s of w.beck) for (let a = -s.wr - 0.15; a <= s.wl + 0.15; a += 0.45) {
+    const x = s.x + s.tz * a, z = s.z - s.tx * a, over = hf.sample(x, z) - (s.y - 0.12); if (over <= 0 || (roadIdx && roadIdx.query(x, z, 0.9, null, tmp))) continue;
+    const u = (x - x0) / res, v = (z - z0) / res, i = Math.floor(u), j = Math.floor(v), fx = u - i, fz = v - j, k = j * cols + i; if (i < 0 || j < 0 || i + 1 >= cols || j + 1 >= rows) continue;
+    const C = fx + fz < 1 ? [[k, 1 - fx - fz], [k + 1, fx], [k + cols, fz]] : [[k + cols + 1, fx + fz - 1], [k + 1, 1 - fz], [k + cols, 1 - fx]], q = C.reduce((t, c) => t + c[1] * c[1], 0);
+    for (const [n, t] of C) hf.h[n] -= over * t / q;
   }
 }
 void U;

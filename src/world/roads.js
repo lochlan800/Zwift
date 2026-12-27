@@ -103,8 +103,11 @@ export function buildRoadIndex(features) {
   return idx;
 }
 
-// Carve/raise terrain so it sits just below every road (no poke-through).
-export function conformTerrain(hf, features) {
+// Carve/raise terrain so it sits just below every road (no poke-through). Under a street with kerbs that is 18 cm. Beside a path nothing
+// would hide such a step, so near the ride the land comes up to a finger's width below it, and a second look (settle) takes it down
+// again wherever its 4 m squares would still show through. near(x, z): is the ride close by?
+const CLEAR = 0.05;
+export function conformTerrain(hf, features, near = null) {
   const { cols, rows, res } = hf;
   const n = cols * rows;
   const target = new Float32Array(n);
@@ -138,7 +141,7 @@ export function conformTerrain(hf, features) {
       if (vg) {
         consider(a[0], a[1], a[2], b[0], b[1], b[2], r._w / 2 + 0.6, 0.5, -0.18, lie);
         consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend, 0.12, lie);
-      } else consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend, -0.18, lie);
+      } else consider(a[0], a[1], a[2], b[0], b[1], b[2], core, blend, near && !r._pave && near(a[0], a[2]) && near(b[0], b[2]) ? KIND[r.k].lift - CLEAR : -0.18, lie);
     }
   }
   for (const r of features.rail || []) {
@@ -164,6 +167,32 @@ export function conformTerrain(hf, features) {
         const k = j * cols + ii;
         if (h[k] > y) h[k] = y;
       }
+    }
+  }
+  if (near) settle(hf, features, near);
+}
+function settle(hf, features, near) {
+  const { h, cols, rows, res, x0, z0 } = hf, list = [];
+  for (const r of features.roads) {
+    if (r.tu || r.br || !KIND[r.k] || r.p.length < 2) continue; const F = frames(r.p), hw = r._w / 2 + (r._pave || 0) + (r._verge || 0), top = KIND[r.k].lift - CLEAR + 0.006;
+    for (let i = 0; i + 1 < r.p.length; i++) if (near(r.p[i][0], r.p[i][2]) || near(r.p[i + 1][0], r.p[i + 1][2])) list.push([r, F, i, hw, top]);
+  }
+  // the highest the land may be at a place: y. Its three corners go down by as little as will do
+  const under = (x, z, y) => {
+    const u = (x - x0) / res, v = (z - z0) / res, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i + 1 >= cols || j + 1 >= rows) return 0;
+    const a = u - i, b = v - j, k = j * cols + i, low = a + b < 1, p = low ? k : k + cols + 1, q = k + 1, s = k + cols, P = low ? 1 - a - b : a + b - 1, Q = low ? a : 1 - b, S = low ? b : 1 - a, over = h[p] * P + h[q] * Q + h[s] * S - y;
+    if (over <= 0) return 0; const f = over / (P * P + Q * Q + S * S); h[p] -= f * P; h[q] -= f * Q; h[s] -= f * S; return over;
+  };
+  for (let pass = 0, any = 1; pass < 7 && any > 0; pass++) {
+    any = 0;
+    for (const L of list) {
+      const [r, F, i, hw, top] = L; if (L.done) continue; const a = r.p[i], b = r.p[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 1.2)), m = Math.max(2, Math.ceil(hw * 2 / 1.1)), tilted = r._meet && (r._meet.tilt[i] > 0 || r._meet.tilt[i + 1] > 0); let most = 0;
+      for (let q = 0; q <= m; q++) {
+        const o = -hw + 2 * hw * q / m, ax = a[0] + F.nx[i] * o, az = a[2] + F.nz[i] * o, bx = b[0] + F.nx[i + 1] * o, bz = b[2] + F.nz[i + 1] * o, ya = a[1] + top + (tilted ? tiltAt(r, i, F.nx[i] * o, F.nz[i] * o) : 0), yb = b[1] + top + (tilted ? tiltAt(r, i + 1, F.nx[i + 1] * o, F.nz[i + 1] * o) : 0);
+        for (let k = 0; k <= n; k++) { const t = k / n; most = Math.max(most, under(ax + (bx - ax) * t, az + (bz - az) * t, ya + (yb - ya) * t)); }
+      }
+      for (const e of [0, 1]) if (i + e === (e ? r.p.length - 1 : 0)) { const c = e ? b : a; for (let k = 0; k < 8; k++) most = Math.max(most, under(c[0] + Math.cos(k * 0.785) * hw, c[2] + Math.sin(k * 0.785) * hw, c[1] + top)); }   // (its round end)
+      if (most > 0.012) any++;
     }
   }
 }

@@ -55,7 +55,7 @@ import { createTraffic } from './world/traffic.js'; // street life (traffic / pe
 import { Route, Physics, turnBy } from './ride/route.js';
 import { easyCadence, Freewheel, DeadRhythm } from './ride/pedalling.js';
 import { ridingLine, moveTrail } from './ride/smoothline.js';
-import { RideGround, meetRide, surfaceAt } from './world/crossings.js';
+import { RideGround, meetRide, surfaceAt, joinEnds } from './world/crossings.js';
 import { SideTrack } from './ride/sidetrack.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
@@ -463,13 +463,16 @@ async function build() {
   // every road and path the ride passes over comes to the height and the slope of the ride, so that none is drawn over the wheels
   const route = new Route(routeDef, { closed: C.topology === 'loop' }), under = new RideGround(route);
   if (!C.surface.cornerMu) under.follow(features.roads);
+  console.info('side paths carried on into the path they lead to:', joinEnds(features.roads, (r) => /^(footway|path|cycleway|track|service|stone|xc)$/.test(r.k) && !r._pave));
   { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
   const roadIdx = buildRoadIndex(features);
   // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
   if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
   console.info('houses set back from the road', JSON.stringify(settleHouses(features, whole.pts, roadIdx)));
-  conformTerrain(hf, features);
-  carveWater(hf, features, whole.pts);
+  // how near the rides somewhere is: only there kerbs go round the corners in full detail (world/pavements.js) and the land comes right up to the paths (roads.js)
+  const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
+  const byRide = (x, z) => rideIdx.query(x, z, 0) !== null, tLand = performance.now(); conformTerrain(hf, features, byRide); console.info('land fitted to the roads', Math.round(performance.now() - tLand), 'ms');
+  carveWater(hf, features, whole.pts, roadIdx);
   const bIdx = new PolygonIndex(24);
   for (const b of features.buildings) if (b.p && b.p.length >= 3) bIdx.add(b.p, b);
   world.hf = hf; world.roadIdx = roadIdx; world.bIdx = bIdx; world.features = features;
@@ -559,10 +562,8 @@ async function build() {
   progress(0.55, 'Laying roads');
   await nextFrame();
   loadAsphalt(renderer, cfg.tier !== 'low');
-  // how near the rides somewhere is: only there kerbs go round the corners in full detail (world/pavements.js)
-  const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
   const eachTree = treeGrid(features.trees); for (const r of features.roads) if (r.k === 'xc' || r.k === 'stone' || r.k === 'path' || r.k === 'track') r._wood = woodBeside(r.p, eachTree);
-  const roads = await createRoads(features, hf, data.landcover, roadIdx, slicer, bIdx, heightTex, (x, z) => rideIdx.query(x, z, 0) !== null); world.pave = roads.pave;
+  const roads = await createRoads(features, hf, data.landcover, roadIdx, slicer, bIdx, heightTex, byRide); world.pave = roads.pave;
   scene.add(roads.mesh);
 
 
@@ -670,7 +671,7 @@ async function build() {
   try { world.motes = createMotes({ scene, cfg, own: grass.own }); } catch (e) { console.error('dust failed', e); }
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
-  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
+  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees, ground: (x, z) => { const h = hf.sample(x, z); return surfaceAt(roadIdx, x, z, h, liftOf) ?? h; } }); } catch (e) { console.error('xc course failed', e); } }
   try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '', humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   if (world.climb && world.climb.spec && world.people) world.people.keepClear(world.climb.spec.x, world.climb.spec.z, world.climb.info.spectators);
   // stretches with people along both sides: the side camera stays above their heads there

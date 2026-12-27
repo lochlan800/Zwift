@@ -83,7 +83,7 @@ const KINDS = {
   swan: {
     tall: 1.00, bird: true, trunk: [[-0.620, 0.330, 0.010, 0.010, 0.020, 1, 0], [-0.500, 0.270, 0.070, 0.080, 0.110, 1, 0], [-0.300, 0.190, 0.170, 0.180, 0.200, 0.95, 0.2], [-0.040, 0.150, 0.215, 0.220, 0.235, 0.95, 0.6], [0.200, 0.160, 0.180, 0.210, 0.200, 1, 1], [0.330, 0.210, 0.110, 0.140, 0.120, 1, 1.3], [0.375, 0.330, 0.058, 0.062, 0.056, 1, 1.8], [0.330, 0.500, 0.042, 0.044, 0.042, 1, 2.3], [0.310, 0.680, 0.037, 0.038, 0.038, 1, 2.9], [0.360, 0.830, 0.036, 0.036, 0.036, 1, 3.5], [0.420, 0.890, 0.016, 0.016, 0.016, 1, 4]],
     neck: [[0.350, 0.260], [0.330, 0.500], [0.375, 0.850]], head: { ang: 0.38, len: 0.235, st: [[-0.16, 0.012, 0.012, 0.012], [-0.04, 0.042, 0.042, 0.036], [0.16, 0.046, 0.044, 0.038], [0.36, 0.032, 0.034, 0.028], [0.50, 0.022, 0.022, 0.020], [0.80, 0.013, 0.016, 0.018], [0.96, 0.009, 0.011, 0.017], [1.0, 0.003, 0.003, 0.008]], eye: [0.26, 0.40, 0.0075] }, headDown: 0.9, graze: 1.9, x: [0, 0], fore: null, hind: null,
-    paint: (b, u, up, p) => { if (b === 'head') return u > 0.94 || (u > 0.40 && u < 0.50) ? [0.02, 0.02, 0.02] : u >= 0.50 ? [0.62, 0.17, 0.03] : [0.66, 0.64, 0.58]; return [0.68, 0.67, 0.63]; },
+    paint: (b, u, up, p) => { if (b === 'head') return u > 0.94 || (u > 0.40 && u < 0.50) ? [0.02, 0.02, 0.02] : u >= 0.50 ? [0.55, 0.15, 0.03] : [0.50, 0.48, 0.43]; return [0.50, 0.49, 0.455]; },
   },
 };
 
@@ -169,8 +169,8 @@ void beast() { int a = int(aBone.x + 0.5) * 3, b = int(aBone.y + 0.5) * 3; bs0 =
         else if (k > 4.5) { float w = texture2D(uNoise, vP.zy * 1.9 + vP.x).b, w2 = texture2D(uNoise, vP.xz * 2.7).a; c *= 0.52 + 0.62 * w + 0.22 * w2; bsH = w; bsGloss = 0.95; }
         else {
           float dark = step(max(c.r, max(c.g, c.b)), 0.30) * step(1.5, vTint.a);                                    // (points of a horse take the colour of its mane)
-          if (vTint.a > 2.5) { vec3 bird = vTint.rgb, head = vLook.rgb; float wing = smoothstep(2.05, 2.15, c.r); c = c.r > 2.5 ? mix(vec3(0.60), bird, step(0.5, vLook.a)) : c.r > 1.5 ? bird * (0.62 + 0.75 * texture2D(uNoise, q * vec2(9.0, 3.0)).a) * mix(vec3(1.0), vec3(0.62, 0.60, 0.58), wing) * mix(vec3(1.0), vec3(0.36, 0.20, 0.13), smoothstep(0.06, 0.11, vP.z) * step(vLook.a, 0.5) * (1.0 - wing)) : mix(vec3(0.42, 0.33, 0.055), head, smoothstep(0.60, 0.88, c.r)); bsGloss = 0.6; }
-          else if (vTint.a > 0.5) { vec3 coat = vTint.rgb; float n = texture2D(uNoise, vec2(vP.z * 0.30 + (vP.x > 0.0 ? 0.31 : 0.0), vP.y * 0.27) + vLook.a).r + 0.16 * (texture2D(uNoise, vP.zy * 0.9 + vLook.a).g - 0.5); float white = fract(vTint.a) < 0.05 ? 0.0 : smoothstep(0.495, 0.515, n + (fract(vTint.a) - 0.5) * 0.35); c = dark > 0.5 ? c / 0.13 * vLook.rgb * 0.8 : c * coat; c = mix(c, vec3(0.62, 0.60, 0.55) * vCol.rgb / max(max(vCol.r, vCol.g), 0.3), white); }
+          if (vTint.a > 2.5) { vec3 bird = vTint.rgb, head = vLook.rgb; float wing = smoothstep(2.05, 2.15, c.r); c = c.r > 2.5 ? mix(vec3(0.42), bird, step(0.5, vLook.a)) : c.r > 1.5 ? bird * (0.62 + 0.75 * texture2D(uNoise, q * vec2(9.0, 3.0)).a) * mix(vec3(1.0), vec3(0.62, 0.60, 0.58), wing) * mix(vec3(1.0), vec3(0.36, 0.20, 0.13), smoothstep(0.06, 0.11, vP.z) * step(vLook.a, 0.5) * (1.0 - wing)) : mix(vec3(0.42, 0.33, 0.055), head, smoothstep(0.60, 0.88, c.r)); bsGloss = 0.6; }
+          else if (vTint.a > 0.5) { vec3 coat = vTint.rgb; float n = texture2D(uNoise, vec2(vP.z * 0.30 + (vP.x > 0.0 ? 0.31 : 0.0), vP.y * 0.27) + vLook.a).r + 0.16 * (texture2D(uNoise, vP.zy * 0.9 + vLook.a).g - 0.5); float white = fract(vTint.a) < 0.05 ? 0.0 : smoothstep(0.495, 0.515, n + (fract(vTint.a) - 0.5) * 0.35); c = dark > 0.5 ? c / 0.13 * vLook.rgb * 0.8 : c * coat; c = mix(c, vec3(0.43, 0.415, 0.38) * vCol.rgb / max(max(vCol.r, vCol.g), 0.3), white); }
           c *= 0.80 + 0.22 * along + 0.18 * fine;
         }
         diffuseColor.rgb = c * (1.0 - 0.30 * uWet * bsFur);
