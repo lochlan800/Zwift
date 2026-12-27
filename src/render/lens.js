@@ -49,7 +49,7 @@ void main() {
   for (int i = 0; i < 4; i++) {
     ivec2 t = min(b + ivec2(i & 1, i >> 1), top); float d = texelFetch(tDepth, t, 0).r, coc, z, keep; vec2 mv; spread((vec2(t) + 0.5) / uRes, d, mv, coc, z, keep);
     float s = size(mv, coc), w = smoothstep(0.2, 0.9, s); vec3 k = texelFetch(tColor, t, 0).rgb; if (!(k.r + k.g + k.b < 1e6)) k = vec3(0.0);
-    k = min(k, vec3(14.0)); w *= 1.0 / (1.0 + 0.06 * max(k.r, max(k.g, k.b)));   // one glint must not flicker
+    k = min(k, vec3(8.0)); w *= 1.0 / (1.0 + 0.06 * max(k.r, max(k.g, k.b)));   // one glint must not flicker, nor become a pale patch
     c += vec4(k * w, w); if (s > most) { most = s; best = vec4(mv, coc, min(z, 3e4)); own = keep; }
   }
   if (own > 0.02 + 0.96 * ign(gl_FragCoord.xy)) best.w = -best.w;   // a minus: here lies the rider's shadow

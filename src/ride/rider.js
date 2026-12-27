@@ -437,10 +437,11 @@ function bikeGeo(tier) {
 }
 
 // one wheel in its own frame (axle along x); deep-section carbon rim with lettering, spins as one mesh
-function wheelGeo(rear, tier) {
+// (apart: what one can tell the turning by, spokes, arms of the disc and lettering, comes on its own as [wheel, that])
+function wheelGeo(rear, tier, apart = false) {
   const Q = BIKE_Q[tier] || BIKE_Q.high;
-  const G = [];
-  const add = (g, col, paint) => G.push(fin(g, col, paint));
+  const G = [], T = apart ? [] : G;
+  const add = (g, col, paint, to = G) => to.push(fin(g, col, paint));
   const R = R_WHEEL;
   // tyre with a subtle tread band
   add(new THREE.TorusGeometry(R - 0.0125, 0.0125, Q.tyre, Q.wseg).rotateY(Math.PI / 2), 'tyre');
@@ -457,7 +458,7 @@ function wheelGeo(rear, tier) {
     if (s < 0) band.reverse();          // keep the profile normal pointing out of the -x flank
     const r0 = side[2][1], r1 = side[4][1];
     const g = revolveX(band, Q.wseg, (j, u) => [(s > 0 ? -u : u) * reps, ATLAS.rim[1] + (ATLAS.rim[0] - ATLAS.rim[1]) * (band[j][1] - r1) / (r0 - r1)]);
-    G.push(fin(g, 'decal', null, true));
+    T.push(fin(g, 'decal', null, true));
   }
   // hub, flanges, thru-axle
   add(tubeGeo([-0.068, 0, 0], [0.068, 0, 0], 0.011, 0.011, Q.ss + 2), 'alu');
@@ -467,14 +468,14 @@ function wheelGeo(rear, tier) {
   for (let i = 0; i < n; i++) {
     const sd = i & 1 ? 1 : -1;
     const a0 = (i / n) * TAU, a1 = a0 + sd * 0.9 * (TAU / n);
-    add(tubeGeo([sd * 0.036, rHub * Math.sin(a0), -rHub * Math.cos(a0)], [sd * 0.004, rRim * Math.sin(a1), -rRim * Math.cos(a1)], 0.0012, 0.0012, 3), 'rim');
+    add(tubeGeo([sd * 0.036, rHub * Math.sin(a0), -rHub * Math.cos(a0)], [sd * 0.004, rRim * Math.sin(a1), -rRim * Math.cos(a1)], 0.0012, 0.0012, 3), 'rim', null, T);
   }
   // disc rotor (+x) with a six-arm carrier
   const rot = [[0.0009, 0.08], [0.0009, 0.08], [0.0009, 0.064], [0.0009, 0.064], [-0.0009, 0.064], [-0.0009, 0.064], [-0.0009, 0.08], [-0.0009, 0.08], [0.0009, 0.08]];
   add(revolveX(rot, Q.fine ? 40 : 20).translate(0.056, 0, 0), 'alu');
   for (let k = 0; k < (Q.fine ? 6 : 3); k++) {
     const t = (k / (Q.fine ? 6 : 3)) * TAU;
-    add(tubeGeo([0.052, 0.02 * Math.sin(t), -0.02 * Math.cos(t)], [0.056, 0.066 * Math.sin(t + 0.25), -0.066 * Math.cos(t + 0.25)], 0.004, 0.003, 4), 'frameDark');
+    add(tubeGeo([0.052, 0.02 * Math.sin(t), -0.02 * Math.cos(t)], [0.056, 0.066 * Math.sin(t + 0.25), -0.066 * Math.cos(t + 0.25)], 0.004, 0.003, 4), 'frameDark', null, T);
   }
   // cassette (largest sprocket inboard)
   if (rear) {
@@ -484,6 +485,17 @@ function wheelGeo(rear, tier) {
       add(gear(r, Q.fine ? t : Math.min(t, 16), 0.0018, [[0, 0, 0.012]], -0.036 - i * (Q.cogs >= 7 ? 0.0038 : 0.0066) - 0.0018, 0, 0), i % 2 ? 'chain' : 'alu');
     });
   }
+  return apart ? [mergeGeometries(G), mergeGeometries(T)] : mergeGeometries(G);
+}
+
+// what the eye sees of all that in a wheel that turns fast: a faint veil between hub and rim, denser towards the hub, and pale rings where the lettering runs round.
+// (Drawn one by one, spokes that jump half their distance from picture to picture leave nothing but dark specks.)
+function veilGeo(tier) {
+  const Q = BIKE_Q[tier] || BIKE_Q.high, G = [], n = Q.wseg, R = R_WHEEL, rim = R - 0.02 - 0.058;
+  const ring = (x, list, seen) => { const g = revolveX(list.map((r) => [x(r), r]), n), c = new Float32Array(g.attributes.position.count * 4), P = g.attributes.position.array; for (let i = 0; i < c.length / 4; i++) c.set(seen(Math.hypot(P[i * 3 + 1], P[i * 3 + 2])), i * 4); const f = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(f.attributes)) if (k !== 'position' && k !== 'normal') f.deleteAttribute(k); const o = g.index ? new Float32Array(g.index.count * 4) : c; if (g.index) for (let i = 0; i < g.index.count; i++) for (let k = 0; k < 4; k++) o[i * 4 + k] = c[g.index.array[i] * 4 + k]; f.setAttribute('color', new THREE.BufferAttribute(o, 4)); G.push(f); };
+  ring(() => 0, [0.024, 0.036, 0.052, 0.080, 0.13, rim + 0.002], (r) => [0.10, 0.105, 0.115, Math.min(0.55, 24 * 0.0026 / (TAU * r) * 2.4)]);                    // 24 thin spokes, a little more of them than there would be, or the wheel looks empty
+  ring(() => 0.054, [0.022, 0.036, 0.052, 0.064], (r) => [0.05, 0.052, 0.056, Math.min(0.45, 6 * 0.007 / (TAU * r) * 1.3)]);                                             // the arms of the brake disc
+  for (const s of [-1, 1]) ring((r) => s * (r > R - 0.038 ? 0.0144 : 0.0135), [R - 0.033, R - 0.039, R - 0.050, R - 0.056].slice().reverse(), (r) => [0.62, 0.55, 0.42, 0.13 * Math.max(0, 1 - Math.abs(r - (R - 0.0445)) / 0.0125)]);
   return mergeGeometries(G);
 }
 
@@ -535,7 +547,7 @@ function contactShade() {
 
 // ---------------------------------------------------------------- public API
 // figure: the loaded body (figure.js); several riders can share it
-export function createRider(cfg, figure, { shade = true } = {}) {
+export function createRider(cfg, figure, { shade = true, spokes = true } = {}) {
   const tier = (cfg && cfg.tier) || 'high';
   const root = new THREE.Group(); root.name = 'rider';
   const lean = new THREE.Group(); root.add(lean); // rolls around the contact line
@@ -550,10 +562,11 @@ export function createRider(cfg, figure, { shade = true } = {}) {
   // static bike: one mesh; wheels: one mesh each
   const bike = new THREE.Group(); lean.add(bike);
   const bikeMesh = new THREE.Mesh(bikeGeo(tier), bikeMat); bikeMesh.castShadow = true; bikeMesh.receiveShadow = true; bike.add(bikeMesh);
-  const wR = new THREE.Group(), wF = new THREE.Group();
+  const wR = new THREE.Group(), wF = new THREE.Group(), turning = [], veils = [], veil = veilGeo(tier), veilMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.75, metalness: 0 });
   wR.position.set(...RA); wF.position.set(...FA);
   for (const [w, rear] of [[wR, true], [wF, false]]) {
-    const m = new THREE.Mesh(wheelGeo(rear, tier), bikeMat); m.castShadow = true; m.receiveShadow = true; w.add(m); bike.add(w);
+    for (const [i, g] of wheelGeo(rear, tier, true).entries()) { if (i && !spokes) break; const m = new THREE.Mesh(g, bikeMat); m.castShadow = true; m.receiveShadow = true; w.add(m); if (i) turning.push(m); }
+    bike.add(w); if (!spokes) continue; const v = new THREE.Mesh(veil, veilMat); v.position.copy(w.position); v.receiveShadow = true; v.visible = false; v.renderOrder = 2; bike.add(v); veils.push(v);
   }
 
   // rider body: one GPU-skinned mesh with muscle-flex morph targets
@@ -581,6 +594,7 @@ export function createRider(cfg, figure, { shade = true } = {}) {
     const { a: crankA, drive, hill } = legs;
     wheelA += (speed / R_WHEEL) * dt;
     wR.rotation.x = wheelA; wF.rotation.x = wheelA;
+    if (spokes) { const fast = turning[0].visible ? speed > 2.7 : speed > 2.3; for (const m of turning) m.visible = !fast; for (const v of veils) v.visible = fast; }
     leanA += (leanTarget - leanA) * Math.min(1, dt * 4);
     lean.rotation.z = -leanA;
 

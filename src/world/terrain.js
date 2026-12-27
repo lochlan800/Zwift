@@ -271,7 +271,7 @@ export function createTerrain(hf, textures) {
           reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(tAlb, tNw, rd, uSunDir), tVeg); }
         reflectedLight.indirectDiffuse *= tAO * mix(1.15, 1.45, tVeg);   // in the shade light bounces about between blades and leaves
         reflectedLight.indirectSpecular *= tAO;
-        { float matt = max(tVeg, smoothstep(0.82, 0.91, tRough)); reflectedLight.directSpecular *= 1.0 - 0.92 * matt; reflectedLight.indirectSpecular *= 1.0 - 0.7 * matt; }`,
+        { float matt = max(tVeg, smoothstep(0.82, 0.91, tRough)); reflectedLight.directSpecular = min(reflectedLight.directSpecular * (1.0 - uGrey) * (1.0 - 0.92 * matt), vec3(5.0)); reflectedLight.indirectSpecular *= 1.0 - 0.7 * matt; }`,
     },
   });
 

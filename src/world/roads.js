@@ -854,6 +854,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
           }
           if (rOwn > 1.5) Nw = normalize(Nw + rNw); else if (rOwn > 0.5) Nw = rNw;
           Nw = hbWetNormal(Nw); // WEATHER: puddle ripples
+          { vec3 a = dFdx(Nw), b = dFdy(Nw); float r2 = roughnessFactor * roughnessFactor; roughnessFactor = sqrt(sqrt(min(r2 * r2 + min(0.5 * (dot(a, a) + dot(b, b)), 0.18), 1.0))); }   // stones finer than a pixel spread the shine; one by one they would only glitter
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
           hbNw = Nw;
         }`,
@@ -861,7 +862,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
         reflectedLight.indirectDiffuse *= mix(vec3(1.24, 1.19, 1.08), vec3(1.45 * (rVeg > 0.0 ? texture2D(uLandN, gridUV(vAerialWorld.xz)).a : 1.0)), rVeg);   // (under trees the turf of a path or a bank is as dark as the land beside it)
         reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
-        { float matt = max(rVeg, min(rOwn, 1.0) * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.85 * uGrey) * (1.0 - 0.90 * matt) * (1.0 - 0.78 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
+        { float matt = max(rVeg, min(rOwn, 1.0) * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular = min(reflectedLight.directSpecular * (1.0 - uGrey) * (1.0 - 0.90 * matt) * (1.0 - 0.78 * rMud), vec3(5.0)); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
       dithering_fragment: '$\n if (hbFilm > 0.0) gl_FragColor.a = 1.0 - 0.45 * hbFilm;',   // (render/wet.js)
     },
