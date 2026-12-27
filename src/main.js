@@ -1,3 +1,4 @@
+import { setShadeTaps } from './render/sunshade.js';
 import './style.css';
 import * as THREE from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
@@ -22,7 +23,7 @@ import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
 import { generateHedgerows, createStreetLife, NearSet } from './world/streetlife.js';
 import { createPosts } from './world/posts.js';
-import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
+import { markTownCentre, townYards, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
 import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
@@ -126,9 +127,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = false;
 renderer.setClearColor(0x8fb3d9);
 
-// softer, smoother shadow edges: more readings than three.js takes (the pattern showed as dots in the half shade)
-{ const c = 'shadowmap_pars_fragment', t = THREE.ShaderChunk[c], a = t.indexOf('shadow = ('), b = t.indexOf(') * 0.2;', a), n = cfg.tier === 'high' ? 11 : cfg.tier === 'medium' ? 8 : 5;
-  if (a > 0 && b > a) THREE.ShaderChunk[c] = `${t.slice(0, a)}shadow = 0.0; for (int i = 0; i < ${n}; i++) shadow += texture(shadowMap, vec3(shadowCoord.xy + vogelDiskSample(i, ${n}, phi) * radius, shadowCoord.z)); shadow /= ${n}.0;${t.slice(b + 8)}`; else console.warn('shadow filter not fitted'); }
+setShadeTaps(cfg.tier === 'high' ? 11 : cfg.tier === 'medium' ? 8 : 5);   // softer, smoother shadow edges
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(cfg.mobile ? 62 : 58, 1, 0.35, 9000);
 camera.position.set(0, 200, 300);
@@ -448,7 +447,7 @@ async function build() {
   const qh = horbury ? markQuarryHill(features) : null;
   const st = horbury ? markStorrs(features) : null;
   if (st) console.info('storrs hill segments', st.roads.length, 'verge nodes', storrsVerge(st, hf, data.landcover));
-  if (tc) console.info('town centre', tc.roads.length, 'roads,', tc.fronting, 'fronting buildings, paved', tc.paved, 'crossings', tc.crossings.map((c) => c.note).join('; '));
+  if (tc) console.info('town centre', tc.roads.length, 'roads,', tc.fronting, 'fronting buildings, crossings', tc.crossings.map((c) => c.note).join('; '));
   // every road and path the ride passes over comes to the height and the slope of the ride, so that none is drawn over the wheels
   const route = new Route(routeDef, { closed: C.topology === 'loop' }), under = new RideGround(route);
   if (!C.surface.cornerMu) under.follow(features.roads);
@@ -466,13 +465,14 @@ async function build() {
   for (const w of hedgerows.walls) features.walls.push(w);
   for (const t of hedgerows.trees) features.trees.push(t);
   console.info('ages', JSON.stringify(classifyAges(features, bIdx, horbury ? undefined : null)));
-  console.info('rows of houses', JSON.stringify(planRows(features, { roadIdx, bIdx })));
   if (horbury) {
     const qTrees = quarryTrees(qh, hf, bIdx); for (const t of qTrees) features.trees.push(t);
     for (const t of storrsTrees(st, hf, bIdx)) features.trees.push(t);
     const qPub = quarryPub(qh, features, tc.tcIdx);
     console.info('quarry hill roads', qh.roads.length, 'trees', qTrees.length, 'pub', qPub ? JSON.stringify(qPub.p[0]) : 'none');
   }
+  console.info('rows of houses', JSON.stringify(planRows(features, { roadIdx, bIdx })));
+  const yard = tc ? townYards(tc, features, hf, data.landcover) : null;
   {
     // keep tree trunks >= 1 m clear of carriageway edges and off pavements
     const q0 = { seg: null, d: 0, t: 0, y: 0 };
@@ -553,7 +553,7 @@ async function build() {
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
-  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives);
+  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard);
   if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees);
   scene.add(street.group);
   world.street = street;
@@ -574,7 +574,7 @@ async function build() {
 
   progress(0.9, 'Growing grass');
   await nextFrame();
-  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water, feet: () => world.posts && world.posts.feet });
+  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water, feet: () => world.posts && world.posts.feet, yard });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
 

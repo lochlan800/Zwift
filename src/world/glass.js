@@ -47,6 +47,7 @@ precision highp sampler2DArray;
 ${GRID_GLSL}
 varying vec4 vG; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;
 uniform sampler2D uNoise; uniform float uInterior; uniform float uWet; uniform sampler2DArray uRooms; uniform sampler2DArray uShops; uniform float uRoomOn;
+const int ROOM_OF[16] = int[16](2, 1, 0, 5, 2, 3, 3, 1, 0, 1, 4, 2, 1, 0, 4, 1);   // which of the shops goes with which name (shops.js)
 vec3 bAlb, bEmis, bN; float bRough, bMetal, bAO, hbSun;
 ${SEEN_GLSL}
 ${SIGN_GLSL}
@@ -120,7 +121,7 @@ void glassSurface(vec3 w, vec3 N) {
     bool shop = type == 2 || type == 3; vec2 z = max(c1 - c0, vec2(0.05)); float F = (old > 0.5 ? 0.075 : 0.11) + 0.90 * pow(1.0 - ndv, 5.0), Rw = max(vO.y * 0.01, 1.0); vec3 rl = vec3(dot(-vv, T), -vv.y, ndv), ro = vec3(gp.x + vO.x * 0.01 - Rw * 0.5, gp.y + vO.z * 0.01, 0.0), in0, day = daylight(); float evening = max(uGrey * 0.42, uHaze * 0.24), lamp = shop ? 1.0 : step(h0 * 0.93 + 0.03, evening);
     if (type == 1) in0 = day * vec3(0.085, 0.09, 0.085) + vec3(0.9, 0.62, 0.32) * 0.35 * lamp;   // rippled glass: only light comes through
     else {
-      int layer = shop ? int(mod(float(st) * 5.0 + 1.0, 6.0)) : int(floor(h1 * 9.99)); vec3 rs = vec3(Rw, shop ? 3.0 : 2.45, shop ? 5.2 : 3.6 + 1.6 * h2), rc = vec3(0.16);
+      int layer = shop ? ROOM_OF[st & 15] : int(floor(h1 * 9.99)); vec3 rs = vec3(Rw, shop ? 3.0 : 2.45, shop ? 5.2 : 3.6 + 1.6 * h2), rc = vec3(0.16);
       if (uInterior > 0.5 && dist < 150.0) { if (uRoomOn > 0.5) { if (h3 < 0.5 && !shop) { ro.x = -ro.x; rl.x = -rl.x; } rc = roomPic(shop, layer, ro, rl, rs, fw.x, dist); } else { float t = rs.z / rl.z; rc = vec3(0.30, 0.27, 0.22) * (0.5 + 0.5 * step(abs(ro.x + rl.x * t), Rw * 0.5)); } }
       in0 = shop ? rc * vec3(1.05, 0.97, 0.86) * mix(0.46, 1.0, max(uGrey, uHaze * 0.75)) : rc * (day * 0.16 + vec3(1.25, 0.86, 0.50) * 0.95 * lamp) + rc * uSunColor * max(sn, 0.0) * 0.010;
       if (!shop) {
@@ -132,7 +133,7 @@ void glassSurface(vec3 w, vec3 N) {
         else if (kind < 0.58) { float b = 0.10 + 0.38 * h3; cov = smoothstep(1.0 - b - 0.004, 1.0 - b + 0.004, wy); cc = h1 < 0.4 ? vec3(0.52, 0.49, 0.42) : h1 < 0.7 ? vec3(0.30, 0.33, 0.34) : vec3(0.42, 0.30, 0.20); }   // a roller blind
         else if (kind < 0.68) { float v = fract(cp.x / 0.10); cov = 0.96; cc = vec3(0.58, 0.56, 0.50) * mix(0.66 + 0.34 * v, 0.83, clamp(fw.x * 14.0, 0.0, 1.0)); }   // strips
         if (kind > 0.24 && kind < 0.97) { float wd = 0.17 + 0.10 * h1 + 0.015 * sin(wy * 5.0 + seed), a = max(1.0 - smoothstep(wd - 0.012, wd + 0.012, wx), smoothstep(1.0 - wd - 0.012, 1.0 - wd + 0.012, wx)); vec3 cl = h3 < 0.22 ? vec3(0.46, 0.40, 0.30) : h3 < 0.40 ? vec3(0.22, 0.25, 0.28) : h3 < 0.55 ? vec3(0.30, 0.10, 0.09) : h3 < 0.70 ? vec3(0.16, 0.24, 0.20) : h3 < 0.86 ? vec3(0.52, 0.50, 0.46) : vec3(0.40, 0.31, 0.20); if (kind > 0.46) { cc = mix(cc, cl * fold, a); cov = max(cov, a); } else cov = max(cov, 0.0); }
-        in0 = mix(in0, cc * (take * 0.42 + glow * 0.55), cov);
+        in0 = mix(in0, cc * (take * 0.60 + glow * 0.55), cov);
         if (h1 > 0.60 && kind > 0.46 && dist < 70.0) { vec2 v = vec2(cp.x - s.x * (0.34 + 0.32 * h0), cp.y); float r = length((v - vec2(0.0, 0.07)) * vec2(1.0, 0.8)), n = texture2D(uNoise, v * 1.7 + seed).a, pot = step(abs(v.x), 0.062 - 0.10 * (0.12 - v.y) * step(v.y, 0.12)) * step(v.y, 0.12), lf = step(length((v - vec2(0.0, 0.24)) * vec2(1.0, 0.8)) + 0.10 * (n - 0.5), 0.125) * step(0.09, v.y); vec3 vc = pot > 0.5 ? (h3 < 0.5 ? vec3(0.34, 0.12, 0.06) : vec3(0.50, 0.50, 0.48)) : (h3 > 0.7 && n > 0.60 ? vec3(0.50, 0.10, 0.16) : vec3(0.06, 0.13, 0.035) * (0.6 + 0.9 * n)); in0 = mix(in0, vc * take * 0.62, max(pot, lf) * (1.0 - smoothstep(35.0, 70.0, dist))); void(r); }
       } else {
         // things in the shop window: a low shelf with a few goods, a card or two stuck to the glass
@@ -141,7 +142,7 @@ void glassSurface(vec3 w, vec3 N) {
       }
     }
     // the street in the glass: every pane lies a little differently, old glass is wavy
-    vec3 rip = texture2D(uNoise, gp * (old > 0.5 ? 0.30 : 0.05) + tilt * 7.0).rgb - 0.5; vec3 Ng = normalize(N + T * ((tilt - 0.5) * 0.022 + rip.x * (old > 0.5 ? 0.030 : 0.010)) + vec3(0.0, (h1 - 0.5) * 0.018 + rip.y * (old > 0.5 ? 0.024 : 0.008), 0.0)); vec3 mir = mirrorStreet(reflect(-vv, Ng), seed * 0.13 + tilt);
+    vec3 rip = texture2D(uNoise, gp * (old > 0.5 ? 0.30 : 0.05) + tilt * 7.0).rgb - 0.5; vec3 Ng = normalize(N + T * ((tilt - 0.5) * 0.022 + rip.x * (old > 0.5 ? 0.030 : 0.010)) + vec3(0.0, (h1 - 0.5) * 0.018 + rip.y * (old > 0.5 ? 0.024 : 0.008), 0.0)); vec3 mir = mirrorStreet(reflect(-vv, Ng), seed * 0.13 + tilt); mir = mix(mir, vec3(dot(mir, vec3(0.3, 0.6, 0.1))), 0.42);
     float film = 0.035 + 0.05 * smoothstep(0.4, 0.8, texture2D(uNoise, p * vec2(0.45, 0.2) + seed * 0.7).b);   // dust and dried rain
     bEmis += (in0 * (1.0 - F) + mir * F + day * 0.10 * film) * pane; col = mix(col, vec3(0.012), pane); bRough = mix(bRough, shop ? 0.06 : 0.09, pane); bMetal *= 1.0 - pane; nn *= 1.0 - pane; bAO *= 1.0 - pane;
   }

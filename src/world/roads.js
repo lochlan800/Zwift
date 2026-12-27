@@ -507,7 +507,7 @@ void roadSurface(vec3 w) {
     float jv = 1.0 - max(smoothstep(0.482 - pw.x, 0.492 + pw.x, f.x), smoothstep(0.482 - pw.y, 0.492 + pw.y, f.y)); jv = mix(jv, 0.93, clamp(max(pw.x, pw.y) * 1.6, 0.0, 1.0));
     vec3 c = vec3(0.262, 0.254, 0.232); rBump = jv * 0.4 + n4.a * 0.15; rRough = 0.92;
     if (uGOn > 0.5) { vec2 s; vec4 t = gPhoto(q + 0.6 * vec2(floor(fh * 3.0), floor(fh2 * 3.0)), 5.0, 1.8, gu, gv, s); c *= t.rgb / G_FLAG; rBump = t.a * 0.5; } else c *= 0.72 + 0.28 * jv;
-    c *= (0.80 + 0.36 * fh) * mix(vec3(1.04, 1.0, 0.94), vec3(0.97, 1.0, 1.04), fh2); rAlb = c;
+    c *= (0.56 + 0.44 * fh) * mix(vec3(1.05, 1.0, 0.92), vec3(0.96, 1.0, 1.05), fh2); rAlb = c;
     if (fh2 > 0.985) { rAlb = vec3(0.045, 0.044, 0.043) * (0.8 + 0.5 * n4.a); rBump = n4.a * 0.3; jv = 1.0; }   // a hole filled with tarmac
     float edgeD = abs(v) - hw;
     rAlb *= mix(0.8, 1.0, smoothstep(0.0, 0.25, edgeD));                  // grit along the kerb line

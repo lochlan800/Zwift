@@ -19,8 +19,8 @@ function distances(buildings, line) {
   for (const b of buildings) {
     if (!b.p || b.p.length < 3) continue; const [cx, cz] = middle(b.p); let r = 0, d = 1e9;
     for (const q of b.p) r = Math.max(r, Math.hypot(q[0] - cx, q[1] - cz));
-    for (const p of pts) { const e = (p[0] - cx) ** 2 + (p[1] - cz) ** 2; if (e < d) d = e; }
-    b._dr = Math.max(0, Math.sqrt(d) - r * 0.75);
+    let at = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], e = (p[0] - cx) ** 2 + (p[1] - cz) ** 2; if (e < d) { d = e; at = i; } }
+    b._dr = Math.max(0, Math.sqrt(d) - r * 0.75); const p = pts[Math.max(0, at - 1)], q = pts[Math.min(pts.length - 1, at + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; b._rt = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];   // and which way one rides past it
   }
 }
 

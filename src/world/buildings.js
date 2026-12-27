@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patchMaterial } from './shared.js';
+import { ghostPicture } from './ghostsigns.js';
 import { shopSigns } from './shops.js';
 import { MASON } from './masonry.js';
 import { HOUSE_GLSL, NEAR_GLSL } from './housepaint.js';
@@ -412,7 +413,7 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   const paint = (m, key, near) => patchMaterial(m, {
-    key, uniforms: { uInterior: BLD.uInterior, ...(near ? {} : { uSigns: { value: shopSigns() } }), ...MASON },
+    key, uniforms: { uInterior: BLD.uInterior, ...(near ? { uGhost: { value: ghostPicture() } } : { uSigns: { value: shopSigns() } }), ...MASON },
     vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;' + (near ? 'attribute vec4 aO; attribute vec4 aS; flat varying vec4 vO; varying vec4 vS;' : ''),
     vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = aN4.w;' + (near ? ' vO = aO; vS = aS;' : '') },
     fragmentPars: near ? NEAR_GLSL : HOUSE_GLSL,
@@ -447,5 +448,5 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
   const far = BLD.level === 0 ? 190 : BLD.level === 1 ? 130 : 85;
   const update = (cam) => { for (const o of fineParts) { const s = o.geometry.boundingSphere; if (Math.hypot(cam.x - s.center.x, cam.y - s.center.y, cam.z - s.center.z) - s.radius > far) o.visible = false; } };   // after distanceCull
   console.info('houses along the ride', near.count, 'corners', nv, 'stretches', near.cells.size);
-  return { group, material: mat, update, near: { count: near.count, corners: nv } };
+  return { group, material: mat, update, near: { count: near.count, corners: nv, ghosts: near.ghosts } };
 }

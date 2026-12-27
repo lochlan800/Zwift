@@ -2,6 +2,7 @@ import { GRID_GLSL } from './shared.js';
 import { MASON_GLSL, MAS } from './masonry.js';
 import { SHOP_GLSL } from './shops.js';
 import { PAINTS } from './rows.js';
+import { GHOST_GLSL } from './ghostsigns.js';
 
 // small tools of the house paint, and what a pane of glass mirrors: also used for the real windows along the ride (glass.js)
 export const SEEN_GLSL = /* glsl */`
@@ -33,6 +34,7 @@ vec3 mirrorStreet(vec3 R, float sd) {
 const PAINT = /* glsl */`
 ${GRID_GLSL}
 ${MASON_GLSL}
+/*NEAR*/${GHOST_GLSL}/*END*/
 varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;
 /*NEAR*/flat varying vec4 vO; varying vec4 vS;
 const vec3 TRIM[6] = vec3[6](${PAINTS.map((c) => `vec3(${c.map((v) => v.toFixed(4)).join(', ')})`).join(', ')});
@@ -88,7 +90,18 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
   // the stones of a terrace here are low and long, laid in courses of 14 to 18 cm, their faces worked flat: a smaller, calmer picture than for a field wall
   float ms = l == ${MAS.pitch} ? 1.46 + 0.22 * h2 : l == ${MAS.rubble} ? 1.35 : 1.0, bump = l == ${MAS.pitch} ? 0.50 : l == ${MAS.rubble} ? 0.75 : l == ${MAS.dash} ? 0.8 : 1.0;
   vec2 sl; vec4 m = mPhoto(l, p * ms, float(look) * 7.0 + seed * 0.2, gx * ms, gy * ms, sl); float cav = smoothstep(0.05, 0.6, m.a);
-  vec3 col = tgt * (rend ? mix(vec3(1.0), m.rgb, l == ${MAS.dash} ? 0.42 : 0.18) : m.rgb); bRough = 0.93; bAO = mix(l == ${MAS.pitch} ? 0.40 : 0.55, 1.0, cav); nn = sl * bump;
+  vec3 col = tgt * (rend ? mix(vec3(1.0), m.rgb, l == ${MAS.dash} ? 0.42 : 0.18) : m.rgb); bRough = 0.93; bAO = mix(rend ? 0.93 : l == ${MAS.pitch} ? 0.40 : 0.55, 1.0, cav); nn = sl * bump;
+/*NEAR*/
+  // an old advertisement painted on the bricks: gone from the joints, thin where the rain runs, bare in patches
+  if (vS.x > 200.0) {
+    vec2 lo = vO.xy * 0.01, sz = max(vO.zw * 0.01 - lo, vec2(0.1)), q = (vec2(u, hgt) - lo) / sz; float id = floor(vS.y + 0.5);
+    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+      vec4 g = ghostSign(q, id, vec2(gx.x * sg, gx.y) / sz, vec2(gy.x * sg, gy.y) / sz), nw = texture2D(uNoise, p / 2.3 + 0.3), ns = texture2D(uNoise, vec2(p.x * 0.9, p.y * 0.07)); bool fresh = id > 6.5;
+      float thin = nw.b * 0.45 + nw.a * 0.2 + ns.g * 0.35, a = g.a * (fresh ? 0.97 : mix(0.92, 0.30, smoothstep(0.38, 0.66, thin))) * mix(fresh ? 0.7 : 0.35, 1.0, cav);
+      col = mix(col, g.rgb * (fresh ? 0.78 : 0.66) * mix(vec3(1.0), m.rgb, 0.45), a); bRough = mix(bRough, 0.8, a); nn *= 1.0 - 0.35 * a;
+    }
+  }
+/*END*/
   if (industrial && surf == 0) {   // profiled sheet above a brick base
     if (hgt > 1.8) {
       vec3 clad = c < 3 ? vec3(0.145, 0.185, 0.18) : c < 6 ? vec3(0.105, 0.14, 0.215) : vec3(0.38, 0.35, 0.27); float ph = u / 0.25 * 6.2832, far = clamp(fw.x / 0.12, 0.0, 1.0);
@@ -245,7 +258,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
   }
 /*END*//*NEAR*/
   // ---- round the real openings of a wall: lintel, the shade and the dirt under a sill, the thickness of the wall
-  if (vO.z > vO.x) {
+  if (vO.z > vO.x && vS.x < 200.0) {
     vec2 lo = vO.xy * 0.01, hi = vO.zw * 0.01, lp = vec2(u, hgt); int head = int(vS.x + 0.5), pt = int(vS.z + 0.5); bool sill = vS.y > 0.5; float din = vS.w * 0.01; vec3 tr = pt > 0 ? TRIM[pt] * (0.86 + 0.2 * n3.g) : fineStone(p + lo.x * 1.3, dst, gx, gy);
     if (surf == 14) {
       // jambs, underside: in the shade of the wall except where the sun comes in through the opening

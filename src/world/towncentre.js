@@ -1,7 +1,7 @@
 // Horbury town centre: identifies the High Street (and adjoining centre streets),
 // assigns the local facade palette, paves frontages and defines the crossings.
 // Everything here is procedural, from written observations only.
-import { SegmentIndex, hash2 } from './heightfield.js';
+import { SegmentIndex, PolygonIndex, hash2 } from './heightfield.js';
 import { ownPoints } from './crossings.js';
 
 // Palette codes understood by the building shader (see buildings.js brickCol):
@@ -16,6 +16,18 @@ const inCentre = (r) => {
   return Math.max(Math.abs(a[0]), Math.abs(b[0])) < 320 && Math.max(Math.abs(a[2] - 120), Math.abs(b[2] - 120)) < 180;
 };
 
+// The ground beside and behind the shops: no lawns there but yards of stone setts, tarmac or concrete. Gives a function of the place:
+// -1 no yard, otherwise what it is laid with (0 tarmac, 1 concrete, 3 setts; ground.js; the same along 34 m of a street), and which house it belongs to
+const NO_YARD = new Set([1, 2, 6, 7, 8, 9]), DEEP = 13;
+export function townYards(tc, features, hf, lc) {
+  const idx = new PolygonIndex(24), q = { seg: null, d: 0, t: 0, y: 0 }, n = { d: 0, ref: null }; for (const b of features.buildings) if (b._tc && b.p && b.p.length > 2 && b.k !== 'shed') idx.add(b.p, b, DEEP);
+  const by = new SegmentIndex(24); for (const r of tc.roads) for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], b = r.p[i + 1]; by.add(a[0], a[1], a[2], b[0], b[1], b[2], 26, r); }
+  return (x, z, out = null) => {
+    if (!by.query(x, z, 0, null, q)) return -1; const i = Math.round((x - hf.x0) / hf.res), j = Math.round((z - hf.z0) / hf.res); if (i < 0 || j < 0 || i >= hf.cols || j >= hf.rows || NO_YARD.has(lc[j * hf.cols + i])) return -1;
+    if (!idx.near(x, z, DEEP, n)) return -1; if (out) { out.ref = n.ref; out.d = n.d; out.street = q.d; } const s = q.seg, cx = s.ax + (s.bx - s.ax) * q.t, cz = s.az + (s.bz - s.az) * q.t, h = hash2(Math.floor(cx / 34) + ((s.bx - s.ax) * (z - s.az) > (s.bz - s.az) * (x - s.ax) ? 0.5 : 0), Math.floor(cz / 34)); return h < 0.6 ? 3 : h < 0.85 ? 0 : 1;
+  };
+}
+
 export function markTownCentre(features, hf, lc) {
   const roads = features.roads.filter((r) => r.n && TC_NAMES.has(r.n) && inCentre(r) && !r.tu);
   for (const r of roads) { r._tc = true; if (!r._pave) r._pave = 2.0; }
@@ -25,19 +37,6 @@ export function markTownCentre(features, hf, lc) {
     tcIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], r._w / 2 + r._pave, r);
   }
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
-
-  // pave the frontage strip (no lawns between pavement and building line)
-  const { cols, rows, res } = hf;
-  let paved = 0;
-  for (let j = 0; j < rows; j++) {
-    const z = hf.z0 + j * res;
-    if (z < -150 || z > 420) continue;
-    for (let i = 0; i < cols; i++) {
-      const x = hf.x0 + i * res;
-      if (x < -400 || x > 420) continue;
-      void x; void z;
-    }
-  }
 
   // facade palette: buildings fronting the centre streets, ordered along the street, no two identical neighbours
   const fronting = [];
@@ -111,7 +110,7 @@ export function markTownCentre(features, hf, lc) {
     }
   }
   for (const t of streetTrees) features.trees.push(t);
-  return { roads, tcIdx, crossings, paved, fronting: fronting.length, landmarks, streetTrees: streetTrees.length, pub };
+  return { roads, tcIdx, crossings, fronting: fronting.length, landmarks, streetTrees: streetTrees.length, pub };
 }
 
 // ---------------------------------------------------------------- Quarry Hill

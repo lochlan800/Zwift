@@ -14,7 +14,7 @@ import { hdStack, flatStack } from '../render/hd.js';
 //    how thick. It is worked out here from the real map data and moves along with the ride.
 // =====================================================================================
 
-const FILES = ['mud', 'path', 'worn', 'leaves', 'turf', 'flags'];
+const FILES = ['mud', 'path', 'worn', 'leaves', 'turf', 'flags', 'setts'];
 export const TURF_M = 128, TEX = 256;   // the map of what grows: 128 m across, two readings per metre
 const HALF = TURF_M / 2;
 
@@ -52,7 +52,7 @@ const mudLine = (x, z, v, hw) => {
 export const GROUND_GLSL = /* glsl */`
 precision highp sampler2DArray;
 uniform sampler2DArray uGCol; uniform sampler2DArray uGSlope; uniform float uGOn; uniform sampler2D uTurf; uniform vec3 uTurfC; uniform float uBladeR; uniform float uGFar;
-const vec3 G_MUD = vec3(0.0942, 0.0739, 0.0486), G_PATH = vec3(0.4683, 0.3781, 0.2670), G_WORN = vec3(0.1593, 0.1198, 0.0498), G_LEAF = vec3(0.0722, 0.0472, 0.0189), G_FLAG = vec3(0.2125, 0.1998, 0.1669), G_TURF = vec3(0.0817, 0.1070, 0.0338);
+const vec3 G_MUD = vec3(0.0942, 0.0739, 0.0486), G_PATH = vec3(0.4683, 0.3781, 0.2670), G_WORN = vec3(0.1593, 0.1198, 0.0498), G_LEAF = vec3(0.0722, 0.0472, 0.0189), G_FLAG = vec3(0.2125, 0.1998, 0.1669), G_TURF = vec3(0.0817, 0.1070, 0.0338), G_SETT = vec3(0.3030, 0.2762, 0.2320);
 // colour and height (.a) of ground number l, one picture spanning s metres; slope: which way it faces
 vec4 gPhoto(vec2 p, float l, float s, vec2 gx, vec2 gy, out vec2 slope) {
   slope = textureGrad(uGSlope, vec3(p / s, l), gx / s, gy / s).rg * 2.0 - 1.0039;
@@ -98,10 +98,14 @@ vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float m
 }
 // tarmac under and between the painted streets: marked by "long grass" where there is no room for any
 float tarHere(vec4 here, float hk) { return hk * smoothstep(0.10, 0.32, here.z) * (1.0 - smoothstep(-0.08, 0.03, here.x)); }
-// what the hard ground is made of: tarmac, or (in gardens) worn concrete or gravel
+// what the hard ground is made of: tarmac, or (in gardens) worn concrete or gravel, or (in the yards of the town) stone setts
 vec3 hardHere(vec4 here, vec2 xz, vec4 n4, vec4 n3, float ph, vec2 gx, vec2 gy, out vec2 slope, out float rough) {
   slope = vec2(0.0); rough = 0.80; vec3 c = vec3(0.0562, 0.0553, 0.0525) * (0.92 + 0.16 * n4.a); if (here.y < 0.15) return c;
   if (here.y < 0.36) { rough = 0.9; return vec3(0.262, 0.250, 0.222) * (0.74 + 0.36 * n3.g + 0.18 * n4.a) * (1.0 - 0.35 * smoothstep(0.55, 0.8, n4.r * 0.5 + n3.b * 0.5)); }
+  if (here.y > 0.62) {   // setts: rounded blocks of sandstone in rows, dark joints with a little moss in them
+    float h = 0.55; c = vec3(1.0); rough = 0.90; if (ph > 0.0) { vec4 t = gPhoto(xz, 6.0, 2.0, gx, gy, slope); c = mix(c, t.rgb / G_SETT, ph); h = mix(h, t.a, ph); slope *= 1.1 * ph; }
+    c *= vec3(0.150, 0.136, 0.114) * (0.80 + 0.40 * n3.g) * mix(0.50, 1.0, smoothstep(0.10, 0.45, h)); return mix(c, vec3(0.052, 0.070, 0.022), (1.0 - smoothstep(0.20, 0.42, h)) * smoothstep(0.42, 0.62, n3.b) * 0.7 * ph);
+  }
   rough = 0.95; c = vec3(0.300, 0.268, 0.215); if (ph > 0.0) { vec4 t = gPhoto(xz, 1.0, 1.05, gx, gy, slope); c *= mix(vec3(1.0), t.rgb / G_PATH, ph); slope *= ph; } return c * (0.80 + 0.36 * n3.g);
 }
 // how much the blades that stand on the turf shade it (they end at uBladeR)
@@ -124,7 +128,7 @@ const LAND = {
 const XC_UP = 0.034, XC_H = 0.046;   // the painted trail lies this much above its own line (roads.js); how tall trodden grass stands on it
 const BL = 8, NB = TEX / BL, BM = BL * TURF_M / TEX;   // filled in blocks of 8 x 8 readings (4 m)
 
-export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet }) {
+export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet, yard }) {
   const data = new Uint8Array(TEX * TEX * 4), tex = new THREE.DataTexture(data, TEX, TEX, THREE.RGBAFormat, THREE.UnsignedByteType), R = TURF_M / TEX;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true; GROUND.uTurf.value = tex;
   const slot = new Int32Array(NB * NB * 2).fill(-1e9), grows = new Uint8Array(NB * NB), wallIdx = new SegmentIndex(16);
@@ -170,6 +174,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
         if (sd > -0.5) {
           const g = gardens && gardens.idx.query(x, z, 1.2, null, q3); if (g && g.d - g.seg.hw < sd) { sd = Math.max(-1, g.d - g.seg.hw); paved = g.seg.ref.kind; }
           const n = bIdx.near(x, z, 2.2, bn), w = n ? STRIP(n.ref) : 0; if (n && n.d - w < sd) { sd = n.d <= 0 ? -1 : Math.max(-1, n.d - w); if (w === 0) paved = -1; else if (paved < 0) paved = w < 1.2 ? 1 : 0; }
+          if (yard && sd > -0.4) { const y = yard(x, z); if (y >= 0) { sd = Math.min(sd, -0.6); paved = y; } }
           if (sd <= 0 && paved >= 0) { kind = 1; cover = 0; h = paved * 0.25; laid = true; }
         }
         const t = sd > -0.5 ? roadIdx.query(x, z, 1.4, trail, q2) : null;

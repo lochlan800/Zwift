@@ -7,6 +7,7 @@ import { isDriveway } from './gardens.js';
 import { scrubGeometry, clippedHedgeGeometry, gardenShrubGeometry, leafMaterial } from './vegbush.js';
 import { MASON, MASON_GLSL } from './masonry.js';
 import { blossomMound } from './flowers.js';
+import { pavementBoard, bracketSign, longBoard, boardMaterial } from './boards.js';
 
 // ------------------------------------------------------------------ helpers
 const fract = (x) => x - Math.floor(x);
@@ -228,12 +229,6 @@ function railGeometry() {
   return mergeGeometries([box(0.05, 1.0, 0.05, 0, 0.5, -1.0, C), box(0.05, 1.0, 0.05, 0, 0.5, 1.0, C), box(0.05, 1.0, 0.05, 0, 0.5, 0, C),
     box(0.05, 0.05, 2.05, 0, 1.0, 0, C), box(0.04, 0.04, 2.05, 0, 0.55, 0, C), box(0.03, 0.03, 2.05, 0, 0.15, 0, C)]);
 }
-function aboardGeometry() {
-  const a = new THREE.BoxGeometry(0.6, 0.85, 0.03); a.rotateX(0.18); a.translate(0, 0.42, 0.08);
-  const b = new THREE.BoxGeometry(0.6, 0.85, 0.03); b.rotateX(-0.18); b.translate(0, 0.42, -0.08);
-  const pa = new THREE.BoxGeometry(0.48, 0.5, 0.005); pa.rotateX(0.18); pa.translate(0, 0.48, 0.1);
-  return mergeGeometries([colored(a, 1, 1, 1), colored(b, 1, 1, 1), colored(pa, 3.5, 3.5, 3.4)]);
-}
 function awningGeometry() {
   // unit width along local x (instance scale), slopes out along +z from the fascia
   const W = [1, 1, 1];
@@ -273,13 +268,6 @@ function clockGeometry() {
   return mergeGeometries(parts);
 }
 
-function projSignGeometry() {
-  const D = [0.05, 0.05, 0.05];
-  const parts = [box(0.04, 0.04, 0.75, 0, 3.95, 0.38, D), box(0.03, 0.5, 0.03, 0, 3.75, 0.05, D)];
-  const board = new THREE.BoxGeometry(0.05, 0.6, 0.6); board.translate(0, 3.6, 0.45); parts.push(colored(board, 1, 1, 1));
-  const plq = new THREE.BoxGeometry(0.06, 0.32, 0.36); plq.translate(0, 3.6, 0.45); parts.push(colored(plq, 2.6, 2.5, 2.2));
-  return mergeGeometries(parts);
-}
 // pieces of wall. aP says which part a corner belongs to: 0 the wall, 1 the stones on top
 const part = (g, k) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); g.deleteAttribute('color'); g.computeVertexNormals(); g.setAttribute('aP', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(k), 1)); return g; };
 // a long stone with a weathered (sloping) top: half width, from height y0 to y1, along z
@@ -308,11 +296,6 @@ function railingGeometry() {
   const parts = [box(0.03, 0.03, 1.0, 0, 1.55, 0, K), box(0.03, 0.03, 1.0, 0, 1.0, 0, K)];
   for (let k = 0; k < 8; k++) { const zz = -0.44 + k * 0.125; parts.push(box(0.018, 0.72, 0.018, 0, 1.26, zz, K)); const sp = new THREE.ConeGeometry(0.025, 0.07, 4); sp.translate(0, 1.65, zz); parts.push(colored(sp, ...K)); }
   return mergeGeometries(parts);
-}
-function pubBoardGeometry() {
-  const b = new THREE.BoxGeometry(1, 0.75, 0.05); b.translate(0, 0, 0.03);
-  const p = new THREE.BoxGeometry(0.3, 0.42, 0.06); p.translate(0, 0, 0.035);
-  return mergeGeometries([colored(b, 0.02, 0.02, 0.022), colored(p, 2.4, 2.35, 2.2)]);
 }
 
 function tallLampGeometry() {
@@ -405,7 +388,7 @@ function ossettTexture() {
 }
 
 // ------------------------------------------------------------------ main
-export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = []) {
+export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = [], yard = null) {
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const rnd = mulberry32(99);
   const walls = [], hedges = [], lamps = [], signs = []; let parked = 0;
@@ -491,6 +474,12 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     if (d.deep < 5.4 || rnd() > 0.42) continue; const k = Math.min(d.deep - 2.6, 3.0 + rnd() * 1.6), x = d.x + d.nx * k, z = d.z + d.nz * k, f = rnd() < 0.72 ? 1 : -1; if (!routeClear(x, z, 3.5)) continue;
     const a = hf.sample(x + d.nx * 1.3 * f, z + d.nz * 1.3 * f), b = hf.sample(x - d.nx * 1.3 * f, z - d.nz * 1.3 * f); fleet.park(x, (a + b) / 2 + 0.01, z, Math.atan2(d.nx * f, d.nz * f) + (rnd() - 0.5) * 0.06, Math.atan((a - b) / 2.6), rnd); parked++;
   }
+  // --- cars in the yards between the shops, nose or tail to the street
+  if (fleet && tc && yard) for (const r of tc.roads) for (const side of [-1, 1]) walk(r.p, 2.75, (x, y, z, tx, tz, s) => {
+    const nx = tz * side, nz = -tx * side, o = r._w / 2 + (r._pave || 2) + 3.3, px = x + nx * o, pz = z + nz * o; if (hash2(Math.floor(s / 17) + side * 3, r.p[0][0]) < 0.35 || rnd() > 0.62 || !routeClear(px, pz, 3.6)) return;
+    for (const [a, b] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 1.1], [0, -1.1], [2.5, 1.1], [2.5, -1.1], [-2.5, 1.1], [-2.5, -1.1]]) { const qx = px + nx * a + tx * b, qz = pz + nz * a + tz * b; if (yard(qx, qz) < 0 || bIdx.find(qx, qz, 0.25) || roadIdx.query(qx, qz, 0.3, (q) => q.ref !== r && q.ref._w > 2, tmp)) return; }
+    const f = rnd() < 0.6 ? 1 : -1, ya = hf.sample(px + nx * 1.3 * f, pz + nz * 1.3 * f), yb = hf.sample(px - nx * 1.3 * f, pz - nz * 1.3 * f); fleet.park(px, (ya + yb) / 2 + 0.01, pz, Math.atan2(nx * f, nz * f) + (rnd() - 0.5) * 0.05, Math.atan((ya - yb) / 2.6), rnd); parked++;
+  });
   // --- give-way signs
   for (const g of giveWays) {
     const side = g.dir; // approach lane is on this side
@@ -545,12 +534,12 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
       } else if (h > 0.8) {
         // small projecting hanging sign on a bracket at first-floor level
         const sx = su.x + su.tx * su.w * 0.42, sz = su.z + su.tz * su.w * 0.42;
-        push(psigns, sx, groundY, sz, yaw, 1, 1, 1, [[0.05, 0.06, 0.16], [0.3, 0.05, 0.08], [0.07, 0.22, 0.14], [0.04, 0.04, 0.045]][Math.floor(h2 * 4)]);
+        push(psigns, sx, groundY, sz, yaw, 1, 1, 1, [(5 + psigns.length / 10 % 3) / 10, 0, 0]);
       }
-      if (h2 < 0.16) {
+      if (h2 < 0.30) {
         const ax = su.x + su.nx * 1.1 + su.tx * (h - 0.5) * su.w * 0.6, az = su.z + su.nz * 1.1 + su.tz * (h - 0.5) * su.w * 0.6;
         const q = roadIdx.query(ax, az, 0, null, tmp);
-        push(aboards, ax, q ? q.y + 0.18 : hf.sample(ax, az), az, yaw + 0.3 * (h - 0.5), 1, 1, 1, h > 0.5 ? [0.1, 0.1, 0.12] : [0.12, 0.25, 0.15]);
+        push(aboards, ax, q ? q.y + 0.18 : hf.sample(ax, az), az, yaw + Math.PI / 2 + 0.5 * (h - 0.5), 1, 1, 1, [(aboards.length / 10 % 4) / 10, 0, 0]);
       }
     }
     // the pub: black sign board across the frontage + hanging baskets on wall brackets
@@ -560,11 +549,12 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
       const gy = Math.max(pf.y, fq ? fq.y + 0.18 : pf.y);
       if (pf.qinn) {
         // hanging sign on a bracket + planters along the frontage
-        push(psigns, pf.x + pf.tx * pf.w * 0.45, gy - 0.6, pf.z + pf.tz * pf.w * 0.45, yaw, 1, 1.4, 1.6, [0.04, 0.04, 0.045]);
+        push(psigns, pf.x + pf.tx * pf.w * 0.45, gy - 1.1, pf.z + pf.tz * pf.w * 0.45, yaw, 1, 1.25, 1.25, [0.4, 0, 0]);
+        push(pubBoards, pf.x + pf.nx * 0.04, gy + 2.95, pf.z + pf.nz * 0.04, yaw, Math.min(pf.w * 0.6, 6.4), 1, 1, [0.8, 0, 0]);
         for (let k = -2; k <= 2; k++) push(planters, pf.x + pf.tx * k * 1.6 + pf.nx * 0.5, gy, pf.z + pf.tz * k * 1.6 + pf.nz * 0.5, yaw, 1, 1, 1, [1, 1, 1]);
         continue;
       }
-      push(pubBoards, pf.x + pf.nx * 0.04, gy + 2.6, pf.z + pf.nz * 0.04, yaw, Math.min(pf.w * 0.7, 6), 1, 1, [1, 1, 1]);
+      push(pubBoards, pf.x + pf.nx * 0.04, gy + 2.95, pf.z + pf.nz * 0.04, yaw, Math.min(pf.w * 0.7, 6.4), 1, 1, [0.9, 0, 0]);
       for (const f of [-0.42, 0.42]) push(baskets, pf.x + pf.tx * pf.w * f - pf.nx * 0.3, gy - 1.05, pf.z + pf.tz * pf.w * f - pf.nz * 0.3, yaw, 1, 1, 1, [1, 1, 1]);
     }
     // residential stretches of the centre streets: low dressed-sandstone boundary walls, gate pillars, some railings
@@ -578,7 +568,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
           let set = false;
           for (const d of [3, 5, 7, 10, 13, 16, 20]) { const b = bIdx.find(px + nx * d, pz + nz * d); if (b) { set = true; break; } }
           const ok = set && !bIdx.find(px + nx * 2.2, pz + nz * 2.2) && !bIdx.find(px, pz, 0.3) && !roadIdx.query(px, pz, 0.8, (q) => q.ref !== r, tmp)
-            && hash2(Math.floor(s / 12) + side * 0.3, r.p[0][0]) > 0.06;
+            && hash2(Math.floor(s / 12) + side * 0.3, r.p[0][0]) > 0.06 && !(yard && yard(px + nx * 0.6, pz + nz * 0.6) >= 0);   // no garden walls beside the shops
           const gy = Math.max(hf.sample(px, pz), y + 0.18) - 0.05;
           const yaw = Math.atan2(tx, tz);
           if (ok) {
@@ -749,13 +739,14 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     mk(globe, globeMat, beacons, 16, R * 0.7, false);
     mk(bollardGeometry(), propMat, bollards, 40, R * 0.5, false) /* perf: tiny prop, no shadow pass */;
     mk(railGeometry(), propMat, rails, 60, R * 0.5, false) /* perf: no shadow pass */;
-    mk(aboardGeometry(), propMat, aboards, 60, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
+    const boardMat = boardMaterial();
+    mk(pavementBoard(), boardMat, aboards, 60, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
     mk(awningGeometry(), patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), { key: 'awning', fragmentPars: OCC_GLSL, fragment: OCC_FRAG }), awnings, 120, R * 0.6, true);
-    mk(projSignGeometry(), propMat, psigns, 80, R * 0.5, false) /* perf: tiny prop, no shadow pass */;
+    mk(bracketSign(), boardMat, psigns, 80, R * 0.5, false) /* perf: tiny prop, no shadow pass */;
     mk(coursedWallGeometry(), boundaryMat, stoneWalls, 1500, R * 0.6, true);
     mk(pillarGeometry(), boundaryMat, pillars, 400, R * 0.6, true);
     mk(railingGeometry(), propMat, railings, 800, R * 0.4, false);
-    mk(pubBoardGeometry(), propMat, pubBoards, 10, R * 0.6, false);
+    mk(longBoard(), boardMat, pubBoards, 10, R * 0.6, false);
     mk(planterGeometry(), propMat, planters, 20, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
   }
   mk(tallLampGeometry(), propMat, lampsTall, 400 * lowF, R * 1.1, true);

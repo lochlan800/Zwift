@@ -6,78 +6,9 @@ import {
 import { sunDirection } from '../world/sky.js';
 import { WetPass } from './wet.js';
 import { LensPass } from './lens.js';
+import { AOEffect } from './ao.js';
 import { createLensDrops } from '../world/weatherfx.js'; // WEATHER: rain-on-lens effect
 
-// ---------------------------------------------------------------------------------------------
-// AO: depth-only screen-space ambient occlusion (Alchemy/HBAO-lite). No normal pass (that would
-// re-render the whole scene); the normal is rebuilt from depth derivatives. N taps/pixel with a
-// per-pixel rotated spiral, range-limited so it only gives contact shading (walls/ground, hedges,
-// kerbs, under eaves) and fades out with distance.
-// GPU cost: one full-res fullscreen shader, N depth fetches. High: 10 taps, Medium: 6. Off on Low.
-// ---------------------------------------------------------------------------------------------
-class AOEffect extends Effect {
-  constructor(camera, samples) {
-    super('AOEffect', /* glsl */`
-      uniform vec2 uProj;
-      uniform float uRadius;
-      uniform float uStrength;
-      uniform vec2 uFade;
-      uniform vec2 uSoft;   // the lens: circle at infinity (px), focus distance
-      float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-      vec3 vpos(vec2 uv, float d) {
-        float vz = perspectiveDepthToViewZ(d, cameraNear, cameraFar);
-        vec2 n = uv * 2.0 - 1.0;
-        return vec3(n.x * (-vz) / uProj.x, n.y * (-vz) / uProj.y, vz);
-      }
-      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-        outputColor = inputColor;
-        // leaves write alpha 0.4: contact shading between thousands of overlapping leaf cards only draws a dark line
-        // round each one, so they (almost) skip it; their own shading already darkens the inside of a crown
-        float solid = 0.12 + 0.88 * smoothstep(0.45, 0.95, inputColor.a);
-        if (depth > 0.99995 || uStrength < 0.001) return;   // switched off by adaptive quality: no sampling cost
-        vec3 P = vpos(uv, depth);
-        float dist = -P.z;
-        if (dist > uFade.y) return;
-        solid *= 1.0 - smoothstep(0.8, 3.0, uSoft.x * abs(1.0 - uSoft.y / max(dist, 0.1)));   // no crisp contact shade on what is out of focus
-        if (solid < 0.01) return;
-        vec3 N = normalize(cross(dFdx(P), dFdy(P)));
-        float rpx = clamp(uRadius * uProj.y / dist * 0.5 * resolution.y, 3.0, 70.0);
-        vec2 ruv = rpx * texelSize;
-        float rot = ign(gl_FragCoord.xy) * 6.2831853;
-        float R2 = uRadius * uRadius * 1.6;
-        float occ = 0.0;
-        for (int i = 0; i < AO_SAMPLES; i++) {
-          float fi = (float(i) + 0.5) / float(AO_SAMPLES);
-          float a = rot + float(i) * 2.399963;
-          vec2 suv = uv + vec2(cos(a), sin(a)) * sqrt(fi) * ruv;
-          float sd = texture2D(depthBuffer, suv).x;
-          if (sd > 0.99995) continue;
-          vec3 v = vpos(suv, sd) - P;
-          float l2 = dot(v, v);
-          float ndv = dot(N, v) * inversesqrt(l2 + 1e-4);
-          occ += max(ndv - 0.10, 0.0) * (1.0 - clamp(l2 / R2, 0.0, 1.0));
-        }
-        float ao = 1.0 - uStrength * occ / float(AO_SAMPLES) * 2.0;
-        ao = mix(1.0, mix(clamp(ao, 0.35, 1.0), 1.0, smoothstep(uFade.x, uFade.y, dist)), solid);
-        outputColor.rgb = inputColor.rgb * ao;
-      }`, {
-      attributes: EffectAttribute.DEPTH,
-      defines: new Map([['AO_SAMPLES', String(samples)]]),
-      uniforms: new Map([
-        ['uProj', new THREE.Uniform(new THREE.Vector2(1, 1))],
-        ['uRadius', new THREE.Uniform(1.1)],
-        ['uStrength', new THREE.Uniform(0.6)],
-        ['uFade', new THREE.Uniform(new THREE.Vector2(55, 150))],
-        ['uSoft', new THREE.Uniform(new THREE.Vector2(0, 5))],
-      ]),
-    });
-    this.camera = camera;
-  }
-  update() {
-    const e = this.camera.projectionMatrix.elements;
-    this.uniforms.get('uProj').value.set(e[0], e[5]);
-  }
-}
 
 // ---------------------------------------------------------------------------------------------
 // Grade: exposure + Khronos "PBR Neutral" tone mapping (keeps hues clean and bright, no ACES

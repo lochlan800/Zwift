@@ -89,13 +89,14 @@ export class SegmentIndex {
 export class PolygonIndex {
   constructor(cell = 32) { this.cell = cell; this.map = new Map(); }
   _key(cx, cz) { return cx * 73856093 ^ cz * 19349663; }
-  add(poly, ref) {
+  // pad: how far out near() can be asked about this one
+  add(poly, ref, pad = 3) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const p of poly) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
     const e = { poly, ref, x0, x1, z0, z1 };
     const c = this.cell;
-    for (let cx = Math.floor(x0 / c); cx <= Math.floor(x1 / c); cx++)
-      for (let cz = Math.floor(z0 / c); cz <= Math.floor(z1 / c); cz++) {
+    for (let cx = Math.floor((x0 - pad) / c); cx <= Math.floor((x1 + pad) / c); cx++)
+      for (let cz = Math.floor((z0 - pad) / c); cz <= Math.floor((z1 + pad) / c); cz++) {
         const k = this._key(cx, cz);
         let a = this.map.get(k);
         if (!a) { a = []; this.map.set(k, a); }

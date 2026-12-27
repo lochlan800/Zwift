@@ -3,6 +3,7 @@ import { GeoBuf, KINDS, S_ROOF, S_FLAT, S_CHIM, S_CAP, S_RIDGE, S_PLAN, S_REVEAL
 import { TrimBuf, Wall, M_WOOD, M_STONE, M_IRON, M_CLAY, M_LEAD, M_TILE } from './trim.js';
 import { PaneBuf, P_WINDOW, P_DOOR, P_SHOP, P_SHOPDOOR, P_GARAGE, P_SIGN, P_PATIO } from './glass.js';
 import { PAINTS, DOORS, pickFrom } from './rows.js';
+import { SIGN_ASPECT, SIGNS } from './ghostsigns.js';
 
 // The houses along the ride, built the way the real ones here are: windows and doors are holes in the wall with the frame set
 // back in them, one above the other; stone sills, lintels, steps and door hoods stand out; a chimney on every wall that two
@@ -26,7 +27,7 @@ function pushOut(poly, d, sg) {
 
 export class Houses {
   // shops, pubs: lists that streetlife.js hangs awnings, signs and baskets on
-  constructor({ roadIdx, tcIdx, bIdx, hf, level, shops, pubs }) { Object.assign(this, { roadIdx, tcIdx, bIdx, hf, level, shops, pubs }); this.cells = new Map(); this.q = { seg: null, d: 0, t: 0, y: 0 }; this.count = 0; }
+  constructor({ roadIdx, tcIdx, bIdx, hf, level, shops, pubs }) { Object.assign(this, { roadIdx, tcIdx, bIdx, hf, level, shops, pubs }); this.cells = new Map(); this.q = { seg: null, d: 0, t: 0, y: 0 }; this.count = 0; this.ghosts = []; }
   cell(x, z) { const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, c = { G: new GeoBuf(true), W: new PaneBuf(), J: new TrimBuf() }); return c; }
 
   // false: not a house for this place (sheds, mills, churches keep their painted walls)
@@ -92,9 +93,9 @@ export class Houses {
       // the line of the top of the wall: level under the eaves, a gable at the ends
       const ts = [0, 1], cutAt = (x, y, z) => { const p = x * a[0] + y * a[1] - z, q = x * c[0] + y * c[1] - z; if ((p > 0) !== (q > 0) && Math.abs(p - q) > 1e-9) ts.push(p / (p - q)); };
       if (roof !== 'flat') cutAt(0, 1, 0); if (roof === 'hipped') { cutAt(1, -1, k); cutAt(1, 1, k); cutAt(-1, -1, k); cutAt(-1, 1, k); } ts.sort((x, y) => x - y);
-      const line = ts.map((t) => [t * L, top(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t)]), low = Math.min(...line.map((q) => q[1])); e.line = line; e.low = low;
+      const line = ts.map((t) => [t * L, top(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t)]), low = Math.min(...line.map((q) => q[1])); e.line = line; e.low = low; if (Math.max(...line.map((q) => q[1])) > low + 0.5) I.eave = base + H + 1.5;   // no gutter over a gable: no dirt that runs down from one
       const holes = e.role === PARTY || L < 1.3 || low < 2 ? [] : this.openings(e, { ...ctx, a, c, O, lengthways, n, first, F0, pavement });
-      e.holes = holes;
+      e.holes = holes; if (!holes.length && old && e.role === SIDE) this.ghost(W, I, own, low, ground);
       // storeys: every one is a band of wall between its windows' heads and the sills of the next
       const levels = [...new Set(holes.map((h) => h.fl))].sort((x, y) => x - y), foot = Math.min(-1.5, ground(W, 0, 0) - 0.6, ground(W, L, 0) - 0.6); let y = foot; const rect = holes.filter((h) => !h.gable);
       levels.filter((f) => rect.some((h) => h.fl === f)).forEach((f, i, all) => {
@@ -104,7 +105,7 @@ export class Houses {
       if (over.length > 2) {
         const g = holes.find((h) => h.gable); let parts = [over];
         if (g) { const u0 = g.u0 - 0.4, u1 = g.u1 + 0.4, y1 = g.y1 + 0.3, mid = clipHalf(clipHalf(over, 1, 0, u0), -1, 0, -u1); this.band(G, W, I, u0, u1, low, y1, [g]); parts = [clipHalf(over, -1, 0, -u0), clipHalf(over, 1, 0, u1), clipHalf(mid, 0, 1, y1)]; }
-        G.O = [0, 0, 0, 0]; G.S = [0, 0, 0, 0];
+        G.O = I.sign ? I.sign.O : [0, 0, 0, 0]; G.S = I.sign ? I.sign.S : [0, 0, 0, 0];
         for (const p of parts) { if (p.length < 3) continue; const id = p.map((q) => { G.ao = I.ao(q[0]); const w = W.at(q[0], q[1] <= low + 1e-6 ? low - SAME : q[1], I.off); return G.v(w[0], w[1], w[2], W.nx, 0, W.nz, q[0], L, base, eave, I.c, kind, S_PLAN, seed); }); for (let i = 1; i + 1 < id.length; i++) G.idx.push(id[0], id[i], id[i + 1]); }
       }
       for (const h of holes) this.fit(h, W, I, { ...ctx, F0 });
@@ -115,7 +116,7 @@ export class Houses {
   // a stretch of wall between two heights with its windows and doors cut out; every corner knows the opening it belongs to
   band(G, W, I, u0, u1, y0, y1, holes) {
     const pt = (u, y) => { G.ao = I.ao ? I.ao(u) : 1; const p = W.at(u, y, I.off || 0); return G.v(p[0], p[1], p[2], W.nx, 0, W.nz, u, I.L, I.base, I.eave, I.c, I.kind, I.surf, I.seed); }, hs = holes.slice().sort((a, b) => a.u0 - b.u0), lo = y0 - SAME, hi = y1 + SAME;
-    if (!hs.length) { G.O = [0, 0, 0, 0]; G.S = [0, 0, 0, 0]; const q = [pt(u0, lo), pt(u1, lo), pt(u1, hi), pt(u0, hi)]; G.idx.push(q[0], q[1], q[2], q[0], q[2], q[3]); return; }
+    if (!hs.length) { G.O = I.sign ? I.sign.O : [0, 0, 0, 0]; G.S = I.sign ? I.sign.S : [0, 0, 0, 0]; const q = [pt(u0, lo), pt(u1, lo), pt(u1, hi), pt(u0, hi)]; G.idx.push(q[0], q[1], q[2], q[0], q[2], q[3]); return; }
     hs.forEach((h, i) => {
       const a = i ? (hs[i - 1].u1 + h.u0) / 2 - SAME : u0, b = i + 1 < hs.length ? (h.u1 + hs[i + 1].u0) / 2 + SAME : u1, us = [a, Math.max(a, h.u0), Math.min(b, h.u1), b], ys = [lo, Math.max(lo, h.y0), Math.min(hi, h.y1), hi];
       G.O = [h.u0, h.y0, h.u1, h.y1].map((v) => Math.round(v * 100)); G.S = [h.head || 0, h.sill || 0, h.paint || 0, 0]; const id = ys.map((y) => us.map((u) => pt(u, y)));
@@ -123,13 +124,23 @@ export class Houses {
     });
   }
 
+  // an old painted advertisement on a blank gable that faces the oncoming rider, never two close together
+  ghost(W, I, b, low, ground) {
+    if (this.ghosts.length >= 12 || W.L < 5.4 || low < 4.3 || !(b._dr < 22) || !b._rt || W.nx * b._rt[0] + W.nz * b._rt[1] > -0.4) return; const m = W.at(W.L / 2, 0); if (this.ghosts.some((g) => Math.hypot(g[0] - m[0], g[1] - m[2]) < 105)) return;
+    for (const f of [0.25, 0.75]) for (const o of [1.5, 4, 6.5]) { const p = W.at(W.L * f, 0, o); if (this.bIdx.find(p[0], p[2])) return; }   // something stands in front of it
+    const g = Math.max(0, ground(W, W.L / 2, 1)), w = Math.min(W.L - 1.3, 7.2, (low - g - 1.5) * SIGN_ASPECT), h = w / SIGN_ASPECT, y = Math.min(low - h - 0.3, g + 2.3), u = (W.L - w) / 2; if (w < 3.6) return;
+    I.sign = { O: [u, y, u + w, y + h].map((v) => Math.round(v * 100)), S: [250, (this.ghosts.length * 3 + 2) % SIGNS, 0, 0] }; this.ghosts.push([m[0], m[2], I.sign.S[1]]);
+  }
+
   // where the windows and doors of a wall are
   openings(e, x) {
     const { W, role } = e, L = W.L, { way, E, F0, R, b, a, c, O, n, first, ground, lengthways } = x, old = way.old, list = [], rise = E - F0, tall = e.low - F0;
+    let lower = 0;   // how far this house's ground floor lies under the highest one: on a hill every door stands at the height of the street in front of it
     const add = (fl, u, w, y0, y1, o = {}) => {
-      const h = { fl, u0: u - w / 2, u1: u + w / 2, y0: F0 + y0, y1: F0 + y1, t: P_WINDOW, st: way.win, d: old ? 0.13 : 0.085, head: way.head, sill: 1, paint: way.trim, ...o }; if (h.y1 > e.low - 0.16 && !h.gable) h.y1 = e.low - 0.16;
+      const h = { fl, u0: u - w / 2, u1: u + w / 2, y0: F0 + y0 + (fl ? 0 : lower), y1: F0 + y1 + (fl ? 0 : lower), low: fl ? 0 : lower, t: P_WINDOW, st: way.win, d: old ? 0.13 : 0.085, head: way.head, sill: 1, paint: way.trim, ...o }; if (h.y1 > e.low - 0.16 && !h.gable) h.y1 = e.low - 0.16;
       if (h.u0 < 0.16 || h.u1 > L - 0.16 || h.y1 - h.y0 < 0.42 || w < 0.35) return null; for (const q of list) if (q.fl === fl && h.u0 < q.u1 + 0.22 && h.u1 > q.u0 - 0.22) return null;
-      const g = ground(W, u); if (h.t !== P_DOOR && h.t !== P_SHOP && h.t !== P_SHOPDOOR && h.t !== P_GARAGE && h.t !== P_PATIO && h.y0 < g + 0.28) { h.y0 = g + 0.34; if (h.y1 - h.y0 < 0.5) return null; }
+      const g = ground(W, u); if (h.t === P_DOOR && role === FRONT) { const over = h.y0 - g - 0.56; if (over > 0) { h.y0 -= over; h.y1 -= over; } }   // three steps at most
+      if (h.t !== P_DOOR && h.t !== P_SHOP && h.t !== P_SHOPDOOR && h.t !== P_GARAGE && h.t !== P_PATIO && h.y0 < g + 0.28) { h.y0 = g + 0.34; if (h.y1 - h.y0 < 0.5) return null; }
       const p = W.at(u, 0, 0.9), nb = this.bIdx.find(p[0], p[2], 0.25); if (nb && nb !== x.own && h.y0 < (nb.h || 5) - (x.base - nb.b)) return null; list.push(h); return h;
     };
     // heights over the floor of each storey
@@ -144,6 +155,7 @@ export class Houses {
     if (role === FRONT && b.k === 'pub') this.pubs.push({ x: W.at(L / 2, 0)[0], z: W.at(L / 2, 0)[2], y: x.base, nx: W.nx, nz: W.nz, tx: W.tx, tz: W.tz, w: L, E, qinn: !!b._qinn });
     const seen = role === SIDE && e.street < 12, big = L > 15 && n === 1;
     for (const [p, q, i, back] of each) {
+      if (role === FRONT) { let g = -9; for (const f of [0.08, 0.5, 0.92]) g = Math.max(g, ground(W, p + (q - p) * f, 0.6)); lower = g + 0.16 - F0; if (lower > -0.3) lower = 0; }
       const w = q - p, r = (j) => hash2(R(1) * 91 + i * 7.31 + j * 3.7, R(2) * 57 - i * 1.7 + j), flip = (i + (R(5) < 0.5 ? 1 : 0)) % 2 === (back ? 1 : 0), at = (f) => p + w * (flip ? 1 - f : f), st = way.same ? way.win : pickFrom([way.win, way.win, old ? 3 : 4, old ? 0 : 5], r(1));
       const door = { t: P_DOOR, st: Math.floor(r(2) * 255), col: x.b._doors ? x.b._doors[(i * 2 + Math.floor(r(3) * 3)) % 6] : DOORS[0], sill: 0, d: old ? 0.2 : 0.14, hood: way.hood, house: i }, dh = old ? (rise < 4.6 ? 2.04 : 2.44) : 2.08, y2 = storeys > 1 ? upper(1) : null, W1 = old ? 1.08 : 1.7;
       if (role === FRONT || (seen && !old)) {
@@ -152,15 +164,15 @@ export class Houses {
         } else if (old) {
           if (w < 6.7) {   // one door, one window, two windows above exactly over them
             const uD = p + clamp(w * 0.27, 0.86, w * 0.4), uW = p + w * (w < 4.4 ? 0.70 : 0.68), D = flip ? p + q - uD : uD, V = flip ? p + q - uW : uW; if (w > 2.7) add(0, D, 0.98, 0, dh, door);
-            if (w > 3.6) { if (way.bay && w > 4.3) this.bayAt(list, V, Math.min(2.3, w * 0.48), F0, way.bay, tall, st, r(4)); else window2(0, V, Math.min(way.pair ? 1.2 : W1 + 0.12 * r(6), w * 0.29), sill, high, { st }); }
+            if (w > 3.6) { if (way.bay && w > 4.3) this.bayAt(list, V, Math.min(2.3, w * 0.48), F0 + lower, way.bay, tall, st, r(4)); else window2(0, V, Math.min(way.pair ? 1.2 : W1 + 0.12 * r(6), w * 0.29), sill, high, { st }); }
             for (let f = 1; f < storeys; f++) { const [y0, y1] = upper(f); if (w > 3.5) add(f, D, Math.min(0.94, w * 0.22), y0, y1, { st }); window2(f, w > 3.5 ? V : p + w / 2, Math.min(W1 - 0.06, w * 0.27), y0, y1, { st }); }
-          } else { const m = w < 10.5 ? 3 : 2 * Math.round(w / 5.4) + 1; for (let j = 0; j < m; j++) { const u = p + w * (j + 0.5) / m, mid = j === (m - 1) / 2; if (mid) add(0, u, 1.02, 0, dh, door); else if (way.bay && m === 3) this.bayAt(list, u, 2.2, F0, way.bay, tall, st, r(4)); else window2(0, u, W1 + 0.08, sill, high, { st }); for (let f = 1; f < storeys; f++) { const [y0, y1] = upper(f); if (mid) add(f, u, 0.92, y0, y1, { st }); else window2(f, u, W1, y0, y1, { st }); } } }
+          } else { const m = w < 10.5 ? 3 : 2 * Math.round(w / 5.4) + 1; for (let j = 0; j < m; j++) { const u = p + w * (j + 0.5) / m, mid = j === (m - 1) / 2; if (mid) add(0, u, 1.02, 0, dh, door); else if (way.bay && m === 3) this.bayAt(list, u, 2.2, F0 + lower, way.bay, tall, st, r(4)); else window2(0, u, W1 + 0.08, sill, high, { st }); for (let f = 1; f < storeys; f++) { const [y0, y1] = upper(f); if (mid) add(f, u, 0.92, y0, y1, { st }); else window2(f, u, W1, y0, y1, { st }); } } }
         } else if (w < 8.6) {   // half of a pair
-          const D = at(0.19), V = at(0.63), wide = Math.min(2.35, w * 0.40); add(0, D, 0.98, 0, dh, door); if (way.bay && w > 5) this.bayAt(list, V, Math.min(2.5, w * 0.42), F0, way.bay, tall, st, r(4)); else add(0, V, wide, 0.82, high, { st: 5 });
+          const D = at(0.19), V = at(0.63), wide = Math.min(2.35, w * 0.40); add(0, D, 0.98, 0, dh, door); if (way.bay && w > 5) this.bayAt(list, V, Math.min(2.5, w * 0.42), F0 + lower, way.bay, tall, st, r(4)); else add(0, V, wide, 0.82, high, { st: 5 });
           for (let f = 1; f < storeys; f++) { const [y0, y1] = upper(f); add(f, D, 0.78, y0 + 0.1, y1, { st: 4 }); if (!(way.bay === 2 && w > 5)) add(f, V, Math.min(1.9, w * 0.33), y0, y1, { st: 5 }); }
         } else {   // on its own: a door between two windows, or with the garage built in
-          const gar = !flip && r(7) < 0.42 && w > 9.4 && !seen; if (role === FRONT) add(0, at(0.5), 1.0, 0, dh, door); if (gar) add(0, at(0.2), 2.3, 0, 2.1, { t: P_GARAGE, st: Math.floor(r(8) * 255), col: pickFrom([WHITE, WHITE, [0.10, 0.045, 0.02], [0.03, 0.035, 0.04]], r(9)), sill: 0, d: 0.12 }); else if (way.bay) this.bayAt(list, at(0.2), 2.4, F0, way.bay, tall, st, r(4)); else add(0, at(0.2), 2.1, 0.82, high, { st: 5 });
-          if (way.bay && !gar) this.bayAt(list, at(0.8), 2.4, F0, way.bay, tall, st, r(4)); else add(0, at(0.8), 2.1, 0.82, high, { st: 5 });
+          const gar = !flip && r(7) < 0.42 && w > 9.4 && !seen; if (role === FRONT) add(0, at(0.5), 1.0, 0, dh, door); if (gar) add(0, at(0.2), 2.3, 0, 2.1, { t: P_GARAGE, st: Math.floor(r(8) * 255), col: pickFrom([WHITE, WHITE, [0.10, 0.045, 0.02], [0.03, 0.035, 0.04]], r(9)), sill: 0, d: 0.12 }); else if (way.bay) this.bayAt(list, at(0.2), 2.4, F0 + lower, way.bay, tall, st, r(4)); else add(0, at(0.2), 2.1, 0.82, high, { st: 5 });
+          if (way.bay && !gar) this.bayAt(list, at(0.8), 2.4, F0 + lower, way.bay, tall, st, r(4)); else add(0, at(0.8), 2.1, 0.82, high, { st: 5 });
           for (let f = 1; f < storeys; f++) { const [y0, y1] = upper(f); if (!(way.bay === 2)) { add(f, at(0.2), 1.75, y0, y1, { st: 5 }); add(f, at(0.8), 1.75, y0, y1, { st: 5 }); } add(f, at(0.5), 0.9, y0 + 0.05, y1, { st: 4 }); }
         }
       } else if (role === BACK) {
@@ -176,7 +188,7 @@ export class Houses {
     return list;
   }
   // a bay window: marked in the list so that nothing else is put there, built in bay()
-  bayAt(list, u, w, F0, kind, tall, st, r) { for (const q of list) if (q.fl === 0 && u - w / 2 < q.u1 + 0.15 && u + w / 2 > q.u0 - 0.15) w = Math.min(w, 2 * Math.min(Math.abs(q.u0 - 0.15 - u), Math.abs(u - q.u1 - 0.15))); if (w < 1.4) return; list.push({ fl: 0, u0: u - w / 2 + 0.14, u1: u + w / 2 - 0.14, y0: F0 + 0.02, y1: F0 + 2.3, bay: kind === 2 && tall > 4.6 ? 2 : 1, w, r, st, d: 0.1, t: -1, tall }); }
+  bayAt(list, u, w, F0, kind, tall, st, r) { for (const q of list) if (q.fl === 0 && u - w / 2 < q.u1 + 0.15 && u + w / 2 > q.u0 - 0.15) w = Math.min(w, 2 * Math.min(Math.abs(q.u0 - 0.15 - u), Math.abs(u - q.u1 - 0.15))); if (w < 1.4) return; list.push({ fl: 0, u0: u - w / 2 + 0.14, u1: u + w / 2 - 0.14, y0: F0 + 0.02, y1: F0 + 2.3, bay: kind === 2 && tall > 4.6 ? 2 : 1, w, r, st, d: 0.1, t: -1, tall, F: F0 }); }
 
   shopWall(e, x) { const W = e.W, p = W.at(W.L / 2, 0, 2); return W.L > 3.2 && !!(this.tcIdx && this.tcIdx.query(p[0], p[2], 5, null, this.q)); }
 
@@ -186,14 +198,14 @@ export class Houses {
     if (h.t === P_SHOP || h.t === P_SHOPDOOR) return; if (h.bay) { this.bay(h, W, I, x, sd); return; }
     const w = h.u1 - h.u0, d = h.d, mat = way.trim ? M_WOOD : M_STONE, door = h.t === P_DOOR || h.t === P_GARAGE || h.t === P_PATIO;
     this.reveal(G, W, I, h, !door);
-    const room = Math.max(3.1, w * 1.9), left = door ? 0.5 : (room - w) * (0.25 + 0.5 * R(sd)); glass.pane(W, h.u0, h.u1, h.y0, h.y1, d, { type: h.t, st: h.st, seed: sd, frame: way.frame, col: h.col || WHITE, room: [left, room, h.y0 - (F0 + (old ? 2.78 : 2.62) * Math.min(h.fl, 5))], old, back: h.back });
+    const room = Math.max(3.1, w * 1.9), left = door ? 0.5 : (room - w) * (0.25 + 0.5 * R(sd)); glass.pane(W, h.u0, h.u1, h.y0, h.y1, d, { type: h.t, st: h.st, seed: sd, frame: way.frame, col: h.col || WHITE, room: [left, room, h.y0 - (F0 + (h.low || 0) + (old ? 2.78 : 2.62) * Math.min(h.fl, 5))], old, back: h.back });
     if (!door) {   // sill: slopes from the frame out over the wall
       const t = old ? 0.12 : 0.06, out = old ? 0.06 : 0.04, m = 0.09, a = h.twin === 1 ? h.u0 - 0.075 : h.u0 - m, b = h.twin === -1 ? h.u1 + 0.075 : h.u1 + m;
       W.run(J, a, b, [[0, h.y0 - t], [out, h.y0 - t], [out, h.y0 - 0.022], [-d, h.y0 + 0.012]], old || way.trim ? stone : mul(stone, 0.96), mat, { open: true, ref: [-0.05, h.y0 - t / 2] });
       if (h.post) W.box(J, h.u1, h.u1 + 0.14, h.y0, h.y1, -d, 0.004, stone, mat, 'tb');
     } else if (h.t !== P_PATIO) {   // steps down to the path
       const g = ground(W, (h.u0 + h.u1) / 2, 0.35), n = h.t === P_GARAGE ? 0 : Math.min(6, Math.round((h.y0 - g) / 0.17)); W.box(J, h.u0 - 0.02, h.u1 + 0.02, h.y0 - 0.14, h.y0 + 0.012, -d - 0.02, 0.03, mul(PAINTS[0], 0.92), M_STONE, 'b');
-      for (let i = 0; i < n; i++) W.box(J, h.u0 - 0.12, h.u1 + 0.12, h.y0 - 0.17 * (i + 1) - 0.25, h.y0 - 0.17 * (i + 1) + 0.15, 0, 0.30 + 0.28 * i, mul(PAINTS[0], 0.86 + 0.08 * R(i + 20)), M_STONE, 'b');
+      for (let i = 0; i < n; i++) W.box(J, h.u0 - 0.12, h.u1 + 0.12, Math.min(h.y0 - 0.17 * (i + 1) - 0.25, ground(W, h.u0 - 0.12, 0.3 + 0.28 * i) - 0.1, ground(W, h.u1 + 0.12, 0.3 + 0.28 * i) - 0.1), h.y0 - 0.17 * (i + 1) + 0.15, 0, 0.30 + 0.28 * i, mul(PAINTS[0], 0.86 + 0.08 * R(i + 20)), M_STONE, 'b');
     }
     if (h.t === P_PATIO || h.t === P_GARAGE) return;
     const rich = this.level < 2 && !h.back;
@@ -228,7 +240,7 @@ export class Houses {
 
   // three-sided bay window, one storey or two
   bay(h, W, I, x, sd) {
-    const { G, glass, J, way, stone, F0, ground, E, R } = x, c = (h.u0 + h.u1) / 2, w = h.w, f = w * 0.60, z = 0.62, two = h.bay === 2, old = way.old, paint = old ? stone : WHITE, y1 = F0 + (old ? 2.62 : 2.46), yT = two ? E - 0.06 : y1, foot = Math.min(-0.4, ground(W, c, 0.6) - 0.4), pt = [[c - w / 2, 0], [c - f / 2, z], [c + f / 2, z], [c + w / 2, 0]], lv = two ? [[F0 + 0.72, F0 + 2.22], [F0 + 3.42, Math.min(E - 0.36, F0 + 4.72)]] : [[F0 + 0.72, F0 + 2.28]];
+    const { G, glass, J, way, stone, ground, E, R } = x, F0 = h.F, c = (h.u0 + h.u1) / 2, w = h.w, f = w * 0.60, z = 0.62, two = h.bay === 2, old = way.old, paint = old ? stone : WHITE, y1 = F0 + (old ? 2.62 : 2.46), yT = two ? E - 0.06 : y1, foot = Math.min(-0.4, ground(W, c, 0.6) - 0.4), pt = [[c - w / 2, 0], [c - f / 2, z], [c + f / 2, z], [c + w / 2, 0]], lv = two ? [[F0 + 0.72, F0 + 2.22], [F0 + 3.42, Math.min(E - 0.36, F0 + 4.72)]] : [[F0 + 0.72, F0 + 2.28]];
     for (let i = 0; i < 3; i++) {
       const a = W.at(pt[i][0], 0, pt[i][1]), b = W.at(pt[i + 1][0], 0, pt[i + 1][1]), dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz), S = new Wall(a[0], a[2], dx / L, dz / L, L, x.base), m = i === 1 ? 0.075 : 0.07, J2 = { ...I, L, surf: S_BAY, off: 0, ao: null }; let y = foot;
       lv.forEach(([s0, s1], j) => {

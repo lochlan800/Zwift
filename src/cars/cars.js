@@ -1,3 +1,4 @@
+import '../render/sunshade.js';
 import * as THREE from 'three';
 import { patchMaterial, OCC_GLSL } from '../world/shared.js';
 import { depthMaterialFor, setPose } from '../world/lifeutil.js';
