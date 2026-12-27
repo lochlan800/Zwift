@@ -41,6 +41,7 @@ import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
 import { createSpray } from './world/spray.js';
+import { createSigns } from './world/signs.js';
 import { createMotes } from './world/motes.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
@@ -566,7 +567,7 @@ async function build() {
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
-  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard);
+  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard);
   if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees);
   scene.add(street.group);
   world.street = street;
@@ -657,6 +658,7 @@ async function build() {
   // old stone posts along open stretches (a taped course has its own stakes)
   if (!(C.dressing.xcCourse && C.dressing.tape === 'all')) { try { world.posts = createPosts({ route, hf, lc: data.landcover, roadIdx, bIdx, features, trees: world.trees, street: world.street, shore: world.water, crowd: (s) => world.chase._crowd(s), Near: NearSet, cfg, sunDir: sky.sunDir }); if (world.posts.mesh) scene.add(world.posts.mesh); console.info('stone posts', world.posts.list.length, 'in', world.posts.runs.length, 'runs'); } catch (e) { console.error('posts failed', e); } }
   try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
+  try { world.signs = createSigns({ features, route, roadIdx, bIdx, hf, pave: roads.pave, giveWays: roads.giveWays, cfg, course: C.id, trees: eachTree, edges: street.edges, renderer, off: C.surface.cornerMu ? () => 3.05 : null }); scene.add(world.signs.group); street.edges.dots.push(world.signs.dots); console.info('signs', JSON.stringify(world.signs.count), 'triangles', world.signs.tris, 'picture used', world.signs.used); } catch (e) { console.error('signs failed', e); }
   world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z] });
   resize();
   placeRider(0, 0);
@@ -1002,6 +1004,7 @@ function frame(now, manual) {
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
   if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
+  if (world.signs) world.signs.update(camera.position);
   if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
   if (world.motes) world.motes.update(dt, camera, renderer.domElement.height);
   if ((frameNo++ & 7) === 0) {

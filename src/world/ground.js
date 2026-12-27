@@ -161,12 +161,12 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
           if (r._pave) {
             // pavement on one side only: on the other side grass starts at the kerb. A verge between kerb and pavement is grass too;
             // its edges lie a little way in under the kerb and the slabs, where nobody sees them
-            const v = (x - s.ax) * (s.bz - s.az) - (z - s.az) * (s.bx - s.ax), e = q.d - r._w / 2, bare = r._paveSide && Math.sign(v) !== r._paveSide, vg = bare ? 0 : r._verge || 0; let verge = false;
-            if (bare) sd = e; else if (vg) { const g = 0.2 + Math.min(e, vg - e); if (g > sd) { sd = g; verge = true; h = 0.062 + 0.03 * nB; kind = 0; cover = 1; } }
+            const v = (x - s.ax) * (s.bz - s.az) - (z - s.az) * (s.bx - s.ax), e = q.d - r._w / 2, bare = r._paveSide && Math.sign(v) !== r._paveSide, H = !bare && r._hole ? r._hole(Math.sign(v) || 1, s.i, q.t) : null, vg = bare ? 0 : H ? H[0] : r._verge || 0; let verge = false;   // (H: how far from the kerb the pavement begins and ends)
+            if (bare) sd = e; else if (vg) { const g = 0.2 + Math.min(e, vg - e); if (g > sd) { sd = g; verge = true; h = 0.062 + 0.03 * nB; kind = 0; cover = 1; } } if (H && e - H[1] + 0.05 > sd) sd = e - H[1] + 0.05;
             // a side road cuts the verge; the corner between two paved streets is tarmac, like all ground under paved streets (tarHere)
             const c = corners && corners.near(x, z, 3.4, cn); if (c && !verge) sd = Math.min(sd, c.d > 0 ? c.d : -1);   // the pavement that goes round a corner (pavements.js)
             const o = sd > 0 && !bare && roadIdx.query(x, z, 3.6, (g) => g.ref !== r && hard(g), q3);
-            if (o) { const g = o.seg, d = o.d - g.hw; if (verge) sd = Math.min(sd, d); else if (!vg && !c && g.ref._pave > 0 && !g.ref._verge && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) > 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az)) sd = Math.min(sd, Math.max(sd, d) - 2.4); }
+            if (o) { const g = o.seg, d = o.d - g.hw; if (verge) { if (!((g.ref.k === 'footway' || g.ref.k === 'path') && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) < 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az))) sd = Math.min(sd, o.d - g.ref._w / 2 - 0.1); /* (the pavement itself is sometimes on the map as a path of its own) */ } else if (!vg && !c && g.ref._pave > 0 && !g.ref._verge && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) > 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az)) sd = Math.min(sd, Math.max(sd, d) - 2.4); }
             if (sd <= 0) { kind = 1; cover = 0; h = 0; laid = true; }
           }
           if (sd > 0 && !r._pave && RURAL(cls)) { const k = 1 - Math.max(0, sd - 0.3) / 3.6; if (k > 0) { h = Math.max(h, 0.55 * (0.45 + 0.55 * k) * (0.75 + 0.5 * nA)); kind = Math.max(kind, 0.55 + 0.45 * k); cover = 1; } }

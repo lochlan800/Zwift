@@ -200,14 +200,6 @@ function lampGeometry() {
   const arm = new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6); arm.rotateX(Math.PI / 2); arm.translate(0, 5.95, 0.5);
   return mergeGeometries([colored(pole, ...D), colored(arm, ...D), box(0.22, 0.12, 0.55, 0, 5.92, 1.05, D), box(0.18, 0.02, 0.45, 0, 5.85, 1.05, H)]);
 }
-function signGeometry() {
-  const D = [0.35, 0.36, 0.37], Rd = [0.6, 0.04, 0.04], W = [0.9, 0.9, 0.9];
-  const post = new THREE.CylinderGeometry(0.04, 0.04, 2.8, 6); post.translate(0, 0.9, 0);
-  const tri = new THREE.CylinderGeometry(0.5, 0.5, 0.04, 3); tri.rotateX(Math.PI / 2); tri.translate(0, 2.15, 0.03);
-  const triW = new THREE.CylinderGeometry(0.32, 0.32, 0.02, 3); triW.rotateX(Math.PI / 2); triW.translate(0, 2.15, 0.06);
-  return mergeGeometries([colored(post, ...D), colored(tri, ...Rd), colored(triW, ...W)]);
-}
-
 function cyl(r0, r1, h, y, col, seg = 10) { const g = new THREE.CylinderGeometry(r1, r0, h, seg); g.translate(0, y + h / 2, 0); return colored(g, ...col); }
 function basketGeometry() {
   // bracket off the lamp column (local +z = towards the road) with a hanging flower basket
@@ -311,13 +303,6 @@ function poleGeometry() {
   for (const d of [-0.55, 0, 0.55]) parts.push(box(0.06, 0.1, 0.06, d, 8.15, 0, K));
   return mergeGeometries(parts);
 }
-function dirSignGeometry() {
-  const G = [0.02, 0.2, 0.08], W = [0.9, 0.9, 0.9], Y = [0.9, 0.7, 0.1], P = [0.4, 0.4, 0.42];
-  const parts = [box(0.08, 2.6, 0.08, -0.9, 1.3, 0, P), box(0.08, 2.6, 0.08, 0.9, 1.3, 0, P), box(2.3, 1.5, 0.03, 0, 2.55, 0.055, [0.30, 0.31, 0.32]), box(2.3, 1.5, 0.02, 0, 2.55, 0.08, G), box(2.2, 0.06, 0.04, 0, 3.05, 0.02, [0.36, 0.37, 0.38]), box(2.2, 0.06, 0.04, 0, 2.05, 0.02, [0.36, 0.37, 0.38]),
-    box(2.1, 0.03, 0.06, 0, 3.22, 0.07, W), box(2.1, 0.03, 0.06, 0, 1.88, 0.07, W), box(0.08, 0.9, 0.06, 0, 2.5, 0.08, W), box(0.5, 0.08, 0.06, -0.25, 2.92, 0.08, W),
-    box(0.55, 0.22, 0.06, 0.6, 2.2, 0.08, Y), box(0.7, 0.12, 0.06, -0.6, 2.25, 0.08, W), box(0.6, 0.12, 0.06, 0.5, 2.75, 0.08, W)];
-  return mergeGeometries(parts);
-}
 function planterGeometry() {
   return mergeGeometries([box(0.9, 0.45, 0.45, 0, 0.22, 0, [0.075, 0.052, 0.034]), box(0.94, 0.05, 0.49, 0, 0.44, 0, [0.06, 0.042, 0.028]), blossomMound({ rx: 0.5, ry: 0.30, rz: 0.27, n: 300, seed: 9, trail: 0.4, y: 0.47 })]);
 }
@@ -364,35 +349,13 @@ function pylonGeometry() {
   beam(V(0, H, 0), V(0, H + 3, 0), 0.08);
   return mergeGeometries(parts);
 }
-function ossettGeometry() {
-  const P = [0.35, 0.36, 0.38];
-  const parts = [box(0.07, 1.6, 0.07, -0.65, 0.8, 0, P), box(0.07, 1.6, 0.07, 0.65, 0.8, 0, P)];
-  const b = new THREE.BoxGeometry(1.7, 0.55, 0.04); b.translate(0, 1.35, 0.05);
-  // UVs: only the +z face shows the name; other faces sample the white margin
-  const uv = b.attributes.uv;
-  for (let i = 0; i < uv.count; i++) if (i < 16 || i >= 20) uv.setXY(i, 0.02, 0.02);
-  const parts2 = parts.map((g) => { const n = g.attributes.position.count; g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2).fill(0.01), 2)); return g; });
-  for (const g of parts2) g.deleteAttribute('color');
-  return mergeGeometries([...parts2, b.toNonIndexed()]);
-}
-function ossettTexture() {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 168;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, 512, 168);
-  g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(14, 14, 484, 140);
-  g.fillStyle = '#111'; g.font = 'bold 92px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('Ossett', 256, 90);
-  g.fillStyle = '#555'; g.fillRect(0, 0, 18, 18);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
-}
 
 // ------------------------------------------------------------------ main
-export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, giveWays, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = [], yard = null) {
+export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = [], yard = null) {
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const rnd = mulberry32(99);
-  const walls = [], hedges = [], lamps = [], signs = []; let parked = 0;
-  const lampsTall = [], poles = [], dsigns = [], planters = [];
+  const walls = [], hedges = [], lamps = []; let parked = 0;
+  const lampsTall = [], poles = [], planters = [];
   const psigns = [], stoneWalls = [], pillars = [], railings = [], pubBoards = [];
   const baskets = [], beacons = [], bollards = [], rails = [], aboards = [], awnings = [];
   const push = (arr, x, y, z, yaw, sx, sy, sz, c) => arr.push(x, y, z, yaw, sx, sy, sz, c[0], c[1], c[2]);
@@ -480,18 +443,6 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     for (const [a, b] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 1.1], [0, -1.1], [2.5, 1.1], [2.5, -1.1], [-2.5, 1.1], [-2.5, -1.1]]) { const qx = px + nx * a + tx * b, qz = pz + nz * a + tz * b; if (yard(qx, qz) < 0 || bIdx.find(qx, qz, 0.25) || roadIdx.query(qx, qz, 0.3, (q) => q.ref !== r && q.ref._w > 2, tmp)) return; }
     const f = rnd() < 0.6 ? 1 : -1, ya = hf.sample(px + nx * 1.3 * f, pz + nz * 1.3 * f), yb = hf.sample(px - nx * 1.3 * f, pz - nz * 1.3 * f); fleet.park(px, (ya + yb) / 2 + 0.01, pz, Math.atan2(nx * f, nz * f) + (rnd() - 0.5) * 0.05, Math.atan((ya - yb) / 2.6), rnd); parked++;
   });
-  // --- give-way signs
-  for (const g of giveWays) {
-    const side = g.dir; // approach lane is on this side
-    const o = g.hw + 0.5;
-    const px = g.x + g.nx * side * o, pz = g.z + g.nz * side * o;
-    if (bIdx.find(px, pz)) continue;
-    // face approaching traffic: approach direction is along -dir*(tangent)
-    const tx = -g.nz, tz = g.nx; // tangent from left normal
-    const yaw = Math.atan2(tx * -side, tz * -side);
-    signs.push(px, hf.sample(px, pz), pz, yaw, 1, 1, 1, 1, 1, 1);
-  }
-
   // ---- town centre: crossings furniture, awnings, A-boards
   const pointAt = (p, u) => {
     let acc = 0;
@@ -593,7 +544,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     }
   }
 
-  // ---- Quarry Hill: telegraph poles + overhead wires, green direction signs
+  // ---- Quarry Hill: telegraph poles + overhead wires
   const wirePos = [];
   const poleRoads = [...(qh ? qh.roads : []), ...(st ? st.roads : [])];
   {
@@ -617,22 +568,12 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
         }
         prev = tops;
       });
-      // direction sign ~30 m before each end that meets a primary road
-      if (r._qh) for (const end of [0, 1]) {
-        const pts = end ? [...r.p].reverse() : r.p;
-        const q = roadIdx.query(pts[0][0], pts[0][2], 0.5, (s) => s.ref !== r && s.ref.k === 'primary' && !s.ref._qh, tmp);
-        if (!q) continue;
-        const pp = pointAt(pts, 30); if (!pp) continue;
-        const nx = -pp.tz, nz = pp.tx; // approach lane is on the left of travel towards the end
-        const o = hw + 0.6, px = pp.x + nx * o, pz = pp.z + nz * o;
-        if (!bIdx.find(px, pz, 1)) dsigns.push(px, hf.sample(px, pz), pz, Math.atan2(-pp.tx, -pp.tz), 1, 1, 1, 1, 1, 1);
-      }
     }
   }
 
   // ---- Storrs Hill Road: scrub on the far side, retaining wall + Ossett sign near the top, pylons in the fields
   const scrub = [], pylons = [], pylonWire = [];
-  let ossett = null, slow = null;
+  let slow = null;
   if (st && st.roads.length) {
     let top = null;
     for (const r of st.roads) {
@@ -660,10 +601,6 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
         if (!slow && rs > 2885 && rs < 2900) {
           const dx = tx * dir, dz = tz * dir, lx = tz * r._paveSide, lz = -tx * r._paveSide;
           slow = { cx: x + lx * hw * 0.5, cz: z + lz * hw * 0.5, dx, dz };
-        }
-        if (!ossett && rs > 2955 && rs < 2975) {
-          const o = hw + 1.4, px = x + tz * side * o, pz = z - tx * side * o;
-          ossett = { x: px, y: hf.sample(px, pz), z: pz, yaw: Math.atan2(-tx * dir, -tz * dir) };
         }
       });
       if (!top || Math.max(r._s0, r._s1) > top.s) top = { s: Math.max(r._s0, r._s1), r };
@@ -730,7 +667,6 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   mk(gardenShrubGeometry(cfg.tier, false), leafMat, shrubs, 500 * lowF, R * 0.5, true);
   mk(gardenShrubGeometry(cfg.tier, true), leafMat, shrubsF, 500 * lowF, R * 0.5, true);
   mk(lampGeometry(), propMat, lamps, 600 * lowF, R, true);
-  mk(signGeometry(), propMat, signs, 200, R * 0.6, false);
   if (tc) {
     mk(basketGeometry(), propMat, baskets, 100, R * 0.6, false);
     mk(beaconPoleGeometry(), propMat, beacons, 16, R * 0.7, false) /* perf: tiny prop, no shadow pass */;
@@ -774,16 +710,11 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.3, roughness: 0.6, color: 0xe8e8e8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false }));
     m.receiveShadow = true; m.name = 'slow'; group.add(m);
   }
-  if (ossett) {
-    const m = new THREE.Mesh(ossettGeometry(), new THREE.MeshStandardMaterial({ map: ossettTexture(), roughness: 0.6 }));
-    m.position.set(ossett.x, ossett.y, ossett.z); m.rotation.y = ossett.yaw; m.castShadow = true; group.add(m);
-  }
   {
     // weathered wood: grey streaks down the grain, dark at the foot
     const poleMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, envMapIntensity: 0.8 }), { key: 'polewood', fragmentPars: `${OCC_GLSL} uniform sampler2D uNoise;`, fragment: { ...OCC_FRAG,
       color_fragment: '$\n { vec3 w = vAerialWorld; vec4 g = texture2D(uNoise, vec2(w.x * 1.9 + w.z * 2.3, w.y * 0.045)), h = texture2D(uNoise, vec2(w.x * 0.7 - w.z * 0.9, w.y * 0.16)); diffuseColor.rgb *= 0.45 + 0.75 * g.a + 0.35 * g.g; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.104) * (0.5 + 0.8 * g.a), 0.45 * smoothstep(0.45, 0.75, h.g)); }' } });
     mk(poleGeometry(), poleMat, poles, 60, R * 1.2, true);
-    mk(dirSignGeometry(), propMat, dsigns, 10, R, false) /* perf: tiny prop, no shadow pass */;
     if (wirePos.length) {
       const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wirePos, 3));
       const wl = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.85 }));
@@ -795,12 +726,12 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
     one(shelterGeometry(), shelter);
     one(clockGeometry(), clock);
   }
-  const counts = { walls: walls.length / 10, piers: piers.length / 10, hedges: hedges.length / 10, shrubs: (shrubs.length + shrubsF.length) / 10, stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, dsigns: dsigns.length / 10, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: parked, signs: signs.length / 10 };
+  const counts = { walls: walls.length / 10, piers: piers.length / 10, hedges: hedges.length / 10, shrubs: (shrubs.length + shrubsF.length) / 10, stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: parked };
   let scale = 1;
   return {
-    group, counts, hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
+    group, counts, shopUnits, hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
     // what stands beside the roads, for the side camera (sidetrack.js): [instances, half length, half width, height], and single posts
-    edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9], [scrub, 0.3, 0.9, 0.8]], dots: [lamps, lampsTall, poles, signs, dsigns, bollards, rails, aboards, planters] },
+    edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9], [scrub, 0.3, 0.9, 0.8]], dots: [lamps, lampsTall, poles, bollards, rails, aboards, planters] },
     setRadiusScale(k) { if (k !== scale) { for (const s of sets) s.radius = s.radius / scale * k; scale = k; for (const s of sets) s.last.set(1e9, 0, 0); } },
     update(cam) { for (const s of sets) s.update(cam); },
   };
