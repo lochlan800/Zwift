@@ -98,6 +98,12 @@ vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float m
 }
 // tarmac under and between the painted streets: marked by "long grass" where there is no room for any
 float tarHere(vec4 here, float hk) { return hk * smoothstep(0.10, 0.32, here.z) * (1.0 - smoothstep(-0.08, 0.03, here.x)); }
+// what the laid ground at a place is made of: the nearest of the four readings round it that is laid ground (halfway to a lawn a yard of setts must not look like concrete)
+float laidCode(vec2 xz, float own) {
+  vec2 p = xz * ${(TEX / TURF_M).toFixed(1)} - 0.5, f = fract(p); ivec2 i = ivec2(floor(p)); float best = 0.0, c = own;
+  for (int k = 0; k < 4; k++) { ivec2 o = ivec2(k & 1, k >> 1); vec4 t = texelFetch(uTurf, (i + o) & ivec2(${TEX - 1}), 0); float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y); if (t.z > 0.9 && t.w < 0.03 && t.x < 0.204 && w > best) { best = w; c = t.y * t.y; } }
+  return c;
+}
 // what the hard ground is made of: tarmac, or (in gardens) worn concrete or gravel, or (in the yards of the town) stone setts
 vec3 hardHere(vec4 here, vec2 xz, vec4 n4, vec4 n3, float ph, vec2 gx, vec2 gy, out vec2 slope, out float rough) {
   slope = vec2(0.0); rough = 0.80; vec3 c = vec3(0.0562, 0.0553, 0.0525) * (0.92 + 0.16 * n4.a); if (here.y < 0.15) return c;
@@ -139,7 +145,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true; GROUND.uTurf.value = tex;
   const slot = new Int32Array(NB * NB * 2).fill(-1e9), grows = new Uint8Array(NB * NB), wallIdx = new SegmentIndex(16);
   for (const w of features.walls || []) for (let i = 0; i + 1 < w.p.length; i++) { const a = w.p[i], b = w.p[i + 1]; if (Math.hypot(b[0] - a[0], b[2] - a[2]) < 200) wallIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 0.3, w); }
-  const q1 = { seg: null, d: 0, t: 0, y: 0 }, q2 = { ...q1 }, q3 = { ...q1 }, bn = { d: 0, ref: null }, cn = { d: 0, ref: null }, hard = (s) => s.ref.k !== 'xc', trail = (s) => s.ref.k === 'xc';
+  const q1 = { seg: null, d: 0, t: 0, y: 0 }, q2 = { ...q1 }, q3 = { ...q1 }, yo = { sd: 99 }, bn = { d: 0, ref: null }, cn = { d: 0, ref: null }, hard = (s) => s.ref.k !== 'xc', trail = (s) => s.ref.k === 'xc';
   const RURAL = (c) => c !== 4 && c !== 10 && c !== 5 && c !== 3 && c !== 6 && c !== 9;
   const land = landOf(hf);
   function fill(bx, bz) {
@@ -150,7 +156,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
       const x = (bx * BL + i + 0.5) * R, z = (bz * BL + j + 0.5) * R, o = ((sz * BL + j) * TEX + sx * BL + i) * 4;
       // land class, read with a wobble so that no edge follows the 4 m squares of the map
       const ci = Math.round((x + (nz(2, x / 9.1, z / 9.1) - 0.5) * 5 - hf.x0) / hf.res), cj = Math.round((z + (nz(2, x / 9.1 + 0.37, z / 9.1 + 0.11) - 0.5) * 5 - hf.z0) / hf.res);
-      const cls = ci >= 0 && cj >= 0 && ci < hf.cols && cj < hf.rows ? lc[cj * hf.cols + ci] : -1, C = LAND[cls]; let sd = C ? 4 : -1, h = C ? C[0] : 0.1, kind = C ? C[1] : 0, cover = C ? C[2] : 0, laid = false, way = 0, shade = 0;   // way: 1 tarmac, 2 stone, 3 earth; laid: tarmac, concrete or gravel (hardHere)
+      const cls = ci >= 0 && cj >= 0 && ci < hf.cols && cj < hf.rows ? lc[cj * hf.cols + ci] : -1, C = LAND[cls]; let sd = C ? 4 : -1, h = C ? C[0] : 0.1, kind = C ? C[1] : 0, cover = C ? C[2] : 0, laid = false, kerbed = false, way = 0, shade = 0;   // way: 1 tarmac, 2 stone, 3 earth; laid: tarmac, concrete or gravel (hardHere)
       if (cls === 2 || (C && cls !== 9 && cls !== 3 && tall.length)) { let sum = 0; for (let k = 0; k < tall.length; k += 2) { const q = 1 - ((x - tall[k]) ** 2 + (z - tall[k + 1]) ** 2) / 81; if (q > 0) sum += q * q; } const own = cls === 2, drift = sstep(0.21, 1.2, sum + (nz(1, x / 7.3, z / 7.3) - 0.5) * 0.6) * sstep(0.44, 0.60, nz(2, x / 7.3, z / 7.3) * 0.35 + nz(1, x / 1.7, z / 1.7) * 0.45 + nz(1, x / 41, z / 41) * 0.20), dense = sstep(own ? 0.85 : 1.25, own ? 2.2 : 2.7, sum + (nz(1, x / 6.1, z / 6.1) - 0.5) * 0.9), f = own ? 1 : dense; h = lerp(h, lerp(0.12, 0.20, dense), f); kind = lerp(kind, lerp(0.2, 0.6, dense), f); cover = lerp(cover, lerp(0.97, 0.26, dense), f) * (1 - 0.62 * drift); h *= 1 - 0.25 * drift; }   // single trees in a park stand on grass, only a real wood has a floor of leaves
       const nA = nz(3, x / 5.3, z / 5.3), nB = nz(1, x / 11.7, z / 11.7); h *= 0.80 + 0.45 * nB;
       if (C && C[3]) { const m = meadow(x, z, C[3]); if (m > 0) { h = lerp(h, 0.40 + 0.26 * nB, m); kind = lerp(kind, 0.95, m); } }
@@ -167,7 +173,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
             const c = corners && corners.near(x, z, 3.4, cn); if (c && !verge) sd = Math.min(sd, c.d > 0 ? c.d : -1);   // the pavement that goes round a corner (pavements.js)
             const o = sd > 0 && !bare && roadIdx.query(x, z, 3.6, (g) => g.ref !== r && hard(g), q3);
             if (o) { const g = o.seg, d = o.d - g.hw; if (verge) { if (!((g.ref.k === 'footway' || g.ref.k === 'path') && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) < 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az))) sd = Math.min(sd, o.d - g.ref._w / 2 - 0.1); /* (the pavement itself is sometimes on the map as a path of its own) */ } else if (!vg && !c && g.ref._pave > 0 && !g.ref._verge && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) > 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az)) sd = Math.min(sd, Math.max(sd, d) - 2.4); }
-            if (sd <= 0) { kind = 1; cover = 0; h = 0; laid = true; }
+            if (sd <= 0) { kind = 1; cover = 0; h = 0; laid = true; } else kerbed = sd < 0.8;
           }
           if (sd > 0 && !r._pave && RURAL(cls)) { const k = 1 - Math.max(0, sd - 0.3) / 3.6; if (k > 0) { h = Math.max(h, 0.55 * (0.45 + 0.55 * k) * (0.75 + 0.5 * nA)); kind = Math.max(kind, 0.55 + 0.45 * k); cover = 1; } }
           else if (sd > 0 && sd < 0.6) h = Math.max(h, 0.13 * (1 - sd / 0.6) + h * sd / 0.6);
@@ -175,10 +181,10 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
         // drives and the paved strip round a house: ground without grass, h says of what (0 tarmac, 0.25 concrete, 0.5 gravel; see hardHere)
         let paved = -1;
         if (sd > -0.5) {
-          const g = gardens && gardens.idx.query(x, z, 1.2, null, q3); if (g && g.d - g.seg.hw < sd) { sd = Math.max(-1, g.d - g.seg.hw); paved = g.seg.ref.kind; }
-          const n = bIdx.near(x, z, 2.2, bn), w = n ? STRIP(n.ref) : 0; if (n && n.d - w < sd) { sd = n.d <= 0 ? -1 : Math.max(-1, n.d - w); if (w === 0) paved = -1; else if (paved < 0) paved = w < 1.2 ? 1 : 0; }
-          if (yard && sd > -0.4) { const y = yard(x, z); if (y >= 0) { sd = Math.min(sd, -0.6); paved = y; } }
-          if (sd <= 0 && paved >= 0) { kind = 1; cover = 0; h = paved * 0.25; laid = true; }
+          const g = gardens && gardens.idx.query(x, z, 1.2, null, q3); if (g && g.d - g.seg.hw < sd) { sd = Math.max(-1, g.d - g.seg.hw); paved = g.seg.ref.kind; kerbed = true; }
+          const n = bIdx.near(x, z, 2.2, bn), w = n ? STRIP(n.ref) : 0; if (n && n.d - w < sd) { sd = n.d <= 0 ? -1 : Math.max(-1, n.d - w); kerbed = w > 0; if (w === 0) paved = -1; else if (paved < 0) paved = w < 1.2 ? 1 : 0; }
+          if (yard && sd > -0.4) { const y = yard(x, z, yo); if (y >= 0) { sd = Math.min(sd, Math.max(-1, Math.min(-0.02, yo.sd))); paved = y; } else if (yo.sd < sd) { sd = Math.max(0.02, yo.sd); kerbed = true; } }
+          if (sd <= 0 && paved >= 0) { kind = 1; cover = 0; h = paved * 0.25; laid = true; } else if (kerbed && sd > 0 && sd < 0.8) kind = Math.max(kind, 0.36);   // (so that the edge between two readings lies where sd says)
         }
         const t = sd > -0.5 ? roadIdx.query(x, z, 1.4, trail, q2) : null;
         if (t) {

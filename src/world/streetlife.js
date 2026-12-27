@@ -351,7 +351,7 @@ function pylonGeometry() {
 }
 
 // ------------------------------------------------------------------ main
-export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = [], yard = null) {
+export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg, tc = null, shopUnits = [], pubFronts = [], qh = null, st = null, fleet = null, drives = [], yard = null, taken = null) {
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   const rnd = mulberry32(99);
   const walls = [], hedges = [], lamps = []; let parked = 0;
@@ -440,7 +440,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
   // --- cars in the yards between the shops, nose or tail to the street
   if (fleet && tc && yard) for (const r of tc.roads) for (const side of [-1, 1]) walk(r.p, 2.75, (x, y, z, tx, tz, s) => {
     const nx = tz * side, nz = -tx * side, o = r._w / 2 + (r._pave || 2) + 3.3, px = x + nx * o, pz = z + nz * o; if (hash2(Math.floor(s / 17) + side * 3, r.p[0][0]) < 0.35 || rnd() > 0.62 || !routeClear(px, pz, 3.6)) return;
-    for (const [a, b] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 1.1], [0, -1.1], [2.5, 1.1], [2.5, -1.1], [-2.5, 1.1], [-2.5, -1.1]]) { const qx = px + nx * a + tx * b, qz = pz + nz * a + tz * b; if (yard(qx, qz) < 0 || bIdx.find(qx, qz, 0.25) || roadIdx.query(qx, qz, 0.3, (q) => q.ref !== r && q.ref._w > 2, tmp)) return; }
+    for (const [a, b] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 1.1], [0, -1.1], [2.5, 1.1], [2.5, -1.1], [-2.5, 1.1], [-2.5, -1.1]]) { const qx = px + nx * a + tx * b, qz = pz + nz * a + tz * b; if (yard(qx, qz) < 0 || (taken && taken(qx, qz, 0.5)) || bIdx.find(qx, qz, 0.25) || roadIdx.query(qx, qz, 0.3, (q) => q.ref !== r && q.ref._w > 2, tmp)) return; }
     const f = rnd() < 0.6 ? 1 : -1, ya = hf.sample(px + nx * 1.3 * f, pz + nz * 1.3 * f), yb = hf.sample(px - nx * 1.3 * f, pz - nz * 1.3 * f); fleet.park(px, (ya + yb) / 2 + 0.01, pz, Math.atan2(nx * f, nz * f) + (rnd() - 0.5) * 0.05, Math.atan((ya - yb) / 2.6), rnd); parked++;
   });
   // ---- town centre: crossings furniture, awnings, A-boards
@@ -729,7 +729,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
   const counts = { walls: walls.length / 10, piers: piers.length / 10, hedges: hedges.length / 10, shrubs: (shrubs.length + shrubsF.length) / 10, stoneWalls: stoneWalls.length / 10, pillars: pillars.length / 10, tallLamps: lampsTall.length / 10, poles: poles.length / 10, wires: wirePos.length / 6, planters: planters.length / 10, baskets: baskets.length / 10, beacons: beacons.length / 10, awnings: awnings.length / 10, aboards: aboards.length / 10, shelter: !!shelter, clock: !!clock, walls: walls.length / 10, hedges: hedges.length / 10, lamps: lamps.length / 10, cars: parked };
   let scale = 1;
   return {
-    group, counts, shopUnits, hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
+    group, counts, shopUnits, lamps: [lamps, lampsTall], hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
     // what stands beside the roads, for the side camera (sidetrack.js): [instances, half length, half width, height], and single posts
     edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9], [scrub, 0.3, 0.9, 0.8]], dots: [lamps, lampsTall, poles, bollards, rails, aboards, planters] },
     setRadiusScale(k) { if (k !== scale) { for (const s of sets) s.radius = s.radius / scale * k; scale = k; for (const s of sets) s.last.set(1e9, 0, 0); } },

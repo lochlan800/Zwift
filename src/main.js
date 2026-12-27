@@ -8,7 +8,7 @@ import { U, makeNoiseTexture } from './world/shared.js';
 import { createSky, SUN_INTENSITY } from './world/sky.js';
 import { hdImage, hdPanels } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
-import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT } from './world/roads.js';
+import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT, LINES } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
 import { settleHouses, planRows } from './world/rows.js';
 import { roomPictures } from './world/glass.js';
@@ -30,6 +30,11 @@ import { createRider } from './ride/rider.js';
 import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
 import { createPeople, WALKERS, DOGS } from './world/people.js';
+import { createFurniture } from './world/furniture.js'; // benches, post boxes, bins, grit boxes, cabinets
+import { createStartBanner } from './world/startline.js'; // the cloth banner across the street at the start
+import { kerbside } from './world/kerbside.js';
+import { createBunting } from './world/bunting.js'; // flags on strings across the High Street
+import { createCafes, SEATS } from './world/cafe.js'; // sitting outside: sunshades, tables, a coffee trailer, strings of bulbs
 import { createHumans } from './people/humans.js'; // PEOPLE: photo-real bodies for the crowd and the pavements
 import { createCrowd } from './people/crowd.js';
 import castB64 from './people/cast.bin?gz64';
@@ -477,7 +482,7 @@ async function build() {
     console.info('quarry hill roads', qh.roads.length, 'trees', qTrees.length, 'pub', qPub ? JSON.stringify(qPub.p[0]) : 'none');
   }
   console.info('rows of houses', JSON.stringify(planRows(features, { roadIdx, bIdx })));
-  const yard = tc ? townYards(tc, features, hf, data.landcover) : null;
+  const yard = tc ? townYards(tc, features, hf, data.landcover) : null; world.yard = yard;
   {
     // keep tree trunks >= 1 m clear of carriageway edges and off pavements
     const q0 = { seg: null, d: 0, t: 0, y: 0 };
@@ -567,7 +572,18 @@ async function build() {
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
-  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard);
+  if (horbury) try { world.cafes = createCafes({ route, hf, bIdx, roadIdx, shopUnits, pubFronts, trees: eachTree, cfg, scene }); console.info('cafes', JSON.stringify(world.cafes.count())); } catch (e) { console.error('cafes failed', e); }
+  const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard, world.cafes ? world.cafes.taken : null);
+  if (world.cafes) street.edges.dots.push(world.cafes.dots);
+  // flags and a banner across the street, benches, post boxes and bins, the painted start line (the park rides have their own gates)
+  const kerb = kerbside({ route, roadIdx, bIdx, hf, pave: roads.pave, trees: eachTree, edges: street.edges });
+  for (const L of LINES.value) L.set(0, 0, 0, 0);
+  if (C.id.startsWith('horbury')) {
+    const o = kerb.here(0); LINES.value[0].set(o.x, o.z, o.tx, o.tz); if (C.topology !== 'loop') { const e = kerb.here(route.length - 0.5); LINES.value[1].set(e.x, e.z, e.tx, e.tz); }
+    try { world.startBanner = createStartBanner({ o, bIdx, cfg, scene, title: 'HORBURY RIDE', sub: C.topology === 'loop' ? 'START  ·  FINISH' : 'START' }); } catch (e) { console.error('start banner failed', e); }
+    try { world.bunting = createBunting({ route, bIdx, lamps: street.lamps, trees: eachTree, spans: [[9, 60, 7.5], [8372, 8480, 8.5], [8570, 8730, 8.5]], cfg, scene }); if (world.bunting) console.info('bunting', world.bunting.made, world.bunting.flags); } catch (e) { console.error('bunting failed', e); }
+  }
+  try { world.furniture = createFurniture({ route, roadIdx, bIdx, hf, pave: roads.pave, trees: eachTree, edges: street.edges, features, drives: horbury ? gardens.drives : [], taken: world.cafes ? world.cafes.taken : null, cfg, scene, course: C.id }); street.edges.dots.push(world.furniture.tall); console.info('furniture', JSON.stringify(world.furniture.count())); } catch (e) { console.error('furniture failed', e); }
   if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees);
   scene.add(street.group);
   world.street = street;
@@ -602,8 +618,8 @@ async function build() {
   await nextFrame();
   try {
     const nCross = world.traffic ? world.traffic.crossings.length * 2 : 0;
-    world.humans = await createHumans({ scene, renderer, cfg, bytes: await castBytes, cap: SPECTATORS[cfg.tier] + WALKERS[cfg.tier] + nCross, place: horbury ? 'Horbury' : '' });
-    world.crowd = createCrowd(world.humans); world.peopleClock = 0;
+    world.humans = await createHumans({ scene, renderer, cfg, bytes: await castBytes, cap: SPECTATORS[cfg.tier] + WALKERS[cfg.tier] + nCross + (world.cafes ? SEATS[cfg.tier] : 0), place: horbury ? 'Horbury' : '' });
+    world.crowd = createCrowd(world.humans); world.peopleClock = 0; if (world.cafes) world.cafes.meet(world.humans, world.crowd);
   } catch (e) { console.error('humans failed', e); }
   try { world.dogs = await createDogs({ scene, renderer, cfg, bytes: await dogBytes, cap: DOGS[cfg.tier] }); } catch (e) { console.error('dogs failed', e); }
   // the surface somebody walks on away from the pavements: a road or path if there is one, else the ground
@@ -1005,6 +1021,10 @@ function frame(now, manual) {
   if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
   if (world.signs) world.signs.update(camera.position);
+  if (world.cafes) world.cafes.update(camera.position, world.peopleClock);
+  if (world.bunting) world.bunting.update(camera.position);
+  if (world.startBanner) world.startBanner.update(camera.position);
+  if (world.furniture) world.furniture.update(camera.position);
   if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
   if (world.motes) world.motes.update(dt, camera, renderer.domElement.height);
   if ((frameNo++ & 7) === 0) {

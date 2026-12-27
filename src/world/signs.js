@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patchMaterial, OCC_GLSL } from './shared.js';
+import { kerbside, drivable as drive } from './kerbside.js';
 
 // =====================================================================================
 // Signs beside the ride: the names of the streets it passes, at their corners; give way, speed limits, bends and hills; which way the towns
@@ -81,21 +82,11 @@ const DRAW = {
 export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays, cfg, course, trees, edges, renderer, off }) {
   const A = sheet(cfg.mobile || cfg.tier === 'low' ? 0.5 : 1), group = new THREE.Group(); group.name = 'signs'; const cells = new Map(), dots = [], count = {}, tmp = { seg: null, d: 0, t: 0, y: 0 }, Q = new THREE.Vector3();
   const GREY = A.ink('#74787b'), BACK = A.ink('#84888b'), DARK = A.ink('#1d1f21'), WOOD = A.ink('#5d4630'), WHITE = A.ink('#e4e4e0'), CASE = A.ink('#33383c'), REFL = A.ink('#d11a1a'), art = (k, ...a) => { const d = typeof DRAW[k] === 'function' ? DRAW[k](...a) : DRAW[k]; return A.get(k + a.join(), d[0], d[1], d[2]); };
-  const drive = (g) => g.ref._w >= 3.5 && g.ref.k !== 'footway' && g.ref.k !== 'path', len = route.length;
+  const len = route.length;
   const at = (x, y, z, yaw) => { const k = Math.floor(x / 180) * 100003 + Math.floor(z / 180); let P = cells.get(k); if (!P) cells.set(k, P = pile()); return new Place(P, x, y, z, yaw); };
   const note = (kind, x, y, z) => { count[kind] = (count[kind] || 0) + 1; dots.push(x, y, z, 0, 1, 1, 1, 1, 1, 1); };
 
-  const far = (g, x, z) => { const dx = g.bx - g.ax, dz = g.bz - g.az, t = clamp(((x - g.ax) * dx + (z - g.az) * dz) / (dx * dx + dz * dz || 1), 0, 1); return Math.hypot(g.ax + dx * t - x, g.az + dz * t - z); };
-  // the ride at s: the middle of its road, the way it goes, its left
-  const here = (s) => {
-    route.at(s, Q); const h = route.heading(s), tx = Math.sin(h), tz = Math.cos(h), q = roadIdx.query(Q.x, Q.z, 1.5, drive, tmp), r = q && q.seg.ref, o = { s, x: Q.x, z: Q.z, y: Q.y, h, tx, tz, lx: tz, lz: -tx, r, hw: r ? r._w / 2 : 2.5, pv: 0, vg: 0, sd: 1 };
-    if (r) { const g = q.seg, l = Math.hypot(g.bx - g.ax, g.bz - g.az) || 1, dx = (g.bx - g.ax) / l, dz = (g.bz - g.az) / l; o.x = g.ax + (g.bx - g.ax) * q.t; o.z = g.az + (g.bz - g.az) * q.t; o.y = q.y; o.sd = dx * tx + dz * tz > 0 ? 1 : -1; o.pv = r._pave || 0; o.vg = r._verge || 0; } return o;
-  };
-  const paved = (o, side) => o.pv > 0 && !(o.r._paveSide && o.r._paveSide !== side * o.sd);
-  const ground = (x, z) => { const c = pave && pave.corner(x, z); if (c != null) return c; const q = roadIdx.query(x, z, 2.2, (g) => g.ref._pave > 0, tmp); return q ? q.y + 0.17 : hf.sample(x, z); };
-  const clear = (x, z, m) => { if (bIdx.find(x, z, m)) return false; if (roadIdx.query(x, z, 0.12, (g) => g.ref.k !== 'footway' && g.ref.k !== 'path' && far(g, x, z) < g.ref._w / 2 + 0.2, tmp)) return false; let ok = true; if (trees) trees(x, z, 0.8 + m, () => { ok = false; }); if (ok && edges) for (const d of edges.dots) for (let i = 0; i < d.length && ok; i += 10) if ((d[i] - x) ** 2 + (d[i + 2] - z) ** 2 < 0.36) ok = false; for (let i = 0; i < dots.length && ok; i += 10) if ((dots[i] - x) ** 2 + (dots[i + 2] - z) ** 2 < 1.4) ok = false; return ok; };
-  // a place on the side of the road (side 1: the rider's left) near s; looks back at whoever comes (turned: the other way)
-  const beside = (s, side, extra = 0, m = 0.35) => { for (const d of [0, -2, 2, -4, 4, -7, 7, -10, 10]) { const o = here(s + d), k = o.hw + (paved(o, side) ? (o.vg ? o.vg * 0.5 : 0.42) : 0.95) + extra, x = o.x + o.lx * side * k, z = o.z + o.lz * side * k; if (clear(x, z, m)) return { x, z, y: ground(x, z), o, back: Math.atan2(-o.tx, -o.tz), on: Math.atan2(o.tx, o.tz) }; } return null; };
+  const { here, paved, ground, clear, beside } = kerbside({ route, roadIdx, bIdx, hf, pave, trees, edges, dots });
 
   const single = (kind, shape, r, w, h, p, yaw, low = 2.1) => { if (!p || !r) return; const q = at(p.x, p.y, p.z, yaw); q.post(0, 0, -0.5, low + h - 0.05, 0.038, GREY); q.face(shape, r, w, h, 0, low + h / 2, 0.048); q.face(shape, BACK, w, h, 0, low + h / 2, 0.044, -1); for (const k of [0.3, 0.7]) q.box(shape === S.disc ? w * 0.7 : w * 0.42, 0.035, 0.018, 0, low + h * k, 0.033, GREY); note(kind, p.x, p.y, p.z); };
   // two posts and a board between them

@@ -21,7 +21,20 @@ export function createMoves(H) {
   const board = (skel, name, body, dur, at) => made(skel, name, (rig, b) => makeHold(rig, H.clip(b + body, skel), {
     name, dur, fps: 20, hands: (S, t, i) => { const p = at(t, i), c = Math.cos(p.roll || 0), s = Math.sin(p.roll || 0), w = side(S) * 0.325 * i.k; return { g: [p.x + w * c, p.y + w * s, p.z], u: [0, -Math.sin(p.tilt || 0), Math.cos(p.tilt || 0)], v: [-s, c, p.lean || 0], fist: true, elbow: [side(S) * 0.7, -1, p.back || -0.1] }; },
   }));
+  // both arms thrown up in a V, bouncing with the shouting
+  const vee = (n) => (S, t, i) => { const a = t / (n ? 2.6 : 2.0) * S2 * (n ? 3 : 4) + (S === 'L' ? 0.35 : 0), s = Math.sin(a), w = 0.33 + 0.05 * Math.sin(a * 0.5 + (S === 'L' ? 1 : 0)); return { g: [(i.head[0] + side(S) * w * i.k), i.head[1] + (0.42 + 0.075 * s) * i.k, i.head[2] + (0.08 + 0.03 * s) * i.k], u: [side(S) * (0.24 + 0.06 * s), 1, 0.16 - 0.12 * s], v: [-side(S), 0.18, n ? 0.25 : 0], fist: n ? 0.8 : 0.2, elbow: [side(S), -0.55, -0.1] }; };
+  // at a table: how somebody sits (n: three ways with the feet), a hand lying on the table (0.73 m high), one that talks along
+  const SEAT = (n, h = 0.465, back = 0.14, lean = 0.22) => ({ h, back, lean, feet: (w, k) => (n === 1 ? [0.045 * k, 0, (w > 0 ? 0.56 : 0.50) * k, 0.25] : n === 2 ? [0.13 * k, 0, (w > 0 ? 0.30 : 0.47) * k, 0.2] : [0.12 * k, 0, 0.40 * k, 0.15]) });
+  const onTable = (S, i, x = 0.17, z = 0.40) => ({ g: [side(S) * x, 0.775, z], u: [side(S) * -0.6, -0.03, 0.8], v: [side(S) * -0.8, 0.10, -0.55], fist: 0.25, elbow: [side(S) * 0.8, -0.7, -0.4] });
+  const sit = (k, name, body, o) => made(k, name, (rig, b) => makeHold(rig, H.clip(b + body, k), { name, ...o }));
+  const mix = (a, b, u) => a.map((v, j) => v + (b[j] - v) * u), ease = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
   const M = {
+    // sitting at a table outside a cafe: chatting, drinking, leaning back; and when the rider comes by: clapping, waving, arms up
+    sitTalk: (k, n = 0) => sit(k, 'sitTalk' + n, n ? '_listen' : '_talk', { dur: 8 + n, fps: 12, seat: SEAT(n), hands: (S, t, i) => { if (S === 'L') return onTable(S, i); const a = t / (8 + n) * S2, q = 0.5 + 0.5 * Math.sin(a * 2 + 0.6); return n === 1 ? onTable(S, i, 0.10, 0.37) : { g: [-0.20 + 0.05 * Math.sin(a * 3), 0.84 + 0.13 * q, 0.36 + 0.03 * Math.sin(a * 2)], u: [0.35, 0.2 + 0.4 * q, 0.9], v: [0.45, 1, -0.1], fist: 0.3, elbow: [-0.7, -1, -0.3] }; } }),
+    sitCup: (k, n = 0) => sit(k, 'sitCup' + n, '_idle' + (n + 1), { dur: 13, fps: 12, seat: SEAT(n), hands: (S, t, i) => { if (S === 'L') return onTable(S, i, 0.19, 0.38); const u = ease(4, 5.2, t) - ease(7.2, 8.4, t); return { g: mix([-0.13, 0.80, 0.40], [i.head[0] - 0.012, i.head[1] - 0.042 * i.k, i.head[2] + 0.165 * i.k], u), u: mix([0.35, 0, 0.94], [0.72, 0.30, 0.55], u), v: mix([0, 1, 0], [0.02, 0.88, -0.46], u), fist: true, elbow: [-0.75, -0.8, -0.2] }; } }),
+    sitBack: (k, n = 0) => sit(k, 'sitBack' + n, '_idle3', { dur: 11, fps: 12, seat: SEAT(n, 0.465, 0.30, 0.10), hands: (S, t, i) => ({ g: [side(S) * 0.075, (S === 'L' ? 0.625 : 0.66) + 0.004 * Math.sin(t / 11 * S2), 0.235], u: [side(S) * -0.95, -0.1, 0.35], v: [side(S) * -0.25, 0.55, -0.75], fist: 0.35, elbow: [side(S) * 0.9, -0.5, -0.5] }) }),
+    sitClap: (k, n = 0) => sit(k, 'sitClap' + n, '_clap' + (n % 2 + 1), { fps: 24, seat: SEAT(n, 0.465, 0.12, 0.12) }), sitWave: (k, n = 0) => sit(k, 'sitWave' + n, '_wave' + (n % 2 + 1), { fps: 18, seat: SEAT(n, 0.465, 0.14, 0.10) }),
+    sitUp: (k, n = 0) => sit(k, 'sitUp' + n, '_cheer1', { dur: n % 2 ? 2.6 : 2, fps: 24, seat: SEAT(n, 0.465, 0.12, 0.08), hands: vee(n % 2) }),
     signUp: (k, n) => board(k, 'signUp' + n, n ? '_cheer4' : '_clap1', 2.4, (t, i) => { const a = t / 2.4 * S2 * (n ? 3 : 2); return { x: i.sh[0] * 0 + 0.04 * Math.sin(a / (n ? 3 : 2)), y: (i.head[1] + 0.47 * i.k) + 0.05 * i.k * Math.sin(a), z: 0.16 * i.k, roll: 0.10 * Math.sin(a * 0.5 + 0.7), lean: 0.12 }; }),
     signDown: (k) => board(k, 'signDown', '_idle1', 9, (t, i) => ({ x: 0.01 * Math.sin(t / 9 * S2), y: i.sh[1] - (0.13 - 0.012 * Math.sin(t / 9 * S2 * 2)) * i.k, z: 0.27 * i.k, roll: 0.03 * Math.sin(t / 9 * S2), lean: -0.10, back: -0.5 })),
     // filming on a phone, both hands near the face
@@ -40,9 +53,7 @@ export function createMoves(H) {
     })),
     // the same flag at rest: held low in front, stick leaning out, the cloth hanging
     flagRest: (k) => made(k, 'flagRest', (rig, b) => makeHold(rig, H.clip(b + '_idle3', k), { name: 'flagRest', dur: 9, fps: 12, hands: (S, t, i) => (S === 'L' ? null : { g: [(-0.20 + 0.008 * Math.sin(t / 9 * S2)) * i.k, i.sh[1] - 0.36 * i.k, 0.24 * i.k], u: [0.75, -0.35, 0.6], v: [-0.42, 0.62, 0.55], fist: true, elbow: [-0.55, -1, -0.2] }) })),
-    // both arms thrown up in a V, bouncing with the shouting
-    armsUp: (k, n = 0) => made(k, 'armsUp' + n, (rig, b) => makeHold(rig, H.clip(b + (n ? '_cheer2' : '_cheer1'), k), { name: 'armsUp' + n, dur: n ? 2.6 : 2.0, fps: 24, hands: (S, t, i) => {
-      const a = t / (n ? 2.6 : 2.0) * S2 * (n ? 3 : 4) + (S === 'L' ? 0.35 : 0), s = Math.sin(a), w = 0.33 + 0.05 * Math.sin(a * 0.5 + (S === 'L' ? 1 : 0)); return { g: [(i.head[0] + side(S) * w * i.k), i.head[1] + (0.42 + 0.075 * s) * i.k, i.head[2] + (0.08 + 0.03 * s) * i.k], u: [side(S) * (0.24 + 0.06 * s), 1, 0.16 - 0.12 * s], v: [-side(S), 0.18, n ? 0.25 : 0], fist: n ? 0.8 : 0.2, elbow: [side(S), -0.55, -0.1] }; } })),
+    armsUp: (k, n = 0) => made(k, 'armsUp' + n, (rig, b) => makeHold(rig, H.clip(b + (n ? '_cheer2' : '_cheer1'), k), { name: 'armsUp' + n, dur: n ? 2.6 : 2.0, fps: 24, hands: vee(n) })),
     // clapping above the head
     overClap: (k) => made(k, 'overClap', (rig, b) => makeHold(rig, H.clip(b + '_clap1', k), { name: 'overClap', dur: 2.0, fps: 30, hands: (S, t, i) => {
       const o = Math.pow(0.5 - 0.5 * Math.cos(t / 2.0 * S2 * 4), 0.8); return { g: [i.head[0] + side(S) * (0.022 + 0.19 * o) * i.k, i.head[1] + (0.41 - 0.05 * o) * i.k, i.head[2] + 0.13 * i.k], u: [side(S) * (0.05 + 0.32 * o), 1, 0.12], v: [side(S) * 0.12, 0.1, -1], fist: 0.12, elbow: [side(S), -0.45, 0.15] }; } })),

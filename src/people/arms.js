@@ -42,11 +42,20 @@ function solveArm(rig, S, D, P, want) {
   return [[u, qmul(qinv(D[c]), Du)], [f, qmul(qinv(Du), Df)], [h, qmul(qinv(Df), Rh)]];
 }
 
+// One leg: hip joint where it is, ankle at A, knee towards `pole`, the foot flat and turned out a little
+function solveLeg(rig, b, D, P, A, pole, turn) {
+  const at = (i) => [rig.J[i * 3], rig.J[i * 3 + 1], rig.J[i * 3 + 2]], x0 = sub(at(b + 1), at(b)), y0 = sub(at(b + 2), at(b + 1)), a = len(x0), c = len(y0), H = P[b], X = [1, 0, 0];
+  let d = sub(A, H); const L = Math.min((a + c) * 0.985, Math.max(Math.abs(a - c) * 1.05 + 0.02, len(d))); d = norm(d);
+  const ca = (a * a + L * L - c * c) / (2 * a * L), E = add(add(H, d, a * ca), perp(pole, d), a * Math.sqrt(Math.max(0, 1 - ca * ca))), F = add(H, d, L), x1 = norm(sub(E, H)), y1 = norm(sub(F, E)), hinge = norm(cross(x1, y1));
+  const Dt = frameQ(x0, X, x1, hinge), Dc = frameQ(y0, X, y1, hinge), Df = axisQ([0, 1, 0], turn); return [[b, qmul(qinv(D[rig.par[b]]), Dt)], [b + 1, qmul(qinv(Dt), Dc)], [b + 2, qmul(qinv(Dc), Df)], [b + 3, [0, 0, 0, 1]]];
+}
+
 /**
  * New movement from `body` (a fitted clip): dur seconds, fps frames a second; hands(S, t, info) -> { g, u, v, elbow, fist } or null to leave that arm alone.
- * info: { sh: shoulder position, k: size compared with a 1.8 m man }. arms: optional clip whose arms are used where hands() gives nothing.
+ * info: { sh: shoulder position, k: size compared with a 1.8 m man }. seat: { h: how high the seat is, back: leaning back, lean: forward from the waist, feet(side) -> [across, up, ahead of the hips] }: sitting down.
+ * arms: optional clip whose arms are used where hands() gives nothing.
  */
-export function makeHold(rig, body, { name, dur = body.dur, fps = 15, hands, lean = 0, speed = 0, kind }) {
+export function makeHold(rig, body, { name, dur = body.dur, fps = 15, hands = () => null, lean = 0, speed = 0, kind, seat = null }) {
   const n = Math.max(2, Math.round(dur * fps)), q = new Float32Array((n + 1) * NB * 4), p = new Float32Array((n + 1) * 3), k = rig.J[5 * 3 + 1] / 1.62;
   for (let i = 0; i <= n; i++) {
     const t = i / n, x = (t * dur / body.dur) % 1 * body.n, i0 = Math.min(body.n - 1, Math.floor(x)), r = x - i0, L = [], D = [], P = [];
@@ -57,7 +66,13 @@ export function makeHold(rig, body, { name, dur = body.dur, fps = 15, hands, lea
       const pb = rig.par[b]; D[b] = pb < 0 ? L[b] : qmul(D[pb], L[b]);
       P[b] = pb < 0 ? [rig.J[0] + p[i * 3], rig.J[1] + p[i * 3 + 1], rig.J[2] + p[i * 3 + 2]] : add(P[pb], qrot(D[pb], [rig.O[b * 3], rig.O[b * 3 + 1], rig.O[b * 3 + 2]]));
     };
+    if (seat) {
+      const q0 = L[0], m = Math.hypot(q0[0] * 0.2, q0[1] * 0.2, q0[2] * 0.2, Math.abs(q0[3])) || 1, s = q0[3] < 0 ? -0.2 : 0.2; L[0] = qmul(axisQ([1, 0, 0], -(seat.back ?? 0.16)), [q0[0] * s / m, q0[1] * s / m, q0[2] * s / m, Math.abs(q0[3]) / m]);
+      for (const b of [1, 2, 3]) L[b] = qmul(axisQ([1, 0, 0], (seat.lean ?? 0.2) / 3), L[b]);
+      const c = [20, 24].map((b) => qrot(L[0], [rig.O[b * 3], rig.O[b * 3 + 1], rig.O[b * 3 + 2]])), at = [0, seat.h + 0.095 * k, 0]; for (let a = 0; a < 3; a++) p[i * 3 + a] = at[a] - (c[0][a] + c[1][a]) / 2 - rig.J[a];
+    }
     for (let b = 0; b < NB; b++) fk(b);
+    if (seat) for (const [b, w] of [[20, 1], [24, -1]]) { const f = seat.feet(w, k), T = [w * f[0], rig.J[(b + 2) * 3 + 1] + f[1], P[b][2] + f[2]]; for (const [j, l] of solveLeg(rig, b, D, P, T, [w * (f[3] || 0.05), 1, 0.45], w * 0.16)) L[j] = l; }
     for (const S of ['L', 'R']) {
       const w = hands(S, t * dur, { sh: P[HAND[S] - 2], k, head: P[5], t }); if (!w) continue;
       for (const [b, l] of solveArm(rig, S, D, P, w)) L[b] = l;

@@ -30,6 +30,8 @@ const RANK = { primary: 5, secondary: 4, tertiary: 3, unclassified: 2, residenti
 // ---- photo-scanned asphalt (Poly Haven, CC0), inlined into the single-file build
 import asDiffUrl from '../textures/asphalt_07_diff_1k.jpg';
 import asNRUrl from '../textures/asphalt_07_nrf_1k.webp';
+/** painted chequered lines across the road (start and finish): x, z of the middle, then the way the ride goes; all 0 = none */
+export const LINES = { value: [new THREE.Vector4(), new THREE.Vector4()] };
 export const ASPHALT = { uAsD: { value: null }, uAsNR: { value: null }, uAsOn: { value: 0 }, uAsNormal: { value: 1 }, uAsMean: { value: new THREE.Vector3(0.2, 0.2, 0.2) } };
 export function loadAsphalt(renderer, normals = true) {
   const loader = new THREE.TextureLoader();
@@ -250,7 +252,7 @@ varying vec4 vRoad; varying float vMark; varying vec3 vGw;
 uniform sampler2D uNoise;
 vec3 unpackN(vec2 xy) { vec2 n = xy * 2.0 - 1.0; return vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))); }
 ${GROUND_GLSL}
-uniform vec3 uSkyAmb;
+uniform vec3 uSkyAmb; uniform vec4 uLines[2];
 uniform sampler2D uAsD; uniform sampler2D uAsNR;
 uniform float uAsOn; uniform float uAsNormal; uniform vec3 uAsMean;
 vec3 rNrm = vec3(0.0, 0.0, 1.0); float rPhotoF = 0.0; float rPaintAmt = 0.0;
@@ -378,7 +380,7 @@ void roadSurface(vec3 w) {
   float lq = (abs(v) - hw * 0.5) / 0.45; float lane = exp(-lq * lq) * (0.5 + 0.5 * vMark);
   float oil = smoothstep(0.72, 0.9, n3.r) * lane;
   asph *= 1.0 - 0.22 * oil;
-  rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.10 * track - 0.04 * oil; if (drive) { rNrm = normalize(rNrm + vec3(rSl, 0.0)); rRough = mix(rRough, 0.42, tar * 0.8); } rBump = n5.a * 0.5 + n4.a * 0.3;
+  rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.10 * track - 0.04 * oil; if (drive) { rNrm = normalize(rNrm + vec3(rSl, 0.0)); rRough = mix(rRough, 0.94, tar); } rBump = n5.a * 0.5 + n4.a * 0.3;
   // gully grates at the kerb every ~32 m, manhole covers in the lane every ~73 m
   if (vRoad.w < 3.5 && vMark > 0.5 && hw > 2.0) {
     float gu = abs(fract(u / 32.0 + 0.37) - 0.5) * 32.0;
@@ -456,6 +458,11 @@ void roadSurface(vec3 w) {
     }
     rAlb = mix(rAlb, vec3(0.66, 0.66, 0.63) * (0.80 + 0.20 * n5.a), paint); rRough = mix(rRough, 0.55, paint);
     rPaintAmt = paint;
+    // the chequered line of a start or finish across the road (LINES), white with a black board pattern, worn like the rest
+    for (int i = 0; i < 2; i++) { vec4 L = uLines[i]; if (dot(L.zw, L.zw) < 0.5) continue; vec2 d = w.xz - L.xy; float a = dot(d, L.zw), c = d.x * L.w - d.y * L.z; if (abs(a) > 0.7 || abs(c) > 9.0) continue;
+      float fa1 = fwidth(a) + 1e-4, fc1 = fwidth(c) + 1e-4, band = (1.0 - smoothstep(0.30 - fa1, 0.30 + fa1, abs(a))) * (1.0 - smoothstep(hw - 0.16, hw - 0.14, abs(v))), rim = (1.0 - smoothstep(0.03 - fa1 * 0.7, 0.03 + fa1 * 0.7, abs(abs(a) - 0.40))) * (1.0 - smoothstep(hw - 0.16, hw - 0.14, abs(v)));
+      float sq = sin(15.708 * (a + 0.1)) * sin(15.708 * c), q = clamp(sq / (15.708 * max(fa1, fc1)) + 0.5, 0.0, 1.0); q = mix(q, 0.5, smoothstep(0.05, 0.20, max(fa1, fc1))); float worn = (0.80 + 0.20 * n4.b) * (1.0 - 0.55 * smoothstep(0.60, 0.74, n3.r));
+      float on = max(band, rim) * worn; rAlb = mix(rAlb, mix(vec3(0.030, 0.031, 0.034), vec3(0.66, 0.66, 0.63), max(q * band, rim)) * (0.80 + 0.20 * n5.a), on); rRough = mix(rRough, 0.55, on); rPaintAmt = max(rPaintAmt, on); }
     if (town && abs(gxc) > 14.5) {
       // double yellow lines along both kerbs
       float yl = max(lineAA(abs(v) - (hw - 0.22), 0.05), lineAA(abs(v) - (hw - 0.42), 0.05)) * m;
@@ -791,7 +798,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
       dithering_fragment: '$\n if (hbFilm > 0.0) gl_FragColor.a = 1.0 - 0.45 * hbFilm;',   // (render/wet.js)
     },
-    uniforms: { ...ASPHALT, ...GROUND, uHeight: { value: heightTex } },
+    uniforms: { ...ASPHALT, ...GROUND, uHeight: { value: heightTex }, uLines: LINES },
   });
   const mesh = new THREE.Group();
   mesh.name = 'roads';

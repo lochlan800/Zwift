@@ -216,7 +216,9 @@ void terrainSurface(vec3 w) {
   float rgh = mix(0.92, 0.80, sa.a * (1.0 - green));
   // trodden edge along paths and roads: soil shows between thinner grass
   { float e = hk * (1.0 - smoothstep(0.01, 0.20, here.x + (n4.r - 0.5) * 0.34)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.65); veg *= 1.0 - 0.65 * e; }
-  { float tar = tarHere(here, hk); if (tar > 0.003) { vec2 s; float r; vec3 c = hardHere(here, w.xz, n4, n3, ph, gx, gy, s, r); alb = mix(alb, c, tar); tHard = tar; veg *= 1.0 - tar; rgh = mix(rgh, r, tar); slope = mix(slope, s, tar); } }
+  { float tar = tarHere(here, hk); if (tar > 0.003) { vec2 s; float r; vec4 hq = here; hq.y = laidCode(w.xz, here.y); vec3 c = hardHere(hq, w.xz, n4, n3, ph, gx, gy, s, r);
+    // a row of edging stones where it meets the grass, with a dark joint behind it
+    float ew = fw * 0.7 + 0.004, near1 = 1.0 - smoothstep(0.03, 0.12, fw), ed = (1.0 - smoothstep(0.045 - ew, 0.045 + ew, abs(here.x + 0.045))) * near1, jt = (1.0 - smoothstep(0.010, 0.010 + ew, abs(here.x + 0.098))) * near1; c = mix(c, c * 0.45, jt * 0.8); c = mix(c, vec3(0.205, 0.196, 0.172) * (0.72 + 0.34 * n4.a + 0.22 * n3.g), ed); s *= 1.0 - ed; tar = max(tar, ed * hk * smoothstep(0.10, 0.32, here.z)); alb = mix(alb, c, tar); tHard = tar; veg *= 1.0 - tar; rgh = mix(rgh, r, tar); slope = mix(slope, s, tar); } }
   float steep = smoothstep(0.86, 0.70, N.y); alb = mix(alb, earth * 0.85, steep * 0.5); veg *= 1.0 - 0.5 * steep;   // banks: mostly grown over, earth only in patches
 
   tNw = normalize(N + vec3(slope.x, 0.0, slope.y) * (1.0 - blades));

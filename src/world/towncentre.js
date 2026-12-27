@@ -20,11 +20,14 @@ const inCentre = (r) => {
 // -1 no yard, otherwise what it is laid with (0 tarmac, 1 concrete, 3 setts; ground.js; the same along 34 m of a street), and which house it belongs to
 const NO_YARD = new Set([1, 2, 6, 7, 8, 9]), DEEP = 13;
 export function townYards(tc, features, hf, lc) {
-  const idx = new PolygonIndex(24), q = { seg: null, d: 0, t: 0, y: 0 }, n = { d: 0, ref: null }; for (const b of features.buildings) if (b._tc && b.p && b.p.length > 2 && b.k !== 'shed') idx.add(b.p, b, DEEP);
+  const idx = new PolygonIndex(24), q = { seg: null, d: 0, t: 0, y: 0 }, n = { d: 0, ref: null }; for (const b of features.buildings) if (b._tc && b.p && b.p.length > 2 && b.k !== 'shed') idx.add(b.p, b, DEEP + 3);
   const by = new SegmentIndex(24); for (const r of tc.roads) for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i], b = r.p[i + 1]; by.add(a[0], a[1], a[2], b[0], b[1], b[2], 26, r); }
+  // where the lawns and trees of the land map begin, as a smooth line instead of its four-metre steps
+  const W = [0, 0, 0, 0, 0, 0, 0, 0], weigh = (f, o) => { const g = 1 - f; W[o] = g * g * g / 6; W[o + 1] = (3 * f * f * f - 6 * f * f + 4) / 6; W[o + 2] = (3 * g * g * g - 6 * g * g + 4) / 6; W[o + 3] = f * f * f / 6; };
+  const open = (x, z) => { const u = (x - hf.x0) / hf.res, v = (z - hf.z0) / hf.res, i = Math.floor(u), j = Math.floor(v); if (i < 1 || j < 1 || i + 2 >= hf.cols || j + 2 >= hf.rows) return 0; weigh(u - i, 0); weigh(v - j, 4); let s = 0; for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) if (!NO_YARD.has(lc[(j - 1 + b) * hf.cols + i - 1 + a])) s += W[a] * W[4 + b]; return s; };
   return (x, z, out = null) => {
-    if (!by.query(x, z, 0, null, q)) return -1; const i = Math.round((x - hf.x0) / hf.res), j = Math.round((z - hf.z0) / hf.res); if (i < 0 || j < 0 || i >= hf.cols || j >= hf.rows || NO_YARD.has(lc[j * hf.cols + i])) return -1;
-    if (!idx.near(x, z, DEEP, n)) return -1; if (out) { out.ref = n.ref; out.d = n.d; out.street = q.d; } const s = q.seg, cx = s.ax + (s.bx - s.ax) * q.t, cz = s.az + (s.bz - s.az) * q.t, h = hash2(Math.floor(cx / 34) + ((s.bx - s.ax) * (z - s.az) > (s.bz - s.az) * (x - s.ax) ? 0.5 : 0), Math.floor(cz / 34)); return h < 0.6 ? 3 : h < 0.85 ? 0 : 1;
+    if (out) out.sd = 99; if (!by.query(x, z, 3, null, q)) return -1; const wild = (0.5 - open(x, z)) * 6;
+    if (wild > 3 || !idx.near(x, z, DEEP + 3, n)) return -1; const sd = Math.max(wild, n.d - DEEP, q.d - 26); if (out) out.sd = sd; if (sd > 0) return -1; if (out) { out.ref = n.ref; out.d = n.d; out.street = q.d; } const s = q.seg, cx = s.ax + (s.bx - s.ax) * q.t, cz = s.az + (s.bz - s.az) * q.t, h = hash2(Math.floor(cx / 34) + ((s.bx - s.ax) * (z - s.az) > (s.bz - s.az) * (x - s.ax) ? 0.5 : 0), Math.floor(cz / 34)); return h < 0.6 ? 3 : h < 0.85 ? 0 : 1;
   };
 }
 

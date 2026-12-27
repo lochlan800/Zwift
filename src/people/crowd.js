@@ -100,6 +100,25 @@ export function createCrowd(H) {
     a.prop = rep.prop || null; a.step = spectate; k.fresh = true; start(a, rep.calm[0], r() * 60);
   }
 
+  const settle = (a, rep, r, yaw, t) => {
+    const k = a.mind = { t, cur: null, next: null, u: 0, tau: 1, g: 0, p: 0, gt: 0, gw: 0, gp: 0, r, rep, up: false, since: t, wait: 0, n: 0, yaw0: yaw, yawC: yaw, near: 24 + r() * 26, past: 4 + r() * 14, late: r() * 0.9, rate: 0.93 + r() * 0.14, quick: 0.18 + r() * 0.2, ph: r() * TAU, sp: 0.55 + r() * 0.5, holdT: 4 + r() * 6, wet: 9, brolly: false, umb: false, dry: rep, change: t + 5 + r() * 12, patience: 3 + r() * 9 };
+    a.prop = rep.prop || null; a.step = spectate; k.fresh = true; start(a, rep.calm[0], r() * 60);
+  };
+  /** somebody standing about; p.kind: 'crew' behind a counter, 'queue' in front of it */
+  function waiting(a, p, t) {
+    const r = mulberry32(((p.i + 77) * 2654435761) >>> 0), c = cast(a, p.i * 7 + 3, r), sk = c.skel, m = (x) => mv(H.clip(NAME(sk) + '_' + x, sk)), crew = p.kind === 'crew'; if (crew) a.scale = Math.min(a.scale, 0.97);
+    a.x = p.x; a.y = p.y; a.z = p.z; a.gx = a.gz = 0; a.yaw = p.yaw;
+    settle(a, crew ? { calm: [m('idle2'), m('talk'), m('idle1')], up: [m('wave1'), m('clap1')], shout: 0.7, still: true } : { calm: [mv(M.pockets(sk)), m('talk'), m('idle1')], up: [m('wave2'), m('clap2'), m('cheer1')], shout: 0.6 }, r, p.yaw, t);
+  }
+  /** somebody sitting at a table; p: { i, x, y (the ground), z, yaw, kid } */
+  function seated(a, p, t) {
+    const r = mulberry32(((p.i + 501) * 2654435761) >>> 0), c = cast(a, p.i * 5 + 2, r, p.kid ? 'kid' : 'adult'), sk = c.skel, n = Math.floor(r() * 3), g = { R: true }, cup = !p.kid && r() < 0.55; if (!p.kid) a.scale = clamp(a.scale, 0.97, 1.02);
+    a.x = p.x; a.z = p.z; a.y = p.y + (1 - a.scale) * 0.56; a.gx = a.gz = 0; a.yaw = p.yaw; const hold = cup ? mv(M.sitCup(sk, n), g) : null, arm = (m) => mv(H.moves.withArm(sk, m, hold.clip, 'R'), g);
+    const rep = cup ? { calm: [hold], up: [arm(M.sitWave(sk, n)), arm(M.sitUp(sk, n)), hold], shout: 0.7, still: true, prop: { kind: 'cup', hand: 'R' } }
+      : { calm: [mv(M.sitTalk(sk, n)), mv(M.sitBack(sk, n)), mv(M.sitTalk(sk, (n + 1) % 3))], up: r() < 0.5 ? [mv(M.sitClap(sk, n)), mv(M.sitUp(sk, n))] : [mv(M.sitWave(sk, n)), mv(M.sitClap(sk, n + 3))], shout: 0.7, still: true };
+    settle(a, rep, r, p.yaw, t);
+  }
+
   function spectate(a, t) {
     const k = a.mind, cold = k.fresh || t - k.t > 0.7, dt = cold ? 0.6 : Math.max(0, t - k.t); k.t = t; k.fresh = false;
     const dx = R.x - a.x, dz = R.z - a.z, d = Math.hypot(dx, dz), togo = -(dx * R.hx + dz * R.hz);       // togo: metres the rider still has to come (negative: gone past)
@@ -155,5 +174,5 @@ export function createCrowd(H) {
     if (k.curious && d < 24 && Math.abs(ang) < (go ? 1.5 : 2.2)) gaze(a, clamp(ang, -1.3, 1.3), go ? 0.9 : 1, 0, dt, k.quick);
     else { glance(k, t, k.r, go ? 0.45 : 0.3); gaze(a, k.gw, k.chat ? 0.25 : 0.5, k.chat ? 0 : k.gp * 0.6, dt, 0.35); }
   }
-  return { R, rider, cast, dress, spectator, walker, standing, stroll, lists: { adults, kids, marshals, medics } };
+  return { R, rider, cast, dress, spectator, seated, waiting, walker, standing, stroll, lists: { adults, kids, marshals, medics } };
 }

@@ -15,6 +15,7 @@ void main() {
   vec3 q = mod(p - uMid, B) / B - 0.5; p = uMid + q * B; vec3 e = smoothstep(0.5, 0.40, abs(q)); vec3 rd = p - cameraPosition; float d = length(rd);
   vec3 gn; float over = p.y - groundAt(p.xz, gn), light = sunAt(p, p.xz), c = dot(rd / d, uSunDir), ph = 0.10 + 1.9 * pow(max(0.5 + 0.5 * c, 0.0), 7.0);
   float a = uMuch * e.x * e.y * e.z * smoothstep(0.7, 1.8, d) * (1.0 - smoothstep(6.5, 9.5, d)) * smoothstep(0.02, 0.25, over);
+  a *= mix(0.10, 1.0, smoothstep(0.04, 0.35, texture2D(uShadowBake, gridUV(p.xz)).a));   // (among trees; over an open street there is hardly any)
   vCol = vec3(0.0); vQ = vec2(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); if (a * light < 0.01) return;
   vec3 m0 = (viewMatrix * vec4(p, 1.0)).xyz, m1 = (viewMatrix * vec4(p + uCamV * 0.0085, 1.0)).xyz, m = mix(m0, m1, position.y + 0.5), dl = m1 - m0; vec2 dir = dl.xy - m0.xy / m0.z * dl.z; float l = length(dir); dir = l > 1e-5 ? dir / l : vec2(0.0, 1.0);
   float w = mix(0.0011, 0.0034, size * size) * (1.0 + 0.8 * fly), thin = -m.z * uPx, ww = max(w, thin); m.xy += vec2(dir.y, -dir.x) * position.x * ww * 2.0 + dir * position.y * ww * 2.0;

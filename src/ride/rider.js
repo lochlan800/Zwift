@@ -486,6 +486,17 @@ function wheelGeo(rear, tier) {
   return mergeGeometries(G);
 }
 
+/** the same bike without its rider, for a rack: corners, colours and what each piece is made of (0 rubber, 1 metal, 2 paint, 3 carbon, 4 satin); t marks the frame, which gets a colour of its own */
+export function plainBike(tier = 'low') {
+  const o = { p: [], n: [], c: [], t: [], m: [] }, f = K.frame, near = (a, b) => Math.abs(a - b) < 1e-3;
+  for (const g of [bikeGeo(tier), wheelGeo(true, tier).translate(...RA), wheelGeo(false, tier).translate(...FA)]) {
+    const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, T = g.attributes.uv.array;
+    for (let i = 0; i < P.length / 3; i += 3) { if (C[i * 3] > 0.999 && C[i * 3 + 1] > 0.999 && C[i * 3 + 2] > 0.999) continue;   // lettering
+      for (let j = i; j < i + 3; j++) { const k = j * 3, fr = near(C[k], f.r) && near(C[k + 1], f.g) && near(C[k + 2], f.b), u = T[j * 2] - Math.floor(T[j * 2]); o.p.push(P[k], P[k + 1], P[k + 2]); o.n.push(N[k], N[k + 1], N[k + 2]); if (fr) o.c.push(1, 1, 1); else o.c.push(C[k], C[k + 1], C[k + 2]); o.t.push(fr ? 1 : 0); o.m.push(u < 0.2 ? 0 : u < 0.4 ? 1 : u < 0.6 ? 2 : u < 0.8 ? 3 : 4); } }
+  }
+  return o;
+}
+
 function bikeMaterial() {
   const map = decalTexture();
   return patchMaterial(new THREE.MeshPhysicalMaterial({
