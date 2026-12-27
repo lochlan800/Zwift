@@ -167,7 +167,7 @@ function resize() {
   camera.fov = fov * (world.chase ? world.chase.fovOut : 1);
   camera.updateProjectionMatrix();
 }
-window.addEventListener('resize', resize);
+let later = 0; window.addEventListener('resize', () => { clearTimeout(later); later = setTimeout(resize, 120); });   // (once the window stands still: pulling at its edge must not ask for new pictures on every frame)
 resize();
 
 // ---------------------------------------------------------------- world

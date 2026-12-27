@@ -159,6 +159,13 @@ float bakedSun(vec3 wpos) {
   float far = smoothstep(uBakeFade.x, uBakeFade.y, d);
   return s.r * mix(1.0, s.g, far) * cloudSun(wpos);
 }
+// the same for a house (N: which way that part of it faces, up: metres over its floor). The ground it stands on is always dark in that picture, and would
+// paint a far house like a barrel: a wall gets the light that lies on the ground in front of it, more of it the higher up, and a roof is in the sun
+float houseSun(vec3 w, vec3 N, float up) {
+  float g = texture2D(uShadowBake, gridUV(w.xz + N.xz / max(length(N.xz), 0.2) * 5.0)).g, far = smoothstep(uBakeFade.x, uBakeFade.y, distance(w, cameraPosition));
+  g = mix(g, 1.0, max(0.8 * smoothstep(2.0, 8.0, up), smoothstep(0.2, 0.45, N.y)));
+  return texture2D(uShadowBake, gridUV(w.xz)).r * mix(1.0, g, far) * cloudSun(w);
+}
 `;
 
 // how high things stand: the land from the height picture, trees and houses on top of it from the baked shade picture

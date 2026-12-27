@@ -323,7 +323,7 @@ void roofSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int look, float see
 void buildingSurface(vec3 w, vec3 Nw) {
   qX = dFdx(w); qY = dFdy(w); qU = dFdx(vW.x); qV = dFdy(vW.x);
   int cb = int(vB.x + 0.5), kind = int(vB.y + 0.5), surf = int(vB.z + 0.5), look = cb / 32, craw = cb - look * 32; bool old = craw >= 16; int c = old ? craw - 16 : craw; float seed = vB.w, dist = distance(w, cameraPosition);
-  bRough = 0.85; bMetal = 0.0; bAO = 1.0; bEmis = vec3(0.0); bN = Nw; hbSun = bakedSun(w);
+  bRough = 0.85; bMetal = 0.0; bAO = 1.0; bEmis = vec3(0.0); bN = Nw; hbSun = houseSun(w, Nw, w.y - vWf.y);
   bool industrial = kind == 3 || kind == 4 || kind == 5, st = c == 4 || c == 5 || c == 9; vec4 n4 = texture2D(uNoise, vec2(w.x + w.z, w.y) / 1.1);
   vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), Nw) + vec3(1e-5)); vec2 pp = vec2(dot(w, r), w.y), px = vec2(dot(qX, r), qX.y), py = vec2(dot(qY, r), qY.y);
   if (surf == 0 || surf == 3 || surf == 5 || surf == 7 || surf == 13 || surf == 14) wallSurface(w, Nw, c, old, kind, surf, look, seed, dist);

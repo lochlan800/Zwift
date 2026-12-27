@@ -79,7 +79,7 @@ ${GRID_GLSL}
 ${MASON_GLSL}
 uniform sampler2D uNoise; uniform float uWet; varying vec4 vC; varying float vAO; vec3 bAlb, bN; float bRough, bMetal, bAO, hbSun;
 void trimSurface(vec3 w, vec3 N) {
-  int m = int(vC.a * 255.0 + 0.5); vec3 c = vC.rgb * vC.rgb, qX = dFdx(w), qY = dFdy(w); float dist = distance(w, cameraPosition); hbSun = bakedSun(w); bN = N; bMetal = 0.0; bAO = vAO;
+  int m = int(vC.a * 255.0 + 0.5); vec3 c = vC.rgb * vC.rgb, qX = dFdx(w), qY = dFdy(w); float dist = distance(w, cameraPosition); hbSun = houseSun(w, N, 4.0); bN = N; bMetal = 0.0; bAO = vAO;
   vec3 r = abs(N.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), N)), up = abs(N.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : cross(N, r); vec2 p = vec2(dot(w, r), dot(w, up)), gx = vec2(dot(qX, r), dot(qX, up)), gy = vec2(dot(qY, r), dot(qY, up)), sl = vec2(0.0); vec4 n = texture2D(uNoise, vec2(w.x + w.z * 0.7, w.y) / 1.1), b = texture2D(uNoise, vec2(w.x - w.z, w.y) / 5.3);
   if (m == 1) { vec4 d = mPhoto(${MAS.dash}, p * 0.8, 3.0, gx * 0.8, gy * 0.8, sl); c *= mix(vec3(1.0), d.rgb, 0.85) * (0.86 + 0.26 * b.g); c *= 1.0 - 0.34 * smoothstep(0.42, 0.72, n.g * 0.6 + b.r * 0.4); bRough = 0.88; sl *= 0.7; }
   else if (m == 0) { c *= 0.90 + 0.16 * n.g; c *= mix(vec3(1.0), vec3(0.70, 0.68, 0.60), 0.45 * smoothstep(0.55, 0.85, texture2D(uNoise, vec2((w.x + w.z) * 0.9, w.y * 0.12)).b)); bRough = 0.40 + 0.12 * n.b; }

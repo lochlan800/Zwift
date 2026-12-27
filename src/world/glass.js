@@ -66,7 +66,7 @@ void glassSurface(vec3 w, vec3 N) {
   vec2 p = vG, s = vGs, fw = max((abs(dFdx(p)) + abs(dFdy(p))) * 0.7, vec2(1e-4)), nn = vec2(0.0); int type = int(vH.x + 0.5), st = int(vH.y + 0.5); float seed = vH.z, dist = distance(w, cameraPosition), dep = vO.w * 0.01, old = mod(vC.w, 2.0);
   vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N)), vv = normalize(cameraPosition - w); float ndv = clamp(dot(vv, N), 0.02, 1.0); vec2 vt = vec2(dot(vv, T), vv.y) / max(ndv, 0.18);   // things t metres behind are seen shifted by vt * t
   float sn = dot(uSunDir, N); vec2 sun2 = sn > 0.04 ? clamp(vec2(dot(uSunDir, T), uSunDir.y) / sn, -6.0, 6.0) : vec2(0.0); vec3 col = vC.rgb * vC.rgb / 65025.0;
-  hbSun = bakedSun(w); bRough = 0.4; bMetal = 0.0; bAO = 1.0; bEmis = vec3(0.0); bN = N; float lit = type == 5 ? 1.0 : boxAA(p + sun2 * dep, vec2(0.0), s, fw + 0.006);   // the wall's own shadow into the opening
+  hbSun = houseSun(w, N, 4.0); bRough = 0.4; bMetal = 0.0; bAO = 1.0; bEmis = vec3(0.0); bN = N; float lit = type == 5 ? 1.0 : boxAA(p + sun2 * dep, vec2(0.0), s, fw + 0.006);   // the wall's own shadow into the opening
   vec2 e = min(p, s - p); float edge = min(e.x, e.y), corner = 1.0 - 0.38 * exp(-max(edge, 0.0) / 0.05) * step(0.02, dep), pane = 0.0, h0 = hb(seed * 0.37 + 0.2), h1 = hb(seed * 0.71 + 1.3), h2 = hb(seed * 1.13 + 2.7), h3 = hb(seed * 1.61 + 4.1); vec3 frame = vH.w < 0.5 ? vec3(0.60, 0.60, 0.58) : vH.w < 1.5 ? vec3(0.54, 0.48, 0.35) : vec3(0.030, 0.034, 0.038);
   vec2 c0 = vec2(0.0), c1 = s; float back = 0.03, tilt = 0.0; vec2 gp = p;   // the pane: its corners, how deep it lies, where on it we look
 
