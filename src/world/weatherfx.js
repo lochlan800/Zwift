@@ -36,7 +36,7 @@ export class LensDropsEffect extends Effect {
         vec2 c = b.yz, d = p - c, o = 1.0 / vec2(asp, 1.0), t = 0.5 + (c - d * 3.4) * o, e = b.w * 0.9 * o; vec3 s = vec3(0.0);
         for (int i = 0; i < 5; i++) { float a = float(i) * 2.399963 + 0.4; s += min(texture2D(inputBuffer, clamp(t + vec2(cos(a), sin(a)) * e * sqrt(float(i) * 0.25), 0.002, 0.998)).rgb, vec3(6.0)); }
         float up = clamp(d.y / b.w, -1.0, 1.0), rim = smoothstep(0.45, 1.0, b.x); s = s * 0.2 * (0.95 - 0.30 * up) * (1.0 - 0.30 * rim * smoothstep(-0.4, 0.8, up)) + vec3(0.075, 0.080, 0.085) * smoothstep(0.55, 0.0, length(d / b.w - vec2(0.0, -0.5)));
-        outputColor.rgb = mix(inputColor.rgb, s, (1.0 - smoothstep(0.62, 1.0, b.x)) * 0.86);
+        s = max(mix(s, inputColor.rgb, 0.25), inputColor.rgb * 0.70); outputColor.rgb = mix(inputColor.rgb, s, (1.0 - smoothstep(0.62, 1.0, b.x)) * 0.80);   // (what it bends has no mist in it yet: never a black dot)
       }`, {
       defines: new Map(lite ? [['LENS_LITE', '1']] : []),
       uniforms: new Map([

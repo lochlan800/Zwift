@@ -14,7 +14,7 @@ import { hdStack, flatStack } from '../render/hd.js';
 //    how thick. It is worked out here from the real map data and moves along with the ride.
 // =====================================================================================
 
-const FILES = ['mud', 'path', 'worn', 'leaves', 'turf', 'flags', 'setts'];
+const FILES = ['mud', 'path', 'worn', 'leaves', 'turf', 'flags', 'setts', 'tar', 'road'];
 export const TURF_M = 128, TEX = 256;   // the map of what grows: 128 m across, two readings per metre
 const HALF = TURF_M / 2;
 

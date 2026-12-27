@@ -268,6 +268,22 @@ vec3 puddle(vec3 w, vec3 n) {
 vec3 naturalGreen(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.07, 0.98, 0.98); }   // as in terrain.js
 vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }
 float lineAA(float d, float w) { float fw = max(fwidth(d), 1e-3); return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
+float h1(float x) { return fract(sin(x * 12.9898 + 4.1) * 43758.5453); }
+// a soft-edged box: 1 inside. d: distance to its middle on both axes, h: half its size, f: width of a pixel
+float boxAt(vec2 d, vec2 h, vec2 f) { vec2 q = 1.0 - smoothstep(h - f, h + f, abs(d)); return q.x * q.y; }
+const vec3 G_TAR = vec3(0.1138), G_ROAD = vec3(0.1338);
+float rEdgeW = 0.0, rDry = 0.0;   // where water gathers, and what soaks it up instead of shining
+// kerbstones, a yard long each: gritstone and concrete by turns, worn, with a dark joint. along: metres along the road, side: which side of it
+vec3 kerbstone(float along, float side, vec4 n1, out float joint) {
+  float k = along / 0.915, id = floor(k), h = h1(id + side * 37.0), h2 = fract(h * 57.3), fw = fwidth(along) / 0.915, f = min(fract(k), 1.0 - fract(k)); joint = mix(1.0 - smoothstep(0.004, 0.012 + fw, f), 0.03, clamp(fw * 4.0, 0.0, 1.0));
+  vec3 c = mix(vec3(0.170, 0.150, 0.118), vec3(0.225, 0.218, 0.200), smoothstep(0.30, 0.55, h2)) * (0.72 + 0.50 * h); return c * (0.78 + 0.44 * n1.a) * (0.86 + 0.28 * n1.g) * (1.0 - 0.72 * joint);
+}
+// leaves that have come down: single ones where there are few, a drift of them where there are many. much: 0..1
+void fallen(vec2 xz, float much, vec2 gx, vec2 gy, float ph, inout vec3 alb, inout float rough) {
+  if (much < 0.02) return; if (ph <= 0.0) { alb = mix(alb, G_LEAF * 1.15, much * 0.55); return; }
+  vec2 s; vec4 l = gPhoto(xz, 3.0, 1.25, gx, gy, s); float m = smoothstep(0.0, 0.10, l.a - mix(0.93, 0.18, sqrt(much))); vec3 c = l.rgb * mix(vec3(1.45, 1.20, 0.80), vec3(1.15, 1.25, 0.95), texture2D(uNoise, xz / 0.9).r); alb = mix(alb, mix(G_LEAF * 1.15, c, ph), m * mix(0.55, 0.95, ph)); rough = mix(rough, 0.72, m);
+}
+float nw(float u) { return texture2D(uNoise, vec2(u / 61.0, 0.41)).g; }
 void roadSurface(vec3 w) {
   float u = vRoad.x, v = vRoad.y, hw = vRoad.z; int t = int(vRoad.w + 0.5);
   bool rural = t >= 20;
@@ -294,23 +310,34 @@ void roadSurface(vec3 w) {
     asph = mix(asph, base * mix(vec3(1.0), pd / max(uAsMean, vec3(1e-3)), 0.90), rPhotoF);
     rNrm = pn;
   }
-  // fine cracks (thin dark lines from the noise iso-contours) and longitudinal tar-seal joints
-  {
-    float cn = texture2D(uNoise, w.xz / 4.7).g;
-    float cw = fwidth(cn) * 1.2 + 1e-4;
-    float frag = smoothstep(0.55, 0.75, texture2D(uNoise, w.xz / 1.3).r);   // break long contours into short cracks
-    float crack = (1.0 - smoothstep(0.0, cw * 0.7, abs(cn - 0.5))) * smoothstep(0.66, 0.82, n2.r) * fa * 0.45 * frag;
-    float seal = (1.0 - smoothstep(0.0, 0.025 + fwidth(u), abs(fract(u / 47.0) - 0.5) * 47.0)) * 0.5 * fa;
-    asph *= 1.0 - 0.25 * max(crack, seal);
+  // on the ground: the way u and v grow, how much ground a pixel covers, how much of the photographs shows there
+  vec2 wx = dFdx(w.xz), wy = dFdy(w.xz), acr = vec2(1.0, 0.0), alo = vec2(0.0, 1.0); float px = length(wx) + length(wy), phG = gFade(px), side = v < 0.0 ? -1.0 : 1.0;
+  { float det = wx.x * wy.y - wx.y * wy.x; if (abs(det) > 1e-12) { vec2 dv = vec2(dFdx(v), dFdy(v)), du = vec2(dFdx(u), dFdy(u)); acr = vec2(dv.x * wy.y - dv.y * wx.y, dv.y * wx.x - dv.x * wy.x) / det; alo = vec2(du.x * wy.y - du.y * wx.y, du.y * wx.x - du.x * wy.x) / det; } }
+  bool drive = t <= 3; vec2 rSl = vec2(0.0); float age = smoothstep(0.34, 0.62, texture2D(uNoise, w.xz / 410.0 + 0.17).r * 0.7 + texture2D(uNoise, vec2(u / 160.0, hw)).g * 0.3), lay = smoothstep(0.0, 0.8, vMark);   // old roads and newer ones; nothing that follows the road where two of them cross
+  if (drive && uGOn > 0.5) {
+    // seams, stains and tyre marks of a worn road, thirty metres of it at a time, and closer up its cracks and stones, both laid along the road
+    vec2 s, ga = vec2(dFdx(u), dFdx(v)), gb = vec2(dFdy(u), dFdy(v)); float turn = floor(u / 180.0); vec4 m = gPhoto(vec2(u, v + 6.7 * turn + hw), 8.0, 30.0, ga, gb, s); asph *= mix(1.0, clamp(m.g / G_ROAD.g, 0.45, 1.6), 0.85 * lay);
+    if (phG > 0.0) {
+      float wob = (texture2D(uNoise, vec2(u / 27.0, hw * 0.37 + side * 0.2)).r - 0.5) * 2.2; vec4 c = gPhoto(vec2(v + wob + hw, u * 0.94 + (side > 0.0 ? 1.37 : 0.0)), 7.0, 3.1, ga.yx, gb.yx, s);
+      float ck = phG * lay * mix(0.25, 1.0, age) * smoothstep(0.30, 0.58, texture2D(uNoise, w.xz / 29.0).g); asph *= mix(1.0, clamp(c.g / G_TAR.g, 0.12, 2.0), ck * 0.85); rSl = (s.x * acr + s.y * alo) * ck * 1.1;
+    }
+  } else if (drive) {
+    float cn = texture2D(uNoise, w.xz / 4.7).g, cw = fwidth(cn) * 1.2 + 1e-4, frag = smoothstep(0.55, 0.75, texture2D(uNoise, w.xz / 1.3).r);
+    asph *= 1.0 - 0.11 * (1.0 - smoothstep(0.0, cw * 0.7, abs(cn - 0.5))) * smoothstep(0.66, 0.82, n2.r) * fa * frag;
+  }
+  // joints and cracks run full of tar: thin black lines that wander along the road
+  float tar = 0.0;
+  if (drive && hw > 1.7) {
+    vec4 a1 = texture2D(uNoise, vec2(u / 47.0, 0.13 + hw * 0.61 + side * 0.23)), a2 = texture2D(uNoise, vec2(u / 6.5, 0.71 + side * 0.31)); float at = hw * 0.52 + (a1.g - 0.5) * 1.3 + (a2.r - 0.5) * 0.10, tw = 0.016 + 0.022 * a2.b, f = fwidth(v) * 0.75;
+    float on = smoothstep(0.50, 0.58, texture2D(uNoise, vec2(u / 73.0 + side * 0.37, hw * 0.29)).r) * age * lay; tar = (1.0 - smoothstep(tw - f, tw + f, abs(abs(v) - at))) * on * min(1.0, tw / max(f, 1e-4));
+    float cu = u / 41.0 + 0.3 * side, ci = floor(cu), cx = (cu - ci - 0.2 - 0.6 * h1(ci)) * 41.0 + (texture2D(uNoise, vec2(v / 5.0, ci * 0.17)).g - 0.5) * 0.7; f = fwidth(u) * 0.75; tar = max(tar, (1.0 - smoothstep(0.02 - f, 0.02 + f, abs(cx))) * step(0.45, h1(ci + 7.0)) * lay * min(1.0, 0.03 / max(f, 1e-4)));   // and now and then one across it
   }
   // small rectangular patch repairs (low contrast)
   vec2 pc = floor(vec2(u / 3.5, (v + hw) / 2.2));
   float ph = fract(sin(dot(pc, vec2(12.9898, 78.233)) + floor(w.x * 0.003)) * 43758.5453);
   asph *= mix(1.0, ph > 0.975 ? 0.92 : 1.04, step(0.955, ph) * vMark * (t <= 3 ? 1.0 : 0.0));
-  float tq = (abs(v) - hw * 0.5) / (hw * 0.16); float track = exp(-tq * tq);
-  track *= smoothstep(0.0, 0.5, vMark) * 0.5 + 0.5; // keep wheel paths through junction overlaps (avoid tone-shifted boxes)
-  // wheel paths: binder worn off -> lighter, slightly polished
-  asph *= 1.0 + 0.06 * track;
+  // where the wheels run: two ways in each lane, worn smooth
+  float tq = (abs(abs(v) - (hw > 2.3 ? hw * 0.5 : 0.0) + (nw(u) - 0.5) * 0.5) - 0.72) / 0.27, track = drive ? exp(-tq * tq) * lay : 0.0; asph *= 1.0 + 0.10 * track;
   // macro mottling at 2-10 m
   vec4 nm = texture2D(uNoise, w.xz / 17.0);
   asph *= 0.9 + 0.2 * nm.g;
@@ -327,20 +354,20 @@ void roadSurface(vec3 w) {
     asph = mix(asph, asph * (0.82 + 0.1 * n5.a), inT * (0.75 + 0.25 * n3.g));
     asph *= 1.0 - 0.15 * edge;
   }
-  // kerb-side grit, debris and leaf litter
-  {
-    float kb = smoothstep(hw - 0.45, hw - 0.05, abs(v)) * vMark;
-    float grit = smoothstep(0.55, 0.75, n5.a) * kb;
-    float leaf = smoothstep(0.7, 0.85, texture2D(uNoise, w.xz / 0.9).b) * kb * smoothstep(0.4, 0.7, n2.g);
-    asph = mix(asph, lin3(vec3(0.38, 0.35, 0.30)), grit * 0.5);
-    asph = mix(asph, lin3(vec3(0.36, 0.24, 0.12)) * (0.7 + 0.5 * n4.r), leaf * 0.7);
+  // what washes to the side of the road and stays there: silt, grit, and the leaves of the trees above
+  float in_ = hw - abs(v);
+  if (drive) {
+    asph = mix(asph, vec3(0.0105), tar * 0.9);
+    float lump = texture2D(uNoise, vec2(u / 4.1, side * 0.31 + hw)).g * 0.55 + texture2D(uNoise, w.xz / 0.83).g * 0.45, some = 0.30 + 0.70 * smoothstep(0.35, 0.65, texture2D(uNoise, vec2(u / 23.0, side * 0.23)).r);
+    float silt = smoothstep(0.55, 0.02, in_ - 0.9 * (lump - 0.45)) * some * lay, gr = smoothstep(0.40, 0.70, n5.a) * fa; asph = mix(asph, vec3(0.118, 0.096, 0.066) * (0.72 + 0.6 * n5.a), silt * mix(0.55, 0.85, gr)); rDry = silt * 0.7;
+    fallen(w.xz, lay * clamp(smoothstep(0.75, 0.05, in_ + 0.7 * (0.5 - lump)) * smoothstep(0.44, 0.74, n2.g) * 0.55 + 0.02 * smoothstep(0.55, 0.8, n2.g), 0.0, 1.0), wx, wy, phG, asph, photoRough);
+    rEdgeW = 1.3 * smoothstep(0.75, 0.1, in_) + 0.55 * track - 0.55 * (1.0 - smoothstep(0.0, 0.8, abs(v)));
   }
-  asph *= mix(1.0, 0.9 + 0.1 * n3.b, smoothstep(hw - 0.5, hw, abs(v)) * vMark); // edge grime
   // oil drips / tar bleed along the lane centres
   float lq = (abs(v) - hw * 0.5) / 0.45; float lane = exp(-lq * lq) * (0.5 + 0.5 * vMark);
   float oil = smoothstep(0.72, 0.9, n3.r) * lane;
   asph *= 1.0 - 0.22 * oil;
-  rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.05 * track * (t <= 3 ? 1.0 : 0.0) - 0.04 * oil; rBump = n5.a * 0.5 + n4.a * 0.3;
+  rAlb = asph; rRough = mix(0.9, 0.7 + 0.3 * photoRough, rPhotoF) - 0.10 * track - 0.04 * oil; if (drive) { rNrm = normalize(rNrm + vec3(rSl, 0.0)); rRough = mix(rRough, 0.42, tar * 0.8); } rBump = n5.a * 0.5 + n4.a * 0.3;
   // gully grates at the kerb every ~32 m, manhole covers in the lane every ~73 m
   if (vRoad.w < 3.5 && vMark > 0.5 && hw > 2.0) {
     float gu = abs(fract(u / 32.0 + 0.37) - 0.5) * 32.0;
@@ -405,14 +432,18 @@ void roadSurface(vec3 w) {
     paint *= 1.0 - smoothstep(0.62, 0.75, n3.r) * 0.5; // worn
     paint *= 0.8 - 0.25 * smoothstep(0.4, 0.8, n2.b); // faded
     paint *= 1.0 - step(0.82, texture2D(uNoise, vec2(u / 6.0, v)).r) * 0.8; // broken / worn-through sections
-    rAlb = mix(rAlb, vec3(0.72, 0.72, 0.70), paint);
-    // rural lanes without pavements: narrow grit shoulder
+    // lanes with no kerb: the edge of the tarmac has broken away in bites; loose stones and soil, and the grass comes in over them
     if (rural && vMark > 0.5 && hw > 1.6) {
-      float sh = smoothstep(hw - 0.45, hw - 0.3, abs(v));
-      rAlb = mix(rAlb, lin3(vec3(0.42, 0.38, 0.32)) * (0.7 + 0.5 * n5.a), sh * 0.85);
-      rBump = mix(rBump, n5.a, sh);
+      float e1 = texture2D(uNoise, w.xz / 2.7).g * 0.55 + texture2D(uNoise, w.xz / 0.71).r * 0.45, brk = in_ - mix(0.05, 0.62, smoothstep(0.32, 0.72, e1)), f = fwidth(brk) * 0.7, sh = 1.0 - smoothstep(-0.008 - f, 0.008 + f, brk); vec2 s1 = vec2(0.0), s2;
+      vec3 st = vec3(0.150, 0.122, 0.086) * (0.8 + 0.4 * n4.b), so = G_MUD * 0.95; if (phG > 0.0) { vec4 g = gPhoto2(w.xz, 1.0, 1.05, n4.g, wx, wy, s1), m = gPhoto2(w.xz, 0.0, 1.3, n3.g, wx, wy, s2); st *= mix(vec3(1.0), g.rgb / G_PATH, phG); so *= mix(vec3(1.0), m.rgb / G_MUD, phG); s1 = mix(s1, s2, 0.5) * phG; }
+      float out_ = smoothstep(0.30, 0.02, in_ + (n3.b - 0.5) * 0.30); if (in_ < 0.03 + 0.16 * smoothstep(0.40, 0.70, n4.b)) discard;
+      vec3 c = mix(st, so, smoothstep(0.35, 0.65, n3.r * 0.6 + n4.g * 0.4) * 0.75); c = mix(c, vec3(0.050, 0.062, 0.022) * (0.7 + 0.6 * n5.a), out_ * 0.75);
+      c *= mix(1.0, 0.45, (1.0 - smoothstep(0.0, 0.035 + f, -brk)) * sh);   // the step down from the tarmac lies in its own shade
+      rAlb = mix(rAlb, c, sh); rRough = mix(rRough, 0.95, sh); rBump = mix(rBump, n5.a, sh); rNrm = normalize(mix(rNrm, vec3(s1, 1.0), sh)); rDry = max(rDry, sh * 0.8); paint *= 1.0 - sh;
+      // moss and grit down the middle of a narrow one
+      if (hw < 2.7) { float mid = exp(-v * v / 0.16) * smoothstep(0.42, 0.62, n3.g * 0.5 + n4.r * 0.5) * (1.0 - sh); rAlb = mix(rAlb, mix(vec3(0.085, 0.070, 0.046), vec3(0.046, 0.058, 0.020), smoothstep(0.4, 0.6, n2.b)) * (0.7 + 0.6 * n5.a), mid * 0.75); rDry = max(rDry, mid * 0.7); }
     }
-    rRough = mix(rRough, 0.55, paint);
+    rAlb = mix(rAlb, vec3(0.66, 0.66, 0.63) * (0.80 + 0.20 * n5.a), paint); rRough = mix(rRough, 0.55, paint);
     rPaintAmt = paint;
     if (town && abs(gxc) > 14.5) {
       // double yellow lines along both kerbs
@@ -428,13 +459,25 @@ void roadSurface(vec3 w) {
     float ph = gFade(fw); vec3 grav = G_PATH * 0.33 * (0.8 + 0.35 * c.g); if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g, gx, gy, ss); grav *= mix(vec3(1.0), g.rgb / G_PATH, ph); ss *= ph; }
     vec3 turf = turfGround(w.xz, a, b, c, d, 0.25, 0.0, gx, gy, sg, hg); float rq = (abs(v) - 0.8) / 0.42, m = smoothstep(0.30, 0.62, exp(-rq * rq) * 1.1 + (d.b - 0.5) * 0.7 + (c.r - 0.5) * 0.5);
     rAlb = mix(turf * vec3(1.06, 1.0, 0.95), grav, m); rRough = 0.94; rVeg = 1.0 - m; rOwn = 1.0; rNw = landN(w, mix(sg, ss * 0.9, m));
+  } else if (t == ${RT.FOOT} && abs(v) > hw) {
+    // a pavement of tarmac beside the road (vMark: 1 + how wide it is), laid and mended in pieces: a stone kerb first, then lengths of different age
+    float e = abs(v) - hw, far = vMark - 1.0 - e, cu = u / 13.0 + side * 0.37, ci = floor(cu), h = h1(ci + side * 11.0), h2 = fract(h * 91.7), h3 = fract(h * 517.3), lx = (cu - ci) * 13.0; vec2 f = vec2(fwidth(u), fwidth(v)) * 0.75 + 1e-4;
+    vec3 c = asph * mix(vec3(0.86, 0.87, 0.89), vec3(1.42, 1.38, 1.30), h) * (0.90 + 0.2 * n3.g); float seam = 1.0 - smoothstep(0.012, 0.012 + f.x, min(lx, 13.0 - lx));
+    vec2 d = vec2(lx - 3.0 - 7.0 * h2, e - (vMark - 1.0) * mix(0.35, 0.65, h3)), hs = vec2(0.45 + 0.9 * h3, 0.30 + 0.35 * h); float mend = boxAt(d, hs, f) * step(0.45, h2), rim = mend - boxAt(d, hs - 0.022, f) * step(0.45, h2); c = mix(c, asph * 0.72, mend); seam = max(seam, rim);
+    // small iron and concrete covers over taps and wires
+    vec2 q = vec2(lx - 1.6 - 9.0 * h3, e - 0.42 - 0.5 * h2), qs = h2 > 0.5 ? vec2(0.225, 0.15) : vec2(0.10, 0.10); float lid = boxAt(q, qs, f) * step(0.35, h), rimL = lid - boxAt(q, qs - 0.014, f) * step(0.35, h), stud = step(0.5, fract(q.x / 0.036)) * step(0.5, fract(q.y / 0.036)); c = mix(c, (h3 > 0.5 ? vec3(0.150, 0.146, 0.135) : vec3(0.052, 0.050, 0.049)) * (0.80 + 0.35 * stud * fa), lid); c *= 1.0 - 0.55 * rimL;
+    c = mix(c, vec3(0.012), seam * 0.75);
+    // moss and soil along the wall at the back, dust along the kerb, leaves lying about
+    float moss = smoothstep(0.34, 0.0, far + (n4.g - 0.5) * 0.34) * (0.35 + 0.65 * smoothstep(0.35, 0.6, n3.b)); c = mix(c, mix(vec3(0.062, 0.050, 0.034), vec3(0.046, 0.060, 0.020), smoothstep(0.4, 0.6, n3.b)) * (0.75 + 0.5 * n5.a), moss * 0.85);
+    float r0 = 0.92; fallen(w.xz, clamp(smoothstep(0.7, 0.0, min(far, e)) * 0.30 * smoothstep(0.46, 0.72, n2.g) + 0.05 * smoothstep(0.5, 0.75, n2.g), 0.0, 1.0), wx, wy, phG, c, r0);
+    float jt; vec3 ks = kerbstone(u, side, n4, jt); float top = 1.0 - smoothstep(0.125 - f.y, 0.125 + f.y, e), gap = (1.0 - smoothstep(0.008, 0.008 + f.y, abs(e - 0.129))); rAlb = mix(c, ks * 1.12, top) * (1.0 - 0.6 * gap); rRough = mix(r0, 0.86, top); rBump = mix(n5.a * 0.5, 0.6 - jt * 0.5, top); rDry = max(moss * 0.8, top * 0.45); rEdgeW = 0.5 * mend - 0.9 * top;
   } else if (t == ${RT.FOOT} || t == ${RT.CYCLE}) {
     rAlb = asph * (t == ${RT.CYCLE} ? vec3(1.35, 0.85, 0.8) : vec3(1.1));
     if (vRoad.w == vRoad.w && abs(v) <= hw) {
-      float in_ = hw - abs(v), wob = n4.b * 0.6 + texture2D(uNoise, w.xz / 0.83).r * 0.4; if (in_ < 0.02 + 0.08 * smoothstep(0.35, 0.75, wob)) discard;
+      float wob = n4.b * 0.6 + texture2D(uNoise, w.xz / 0.83).r * 0.4; if (in_ < 0.02 + 0.08 * smoothstep(0.35, 0.75, wob)) discard;
       float crept = 1.0 - smoothstep(0.02, 0.34, in_ + (n4.g - 0.5) * 0.22); vec3 mossy = mix(vec3(0.062, 0.050, 0.034), vec3(0.052, 0.066, 0.024), smoothstep(0.4, 0.6, n3.b)) * (0.8 + 0.4 * n5.a);
       rAlb = mix(rAlb, mossy, crept * 0.85); rRough = mix(rRough, 0.95, crept);
-      float lf = smoothstep(0.80, 0.88, texture2D(uNoise, w.xz / 0.61).b) * smoothstep(0.45, 0.70, n2.b) * fa; rAlb = mix(rAlb, vec3(0.135, 0.080, 0.030) * (0.6 + 0.8 * n5.a), lf * 0.7);   // a few fallen leaves
+      rDry = crept * 0.8; fallen(w.xz, clamp(smoothstep(0.45, 0.0, in_) * 0.35 * smoothstep(0.42, 0.70, n2.g) + 0.05 * smoothstep(0.45, 0.7, n2.b), 0.0, 1.0), wx, wy, phG, rAlb, rRough);
     }
   } else if (t == ${RT.PATH}) {
     // a path that feet have made: worn turf, soil in the middle of it, grass coming in from both sides
@@ -510,7 +553,7 @@ void roadSurface(vec3 w) {
     c *= (0.56 + 0.44 * fh) * mix(vec3(1.05, 1.0, 0.92), vec3(0.96, 1.0, 1.05), fh2); rAlb = c;
     if (fh2 > 0.985) { rAlb = vec3(0.045, 0.044, 0.043) * (0.8 + 0.5 * n4.a); rBump = n4.a * 0.3; jv = 1.0; }   // a hole filled with tarmac
     float edgeD = abs(v) - hw;
-    rAlb *= mix(0.8, 1.0, smoothstep(0.0, 0.25, edgeD));                  // grit along the kerb line
+    { float jt, fv = fwidth(v) * 0.75, top = 1.0 - smoothstep(0.125 - fv, 0.125 + fv, edgeD); vec3 ks = kerbstone(u, side, n4, jt); rAlb = mix(rAlb * mix(0.8, 1.0, smoothstep(0.12, 0.34, edgeD)), ks * 1.12, top) * (1.0 - 0.6 * (1.0 - smoothstep(0.008, 0.008 + fv, abs(edgeD - 0.129)))); rRough = mix(rRough, 0.86, top); rEdgeW = -0.9 * top; }
     rAlb *= 1.0 - 0.30 * smoothstep(0.50, 0.80, n2.r * 0.6 + n3.g * 0.4);     // staining
     float wj = (1.0 - jv) * step(0.93, fh) * (1.0 - smoothstep(10.0, 30.0, dist));
     rAlb = mix(rAlb, lin3(vec3(0.22, 0.32, 0.11)), wj * 0.7);             // weeds in a few joints
@@ -534,16 +577,10 @@ void roadSurface(vec3 w) {
     vec3 bc = mix(lin3(vec3(0.52, 0.46, 0.40)), lin3(vec3(0.44, 0.34, 0.28)), step(0.6, bh)) * (0.88 + 0.18 * bh);
     rAlb = bc * (0.72 + 0.28 * bj) * (0.9 + 0.12 * n2.g); rRough = 0.88; rBump = bj * 0.6;
   } else if (t == ${RT.KERB}) {
-    // kerbstones: 0.9 m blocks with joints, top arris lighter
-    float kj = smoothstep(0.0, 0.03 + fwidth(u / 0.9) * 0.9, min(fract(u / 0.9), 1.0 - fract(u / 0.9)));
-    float kh = fract(sin(floor(u / 0.9) * 12.9898) * 43758.5453);
-    rAlb = lin3(vec3(0.55, 0.545, 0.53)) * (0.85 + 0.15 * kh) * (0.55 + 0.45 * kj) * (0.9 + 0.15 * n4.a);
-    rAlb *= mix(0.62, 1.05, smoothstep(0.0, 0.1, v - 0.0)); // road grime at the foot of the kerb
-    rAlb *= 1.0 + 0.12 * smoothstep(0.1, 0.14, v);           // worn rounded arris catches light
-    rAlb *= 0.85 + 0.2 * texture2D(uNoise, vec2(u, v * 4.0) / 0.7).g; // chipped / stained
-    float weed = (1.0 - kj) * step(0.93, kh) * step(v, 0.08);
-    rAlb = mix(rAlb, lin3(vec3(0.20, 0.30, 0.10)), weed * 0.8);
-    rRough = 0.85; rBump = kj;
+    // the face of the kerb: the same stones as on top; dirt splashed up from the gutter, black scuffs of tyres, moss in the joints
+    float jt; vec4 k1 = texture2D(uNoise, vec2(u / 1.9, v * 1.3)), k2 = texture2D(uNoise, vec2(u / 0.45, v * 3.0)); rAlb = kerbstone(u, side, k1, jt); float up = clamp(v / 0.12, 0.0, 1.0);
+    rAlb *= mix(0.42, 1.0, smoothstep(0.0, 0.55, up + (k1.g - 0.5) * 0.5)); rAlb *= 1.0 + 0.25 * smoothstep(0.80, 1.0, up + (k2.r - 0.5) * 0.3); rAlb *= 1.0 - 0.45 * smoothstep(0.60, 0.80, texture2D(uNoise, vec2(u / 2.3, v * 0.9 + 0.3)).r) * smoothstep(0.2, 0.6, up);
+    rAlb = mix(rAlb, vec3(0.040, 0.052, 0.018), smoothstep(0.52, 0.74, k1.b * 0.5 + texture2D(uNoise, vec2(u / 11.0, 0.7)).g * 0.5) * smoothstep(0.75, 0.0, up) * 0.7); rRough = 0.9; rBump = k1.a * 0.4 - jt * 0.5; rDry = 0.35;
   } else if (t == ${RT.BALLAST}) {
     float sl = step(0.62, fract(u / 0.65)) * step(abs(v), 1.3);
     rAlb = mix(lin3(vec3(0.40, 0.37, 0.34)) * (0.6 + 0.6 * n4.a), lin3(vec3(0.26, 0.22, 0.18)), sl * (1.0 - smoothstep(30.0, 80.0, dist)));
@@ -644,7 +681,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         // dropped kerbs at driveways (same deterministic cells as the garden-wall gaps in streetlife.js)
         const drive = (i) => !vg && !r._tc && r.k === 'residential' && isDriveway(F.L[i], side, r._w / 2);
         const pdy = (i, o) => lift + (vg ? 0.1 : 0.12) - (drive(i) && Math.abs(Math.abs(o) - hw) < 0.05 ? 0.08 : 0);
-        strip(B, p, F, o0, o1, laid(pdy), paveT, hw + vg, null, paved);
+        strip(B, p, F, o0, o1, laid(pdy), paveT, hw + vg, () => 1 + pw, paved);   // (1 + its width: the shader dresses the edge at the wall)
         wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => paved(i) && !drive(i), lie);
         if (vg) wall(B, p, F, side * (hw + vg), lift - 0.22, lift + 0.1, -side, RT.KERB, hw, paved, lie);   // the concrete edging between a verge and its pavement
         wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => paved(i) && drive(i), lie);
@@ -711,7 +748,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     fragment: {
       lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;').replace(/(getSunShadow\([^;]*;\s*#endif)/, '$1\n hbSunC += directLight.color;'),
       // WEATHER: wetness (darker, glossy, puddles in gutters/dips).
-      map_fragment: 'hbSun = bakedSun(vAerialWorld); roadSurface(vAerialWorld); hbApplyWet(vAerialWorld, rAlb, rRough, rBump, smoothstep(0.55, 1.0, abs(vRoad.y) / max(vRoad.z, 0.5)), 1.0, 1.0); hbWetAmt *= 1.0 - rVeg; hbPud *= 1.0 - 0.7 * rVeg; if (vRoad.w > 16.5) { hbWetAmt *= 0.15; hbPud = 0.0; } diffuseColor.rgb = rAlb;',
+      map_fragment: 'hbSun = bakedSun(vAerialWorld); roadSurface(vAerialWorld); hbApplyWet(vAerialWorld, rAlb, rRough, rBump, rEdgeW, 1.0 - 0.25 * rDry, 1.0 - 0.6 * rDry); hbWetAmt *= (1.0 - rVeg) * (1.0 - 0.7 * rDry); hbPud *= 1.0 - 0.7 * rVeg; if (vRoad.w > 16.5) { hbWetAmt *= 0.15; hbPud = 0.0; } diffuseColor.rgb = rAlb;',
       roughnessmap_fragment: 'float roughnessFactor = rRough;',
       normal_fragment_begin: `$
         {

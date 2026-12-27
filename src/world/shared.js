@@ -190,6 +190,16 @@ export function patchMaterial(mat, opts = {}) {
       if (!fs.includes(inc)) console.warn('patch: missing fragment chunk', k);
       fs = fs.replace(inc, v.replace('$', inc));
     }
+    // the light that comes from all round was taken from a clear sky (blue above, warm below): under cloud it is grey
+    fs = fs.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      if (uGrey > 0.003) { vec3 hbG = uGreyCol / max(dot(uGreyCol, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+        #if defined( RE_IndirectDiffuse )
+          iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(0.2126, 0.7152, 0.0722)) * hbG, uGrey * 0.85);
+        #endif
+        #if defined( RE_IndirectSpecular )
+          radiance = mix(radiance, dot(radiance, vec3(0.2126, 0.7152, 0.0722)) * hbG, uGrey * 0.85);
+        #endif
+      }`);
     fs = fs.replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyAerial(gl_FragColor.rgb, vAerialWorld);');
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
