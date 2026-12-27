@@ -7,7 +7,7 @@ CAST = [
     ('f01', A, 'Female_Adult_01', 'F', dict(top=1, bottom=1)),
     ('f04', A, 'Female_Adult_04', 'F', dict(top=1, bottom=1)),
     ('f05', A, 'Female_Adult_05', 'F', dict(top=1, bottom=1)),
-    ('f06', A, 'Female_Adult_06', 'F', dict(top=1, bottom=0, dress=1, skin=(-4, 0.93))),
+    ('f06', A, 'Female_Adult_06', 'F', dict(top=1, bottom=0, dress=1, skin=(-4, 0.93))),   # headscarf: run scarf.py after build_pack.py
     ('f07', A, 'Female_Adult_07', 'F', dict(top=1, bottom=1)),
     ('f08', A, 'Female_Adult_08', 'F', dict(top=1, bottom=1, bare='a')),
     ('f09', A, 'Female_Adult_09', 'F', dict(top=1, bottom=1, older=1)),

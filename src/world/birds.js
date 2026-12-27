@@ -78,7 +78,7 @@ export function createBirds(scene, hf, lc, features, cfg) {
   const geo = birdGeometry();
   const mesh = new THREE.InstancedMesh(geo, null, N);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
   const aMisc = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); aMisc.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aMisc', aMisc);
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.8 });
