@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import { U } from './shared.js';
-import { edgeAt } from './lifeutil.js';
 import { mulberry32 } from './heightfield.js';
 
 // ---------------------------------------------------------------------------------------------
-// People out and about, and their dogs. This file decides who is where: they walk the pavements on both sides of the real road
-// edges, some stand chatting or look at their phone, some cross at the zebra crossings (traffic stops for them).
+// People out and about, and their dogs. This file decides who is where: they walk the pavements and round their corners (footways.js),
+// some stand chatting or look at their phone, some cross a side street at the dropped kerbs or the main road at a zebra crossing: cars stop
+// for them, and they themselves wait at the kerb until the rider has gone past. Nobody walks on a road in any other way.
 // How they look and move is in src/people (humans.js draws them, crowd.js picks clothes, walk and where they look; dogs.js draws the dogs).
 // ---------------------------------------------------------------------------------------------
 
 export const WALKERS = { low: 18, medium: 34, high: 56 };
 export const DOGS = { low: 3, medium: 6, high: 10 };
 
-export function createPeople(scene, graph, features, cfg, ctx = {}) {
-  const traffic = ctx.traffic || null, { humans, crowd, dogs } = ctx;
+export function createPeople(scene, cfg, ctx = {}) {
+  const traffic = ctx.traffic || null, { humans, crowd, dogs, route, foot } = ctx, place = foot.place;
   const crossings = (traffic && traffic.crossings) || ctx.crossings || [];
   const nWalk = WALKERS[cfg.tier];
   const nDog = DOGS[cfg.tier];
@@ -22,14 +22,6 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
   const rnd = mulberry32(777);
   const R_SPAWN = [50, 210], R_DESPAWN = 250;
   let clock = 0, seed = 1;
-
-  // ---- paved edges grid
-  const G = graph.G, grid = new Map(), gk = graph.gk;
-  for (const e of graph.edges) {
-    if (!(e.road._pave > 0) || e.road._verge > 0 || e.len < 8) continue;   // paved footways only (no grass verges)
-    const m = e.n >> 1, k = gk(Math.floor(e.x[m] / G), Math.floor(e.z[m] / G));
-    let a = grid.get(k); if (!a) { a = []; grid.set(k, a); } a.push(e);
-  }
 
   // the lead is a strip from hand to collar that sags as much as it has length to spare
   const lead = (() => {
@@ -42,130 +34,104 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
 
   const peds = [];
   for (let i = 0; i < N; i++) {
-    peds.push({ on: false, cross: i >= nWalk, a: null, e: null, dir: 1, s: 0, side: 1, off: 0, sp: 1.3, x: 0, y: 0, z: 0, yaw: 0, stand: 0, dog: null, state: 0, t: 0, cx: 0, ax: 0, az: 0, bx: 0, bz: 0, ci: 0, tx: 0, tz: 1, v: 0, sx: 0, sz: 0, lx: 0, lz: 0, nx: undefined, cut: 0, ev: 0, want: 0 });
+    peds.push({ on: false, cross: i >= nWalk, a: null, way: null, dir: 1, s: 0, lat: 0, lane: 0, sp: 1.3, x: 0, y: 0, z: 0, yaw: 0, stand: 0, dog: null, mode: 0, spot: null, seen: null, g: 0, state: 0, t: 0, cx: 0, ax: 0, az: 0, bx: 0, bz: 0, ci: 0, tx: 0, tz: 1, v: 0, ev: 0, want: 0 });
   }
-  const out = { x: 0, y: 0, z: 0, tx: 0, tz: 1, sl: 0, cap: 99, i: 0 };
-  // height of what is under foot, measured from the middle of the road: pavement where there is one, the side road's surface where it stops
+  const out = { x: 0, y: 0, z: 0, tx: 0, tz: 1, w: 2 }, out2 = { ...out }, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
   const lift = ctx.lift || (() => 0.06), ground = ctx.ground || ((x, z, y) => y + 0.06), STEP = 0.7;
-  function footing(e, side, i, x, y, z) { const up = ctx.pave ? ctx.pave.up(e.road, side, e.first + i, x, z) : null; return up != null ? up : ground(x, z, y) - y; }
   const settle = (up, want, dt) => (up == null || !(dt > 0) ? want : up + Math.max(-STEP * dt, Math.min(STEP * dt, want - up)));
+
+  // ---- the rider: the line they are about to ride. Nobody steps off a kerb near it until they have gone past
+  const ahead = [], A3 = new THREE.Vector3(); let nAhead = 0, still = 0;
+  function lookAhead(s, v, dt) {
+    nAhead = 0; if (!route || !(s >= 0)) return; still = v < 0.5 ? still + dt : 0; const far = still > 4 ? 28 : clamp(50 + v * 12, 100, 200);
+    for (let d = -9; d <= far; d += 7) { route.at(s + d, A3); const o = ahead[nAhead] || (ahead[nAhead] = { x: 0, z: 0 }); o.x = A3.x; o.z = A3.z; nAhead++; }
+  }
+  const coming = (x, z, r) => { for (let i = 0; i < nAhead; i++) { const dx = ahead[i].x - x, dz = ahead[i].z - z; if (dx * dx + dz * dz < r * r) return true; } return false; };
 
   // where spectators stand: walkers turn back before they get there
   const taken = new Set(), CELL = 1.2, ck = (x, z) => Math.round(x / CELL) * 100003 + Math.round(z / CELL);
   function keepClear(xs, zs, n) { for (let i = 0; i < n; i++) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) taken.add(ck(xs[i] + a * CELL, zs[i] + b * CELL)); }
-  function crowded(p, s) { if (!taken.size) return false; edgeAt(p.e, p.dir, Math.min(p.e.len, s), out); const lat = p.dir * p.side * p.off; return taken.has(ck(out.x + out.tz * lat, out.z - out.tx * lat)); }
+  function crowded(p, s) { if (!taken.size) return false; place(p.way, clamp(s, 0, p.way.len), p.lat, out2); return taken.has(ck(out2.x, out2.z)); }
 
   // a new person: body, clothes and walk come from the cast
-  function enter(p) { p.sp = 1.05 + rnd() * 0.45; p.v = 0; p.up = null; p.a = humans ? humans.claim() : null; if (p.a) crowd.walker(p.a, p.idx, seed++, clock); }
+  function enter(p) { p.sp = 1.05 + rnd() * 0.45; p.v = 0; p.mode = 0; p.spot = p.seen = null; p.t = 0; p.back = -9; p.ev = p.want = 0; p.dog = null; p.fy = undefined; p.on = true; p.stand = 0; p.a = humans ? humans.claim() : null; if (p.a) crowd.walker(p.a, p.idx, seed++, clock); }
   function leave(p) { p.on = false; if (p.a) humans.release(p.a); p.a = null; if (p.dog) { dogs.release(p.dog); p.dog = null; } }
   function giveDog(p) { const g = dogs && dogs.claim(); if (!g) return; p.dog = g; g.fresh = true; g.ahead = 0.45 + rnd() * 0.4; g.side = 0.40 + rnd() * 0.14; }      // on the left: the lead is in the left hand
-  const offsetFor = (e) => e.w * 0.5 + (e.road._verge || 0) + (e.road._pave || 2) * (0.35 + rnd() * 0.3);
-  const sideFor = (e) => e.road._paveSide || (rnd() < 0.5 ? 1 : -1); // side in the road polyline frame (+ = left of polyline direction)
-
-  // seeding: any paved edge in the cells around the camera (so the crowd is visible immediately), town-centre first
-  function pickNear(cx, cz) {
-    const k = Math.ceil(120 / G), gx = Math.floor(cx / G), gz = Math.floor(cz / G);
-    let pick = null, n = 0;
-    for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) {
-      const l = grid.get(gk(gx + i, gz + j)); if (!l) continue;
-      for (const e of l) { const w = e.road._tc ? 4 : 1; n += w; if (rnd() * n < w) pick = e; }
-    }
-    return pick;
-  }
-  function pickEdge(cx, cz, seed) {
-    if (seed) { const e = pickNear(cx, cz); if (e) return e; }
-    for (let t = 0; t < 14; t++) {
-      const a = rnd() * 6.283, r = seed ? 20 + rnd() * 100 : R_SPAWN[0] + rnd() * (R_SPAWN[1] - R_SPAWN[0]);
-      const list = grid.get(gk(Math.floor((cx + Math.cos(a) * r) / G), Math.floor((cz + Math.sin(a) * r) / G)));
-      if (list && list.length) {
-        // town-centre streets are busier: weight them
-        for (let k = 0; k < 3; k++) { const e = list[(rnd() * list.length) | 0]; if (e.road._tc || rnd() < 0.5) return e; }
-        return list[(rnd() * list.length) | 0];
-      }
-    }
-    return null;
-  }
 
   function spawnWalker(p, cx, cz, seed) {
-    const e = pickEdge(cx, cz, seed);
-    if (!e) return false;
-    p.e = e; p.dir = rnd() < 0.5 ? 1 : -1; p.s = rnd() * e.len; p.side = sideFor(e);
-    p.off = offsetFor(e);
-    edgeAt(e, p.dir, p.s, out);
-    if (seed) {   // slide along the edge until the person stands 18-120 m from the camera
-      let ok = false;
-      for (let t = 0; t < 10 && !ok; t++) {
-        p.s = rnd() * e.len; edgeAt(e, p.dir, p.s, out);
-        const dd = Math.hypot(out.x - cx, out.z - cz); ok = dd > 18 && dd < 120;
-      }
-      if (!ok) return false;
-    }
-    const x = out.x + out.tz * p.dir * p.side * p.off, z = out.z - out.tx * p.dir * p.side * p.off;
-    const d = Math.hypot(x - cx, z - cz);
-    if (d < (seed ? 12 : R_SPAWN[0] * 0.8)) return false;
-    if (crowded(p, p.s) || crowded(p, p.s + 3)) return false;
-    enter(p); p.on = true; p.stand = 0; p.state = 0; p.back = -9; p.x = x; p.z = z; p.sx = p.sz = p.ev = p.want = 0; p.nx = undefined; p.dog = null; p.fy = undefined;
+    const c = foot.find(cx, cz, seed ? 14 : R_SPAWN[0], seed ? 120 : R_SPAWN[1], rnd); if (!c) return false; let ok = false; const w = p.way = c.w;
+    for (let t = 0; t < 10 && !ok; t++) { p.s = c.s0 + rnd() * (c.s1 - c.s0); place(w, p.s, 0, out); const d = Math.hypot(out.x - cx, out.z - cz); ok = seed ? d > 18 && d < 120 : d > R_SPAWN[0] * 0.8; }
+    if (!ok) return false; p.dir = rnd() < 0.5 ? 1 : -1; p.lat = p.lane = (rnd() - 0.5) * 0.3 * w.w;
+    if (crowded(p, p.s) || crowded(p, p.s + 3 * p.dir)) return false;
+    enter(p); put(p);
     // chatting pair in the centre (second person is the next free walker slot)
-    if (e.road._tc && rnd() < 0.3) {
-      p.stand = 1; p.t = 0; p.fy = Math.atan2(out.tx, out.tz);
+    const room = w.len > 7 && p.s > 2.5 && p.s < w.len - 3.5 && !w.spots.some((o) => Math.abs(o.s - p.s) < 2.5) && !w.gates.some((g) => p.s > g[0] - 2 && p.s < g[1] + 1);
+    if (w.tc && room && rnd() < 0.3) {
+      p.stand = 1; p.lat = p.lane = 0.12 * w.w; put(p); p.fy = Math.atan2(out.tx, out.tz);
       const q = peds.find((o) => !o.on && !o.cross && o !== p);
-      if (q) { q.e = e; q.dir = p.dir; q.side = p.side; q.off = p.off; q.s = Math.min(e.len - 0.3, p.s + 0.95); enter(q); q.on = true; q.stand = 1; q.sx = q.sz = q.ev = q.want = 0; q.nx = undefined; q.dog = null; q.fy = p.fy + Math.PI; q.t = 0; if (p.a) crowd.standing(p.a, 'talk'); if (q.a) crowd.standing(q.a, 'listen'); }
+      if (q) { q.way = w; q.dir = -1; q.s = p.s + 0.95; q.lat = q.lane = p.lat; enter(q); q.stand = 1; q.fy = p.fy + Math.PI; put(q); if (p.a) crowd.standing(p.a, 'talk'); if (q.a) crowd.standing(q.a, 'listen'); }
     }
-    else if (e.road._tc && rnd() < 0.12) { p.stand = 1; p.t = 0; p.fy = rnd() * 6.283; if (p.a) crowd.standing(p.a, 'text'); if (rnd() < 0.4) giveDog(p); }
+    else if (w.tc && room && rnd() < 0.12) { p.stand = 1; p.fy = rnd() * 6.283; if (p.a) crowd.standing(p.a, 'text'); if (rnd() < 0.4) giveDog(p); }
     else if (rnd() < nDog / Math.max(1, nWalk) * 1.4) giveDog(p);
     return true;
   }
   peds.forEach((p, i) => { p.idx = i; });
 
-  // where the walking line runs: beside the road, straight on past its ends where a corner has to be rounded
-  function line(p) { edgeAt(p.e, p.dir, p.s, out); const over = p.s < 0 ? p.s : Math.max(0, p.s - p.e.len), lat = p.dir * p.side * p.off + p.ev; p.lx = out.x + out.tx * over + out.tz * lat; p.lz = out.z + out.tz * over - out.tx * lat; }
-  const e1 = { ...out }, e2 = { ...out };
-  // the next stretch of pavement, and where the two walking lines meet
-  function plan(p) {
-    const e = p.e, node = graph.nodes[p.dir > 0 ? e.b : e.a], opts = []; p.nx = null; p.cut = 0;
-    for (const c of node.out) if (c.e !== e && c.e.road._pave > 0 && !(c.e.road._verge > 0) && c.e.len >= 8) opts.push(c);
-    if (!opts.length) return; const c = opts[(rnd() * opts.length) | 0], side = c.e.road._paveSide || p.side * p.dir * c.dir, off = offsetFor(c.e), a = p.dir * p.side * p.off, b = c.dir * side * off;
-    edgeAt(e, p.dir, e.len, e1); edgeAt(c.e, c.dir, 0, e2); const dx = e2.x + e2.tz * b - e1.x - e1.tz * a, dz = e2.z - e2.tx * b - e1.z + e1.tx * a, cr = e1.tx * e2.tz - e1.tz * e2.tx; let t = 0, u = 0;
-    if (Math.abs(cr) > 0.25) { t = (dx * e2.tz - dz * e2.tx) / cr; u = (dx * e1.tz - dz * e1.tx) / cr; if (t > 12 || t < -Math.min(12, e.len * 0.45) || u < -12 || u > Math.min(12, c.e.len * 0.45)) t = u = 0; }
-    p.cut = t; p.nx = { e: c.e, dir: c.dir, side, off, s: u };
+  // from where they are on their way to a place in the world
+  function put(p) {
+    const room = p.way.w / 2, lat = p.mode === 3 ? p.lat : clamp(p.lat + p.ev * p.dir * p.way.left, 0.32 - room, room - 0.25); place(p.way, p.s, lat, out); p.at = lat;
+    p.x = out.x; p.y = out.y; p.z = out.z; p.tx = out.tx * p.dir; p.tz = out.tz * p.dir; if (p.mode < 2) p.yaw = p.fy !== undefined ? p.fy : Math.atan2(p.tx, p.tz);
   }
-
-  function walkerPos(p, dt) {
-    line(p); p.tx = out.tx; p.tz = out.tz; const x0 = p.x, z0 = p.z, sl = Math.hypot(p.sx, p.sz);
-    if (sl > 0) { const k = Math.max(0, 1 - 0.95 * dt / sl); p.sx *= k; p.sz *= k; }                    // still on the way over from the last pavement
-    p.x = p.lx + p.sx; p.z = p.lz + p.sz; p.up = settle(p.up, footing(p.e, p.side, out.i, p.x, out.y, p.z), dt); p.y = out.y + p.up;
-    p.yaw = p.stand && p.fy !== undefined ? p.fy : sl > 0.3 && dt > 0 ? Math.atan2(p.x - x0, p.z - z0) : Math.atan2(out.tx, out.tz);
-  }
+  const KERB = 0.42;                                              // how far from the edge they wait
+  function turnBack(p) { p.dir = -p.dir; p.ev = -p.ev; p.want = -p.want; }
 
   function stepWalker(p, dt) {
-    if (p.stand) {
-      p.v = 0; p.t += dt;
-      // chatters face along the road, slightly toward the shop side; gentle idle sway handled by phase 0
+    if (p.stand) { p.v = 0; return; }
+    const w = p.way;
+    if (p.mode === 2) {                                           // at the kerb, looking across
+      p.v = 0; p.t += dt; const c = p.spot.c; if (p.t > p.pause && !coming(c.x, c.z, 19) && !(traffic && traffic.carNear(c.x, c.z, 17))) { p.mode = 3; p.g = 0; p.v = p.sp; }
+      else if (p.t > 45) { p.mode = 0; p.spot = null; p.fy = undefined; }
       return;
     }
-    if (crowded(p, p.s + 2.5)) {
-      if (clock - p.back < 3) { p.v = 0; return; }                    // hemmed in: wait a moment
-      p.back = clock; p.dir = -p.dir; p.s = p.e.len - p.s; p.nx = undefined;
+    if (p.mode === 3) {                                           // over the road: straight across, from one dropped kerb to the other
+      const c = p.spot.c, o = p.spot, A = p.from, B = o.to, d = A.q.hw + B.q.hw + 2 * KERB, v = coming(c.x, c.z, 15) ? 2.1 : Math.max(1.3, p.sp); p.v = v; p.g = Math.min(d, p.g + v * dt); if (traffic && traffic.someoneAt) traffic.someoneAt(c, 0.7);
+      const u = A.q.a + o.s + (B.q.a + o.s2 - A.q.a - o.s) * p.g / d; if (p.g < d / 2) { p.way = A; p.s = u - A.q.a; p.lat = KERB - A.w / 2 - p.g; } else { p.way = B; p.s = u - B.q.a; p.lat = KERB - B.w / 2 - (d - p.g); }
+      if (p.g >= d) { p.mode = 0; p.s = clamp(p.s, 0, B.len); p.seen = c; p.spot = null; p.fy = undefined; p.ev = p.want = 0; p.dir = (p.s < B.len / 2) === (rnd() < 0.75) ? -1 : 1; p.lane = (rnd() - 0.5) * 0.3 * B.w; }
+      return;
     }
-    if (p.nx === undefined) plan(p);
-    p.v = p.sp; p.s += p.sp * dt * (Math.hypot(p.sx, p.sz) > 0.3 ? 0.4 : 1);
-    if (p.s >= p.e.len + p.cut) {
-      const c = p.nx; if (c) { p.e = c.e; p.dir = c.dir; p.side = c.side; p.off = c.off; p.s = c.s; } else { p.dir = -p.dir; p.s = 0; p.side = p.e.road._paveSide || p.side; /* turn round, stay on the same polyline side */ }
-      p.nx = undefined; line(p); p.sx = p.x - p.lx; p.sz = p.z - p.lz; if (Math.hypot(p.sx, p.sz) > 14) p.sx = p.sz = 0;
+    if (p.t > 0) { p.t -= dt; p.v = 0; return; }                  // looks about for a moment
+    if (crowded(p, p.s + 2.5 * p.dir)) {
+      if (clock - p.back < 3) { p.v = 0; return; }                // hemmed in: wait a moment
+      p.back = clock; turnBack(p);
     }
+    // where the ride goes over the pavement
+    for (const g of w.gates) { const to = p.dir > 0 ? g[0] - p.s : p.s - g[1]; if (to > -0.05 && to < 0.9 && coming(p.x, p.z, 9)) { p.v = 0; return; } }
+    const s0 = p.s; p.v = p.sp; p.s += p.dir * p.sp * dt;
+    // to the other side here? Decided once for every crossing place they come by
+    if (!p.spot) for (const o of w.spots) if (o.c !== p.seen && (o.s - p.s) * p.dir > 0 && Math.abs(o.s - p.s) < 1.6) { p.seen = o.c; if (rnd() < 0.55) p.spot = o; }
+    if (p.spot && (p.spot.s - s0) * (p.spot.s - p.s) <= 0) { p.s = p.spot.s; p.from = w; p.lat = p.at; p.ev = 0; p.mode = 2; p.t = 0; p.pause = 0.5 + rnd(); place(w, p.s, -1, out); place(p.spot.to, p.spot.s2, -1, out2); p.yaw = p.fy = Math.atan2(out2.x - out.x, out2.z - out.z); return; }
+    // on to what comes next: round the corner, or back again where the pavement ends
+    const over = p.dir > 0 ? p.s - w.len : -p.s;
+    if (over > 0) {
+      const n = w.ends[p.dir > 0 ? 1 : 0]; if (n) { const k = p.dir * w.left; p.way = n.way; p.dir = n.at ? -1 : 1; p.s = clamp(n.at ? n.way.len - over : over, 0, n.way.len); if (p.dir * p.way.left !== k) p.ev = -p.ev; if (n.way.q && w.C) p.seen = p.seen && n.way.spots.some((o) => o.c === p.seen) ? p.seen : null; }
+      else { p.s = p.dir > 0 ? w.len : 0; turnBack(p); p.seen = null; p.t = 0.8 + rnd() * 2.2; p.v = 0; }
+    }
+  }
+  function walkerPos(p, dt) {
+    if (p.mode === 2) p.lat += clamp(KERB - p.way.w / 2 - p.lat, -0.5 * dt, 0.5 * dt); else if (p.mode === 0) p.lat += clamp((p.spot ? KERB - p.way.w / 2 : p.lane) - p.lat, -0.45 * dt, 0.45 * dt); put(p);
   }
 
   // whoever meets or overtakes somebody moves over in good time, and round a dog
   function makeRoom(dt) {
     for (const p of peds) {
-      if (!p.on || p.cross || p.stand) continue; let w = 0;
+      if (!p.on || p.cross || p.stand || p.mode) continue; let w = 0;
       const past = (x, z, r, share) => { const dx = x - p.x, dz = z - p.z, a = dx * p.tx + dz * p.tz; if (a < -0.4 || a > 4) return; const b = dx * p.tz - dz * p.tx, gap = r - Math.abs(b); if (gap > 0) w -= (b === 0 ? 1 : Math.sign(b)) * gap * share * (a > 3 ? 4 - a : 1); };
-      for (const q of peds) { if (q === p || !q.on || Math.abs(q.x - p.x) > 5 || Math.abs(q.z - p.z) > 5) continue; past(q.x, q.z, 0.85, q.cross || q.stand ? 1 : 0.7); if (q.dog && !q.dog.fresh) past(q.dog.x, q.dog.z, 0.7, 1); }
+      for (const q of peds) { if (q === p || !q.on || Math.abs(q.x - p.x) > 5 || Math.abs(q.z - p.z) > 5) continue; past(q.x, q.z, 0.85, q.cross || q.stand || q.mode ? 1 : 0.7); if (q.dog && !q.dog.fresh) past(q.dog.x, q.dog.z, 0.7, 1); }
       p.want = Math.max(-0.65, Math.min(0.65, w)); p.ev += Math.max(-0.75 * dt, Math.min(0.75 * dt, p.want - p.ev));
     }
   }
 
-  // crossers: wait on one kerb, cross when no car is close, linger, return
+  // crossers: wait on one kerb, cross when neither the rider nor a car is coming, linger, return
   function initCrosser(p, ci, k) {
     const c = crossings[ci];
     p.on = true; p.cross = true; p.ci = ci; p.state = 0; p.t = rnd() * 6; p.sp = 1.3;
@@ -181,10 +147,10 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
     if (dxc * dxc + dzc * dzc > 300 * 300) { p.v = 0; return; }
     if (p.state === 0) { // waiting at kerb
       p.v = 0; p.t -= dt;
-      if (p.t <= 0 && !(traffic && traffic.carNear(c.x, c.z, 16))) { p.state = 1; p.cx = 0; }
+      if (p.t <= 0 && !coming(c.x, c.z, 14) && !(traffic && traffic.carNear(c.x, c.z, 16))) { p.state = 1; p.cx = 0; }   // the rider first
     } else if (p.state === 1) { // crossing
       const L = Math.hypot(p.bx - p.ax, p.bz - p.az);
-      p.cx += 1.3 * dt / L; p.v = 1.3;
+      p.v = coming(c.x, c.z, 12) ? 2.1 : 1.3; p.cx += p.v * dt / L;
       if (traffic && traffic.requestStop) traffic.requestStop(p.ci, true, 2.0); else c.timer = 2.0;
       p.x = p.ax + (p.bx - p.ax) * Math.min(1, p.cx); p.z = p.az + (p.bz - p.az) * Math.min(1, p.cx);
       p.yaw = Math.atan2(p.bx - p.ax, p.bz - p.az);
@@ -202,8 +168,8 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
   const camP = new THREE.Vector3();
   let spawnT = 0, live = 0;
   const hand = new THREE.Vector3();
-  function update(dt, camPos, riderPos, riderYaw, riderSpeed, paused, people = 0) {      // people: the clock everybody moves by (main.js)
-    clock = people;
+  function update(dt, camPos, riderS, riderSpeed, paused, people = 0) {      // riderS: metres along the ride; people: the clock everybody moves by (main.js)
+    clock = people; if (!paused) lookAhead(riderS, riderSpeed, Math.min(dt, 0.1));
     // (re)seed the crowd near the camera on first frame or after a teleport (route jump)
     const jumped = !lastCam.initd || lastCam.distanceTo(camPos) > 150;
     lastCam.copy(camPos); lastCam.initd = true;
@@ -258,7 +224,7 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
       if (v > 0.25) g.yaw += Math.max(-3.5 * dt, Math.min(3.5 * dt, wrap(Math.atan2(dx, dz) - g.yaw) * Math.min(1, dt * 8)));
     }
     // front and back paws each on their own ground: it tips forward as it steps off a kerb
-    const sx = Math.sin(g.yaw), sz = Math.cos(g.yaw), F = 0.20 * g.size, B = -0.32 * g.size, h = (k, l) => { const x1 = g.x + sx * l, z1 = g.z + sz * l; edgeAt(o.e, o.dir, o.s + (x1 - o.x) * o.tx + (z1 - o.z) * o.tz, out); g[k] = settle(g[k], footing(o.e, o.side, out.i, x1, out.y, z1), dt); return out.y + g[k]; }, hf = h('up', F), hb = h('up2', B);
+    const sx = Math.sin(g.yaw), sz = Math.cos(g.yaw), F = 0.20 * g.size, B = -0.32 * g.size, w = o.way, h = (k, l) => { const dx = g.x + sx * l - o.x, dz = g.z + sz * l - o.z, tx = o.tx * o.dir, tz = o.tz * o.dir, at = place(w, o.s + dx * tx + dz * tz, o.at + (dx * tz - dz * tx) * w.left, out).y - o.y; g[k] = settle(g[k], at, dt); return o.y + g[k]; }, hf = h('up', F), hb = h('up2', B);
     g.slope = Math.max(-0.4, Math.min(0.4, (hf - hb) / (F - B))); g.y = hf - g.slope * F;
   }
   // after people and dogs have taken their pose: hand to collar

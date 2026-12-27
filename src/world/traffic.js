@@ -11,6 +11,7 @@ import { mulberry32 } from './heightfield.js';
 export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const graph = buildGraph(features);
   const crossings = ctx.crossings || buildCrossings(ctx.tc);
+  const held = [...crossings], fixed = held.length;            // places where cars wait while somebody is on the road: the zebra crossings, then side streets somebody walks over
   const nCars = cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 26 : 38;
   const nBus = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 3 : 4;
   const N = nCars + nBus;
@@ -164,7 +165,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     if (dt > 0.1) dt = 0.1;
     if (paused) dt = 0;
     // crossing timers (set by people) decay
-    for (const c of crossings) if (c.timer > 0) c.timer = Math.max(0, c.timer - dt);
+    for (const c of held) if (c.timer > 0) c.timer = Math.max(0, c.timer - dt);
     timeSpawn -= dt;
     blinkT += dt;
     for (const [k, r] of nodeRes) { r.t -= dt; if (r.t <= 0) nodeRes.delete(k); }
@@ -414,7 +415,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
           if (g < gap) { gap = Math.max(-1, g); bv = 0; blockRider = false; } if (g < gapO) { gapO = Math.max(-1, g); bvO = 0; } }
       }
       // zebra crossings with someone on them
-      if (v.ghost <= 0) for (const c of crossings) {
+      if (v.ghost <= 0) for (const c of held) {
         if (c.timer <= 0 && !c.hold) continue;
         const dx = c.x - v.x, dz = c.z - v.z;
         const along = dx * fx + dz * fz;
@@ -498,6 +499,11 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     const c = crossings[i]; if (!c) return;
     if (on && seconds > 0) { c.timer = seconds; c.hold = false; } else { c.hold = !!on; if (!on) c.timer = 0; }
   }
+  /** somebody is walking over a side street at c = { x, z, tx, tz }: cars wait for them. Said again and again while it lasts */
+  function someoneAt(c, seconds) {
+    let o = null; for (let i = fixed; i < held.length; i++) if (held[i].c === c || (!o && held[i].timer <= 0)) o = held[i]; if (!o) held.push(o = { c: null, x: 0, z: 0, tx: 0, tz: 1, timer: 0, hold: false });
+    if (o.c !== c) { o.c = c; o.x = c.x; o.z = c.z; o.tx = c.tx; o.tz = c.tz; } o.timer = seconds;
+  }
   fleet.moving.push(...veh);
-  return { update, riderCtl, carNear, requestStop, crossings, graph, count: () => veh.reduce((a, v) => a + (v.on ? 1 : 0), 0), vehicles: veh };
+  return { update, riderCtl, carNear, requestStop, someoneAt, crossings, graph, count: () => veh.reduce((a, v) => a + (v.on ? 1 : 0), 0), vehicles: veh };
 }

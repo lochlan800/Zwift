@@ -30,6 +30,7 @@ import { createRider } from './ride/rider.js';
 import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
 import { createPeople, WALKERS, DOGS } from './world/people.js';
+import { createFootways } from './world/footways.js';
 import { createFurniture } from './world/furniture.js'; // benches, post boxes, bins, grit boxes, cabinets
 import { createStartBanner } from './world/startline.js'; // the cloth banner across the street at the start
 import { kerbside } from './world/kerbside.js';
@@ -640,7 +641,7 @@ async function build() {
   // the surface somebody walks on away from the pavements: a road or path if there is one, else the ground
   const pq = { seg: null, d: 0, t: 0, y: 0 }, lift = (r) => roadInfo(r)?.lift ?? 0.06;
   const ground = (x, z, y) => { const c = roads.pave.corner(x, z); if (c != null && Math.abs(c - y) < 1.5) return c; const q = roadIdx.query(x, z, 0, (s) => Math.abs((s.ay + s.by) * 0.5 - y) < 1.5, pq); return q ? q.y + lift(q.seg.ref) : hf.sample(x, z) + 0.02; };
-  try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift, pave: roads.pave }); } catch (e) { console.error('people failed', e); }
+  try { world.foot = createFootways(roads.pave, route); console.info('footways', world.foot.ways.length, 'crossing places', world.foot.crossings.length, 'where the ride goes over them', world.foot.gates); world.people = createPeople(scene, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift, route, foot: world.foot }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
   try { world.animals = createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course: C.id }); if (world.animals) console.info('animals', world.animals.list.length); } catch (e) { console.error('animals failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
@@ -1040,7 +1041,7 @@ function frame(now, manual) {
   { const ps = state.mode === 'paused', rp = rider.root.position;
     // on a slow device the traffic takes several small steps a frame: were it slower than the rider, they would ride into cars that should have pulled away
     if (world.traffic) { const n = Math.max(1, Math.min(6, Math.ceil(rawDt / 0.05 - 1e-6))), d = Math.min(0.05, rawDt / n); for (let i = 0; i < n; i++) world.traffic.update(d, camera.position, rp, state.heading, state.speed, ps); }
-    if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps, world.peopleClock);
+    if (world.people) world.people.update(dt, camera.position, state.s, state.speed, ps, world.peopleClock);
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera);

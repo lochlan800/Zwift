@@ -107,7 +107,7 @@ export async function layPavements({ B, roads, KIND, RT, roadIdx, bIdx, near, fr
   for (const c of pairs) {
     if (taken[c.e.id] || (c.f && taken[c.f.id])) continue; let S = null; if (c.kind === 3 && !c.e.q.vg !== !c.f.q.vg) { const v = c.e.q.vg ? c.e : c.f; v.q[v.last ? 'nb' : 'na'] = true; } for (let k = 0; k < (c.kind === 1 || c.kind === 4 ? 4 : 1) && !S; k++) S = shape(c, k); if (!S) continue;
     const { e, f, X, K, O, sg } = S, qe = e.q, qf = f.q || qe;
-    taken[e.id] = taken[f.id] = 1; qe.on = qf.on = true; const C = { K, O, X, q: qe, roads: c.kind === 1 ? [qe.r, qf.r] : null, legs: c.kind === 1 ? [[qe, e.u, e.last ? 1 : -1, X.t], [qf, f.u, f.last ? 1 : -1, X.u]] : null, u0: e.u, dir: e.last ? 1 : -1, sg, lift: Math.max(qe.lift, qf.lift) }; patches.push(C);
+    taken[e.id] = taken[f.id] = 1; qe.on = qf.on = true; const C = { K, O, X, q: qe, roads: c.kind === 1 ? [qe.r, qf.r] : null, legs: c.kind === 1 ? [[qe, e.u, e.last ? 1 : -1, X.t], [qf, f.u, f.last ? 1 : -1, X.u]] : null, from: { q: qe, last: e.last }, to: f.q ? { q: f.q, last: f.last } : null, u0: e.u, dir: e.last ? 1 : -1, sg, lift: Math.max(qe.lift, qf.lift) }; patches.push(C);
     if (c.kind !== 3) corners.add([...K, ...O.slice().reverse()].map((k) => [k.x, k.z]), C, 4);
     // people cross the smaller of the two streets here
     if (c.kind === 1) { const d = (RANK[qe.r.k] || 0) - (RANK[qf.r.k] || 0) || qe.r._w - qf.r._w, m = d > 0 ? f : e, q = m.q; if (q.b - q.a > 4.5) q.drops.push(m.last ? [q.b - 2.3, q.b - 0.6, 1] : [q.a + 0.6, q.a + 2.3, 1]); }
@@ -173,7 +173,9 @@ export async function layPavements({ B, roads, KIND, RT, roadIdx, bIdx, near, fr
   // which points of a street have a pavement beside them (walkers step down where it stops)
   for (const [r, mine] of of) { r._kept = {}; for (const side of [-1, 1]) if (mine[side]) r._kept[side] = Uint8Array.from(r.p, (_, i) => { const u = mine[side][0] ? mine[side][0].F.L[i] : 0; return mine[side].some((q) => u >= q.a - 1e-3 && u <= q.b + 1e-3) ? 1 : 0; }); }
   return {
-    corners, runs: runs.length, patches, open: ends.filter((e) => !taken[e.id]),
+    corners, runs: runs.length, patches, open: ends.filter((e) => !taken[e.id]), strips: runs, UP,
+    /** the place u metres along a strip, w metres from the kerb towards the houses, on the surface: { x, y, z, nx, nz } (n points to the street's left) */
+    spot(q, u, w, out) { at(q, u, q.side * (q.hw + w), out); const f = clamp(w / q.pw, 0, 1), h = w < 0 ? 0 : q.drops.length ? lerp(kerb(q, u), kerb(q, u, true), f) : UP; out.y += q.lift + h; return out; },
     /** how high the pavement lies above the street's line for somebody at (x, z) beside piece i of street r; null where there is none */
     up(r, side, i, x, z) {
       const mine = of.get(r), list = mine && mine[side], p = r.p; if (!list || !list.length || i + 1 >= p.length) return null; const F = list[0].F, dx = p[i + 1][0] - p[i][0], dz = p[i + 1][2] - p[i][2], l = dx * dx + dz * dz || 1, t = clamp(((x - p[i][0]) * dx + (z - p[i][2]) * dz) / l, 0, 1), u = lerp(F.L[i], F.L[i + 1], t), o = Math.abs((x - p[i][0]) * dz - (z - p[i][2]) * dx) / Math.sqrt(l);
