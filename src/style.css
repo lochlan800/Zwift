@@ -46,13 +46,24 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 .attrib { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px calc(14px + var(--sar)) calc(10px + var(--sab)) calc(14px + var(--sal));
   font-size: 10.5px; line-height: 1.4; color: rgba(230, 236, 246, 0.72); text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-.hud-top { position: absolute; top: calc(10px + var(--sat)); left: calc(10px + var(--sal)); right: calc(66px + var(--sar));
-  display: flex; flex-wrap: wrap; gap: 8px; }
-.metric { pointer-events: none; min-width: 74px; padding: 7px 12px 6px; border-radius: 14px; background: var(--glass);
-  border: 1px solid var(--glass-b); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.metric .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.01em; }
+/* the ride (distance, time, slope) in one slim bar at the top; the rider (speed, watts) in plain big figures bottom left */
+.hud-top { position: absolute; top: calc(10px + var(--sat)); left: calc(10px + var(--sal)); max-width: calc(100vw - 134px - var(--sal) - var(--sar));
+  display: flex; flex-wrap: wrap; border-radius: 14px; background: rgba(12, 18, 30, 0.42); border: 1px solid var(--glass-b);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.metric { pointer-events: none; min-width: 76px; padding: 7px 14px 6px; position: relative; }
+.metric:not(.hidden) ~ .metric::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 1px; background: rgba(255, 255, 255, 0.14); }
+.metric .v { font-size: 21px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.01em; }
 .metric .u { font-size: 10px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); margin-top: 2px; }
-.metric.big { min-width: 104px; } .metric.big .v { font-size: 34px; color: var(--accent2); }
+.hud-rider { position: absolute; left: calc(22px + var(--sal)); bottom: calc(98px + var(--sab)); display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .55), 0 3px 22px rgba(0, 0, 0, .55); }
+.hud-rider::before { content: ""; position: absolute; z-index: -1; left: -140px; top: -46px; width: 520px; height: 300px;
+  background: radial-gradient(closest-side, rgba(6, 10, 18, .42), rgba(6, 10, 18, .18) 55%, transparent); }
+.hud-rider em { font-style: normal; font-weight: 600; opacity: .88; }
+.hr-speed { display: flex; align-items: baseline; line-height: .82; letter-spacing: -0.035em; }
+.hr-speed b { font-size: 92px; font-weight: 700; } .hr-speed i { font-style: normal; font-size: 40px; font-weight: 650; opacity: .92; }
+.hr-speed em { font-size: 23px; letter-spacing: 0; margin-left: 9px; }
+.hr-row { display: flex; align-items: baseline; gap: 20px; margin-top: 5px; }
+.hr-row b { font-size: 31px; font-weight: 750; letter-spacing: -0.02em; } .hr-row em { font-size: 15px; margin-left: 5px; } .hr-row .hr b { color: #ff9c9c; }
 .icon-btn { pointer-events: auto; position: absolute; top: calc(10px + var(--sat)); right: calc(10px + var(--sar)); width: 48px; height: 48px;
   border-radius: 14px; border: 1px solid var(--glass-b); background: var(--glass); color: #fff; cursor: pointer; display: grid; place-items: center;
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
@@ -75,16 +86,19 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 .pause-stats div { background: rgba(255,255,255,.06); border-radius: 12px; padding: 8px 12px; font-size: 12px; color: var(--muted); }
 .pause-stats b { display: block; font-size: 20px; color: var(--ink); }
 @media (max-width: 560px) {
-  .metric { min-width: 0; flex: 1 1 28%; padding: 5px 8px; border-radius: 12px; }
-  .metric .v { font-size: 17px; } .metric.big .v { font-size: 24px; } .metric .u { font-size: 9px; letter-spacing: .1em; }
+  .metric { min-width: 0; padding: 6px 9px 5px; } .metric .v { font-size: 16px; } .metric .u { font-size: 9px; letter-spacing: .1em; }
+  .hud-rider { left: calc(16px + var(--sal)); bottom: calc(84px + var(--sab)); gap: 4px; }
+  .hr-speed b { font-size: 68px; } .hr-speed i { font-size: 30px; } .hr-speed em { font-size: 18px; margin-left: 7px; } .hr-row { gap: 15px; } .hr-row b { font-size: 25px; } .hr-row em { font-size: 13px; }
   .profile { height: 60px; }
-  .minimap { top: calc(118px + var(--sat)); width: 140px; height: 88px; }
+  .minimap { top: calc(66px + var(--sat)); width: 140px; height: 88px; }
   .title-card { padding: 22px 16px 18px; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .title-card { padding: 14px 20px; } h1 { font-size: 40px; margin: 4px 0; } .desc { margin-bottom: 10px; font-size: 13px; }
   .ride-btn { height: 52px; font-size: 20px; } .kicker { font-size: 10px; }
-  .hud-top { right: calc(66px + var(--sar)); flex-wrap: nowrap; } .metric { flex: 1 1 auto; } .metric .v { font-size: 16px; } .metric.big .v { font-size: 22px; }
+  .metric { min-width: 62px; padding: 6px 12px 5px; } .metric .v { font-size: 17px; } .metric .u { font-size: 9px; }
+  .hud-rider { left: calc(16px + var(--sal)); bottom: calc(12px + var(--sab)); gap: 4px; }
+  .hr-speed b { font-size: 60px; } .hr-speed i { font-size: 27px; } .hr-speed em { font-size: 16px; margin-left: 6px; } .hr-row { gap: 14px; margin-top: 3px; } .hr-row b { font-size: 23px; } .hr-row em { font-size: 12px; }
   .profile { height: 48px; left: 25%; right: 25%; }
   .minimap { top: calc(64px + var(--sat)); width: 130px; height: 80px; }
   .attrib { font-size: 9px; padding-bottom: calc(4px + var(--sab)); }
@@ -133,7 +147,7 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 .lb-t { top: 0; transform: translateY(-100%); } .lb-b { bottom: 0; transform: translateY(100%); }
 #camFade { inset: 0; z-index: 4; background: #000; opacity: 0; }
 body.cine .vig { opacity: 1; } body.cine .lb { transform: none; }
-.metric, .minimap, .profile, .icon-btn, .cam-btn { transition: opacity .8s ease, background .2s, transform .12s ease; }
+.hud-top, .hud-rider, .minimap, .profile, .icon-btn, .cam-btn { transition: opacity .8s ease, background .2s, transform .12s ease; }
 body.cine .minimap, body.cine .profile { opacity: 0; }   /* cinematic keeps the stats row (speed, power, distance...) */
 body.cine .icon-btn, body.cine .cam-btn, body.cine .wx-btn { opacity: .4; }
 body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { opacity: 1; }
@@ -329,8 +343,6 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
 .bt-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); }
 .bt-btn.on .bt-dot { background: #3ecf7a; box-shadow: 0 0 0 2px rgba(14,20,32,.9); }
 .bt-btn.busy .bt-dot { background: var(--accent2); animation: blink 1s infinite; }
-.hud-top { right: calc(124px + var(--sar)); }
-.metric.hr .v { color: #ff8a8a; }
 body.cine .bt-btn { opacity: .4; }
 
 #devices { z-index: 14; background: rgba(4, 7, 14, 0.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); overflow-y: auto; }
@@ -368,11 +380,6 @@ body.cine .bt-btn { opacity: .4; }
 @media (max-width: 560px) {
   .dv-sheet { padding: 16px; } .dv-row { flex-wrap: wrap; } .dv-btn { width: 100%; }
 }
-@media (max-width: 560px) {
-  /* a third row of metrics (rpm / bpm from Bluetooth devices): move the mini map below it */
-  #hud:has(#mCad:not(.hidden)) .minimap, #hud:has(#mHr:not(.hidden)) .minimap { top: calc(170px + var(--sat)); }
-}
-
 /* waiting for the rider to pedal (Bluetooth trainer connected) */
 .pedal-prompt { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 14px;
   padding: 14px 22px 14px 16px; border-radius: 20px; background: rgba(12, 18, 30, 0.72); border: 1px solid rgba(255, 190, 110, .45);
@@ -389,7 +396,7 @@ body.cine .bt-btn { opacity: .4; }
 @media (max-height: 480px) and (orientation: landscape) { .pedal-prompt { top: 50%; } }
 
 /* ghost rider: gap chip above the route profile, and the on/off toggle in the pause card */
-.ghost-chip { position: absolute; left: calc(10px + var(--sal)); bottom: calc(96px + var(--sab)); display: flex; align-items: center; gap: 9px;
+.ghost-chip { display: flex; align-items: center; gap: 9px; margin: 0 0 8px -8px; text-shadow: none; font-variant-numeric: normal;
   padding: 7px 13px 7px 10px; border-radius: 999px; background: var(--glass); border: 1px solid rgba(169, 220, 255, 0.35);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 13px; color: var(--ink); }
 .ghost-chip i { width: 10px; height: 10px; border-radius: 50%; background: #a9dcff; box-shadow: 0 0 10px 2px rgba(169, 220, 255, 0.7); }
@@ -399,7 +406,7 @@ body.cine .bt-btn { opacity: .4; }
 .ghost-toggle { display: inline-flex; align-items: center; gap: 8px; }
 .ghost-toggle i { width: 9px; height: 9px; border-radius: 50%; background: #a9dcff; box-shadow: 0 0 8px rgba(169, 220, 255, 0.8); }
 .ghost-toggle[aria-pressed="false"] i { background: transparent; box-shadow: none; border: 1px solid var(--muted); }
-@media (max-width: 560px) { .ghost-chip { bottom: calc(92px + var(--sab)); font-size: 12px; padding: 6px 11px 6px 9px; } }
+@media (max-width: 560px), (max-height: 480px) { .ghost-chip { font-size: 12px; padding: 6px 11px 6px 9px; } }
 
 /* course picker (home page): two cards; switching course reloads the world around the new start */
 .course-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }

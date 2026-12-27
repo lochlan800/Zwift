@@ -413,15 +413,11 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
 
   <section id="hud" class="hidden" aria-live="off">
     <div class="hud-top">
-      <div class="metric big"><div class="v" id="hSpeed">0.0</div><div class="u">km/h</div></div>
-      <div class="metric"><div class="v" id="hPower">220</div><div class="u">W</div></div>
       <div class="metric"><div class="v" id="hDist">0.00</div><div class="u">km</div></div>
-      <div class="metric"><div class="v" id="hGrad">0.0%</div><div class="u">grade</div></div>
-      <div class="metric" id="mElev"><div class="v" id="hElev">0</div><div class="u">m elev</div></div>
       <div class="metric hidden" id="mLap"><div class="v" id="hLap">1</div><div class="u">lap</div></div>
       <div class="metric"><div class="v" id="hTime">0:00</div><div class="u">time</div></div>
-      <div class="metric hidden" id="mCad"><div class="v" id="hCad">0</div><div class="u">rpm</div></div>
-      <div class="metric hr hidden" id="mHr"><div class="v" id="hHr">0</div><div class="u">bpm</div></div>
+      <div class="metric"><div class="v" id="hGrad">0.0%</div><div class="u">grade</div></div>
+      <div class="metric" id="mElev"><div class="v" id="hElev">0</div><div class="u">m elev</div></div>
     </div>
     <button id="btBtn" class="icon-btn bt-btn" aria-label="Bluetooth devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><i class="bt-dot"></i></button>
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">
@@ -435,7 +431,15 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="5"/><path class="crank" d="M24 24l9-12M33 12h6M24 24l-9 12M15 36H9"/></svg>
       <div><b>Start pedalling to ride</b><span>Your rider sets off as soon as the trainer sees you pedal</span></div>
     </div>
-    <div class="ghost-chip hidden" id="ghostChip" role="status"><i aria-hidden="true"></i><span id="gcLabel">Best lap</span><b id="gcGap">ready</b></div>
+    <div class="hud-rider">
+      <div class="ghost-chip hidden" id="ghostChip" role="status"><i aria-hidden="true"></i><span id="gcLabel">Best lap</span><b id="gcGap">ready</b></div>
+      <div class="hr-speed"><span id="hSpeed"><b>0</b><i>.0</i></span><em>km/h</em></div>
+      <div class="hr-row">
+        <div><b id="hPower">220</b><em>W</em></div>
+        <div class="hidden" id="mCad"><b id="hCad">0</b><em>rpm</em></div>
+        <div class="hr hidden" id="mHr"><b id="hHr">0</b><em>bpm</em></div>
+      </div>
+    </div>
     <div class="minimap"><canvas id="minimap"></canvas></div>
     <div class="profile"><canvas id="profile"></canvas><div class="routename" id="routeName"></div></div>
   </section>

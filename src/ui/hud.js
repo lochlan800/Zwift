@@ -71,7 +71,8 @@ export class Hud {
     this.acc += dt;
     if (this.acc < 0.12 && !wrapped) return;
     this.acc = 0;
-    this._set('speed', (st.speed * 3.6).toFixed(1));
+    // the speed in big figures, its tenths small beside them
+    const v = (st.speed * 3.6).toFixed(1); if (this.last.speed !== v) { this.last.speed = v; const [a, b] = v.split('.'); this.el.speed.firstElementChild.textContent = a; this.el.speed.lastElementChild.textContent = `.${b}`; }
     this._set('power', String(Math.round(st.power)));
     this._set('dist', (st.dist / 1000).toFixed(2));
     const gp = st.grade * 100;
