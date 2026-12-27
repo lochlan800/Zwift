@@ -133,7 +133,7 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
   // radial-blurred at 1/2 res. Cost: light-mask render + copy + blur + 40-tap radial pass at half res.
   let godrays = null, sunMesh = null;
   if (cfg.godrays) {
-    sunMesh = new THREE.Mesh(new THREE.SphereGeometry(110, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.85, 0.6), transparent: true, fog: false }));
+    sunMesh = new THREE.Mesh(new THREE.SphereGeometry(110, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.85, 0.6), transparent: true, fog: false })); sunMesh.frustumCulled = false;
     sunMesh.frustumCulled = false;
     godrays = new GodRaysEffect(camera, sunMesh, {
       blendFunction: BlendFunction.ADD, samples: 40, density: 0.93, decay: 0.93, weight: 0.32, exposure: 0.5, clampMax: 0.7,
@@ -185,5 +185,7 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
   };
   const setSharpen = (on) => { if (cas) cas.uniforms.get('uOn').value = on ? 1 : 0; };
   const trackLens = (dt, rider, lean, sun, shot, k, wet = 1, airK = 1) => { if (wetPass) wetPass.track(wet); if (mist) mist.k = airK; if (temporal) temporal.follow(rider); if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
-  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, air: mist, temporal, setSize, trackLens, setMul, setActive, setSharpen };
+  // for the picture that is only made to see which programs it needs (warmup.js): everything in it that may ever be switched on
+  const dry = (on) => { if (temporal) temporal.all = on; if (lensPass) lensPass.dry = lensPass.enabled = on; if (wetPass) wetPass.enabled = on; };
+  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, air: mist, temporal, setSize, trackLens, setMul, setActive, setSharpen, dry };
 }

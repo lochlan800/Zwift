@@ -44,9 +44,12 @@ export async function sendShapes(renderer, scene, camera, tell, gone) {
 // the rest (shadows, picture effects): one picture is made without drawing anything, only to see what it would draw with; those
 // programs are then made one after the other, while the page goes on (`look`: what the shadow picture changes on one shared material)
 export async function makeRest(renderer, scene, draw, gone) {
-  const list = [], seen = new Set(), real = renderer.renderBufferDirect;
-  renderer.renderBufferDirect = (cam, world, geometry, material, object) => { const t = renderer.getRenderTarget(), k = signature(object, material) + (t ? t.texture.colorSpace + t.textures.length : 'screen') + material.side + !!material.alphaMap + !!material.map + material.alphaTest; if (!seen.has(k)) { seen.add(k); list.push([cam, world || scene, material, object, t, { side: material.side, alphaMap: material.alphaMap, map: material.map, alphaTest: material.alphaTest }]); } };
+  const list = [], seen = new Set(), real = renderer.renderBufferDirect, add = (cam, world, material, object, t, look) => { const k = signature(object, material) + (t ? t.texture.colorSpace + t.textures.length : 'screen') + look.side + !!look.alphaMap + !!look.map + look.alphaTest; if (!seen.has(k)) { seen.add(k); list.push([cam, world || scene, material, object, t, look]); } };
+  renderer.renderBufferDirect = (cam, world, geometry, material, object) => add(cam, world, material, object, renderer.getRenderTarget(), { side: material.side, alphaMap: material.alphaMap, map: material.map, alphaTest: material.alphaTest });
   try { draw(); } finally { renderer.renderBufferDirect = real; }
+  // whatever throws a shadow but was not to be seen in that picture (people and their things, cars, birds): its shadow's program too, chosen as three.js does it
+  const shade = list.find((e) => e[2].isMeshDepthMaterial), plain = list.find((e) => e[2].isMeshDepthMaterial && !e[3].customDepthMaterial && !(e[3].material.alphaTest > 0)), turned = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+  if (shade) scene.traverse((o) => { const own = o.material, m = o.customDepthMaterial || (plain && plain[2]); if (o.isMesh && o.castShadow && own && !Array.isArray(own) && m) add(shade[0], shade[1], m, o, shade[4], { side: own.shadowSide ?? turned[own.side], alphaMap: own.alphaMap ?? null, map: own.map ?? null, alphaTest: own.alphaTest }); });
   for (const [cam, world, material, o, t, look] of list) {
     if (gone()) return; const was = renderer.getRenderTarget(), kids = o.children, mine = o.material; let made;
     renderer.setRenderTarget(t); o.children = []; o.material = material; for (const k in look) if (look[k] !== undefined) material[k] = look[k]; try { made = renderer.compileAsync(o, cam, world); } catch (e) { /* made when first needed */ } finally { o.children = kids; o.material = mine; renderer.setRenderTarget(was); }

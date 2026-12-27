@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Pass } from 'postprocessing';
+import { U } from '../world/shared.js';
 
 // The camera's lens: a sharp rider in front of a soft background, and a verge that streaks past, as a long lens at a
 // film camera's shutter speed sees them. One gather does both: every spot is spread over a disc (out of focus) and along
@@ -40,7 +41,7 @@ void spread(vec2 uv, float d, out vec2 mv, out float coc, out float z, out float
 float size(vec2 mv, float coc) { return abs(coc) + 0.5 * length(mv); }
 `;
 
-const IGN = 'float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n';
+const IGN = 'uniform float uNz; float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))) + uNz * 0.1105955); }\n';   // (moves on from frame to frame, by the golden ratio: put together the grain is gone)
 const PREP = HEAD + SPREAD + IGN + /* glsl */`
 uniform sampler2D tColor; layout(location = 0) out vec4 oCol; layout(location = 1) out vec4 oMot;
 void main() {
@@ -123,13 +124,13 @@ const mat = (fragmentShader, uniforms) => new THREE.RawShaderMaterial({ glslVers
 export class LensPass extends Pass {
   constructor(camera, taps) {
     super('LensPass'); this.needsDepthTexture = true; this.needsSwap = true; this.enabled = false; this.cam = camera;
-    const u = this.u = { uRes: { value: new THREE.Vector2(1, 1) }, tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() }, uPrevR: { value: new THREE.Matrix4() }, uRid: { value: new THREE.Matrix4() },
+    const u = this.u = { uNz: U.uNz, uRes: { value: new THREE.Vector2(1, 1) }, tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() }, uPrevR: { value: new THREE.Matrix4() }, uRid: { value: new THREE.Matrix4() },
       uSunR: { value: new THREE.Vector3(0, 1, 0) }, uNF: { value: new THREE.Vector2(0.35, 9000) }, uLens: { value: new THREE.Vector4(0, 5, 0, 0.5) }, uShut: { value: new THREE.Vector3(0, 40, 0) }, tColor: { value: null } };
     const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.rA = new THREE.WebGLRenderTarget(4, 4, { ...half, count: 2 }); const [c, m] = this.rA.textures; c.generateMipmaps = true; c.minFilter = THREE.LinearMipmapLinearFilter; m.minFilter = m.magFilter = THREE.NearestFilter;
     this.rT = new THREE.WebGLRenderTarget(1, 1, { ...half, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.rN = this.rT.clone(); this.rB = new THREE.WebGLRenderTarget(4, 4, half);
     this.mPrep = mat(PREP, u); this.mTile = mat(TILE, { uRes: u.uRes, tMot: { value: m } }); this.mNear = mat(NEAR, { uRes: u.uRes, tTile: { value: this.rT.texture } });
-    this.mGather = mat(GATHER, { uRes: u.uRes, tCol: { value: c }, tMot: { value: m }, tNear: { value: this.rN.texture }, uN: { value: taps } }); this.mJoin = mat(JOIN, { ...u, tBlur: { value: this.rB.texture } });
+    this.mGather = mat(GATHER, { uNz: U.uNz, uRes: u.uRes, tCol: { value: c }, tMot: { value: m }, tNear: { value: this.rN.texture }, uN: { value: taps } }); this.mJoin = mat(JOIN, { ...u, tBlur: { value: this.rB.texture } });
     this.fullscreenMaterial = this.mPrep;
     // what the last frame saw
     this.vp0 = new THREE.Matrix4(); this.vp1 = new THREE.Matrix4(); this.r0 = new THREE.Vector3(); this.r1 = new THREE.Vector3(); this.c0 = new THREE.Vector3(); this.c1 = new THREE.Vector3();
@@ -161,7 +162,7 @@ export class LensPass extends Pass {
     this.enabled = coc * H > 0.6 || sh > 5e-4;
   }
   render(renderer, input, output) {
-    if (this.unmade) this.make(); const go = (m, rt) => { this.fullscreenMaterial = m; renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera); };
+    if (this.unmade && !this.dry) this.make(); const go = (m, rt) => { this.fullscreenMaterial = m; renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera); };
     this.u.tColor.value = input.texture; go(this.mPrep, this.rA); go(this.mTile, this.rT); go(this.mNear, this.rN); go(this.mGather, this.rB); go(this.mJoin, this.renderToScreen ? null : output);
   }
   dispose() { for (const r of [this.rA, this.rT, this.rN, this.rB]) r.dispose(); for (const m of [this.mPrep, this.mTile, this.mNear, this.mGather, this.mJoin]) m.dispose(); super.dispose(); }

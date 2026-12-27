@@ -56,10 +56,10 @@ void main() {
 }`;
 
 const SMEAR = HEAD + /* glsl */`
-uniform sampler2D tRefl;
+uniform sampler2D tRefl; uniform float uNz;
 void main() {
   vec4 c = texelFetch(tRefl, ivec2(gl_FragCoord.xy), 0); gl_FragColor = vec4(0.0); if (c.a < 0.5) return;
-  float r = c.a - 1.0, j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; vec2 e = 2.0 / uRes; vec4 s = vec4(c.rgb, 1.0) * 0.6;
+  float r = c.a - 1.0, j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uNz * 0.1105955) - 0.5; vec2 e = 2.0 / uRes; vec4 s = vec4(c.rgb, 1.0) * 0.6;
   if (r > 0.4) for (int i = -WET_TAPS; i <= WET_TAPS; i++) {
     float x = (float(i) + j) / float(WET_TAPS), y = x * r * 1.5; vec4 k = texture2D(tRefl, vUv + vec2(y * 0.05 + 1.4 * sin(float(i) * 2.4 + j * 6.0) * min(r * 0.1, 1.0), y) * e);
     float a = exp(-2.2 * x * x) * step(0.99, k.a) / (1.0 + 0.10 * dot(k.rgb, vec3(0.3333))); s += vec4(k.rgb, 1.0) * a;
@@ -86,7 +86,7 @@ export class WetPass extends Pass {
     this.rA = new THREE.WebGLRenderTarget(4, 4, { ...half, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.rB = new THREE.WebGLRenderTarget(4, 4, { ...half, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     const grow = Math.pow(620, 1 / (steps - 1)).toFixed(4);   // the last step reaches some 60 to 90 metres
     this.mTrace = mat(TRACE, { ...U, ...u, uHeight: { value: heightTex } }, { WET_STEPS: steps, WET_GROW: grow });
-    this.mSmear = mat(SMEAR, { uRes: u.uRes, tRefl: { value: this.rA.texture } }, { WET_TAPS: steps > 14 ? 9 : 6 });
+    this.mSmear = mat(SMEAR, { uNz: U.uNz, uRes: u.uRes, tRefl: { value: this.rA.texture } }, { WET_TAPS: steps > 14 ? 9 : 6 });
     this.mLay = mat(LAY, { ...U, ...u, tRefl: { value: this.rB.texture } }, {});
     this.fullscreenMaterial = this.mTrace;
   }

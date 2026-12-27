@@ -704,7 +704,7 @@ async function build() {
   progress(0.95, 'Preparing the graphics'); await nextFrame(); const gone = () => contextLost;
   await makePrograms(renderer, scene, camera, post.composer.inputBuffer, (k) => progress(0.95 + 0.03 * k, `Preparing the graphics ${Math.round(k * 100)}%`), gone);
   if (gone()) return;
-  try { await makeRest(renderer, scene, () => { lastT = performance.now(); state.mode = 'title'; try { frame(lastT, true); if (dynres) dynres.applyPending(); if (post.temporal) post.temporal.all = true; post.composer.render(0); } finally { state.mode = 'loading'; if (post.temporal) post.temporal.all = false; } }, gone); } catch (e) { console.error(e); }
+  try { await makeRest(renderer, scene, () => { lastT = performance.now(); state.mode = 'title'; try { frame(lastT, true); if (dynres) dynres.applyPending(); post.dry(true); post.composer.render(0); } finally { state.mode = 'loading'; post.dry(false); } }, gone); } catch (e) { console.error(e); }
   if (gone()) return;
   await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone);
   if (gone()) return;

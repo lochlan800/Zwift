@@ -14,7 +14,7 @@ const FOV_S = { 0: 1, 1: 1, 2: 0.95, 3: 0.72, 4: 0.66, 5: 1.22, 6: 0.6, 8: 0.95,
 const GCLEAR = { 0: 1.1, 1: 1.1, 2: 0.55, 3: 0.7, 4: 0.55, 5: 0, 6: 1.1, 8: 0.9, 9: 0.3, 10: 0.9, 11: 1.1 };
 // the lens of each shot: blur far behind the rider and close in front (share of the picture's height), shutter (seconds). What you ride by is sharp from edge to edge; only the
 // shots of a film camera beside the road have a softer distance
-const LENS = { 0: [0, 0, 0], 1: [0, 0, 0], 2: [0.0040, 0, 0], 3: [0.0070, 0, 0.0025], 4: [0.0055, 0, 0.002], 5: [0, 0, 0], 6: [0.0055, 0, 0.0025], 8: [0.0050, 0, 0.002], 9: [0.0050, 0, 0.002], 10: [0.0028, 0, 0.002], 11: [0, 0, 0] };
+const LENS = { 0: [0, 0, 0], 1: [0, 0, 0], 2: [0.0030, 0, 0], 3: [0.0046, 0, 0.0016], 4: [0.0040, 0, 0.0014], 5: [0, 0, 0], 6: [0.0036, 0, 0.0016], 8: [0.0040, 0, 0.0014], 9: [0.0040, 0, 0.0014], 10: [0.0028, 0, 0.002], 11: [0, 0, 0] };
 const CARRY = { 2: 1, 3: 1, 4: 1, 8: 1, 9: 1, 10: 1, 11: 1 };   // shots that travel with the rider
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
