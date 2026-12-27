@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { U } from './shared.js';
 import { mulberry32 } from './heightfield.js';
 import { beastShape, beastMaterial, Mover, TEXELS, T_TINT, T_LOOK, BEASTS } from './beasts.js';
 
@@ -156,7 +157,7 @@ export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, 
   const cam = new THREE.Vector3(), fr = new THREE.Frustum(), pm = new THREE.Matrix4(), ball = new THREE.Sphere(), stats = { all: list.length, shown: 0, tris: 0 }; let clock = 0, tick = 0;
   /** once a frame. rider: where the rider is ({ x, z }), v: speed, s: metres along the ride */
   function update(dt, camera, rider, v = 0, s = 0) {
-    dt = Math.min(dt, 0.1); clock += dt; tick++; if (rider) { R.x = rider.x; R.z = rider.z; R.v = v; R.s = route.wrapS(s); } camera.getWorldPosition(cam); fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const pxK = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+    dt = Math.min(dt, 0.1); clock += dt; tick++; if (rider) { R.x = rider.x; R.z = rider.z; R.v = v; R.s = route.wrapS(s); } camera.getWorldPosition(cam); fr.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const pxK = U.uDrawn.value.y / (2 * Math.tan(camera.fov * Math.PI / 360));
     for (const id in looks) for (const l of looks[id].lods) if (l) l.n = 0; mark.n = 0; let any = 0; mark.mesh.material.uniforms.uT.value = clock; stats.shown = 0; stats.tris = 0;
     for (const G of groups) {
       if (!G.all.length) continue; let far = 1e9, seen = false; for (const g of G.all) { const d = Math.hypot(g.x - R.x, g.z - R.z); if (d < far) far = d; } G.near = far; const D = Math.hypot(G.x - cam.x, G.z - cam.z); if (D > 420 && far > 420) continue;

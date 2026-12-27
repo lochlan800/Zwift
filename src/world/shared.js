@@ -3,6 +3,9 @@ import * as THREE from 'three';
 // Uniforms shared by every custom/patched material (same objects => one update).
 export const U = {
   uTime: { value: 0 },
+  uNz: { value: 0 },                                  // moves the grain of soft shadows and fading things on from frame to frame (render/temporal.js puts the frames together)
+  uDrawn: { value: new THREE.Vector2(1280, 720) },    // the size of the picture the scene is drawn into (the one on the screen can be bigger)
+  uFine: { value: new THREE.Vector2(1, 0) },          // how wide a pixel of the screen is, measured in those the scene is drawn with; the same in steps of the pictures' smaller copies
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunColor: { value: new THREE.Color(1, 1, 1) },
   uSkyLUT: { value: null },
@@ -101,10 +104,26 @@ vec3 applyAerial(vec3 col, vec3 wpos) {
 }
 `;
 
+// The scene can be drawn with fewer pixels than the screen has (render/temporal.js puts several such pictures together): surfaces then have to
+// show what belongs to the pixels of the screen, or they stay soft. So everything that asks how much of a surface fits into one pixel gets the
+// smaller number, and pictures are read from a sharper copy. (Every fragment shader with textures starts with this.)
+export const FINE_GLSL = `
+#ifndef HB_FINE
+#define HB_FINE
+uniform vec2 uFine;
+#undef texture2D
+#define texture2D(s, u) texture(s, u, uFine.y)
+#define dFdx(p) (dFdx(p) * uFine.x)
+#define dFdy(p) (dFdy(p) * uFine.x)
+#define fwidth(p) (fwidth(p) * uFine.x)
+#endif
+`;
+export const GRAIN_GLSL = '#ifndef HB_NZ\n#define HB_NZ\nuniform float uNz;\n#endif';
 // Screen-door fade for things that get too close to the camera or sit between camera and rider
 export const OCC_GLSL = /* glsl */`
 uniform vec3 uRiderPos;
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+${GRAIN_GLSL}
+float ign(vec2 p) { p += uNz; return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float occFade(vec3 w) {
   vec3 v = w - cameraPosition;
   float a = smoothstep(0.8, 2.0, length(v));   // only what the camera is about to run into
@@ -171,7 +190,7 @@ export function patchMaterial(mat, opts = {}) {
     Object.assign(shader.uniforms, U, opts.uniforms || {});
     let vs = shader.vertexShader, fs = shader.fragmentShader;
     vs = vs.replace('#include <common>', '#include <common>\n' + AERIAL_VARYING + (opts.vertexPars || ''));
-    fs = fs.replace('#include <common>', '#include <common>\n' + AERIAL_VARYING + AERIAL_GLSL + (opts.fragmentPars || ''));
+    fs = fs.replace('#include <common>', '#include <common>\n' + FINE_GLSL + AERIAL_VARYING + AERIAL_GLSL + (opts.fragmentPars || ''));
     for (const [k, v] of Object.entries(opts.vertex || {})) {
       const inc = `#include <${k}>`;
       if (!vs.includes(inc)) console.warn('patch: missing vertex chunk', k);

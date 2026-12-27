@@ -137,7 +137,10 @@ export class LensPass extends Pass {
   }
   setDepthTexture(t) { this.u.tDepth.value = t; }
   setSize(w, h) {
-    this.u.uRes.value.set(w, h); const a = Math.max(1, w >> 1), b = Math.max(1, h >> 1), c = Math.ceil(a / 16), d = Math.ceil(b / 16);
+    this.u.uRes.value.set(w, h); this.unmade = true;   // (the pictures are only made once a shot asks for them)
+  }
+  make() {
+    this.unmade = false; const { x: w, y: h } = this.u.uRes.value, a = Math.max(1, w >> 1), b = Math.max(1, h >> 1), c = Math.ceil(a / 16), d = Math.ceil(b / 16);
     this.rA.setSize(a, b); this.rB.setSize(a, b); this.rT.setSize(c, d); this.rN.setSize(c, d);
   }
   // once a frame, before drawing. shot: { coc: circle at infinity as a share of the picture's height, near: the same for things in front, shutter: seconds }
@@ -158,7 +161,7 @@ export class LensPass extends Pass {
     this.enabled = coc * H > 0.6 || sh > 5e-4;
   }
   render(renderer, input, output) {
-    const go = (m, rt) => { this.fullscreenMaterial = m; renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera); };
+    if (this.unmade) this.make(); const go = (m, rt) => { this.fullscreenMaterial = m; renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera); };
     this.u.tColor.value = input.texture; go(this.mPrep, this.rA); go(this.mTile, this.rT); go(this.mNear, this.rN); go(this.mGather, this.rB); go(this.mJoin, this.renderToScreen ? null : output);
   }
   dispose() { for (const r of [this.rA, this.rT, this.rN, this.rB]) r.dispose(); for (const m of [this.mPrep, this.mTile, this.mNear, this.mGather, this.mJoin]) m.dispose(); super.dispose(); }

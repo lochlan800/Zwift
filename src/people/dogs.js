@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patchMaterial } from '../world/shared.js';
+import { patchMaterial, U } from '../world/shared.js';
 import { sent } from '../render/diet.js';
 import { readPack, cols16, cols8, dirTo, unpackLists } from './pack.js';
 
@@ -97,7 +97,7 @@ void dogLoad() { ds0 = vec4(0.0); ds1 = vec4(0.0); ds2 = vec4(0.0); for (int i =
     fragment: {
       map_fragment: /* glsl */`
       {
-        vec3 t = texture2D(uFur, vTUv).rgb, m = texture(uCoat, vec3(vTUv, vLight.a)).rgb, c; float g = max(t.r, 0.05), dk = clamp((1.0 - t.g / g) * 1.25, 0.0, 1.0), pk = clamp((1.0 - t.b / g) * 1.25, 0.0, 1.0), s = vMain.a, r; if (vPart < 0.5) { float l = texture2D(uFur, vTUv, 3.5).r; g = l + (g - l) * vRing.a; } r = (g - 0.72) * 0.6; dgFur = 1.0 - max(dk, pk); dgHair = g;
+        vec3 t = texture2D(uFur, vTUv).rgb, m = texture(uCoat, vec3(vTUv, vLight.a), uFine.y).rgb, c; float g = max(t.r, 0.05), dk = clamp((1.0 - t.g / g) * 1.25, 0.0, 1.0), pk = clamp((1.0 - t.b / g) * 1.25, 0.0, 1.0), s = vMain.a, r; if (vPart < 0.5) { float l = texture(uFur, vTUv, 3.5).r; g = l + (g - l) * vRing.a; } r = (g - 0.72) * 0.6; dgFur = 1.0 - max(dk, pk); dgHair = g;
         if (vPart < 0.5) {                                                              // coat: colours meet along the hair, then dark and bare skin
           c = mix(vMain.rgb, vLight.rgb, smoothstep(0.5 - s, 0.5 + s, m.r + r)); c = mix(c, vDark.rgb, smoothstep(0.5 - s, 0.5 + s, m.g + r)); c *= (0.5 + m.b) * pow(g / 0.72, 1.35) * (1.0 - 0.35 * uWet);
           c = mix(c, vec3(0.020, 0.017, 0.016) * (g / 0.72), dk); c = mix(c, vec3(0.42, 0.22, 0.18) * g, pk); dgGloss = mix(0.74, 0.42, dk);
@@ -204,7 +204,7 @@ void dogLoad() { ds0 = vec4(0.0); ds1 = vec4(0.0); ds2 = vec4(0.0); for (int i =
   const cam = new THREE.Vector3(), stats = { shown: 0 };
   /** once a frame: who is in view, how much detail, and everybody's pose. paused: nobody moves their feet */
   function update(clock, dt, camera) {
-    camera.getWorldPosition(cam); const pxK = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); for (const b of lists) for (const l of b) l.n = 0; shade.n = 0; let any = 0; stats.shown = 0;
+    camera.getWorldPosition(cam); const pxK = U.uDrawn.value.y / (2 * Math.tan(camera.fov * Math.PI / 360)); for (const b of lists) for (const l of b) l.n = 0; shade.n = 0; let any = 0; stats.shown = 0;
     for (const g of dogs) {
       if (!g.on) continue; const B = breeds[g.breed], H = B.habit, d = Math.hypot(g.x - cam.x, g.y + 0.4 - cam.y, g.z - cam.z);
       if (dt > 0) {                                    // gait follows the speed: longer and quicker strides together

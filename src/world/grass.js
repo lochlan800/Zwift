@@ -134,7 +134,7 @@ export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, rende
     setRadius(k) { R = Q.r * k; GROUND.uBladeR.value = R; herbs.setRadius(k); },
     update(cam) {
       const p = cam.position; if (p.y - hf.sample(p.x, p.z) > 55) { group.visible = false; return; }
-      group.visible = true; turf.update(p.x, p.z); const tf = Math.tan(cam.fov * Math.PI / 360), zoom = Math.min(1, Math.max(0.28, tf / 0.52)); own.uZoom.value = zoom; own.uPix.value = 2 * tf / Math.max(320, renderer.domElement.height);
+      group.visible = true; turf.update(p.x, p.z); const tf = Math.tan(cam.fov * Math.PI / 360), zoom = Math.min(1, Math.max(0.28, tf / 0.52)); own.uZoom.value = zoom; own.uPix.value = 2 * tf / Math.max(320, Math.min(renderer.domElement.height, U.uDrawn.value.y * 1.25));
       M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M); F.planes.forEach((q, i) => { pl[i * 4] = q.normal.x; pl[i * 4 + 1] = q.normal.y; pl[i * 4 + 2] = q.normal.z; pl[i * 4 + 3] = q.constant; });
       for (const S of sets) S.n = 0;
       const c = Math.ceil(R / TILE) + 1, cx = Math.floor(p.x / TILE), cz = Math.floor(p.z / TILE), rr = (R + 1.4) ** 2, fr = own.uFlowerR.value;

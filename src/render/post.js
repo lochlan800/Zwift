@@ -8,6 +8,8 @@ import { WetPass } from './wet.js';
 import { LensPass } from './lens.js';
 import { AOEffect } from './ao.js';
 import { AirEffect } from './air.js';
+import { TemporalPass } from './temporal.js';
+import { U } from '../world/shared.js';
 import { createLensDrops } from '../world/weatherfx.js'; // WEATHER: rain-on-lens effect
 
 
@@ -25,6 +27,7 @@ class GradeEffect extends Effect {
       uniform float uSat;
       uniform float uVig;
       uniform float uWarm;
+      uniform float uDither;
       // ACES filmic (Narkowicz fit) with a gentle highlight desaturation like a real camera response
       vec3 acesTM(vec3 x) {
         x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
@@ -53,7 +56,7 @@ class GradeEffect extends Effect {
         g *= 1.0 - uVig * smoothstep(0.30, 0.95, length(q) * 1.25);
         // dither
         float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        g += (n - 0.5) / 255.0;
+        g += (n - 0.5) / 255.0 * uDither;
         outputColor = vec4(pow(clamp(g, 0.0, 1.0), vec3(2.2)), 1.0);
       }`, {
       uniforms: new Map([
@@ -62,6 +65,7 @@ class GradeEffect extends Effect {
         ['uSat', new THREE.Uniform(opts.sat ?? 1.02)],
         ['uVig', new THREE.Uniform(opts.vignette ?? 0.14)],
         ['uWarm', new THREE.Uniform(0)],
+        ['uDither', new THREE.Uniform(opts.dither ?? 1)],
       ]),
     });
   }
@@ -142,22 +146,28 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
   const lens = createLensDrops(cfg);
   if (lens) effects.push(lens);
 
-  const tone = new GradeEffect({ exposure: 0.95 });
+  const tone = new GradeEffect({ exposure: 0.95, dither: cfg.taa ? 0 : 1 });
   effects.push(tone);
   composer.addPass(new EffectPass(camera, ...effects));
 
-  // AA: SMAA on medium/high; FXAA (single cheap pass) on low.
-  if (cfg.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: cfg.mobile ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
+  // several frames put together into one sharp picture of full size (temporal.js); without it: smoothed edges (SMAA, on low FXAA) and sharpening
+  let temporal = null; if (cfg.taa) { temporal = new TemporalPass(camera, { fine: cfg.tier === 'high', grain: U.uNz }); composer.addPass(temporal); }
+  else if (cfg.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: cfg.mobile ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
   else if (cfg.fxaa) composer.addPass(new EffectPass(camera, new FXAAEffect()));
   // sharpening: always in the chain (switching it on/off must not rebuild anything), active only while the resolution is reduced
-  const cas = new CASEffect(0.8); cas.uniforms.get('uOn').value = cfg.sharpen ? 1 : 0;
-  composer.addPass(new EffectPass(camera, cas));
+  const cas = temporal ? null : new CASEffect(0.8); if (cas) { cas.uniforms.get('uOn').value = cfg.sharpen ? 1 : 0; composer.addPass(new EffectPass(camera, cas)); }
 
   if (sunMesh) {
     const sd = sunDirection().multiplyScalar(4200);
     const render = composer.render.bind(composer);
     composer.render = (dt) => { sunMesh.position.copy(camera.position).add(sd); sunMesh.updateMatrixWorld(true); render(dt); };
   }
+  if (temporal) { const render = composer.render.bind(composer); composer.render = (dt) => { temporal.begin(); try { render(dt); } finally { temporal.end(); } }; }
+  // the size of it all: the picture on the screen has the size of the canvas, the scene is drawn `share` as wide and as high
+  const size = new THREE.Vector2(), setSize = (share = 1) => {
+    renderer.getDrawingBufferSize(size); const k = temporal ? share : 1, w = Math.max(16, Math.round(size.x * k)), h = Math.max(16, Math.round(size.y * k));
+    for (const b of [composer.inputBuffer, composer.outputBuffer, composer.depthRenderTarget]) if (b) b.setSize(w, h); for (const p of composer.passes) p.setSize(w, h); if (temporal) temporal.setOut(size.x, size.y); U.uDrawn.value.set(w, h); const fine = temporal ? 0.8 * w / size.x : 1; U.uFine.value.set(fine, Math.log2(fine));
+  };
   // smooth fades: the adaptive-quality controller eases these multipliers instead of toggling effects
   const bloomBase = bloom ? bloom.intensity : 0;
   const setMul = (aoM, bloomM, godM) => {
@@ -173,7 +183,7 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
     if (bloom) bloom.hbOn = !!w.bloom;
     if (godrays) { godrays.hbOn = !!w.godrays; if (!w.godrays) godrays.blendMode.opacity.value = 0; }
   };
-  const setSharpen = (on) => { cas.uniforms.get('uOn').value = on ? 1 : 0; };
-  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1, airK = 1) => { if (wetPass) wetPass.track(wet); if (mist) mist.k = airK; if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
-  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, air: mist, trackLens, setMul, setActive, setSharpen };
+  const setSharpen = (on) => { if (cas) cas.uniforms.get('uOn').value = on ? 1 : 0; };
+  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1, airK = 1) => { if (wetPass) wetPass.track(wet); if (mist) mist.k = airK; if (temporal) temporal.follow(rider); if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
+  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, air: mist, temporal, setSize, trackLens, setMul, setActive, setSharpen };
 }

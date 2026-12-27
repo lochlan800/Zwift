@@ -12,8 +12,9 @@ export const CAM_MODES = [   // menu order; ids are stable (0 chase, 1 drone are
 const SH = { CHASE: 0, DRONE: 1, CLOSE: 2, SIDE: 3, FRONT: 4, FPV: 5, TRACK: 6, ORBIT: 8, LOW: 9, CRANE: 10, WIDE: 11 };
 const FOV_S = { 0: 1, 1: 1, 2: 0.95, 3: 0.72, 4: 0.66, 5: 1.22, 6: 0.6, 8: 0.95, 9: 1.05, 10: 0.9, 11: 1.12 };
 const GCLEAR = { 0: 1.1, 1: 1.1, 2: 0.55, 3: 0.7, 4: 0.55, 5: 0, 6: 1.1, 8: 0.9, 9: 0.3, 10: 0.9, 11: 1.1 };
-// the lens of each shot: blur far behind the rider and close in front (share of the picture's height), shutter (seconds)
-const LENS = { 0: [0, 0, 0.0028], 1: [0, 0, 0.002], 2: [0.0085, 0.020, 0.009], 3: [0.0165, 0.034, 0.0125], 4: [0.013, 0.026, 0.010], 5: [0, 0, 0.0028], 6: [0.013, 0.030, 0.012], 8: [0.0115, 0.026, 0.012], 9: [0.012, 0.030, 0.013], 10: [0.006, 0.020, 0.010], 11: [0.0035, 0.012, 0.008] };
+// the lens of each shot: blur far behind the rider and close in front (share of the picture's height), shutter (seconds). What you ride by is sharp from edge to edge; only the
+// shots of a film camera beside the road have a softer distance
+const LENS = { 0: [0, 0, 0], 1: [0, 0, 0], 2: [0.0040, 0, 0], 3: [0.0070, 0, 0.0025], 4: [0.0055, 0, 0.002], 5: [0, 0, 0], 6: [0.0055, 0, 0.0025], 8: [0.0050, 0, 0.002], 9: [0.0050, 0, 0.002], 10: [0.0028, 0, 0.002], 11: [0, 0, 0] };
 const CARRY = { 2: 1, 3: 1, 4: 1, 8: 1, 9: 1, 10: 1, 11: 1 };   // shots that travel with the rider
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -177,11 +178,11 @@ export class ChaseCamera {
     this.cut += ((sh === SH.SIDE ? 1 : 0) - this.cut) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 3.5));
     if (this.fresh) this.fovLive = this.fovT;
     this.fovLive += (this.fovT - this.fovLive) * (1 - Math.exp(-dt * (sh === SH.SIDE ? 9 : 3)));
-    // speed: the faster, the wider the view (the camera behind the rider moves in as it widens, so the rider stays as big as ever) and the
-    // longer the streaks at the sides; a slow climb draws the view in a little
+    // speed: the faster, the wider the view (the camera behind the rider moves in as it widens, so the rider stays as big as ever); a slow
+    // climb draws the view in a little
     const fast = Math.min(1, Math.max(0, (speed - 3) / 13)), fs = fast * fast * (3 - 2 * fast), wide = sh === SH.CHASE ? 0.97 + 0.18 * fs : sh === SH.FPV ? 0.98 + 0.10 * fs : 1;
     this.rush += (wide - this.rush) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 1.3));
-    { const L = LENS[sh] || LENS[0], l = this.lens, e = this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 2.6); l.coc += (L[0] - l.coc) * e; l.near += (L[1] - l.near) * e; l.shutter += ((sh === SH.CHASE || sh === SH.FPV ? L[2] + 0.0040 * fs : L[2]) - l.shutter) * e; }
+    { const L = LENS[sh] || LENS[0], l = this.lens, e = this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 2.6); l.coc += (L[0] - l.coc) * e; l.near += (L[1] - l.near) * e; l.shutter += (L[2] - l.shutter) * e; }
     this.fresh = false;
     this.gc += (GCLEAR[sh] - this.gc) * (1 - Math.exp(-dt * 4));
     const cp = this.cp, cl = this.cl;

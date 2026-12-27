@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { patchMaterial } from '../world/shared.js';
+import { patchMaterial, U } from '../world/shared.js';
 import { readPack, readPerson, readClip, MORPH_SCALE } from './pack.js';
 import { Rig, fitClip, evalPose, HAND, NB, ROW, TEXELS, T_TOP, T_BOT, T_MIS, T_FEET, T_POS, T_GND } from './pose.js';
 import { createMoves } from './moves.js';
 import { createProps, signAtlas } from './props.js';
 import { sent, openStack } from '../render/diet.js';
 import { packWhole } from '../render/bc.js';
+import { MOVERS, movedMaterial } from '../render/temporal.js';
 
 // =============================================================================================
 // PEOPLE: photo-textured bodies with recorded movement (spectators, people on the pavements).
@@ -85,7 +86,7 @@ const FRAG_MAP = /* glsl */`
   #ifdef HUMAN_VCOL
   vec4 tx = vFarC;                                             // a few dots tall: one soft colour per corner instead of a picture that smears across the seams
   #else
-  vec4 tx = texture(uTile, vec3(vTUv, vMis.x));
+  vec4 tx = texture(uTile, vec3(vTUv, vMis.x), uFine.y);
   #endif
   hbHead = step(BODY_Y, vTUv.y);
   #ifdef HUMAN_HAIR
@@ -177,7 +178,7 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
           vec3 q0 = dFdx(vViewPosition), q1 = dFdy(vViewPosition); vec2 st0 = dFdx(vTUv), st1 = dFdy(vTUv);
           vec3 q1p = cross(q1, normal), q0p = cross(normal, q0); vec3 tT = q1p * st0.x + q0p * st1.x, tB = q1p * st0.y + q0p * st1.y;
           float dt = max(dot(tT, tT), dot(tB, tB)); float sc = dt == 0.0 ? 0.0 : inversesqrt(dt) * faceDirection;
-          vec2 nm = texture(uNor, vec3(vTUv, vMis.x)).rg * 2.0 - 1.0; nm *= vTUv.x > HAIR_X && vTUv.y > HAIR_Y ? 0.0 : 1.0;
+          vec2 nm = texture(uNor, vec3(vTUv, vMis.x), uFine.y).rg * 2.0 - 1.0; nm *= vTUv.x > HAIR_X && vTUv.y > HAIR_Y ? 0.0 : 1.0;
           normal = normalize(normal * sqrt(max(0.0, 1.0 - dot(nm, nm))) + tT * (nm.x * sc) + tB * (nm.y * sc));
         }` } : {}),
       },
@@ -242,6 +243,17 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
     return { mesh, geo: g, rows, n: 0, tris: 6 };
   })();
 
+  // ---- how everybody has moved since the last frame (render/temporal.js), drawn with the simple version of each body, a finger fatter than they are
+  const moved = !cfg.taa || cfg.tier === 'low' ? null : (() => {
+    const was = new Float32Array(pal.length), wasTex = new THREE.DataTexture(was, TEXELS, cap, THREE.RGBAFormat, THREE.FloatType); wasTex.minFilter = wasTex.magFilter = THREE.NearestFilter; wasTex.generateMipmaps = false; wasTex.needsUpdate = true;
+    const geo = new THREE.InstancedBufferGeometry(), rows = rowsAttr(); geo.setAttribute('aCorner', far[0].geo.getAttribute('aCorner')); geo.setAttribute('aRow', rows); geo.setDrawRange(0, nCorner[0]); geo.instanceCount = 0;
+    const m = movedMaterial(strip(VERT_FAR).replace(/vec4 hbPal[^\n]*/, 'uniform highp sampler2D uWas; bool then_ = false; vec4 hbPal(int x) { ivec2 q = ivec2(x, int(aRow + 0.5)); return then_ ? texelFetch(uWas, q, 0) : texelFetch(uPal, q, 0); }') + /* glsl */`
+      vec3 stand() { hbLoad(); vec4 p = vec4(hP + hN * 0.012, 1.0); return vec3(dot(hs0, p), dot(hs1, p), dot(hs2, p)); }
+      void main() { vec4 v = viewMatrix * vec4(stand(), 1.0); then_ = true; vB = uThen * vec4(stand(), 1.0); vA = uNow * v; vZ = -v.z; gl_Position = projectionMatrix * v; }`, { uPal, uGeo, uWas: { value: wasTex } }, { side: THREE.DoubleSide });
+    m.defines = { ...defs, ...farDefs(2) }; const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.name = 'humans-moved';
+    const o = { was, geo, rows, n: 0, mesh, before() { if (o.n) wasTex.needsUpdate = true; return o.n > 0; }, after() { if (nRow) was.set(pal.subarray(0, nRow * ROW)); } }; MOVERS.push(o); return o;
+  })();
+
   // ---- actors
   const actors = [], free = []; const byRow = new Array(cap).fill(null); let nRow = 0;
   class Actor {
@@ -269,7 +281,7 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
   function relist(cam) {
     const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, f = cam.getWorldDirection(V), fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, hv = Math.tan(cam.fov * Math.PI / 360);
     const level = Math.abs(f.y) < 0.55, ha = Math.atan(hv * cam.aspect / Math.max(0.6, fl)) + 0.05, sa = Math.sin(ha), ca = Math.cos(ha);
-    const pxK = renderer.domElement.height / renderer.getPixelRatio() * Math.min(renderer.getPixelRatio(), 1.5) * 1.75 / (2 * hv); order.length = 0; fresh.length = 0;
+    const pxK = Math.min(U.uDrawn.value.y, 1.5 * innerHeight) * 1.75 / (2 * hv); order.length = 0; fresh.length = 0;
     for (const a of actors) {
       if (!a.on) continue; const dx = a.x - cx, dz = a.z - cz, dy = a.y + 1 - cy, g = Math.hypot(dx, dz); a.d = Math.hypot(g, dy);
       const along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
@@ -278,24 +290,24 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
       a.vis = vis;
     }
     const n = order.length; let h = 0;
-    for (const a of order) { if (a.row >= 0 && a.row < n) continue; while (byRow[h]) h++; if (a.row >= 0) { pal.copyWithin(h * ROW, a.row * ROW, a.row * ROW + ROW); byRow[a.row] = null; } a.row = h; byRow[h] = a; }
+    for (const a of order) { if (a.row >= 0 && a.row < n) continue; while (byRow[h]) h++; if (a.row >= 0) { pal.copyWithin(h * ROW, a.row * ROW, a.row * ROW + ROW); if (moved) moved.was.copyWithin(h * ROW, a.row * ROW, a.row * ROW + ROW); byRow[a.row] = null; } a.row = h; byRow[h] = a; }
     nRow = n;
-    for (const l of lists) l.n = 0; for (const p in props) props[p].n = 0; blob.n = 0; stats.shown = n; stats.tris = 0; stats.draws = 0;
+    for (const l of lists) l.n = 0; for (const p in props) props[p].n = 0; blob.n = 0; if (moved) moved.n = 0; stats.shown = n; stats.tris = 0; stats.draws = 0;
     for (const a of order) {
       const px = a.px = pxK * a.scale / Math.max(a.d, 0.5), th = (i) => T.px[i] * (a.lodNow <= i ? 0.93 : 1.04);
       const lod = a.lodNow = a.lod !== undefined ? a.lod : px > th(0) ? 0 : px > th(1) ? 1 : px > th(2) ? 2 : 3, l = listOf(a.ch, lod);
       a.rate = Math.min(a.maxRate, px > T.rate[0] ? 1 : px > T.rate[1] ? 2 : px > T.rate[2] ? 4 : 8);
-      l.rows.array[l.n++] = a.row; if (a.d < 48) blob.rows.array[blob.n++] = a.row;
+      l.rows.array[l.n++] = a.row; if (moved && px > 34) moved.rows.array[moved.n++] = a.row; if (a.d < 48) blob.rows.array[blob.n++] = a.row;
       if (a.prop) { const p = props[a.prop.kind]; if (a.d < p.far) p.rows.array[p.n++] = a.row; }
     }
     const send = (l) => { l.geo.instanceCount = l.n; l.mesh.visible = l.n > 0; if (l.n) { l.rows.clearUpdateRanges(); l.rows.addUpdateRange(0, l.n); l.rows.needsUpdate = true; stats.tris += l.n * l.tris; stats.draws++; } };
-    lists.forEach(send); for (const p in props) send(props[p]); send(blob);
+    lists.forEach(send); for (const p in props) send(props[p]); send(blob); if (moved) { moved.geo.instanceCount = moved.n; moved.rows.needsUpdate = moved.n > 0; }
   }
 
   /** once per frame, after everyone has moved and before drawing. An actor's step(actor, clock) runs just before it is posed. */
   function update(clock, cam) {
     frame++; if (dirty || frame % 5 === 0) { dirty = false; relist(cam); }
-    let n = 0; for (let r = 0; r < nRow; r++) { const a = byRow[r]; if (!a || !(a.fresh || (frame + r) % a.rate === 0)) continue; if (a.step) a.step(a, clock); pose(a); n++; }
+    let n = 0; for (let r = 0; r < nRow; r++) { const a = byRow[r]; if (!a || !(a.fresh || (frame + r) % a.rate === 0)) continue; const first = a.fresh; if (a.step) a.step(a, clock); pose(a); if (first && moved) moved.was.set(pal.subarray(r * ROW, r * ROW + ROW), r * ROW); n++; }
     stats.posed = n; if (n) upload(nRow);
   }
   // where the grip of a hand is (as last posed); false when the person isn't in view

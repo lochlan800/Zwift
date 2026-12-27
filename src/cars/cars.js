@@ -3,6 +3,7 @@ import { sent } from '../render/diet.js';
 import * as THREE from 'three';
 import { patchMaterial, OCC_GLSL } from '../world/shared.js';
 import { depthMaterialFor, setPose } from '../world/lifeutil.js';
+import { MOVERS, movedMaterial } from '../render/temporal.js';
 import { mulberry32 } from '../world/heightfield.js';
 import { readCars } from './read.js';
 import streetUrl from './street.webp';
@@ -95,7 +96,7 @@ float cdirt = 0.0, cnear = 1.0;
 vec3 street(vec3 rad, vec3 n, float ro) {
   vec3 r = reflect(-normalize(vViewPosition), n); r = normalize((vec4(r, 0.0) * viewMatrix).xyz);
   float side = dot(r.xz, vec2(vF.y, -vF.x)), t = 9.0 / max(abs(side), 0.02), h = vO.y + r.y * t, u = vO.z + dot(r.xz, vF.xy) * t + vF.z + (side > 0.0 ? 0.0 : 46.0);
-  vec4 s = texture2D(uStreet, vec2(u / 99.0, 1.0 - clamp(h / 14.0, 0.004, 0.996)), ro * 9.0); float light = 0.42 + 0.58 * uSunI / 6.6;
+  vec4 s = texture(uStreet, vec2(u / 99.0, 1.0 - clamp(h / 14.0, 0.004, 0.996)), ro * 9.0); float light = 0.42 + 0.58 * uSunI / 6.6;
   s.rgb = mix(vec3(dot(s.rgb, vec3(0.3, 0.6, 0.1))), s.rgb, 0.55 - 0.35 * min(ro * 2.5, 1.0));                         // a blurred mirror picture loses its colours
   float wall = s.a * (1.0 - smoothstep(12.5, 14.0, h)) * smoothstep(-0.05 - ro * 2.0, 0.25 + ro * 2.0, h), road = 1.0 - smoothstep(-0.05 - ro * 2.0, 0.25 + ro * 2.0, h);
   return mix(mix(rad, s.rgb * light, wall), vec3(0.150, 0.150, 0.153) * light, road);
@@ -134,7 +135,7 @@ const F_SOLID = {
 };
 
 // the edge of a shadow is drawn with grain everywhere in the game; on smooth paint that grain shows as dots, so cars always look at the same five places
-const SMOOTH = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('interleavedGradientNoise( gl_FragCoord.xy ) * PI2', '0.6');
+const SMOOTH = THREE.ShaderChunk.shadowmap_pars_fragment.replace(/interleavedGradientNoise\( gl_FragCoord\.xy[^)]*\) \* PI2/g, '0.6');
 function solidMaterial(low, uniforms) {
   const m = low ? new THREE.MeshStandardMaterial({ color: 0xffffff, envMapIntensity: 1.15 }) : new THREE.MeshPhysicalMaterial({ color: 0xffffff, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.1 });
   return patchMaterial(m, {
@@ -190,6 +191,20 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
     const p = g.attrs.position.array, d = g.attrs.aD.array, L = []; for (let i = 0; i < g.n; i++) if (d[i * 4] === kind && p[i * 3] > 0.28 && p[i * 3 + 2] * back < -0.4) L.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]); if (!L.length) return null;
     const ys = L.map((q) => q[1]), mid = (Math.min(...ys) + Math.max(...ys)) / 2, U = L.filter((q) => q[1] >= mid), m = (k) => U.reduce((a, q) => a + q[k], 0) / U.length; return [m(0), m(1), m(2) - 0.1 * back];
   };
+  // how the cars on the road have moved since the last frame (render/temporal.js), drawn with their simplest version
+  const moved = !cfg.taa || low ? null : (() => {
+    const cap = 12, was = new THREE.Vector4(), m = movedMaterial(V_PARS + /* glsl */`attribute vec4 aWas;
+      void main() { vec3 c = instanceMatrix[3].xyz, p = (instanceMatrix * vec4(onWheel(position, true) + normal * 0.015, 1.0)).xyz, r = p - c; vec4 v = viewMatrix * vec4(p, 1.0);
+        vB = uThen * vec4(p - aWas.xyz - aWas.w * vec3(r.z, 0.0, -r.x), 1.0); vA = uNow * v; vZ = -v.z; gl_Position = projectionMatrix * v; }`, {}, { hollow: true, side: THREE.DoubleSide });
+    const mesh = new THREE.Group(); mesh.name = 'fleet-moved'; void was;
+    const lists = types.map((t) => { const g = t.geo[2], rows = {}, geo = new THREE.BufferGeometry(); for (const k in g.attrs) geo.setAttribute(k, g.attrs[k]); for (const k of ['aI', 'aCol', 'aCol2', 'aW', 'aWas']) { rows[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); rows[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, rows[k]); }
+      const list = g.solid.concat(g.glass); geo.setIndex(new THREE.BufferAttribute(g.n > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1)); const solid = new THREE.InstancedMesh(geo, m, cap); solid.instanceMatrix.setUsage(THREE.DynamicDrawUsage); solid.frustumCulled = false; solid.matrixAutoUpdate = false; solid.count = 0; mesh.add(solid); return { solid, rows, cap, n: 0 }; });
+    const o = { mesh, any: 0,
+      put(v) { if (v.d > 90) return; const S = lists[v.type]; if (S.n >= cap) return; const k = S.n++, w = v.was; write(S, k, v); const a = S.rows.aWas.array, q = k * 4; a[q] = v.x - w[0]; a[q + 1] = v.y - w[1]; a[q + 2] = v.z - w[2]; a[q + 3] = Math.atan2(Math.sin(v.yaw - w[3]), Math.cos(v.yaw - w[3])); if (Math.hypot(a[q], a[q + 2]) > 3) a.fill(0, q, q + 4); },
+      done() { o.any = 0; for (const S of lists) { S.solid.count = S.n; S.solid.visible = S.n > 0; o.any += S.n; if (S.n) { send(S.solid.instanceMatrix, S.n); for (const a in S.rows) send(S.rows[a], S.n); } S.n = 0; } },
+      before() { return o.any > 0; }, after() { for (const v of moving) if (v.on) { const w = v.was; w[0] = v.x; w[1] = v.y; w[2] = v.z; w[3] = v.yaw; } } };
+    MOVERS.push(o); return o;
+  })();
   for (const t of types) { t.front = lampAt(t.geo[0], 5, -1); t.back = lampAt(t.geo[0], 6, 1); delete t.geo; }
 
   // ---- soft shade on the road under each vehicle
@@ -245,7 +260,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
       const q = d * zoom; v.d = d; v.lod = q < D.near * (v.lod === 0 ? 1.12 : 1) ? 0 : q < D.mid * (v.lod < 2 ? 1.1 : 1) ? 1 : 2; if (v.lod === 0) cand.push(v); else sets[v.type][v.lod].list.push(v);
       if (d < D.shade && pc < pads.cap) { setPose(pads.mesh.instanceMatrix.array, pc * 16, v.x, v.y, v.z, v.yaw, v.pitch); const o = pc * 4, t = types[v.type]; pads.at.array[o] = v.half; pads.at.array[o + 1] = v.len / 2; pads.at.array[o + 2] = Math.min(1, (D.shade - d) / 15) * (v.flags & 16 ? 0.3 : 1); pads.wh.array[o] = Math.abs(t.wheel[0]); pads.wh.array[o + 1] = t.wheel[1]; pads.wh.array[o + 2] = t.wheel[2]; pc++; }
     };
-    for (const v of moving) if (v.on) look(v); for (const v of near) look(v);
+    for (const v of moving) if (v.on) { v.d = 1e9; look(v); if (moved) { v.was ||= [v.x, v.y, v.z, v.yaw]; moved.put(v); } } if (moved) moved.done(); for (const v of near) look(v);
     if (cand.length > 1) cand.sort((a, b) => a.d - b.d); cand.forEach((v, i) => { if (i >= D.maxNear) v.lod = 1; sets[v.type][v.lod].list.push(v); });
     for (let t = 0; t < sets.length; t++) for (let l = 2; l >= 0; l--) {
       const S = sets[t][l], L = S.list; if (l === 0) L.reverse(); let k = 0; for (const v of L) { if (k >= S.cap) break; write(S, k++, v); }                       // near ones back to front, so that glass lies over glass

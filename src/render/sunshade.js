@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRAIN_GLSL } from '../world/shared.js';
 
 // Softer, cleaner edges for the shadows of the sun, for every material (three.js' own reading of the shadow picture is replaced):
 //  - more readings than the five three.js takes (the pattern showed as dots in the half shade)
@@ -18,11 +19,13 @@ const swap = (from, to) => { if (!text.includes(from)) { ok = false; return; } t
 						shadow += texture(shadowMap, vec3(shadowCoord.xy + o, shadowCoord.z + dz - hbB));
 					#endif
 				} shadow /= float(HB_TAPS);${src.slice(b + 8)}`;
-  swap('float interleavedGradientNoise(', `#ifndef HB_TAPS
+  swap('float interleavedGradientNoise(', `${GRAIN_GLSL}
+		#ifndef HB_TAPS
 		#define HB_TAPS 8
 		#endif
 		vec2 hbSlope = vec2(0.0); float hbDeep = 0.0;   // how the height of the surface changes across the shadow picture; 1.6 m in its units
 		float interleavedGradientNoise(`);
+  text = text.replaceAll('interleavedGradientNoise( gl_FragCoord.xy )', 'interleavedGradientNoise( gl_FragCoord.xy + uNz )');   // another pattern every frame: put together they are one soft edge
   swap('vec4 cascade = sunShadowCascade[ cascadeOffset + i ];', `vec4 cascade = sunShadowCascade[ cascadeOffset + i ];
 				#if defined( STANDARD ) && defined( SHADOWMAP_TYPE_PCF )
 				{ mat3 hbM = mat3(sunShadowMatrix[cascadeOffset + i]); vec3 a = hbM * hbPx, b = hbM * hbPy; float d = a.x * b.y - a.y * b.x; hbDeep = 1.6 * length(vec3(hbM[0].z, hbM[1].z, hbM[2].z));

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, AERIAL_GLSL, GRID_GLSL, OCC_GLSL } from './shared.js';
+import { U, AERIAL_GLSL, GRID_GLSL, OCC_GLSL, GRAIN_GLSL, FINE_GLSL } from './shared.js';
 import { mulberry32 } from './heightfield.js';
 import { growTree, KINDS } from './treegen.js';
 import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture, sizedPicture, stripSheet } from './leaves.js';
@@ -145,7 +145,7 @@ const LEAF_FRAG = /* glsl */`
 #include <common>
 uniform sampler2D uLeafA; uniform sampler2D uLeafB; uniform sampler2D uNoise;
 varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec3 vF; varying vec3 vT; varying vec4 vTint; varying vec3 vK; varying float vFade; varying float vFlip; varying float vFine;
-${AERIAL_GLSL} ${GRID_GLSL} ${OCC_GLSL} ${LEAFLIGHT}
+${FINE_GLSL} ${AERIAL_GLSL} ${GRID_GLSL} ${OCC_GLSL} ${LEAFLIGHT}
 // spots as big as a leaf (g counts leaves), but never smaller than about three pixels: a crown keeps its fine grain at any distance
 vec2 leafSpots(vec2 g, vec2 dx, vec2 dy) {
   float l = max(0.0, log2(max(length(dx), length(dy)) * 2.6)), k = exp2(-floor(l)) / 64.0;
@@ -194,12 +194,12 @@ const WOOD_FRAG = /* glsl */`
 #include <common>
 uniform sampler2DArray uBark; uniform vec4 uKind; uniform sampler2D uNoise;
 varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec4 vK; varying float vFade; varying float vThin;
-${AERIAL_GLSL} ${GRID_GLSL} ${OCC_GLSL}
+${FINE_GLSL} ${AERIAL_GLSL} ${GRID_GLSL} ${OCC_GLSL}
 uniform float uSunI; uniform vec3 uSkyAmb;
 void main() {
   if (vFade > 0.0 && ign(gl_FragCoord.xy) < vFade) discard;
   if (ign(gl_FragCoord.xy) > occFade(vW)) discard;
-  vec4 t = texture(uBark, vec3(vUv, uKind.w)); vec3 V = normalize(cameraPosition - vW), n = normalize(vN); float dist = distance(vW, cameraPosition);
+  vec4 t = texture(uBark, vec3(vUv, uKind.w), uFine.y); vec3 V = normalize(cameraPosition - vW), n = normalize(vN); float dist = distance(vW, cameraPosition);
   // cracks in the bark: tilt the surface by how the depth picture changes
   { vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1), hx = dFdx(t.a), hy = dFdy(t.a); n = normalize(abs(det) * n - sign(det) * (hx * r1 + hy * r2) * 0.028 * (1.0 - smoothstep(8.0, 40.0, dist))); }
   vec3 alb = t.rgb * mix(0.36, 1.0, smoothstep(0.05, 0.60, t.a)) * (uKind.w > 4.5 ? vec3(0.62, 0.72, 0.80) : vec3(0.82));
@@ -243,8 +243,9 @@ const FAR_FRAG = /* glsl */`
 #include <common>
 uniform sampler2D uFarA; uniform sampler2D uFarB; uniform sampler2D uFarC;
 varying vec2 vUv; varying vec3 vW; varying vec3 vR; varying vec3 vUp; varying vec3 vB; varying vec3 vTint; varying vec3 vK; varying vec4 vYaw; varying float vFade;
-${AERIAL_GLSL} ${LEAFLIGHT}
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+${FINE_GLSL} ${AERIAL_GLSL} ${LEAFLIGHT}
+${GRAIN_GLSL}
+float ign(vec2 p) { p += uNz; return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
   vec4 a = texture2D(uFarA, vUv); if (a.a < 0.5) discard; if (vFade < 1.0 && ign(gl_FragCoord.xy) >= vFade) discard;
   vec4 b = texture2D(uFarB, vUv); float vis = dot(texture2D(uFarC, vUv), vYaw) * vK.x * neighbourShade(vW.y, vK.y);

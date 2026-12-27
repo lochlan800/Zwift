@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, AERIAL_GLSL } from './shared.js';
+import { U, AERIAL_GLSL, FINE_GLSL } from './shared.js';
 import { FIELD_GLSL, SIDE_CUT, places } from './field.js';
 import { LEAFLIGHT } from './treemesh.js';
 import { cutoutPicture } from '../render/diet.js';
@@ -127,10 +127,11 @@ const PLANT_FRAG = /* glsl */`
 #include <common>
 uniform sampler2D uPlants; uniform float uWet, uPx;
 varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying vec3 vUp; varying vec4 vK; varying vec3 vTint; varying vec3 vCol;
+${FINE_GLSL}
 ${AERIAL_GLSL}
 ${LEAFLIGHT}
 void main() {
-  vec2 lx = dFdx(vUv) * uPx, ly = dFdy(vUv) * uPx; float lod = max(0.0, 0.5 * log2(max(dot(lx, lx), dot(ly, ly)))); vec4 a = texture2D(uPlants, vUv, -0.4);
+  vec2 lx = dFdx(vUv) * uPx, ly = dFdy(vUv) * uPx; float lod = max(0.0, 0.5 * log2(max(dot(lx, lx), dot(ly, ly)))); vec4 a = texture(uPlants, vUv, uFine.y - 0.4);
   if (a.a * (1.0 + 0.20 * lod) < 0.5) discard;
   vec3 V = normalize(cameraPosition - vW), n = normalize(vN); float dist = distance(vW, cameraPosition), fine = 1.0 - smoothstep(3.0, 14.0, dist);
   if (fine > 0.01) { float l = dot(a.rgb, vec3(0.3, 0.6, 0.1)); vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1); n = normalize(abs(det) * n + sign(det) * (dFdx(l) * r1 + dFdy(l) * r2) * 0.030 * fine + n * 1e-9); }   // the veins stand out a little

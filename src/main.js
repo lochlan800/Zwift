@@ -154,13 +154,13 @@ const camera = new THREE.PerspectiveCamera(cfg.mobile ? 62 : 58, 1, 0.35, 9000);
 camera.position.set(0, 200, 300);
 
 const world = {};
-let post, dynres;
+let post, dynres; const shown = new THREE.Vector2();
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  const dpr = dynres ? dynres.current() : Math.min(window.devicePixelRatio || 1, cfg.dprCap);
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(w, h, false);
-  if (post) post.composer.setSize(w, h);
+  // the canvas has all the pixels it ever gets; how many of them the scene is drawn with changes with the speed of the device (render/quality.js)
+  const full = Math.min(window.devicePixelRatio || 1, cfg.outCap), drawn = dynres ? dynres.current() : Math.min(full, cfg.dprCap), dpr = cfg.taa ? full : drawn;
+  if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr); renderer.getSize(shown); if (shown.x !== w || shown.y !== h) renderer.setSize(w, h, false);
+  if (post) post.setSize(drawn / dpr);
   camera.aspect = w / h;
   const fov = (w / h < 0.8 ? 70 : cfg.mobile ? 62 : 58);
   if (world.chase) world.chase.baseFov = fov;   // per-mode fov scale is applied by the camera rig
@@ -672,7 +672,7 @@ async function build() {
   dynres = new AdaptiveQuality(renderer, resize, cfg, {
     setActive(w) { if (post && post.setActive) post.setActive(w); },
     setSharpen(on) { if (post && post.setSharpen) post.setSharpen(on); },
-    rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg, heightTex, air); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
+    rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg, heightTex, air); resize(); if (m) post.setMul(m[0], m[1], m[2]); },
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
     setRanges(shadowFar, treeNear, lod, props) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; world.propK = props; applyRanges(!!(world.chase && world.chase.high)); },
     setGround(blades, detail) { if (world.grass && world.grass.setRadius) world.grass.setRadius(blades); GROUND.uGFar.value = 0.55 * detail; if (world.motes) world.motes.setAmount(blades); },
@@ -704,7 +704,7 @@ async function build() {
   progress(0.95, 'Preparing the graphics'); await nextFrame(); const gone = () => contextLost;
   await makePrograms(renderer, scene, camera, post.composer.inputBuffer, (k) => progress(0.95 + 0.03 * k, `Preparing the graphics ${Math.round(k * 100)}%`), gone);
   if (gone()) return;
-  try { await makeRest(renderer, scene, () => { lastT = performance.now(); state.mode = 'title'; try { frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } finally { state.mode = 'loading'; } }, gone); } catch (e) { console.error(e); }
+  try { await makeRest(renderer, scene, () => { lastT = performance.now(); state.mode = 'title'; try { frame(lastT, true); if (dynres) dynres.applyPending(); if (post.temporal) post.temporal.all = true; post.composer.render(0); } finally { state.mode = 'loading'; if (post.temporal) post.temporal.all = false; } }, gone); } catch (e) { console.error(e); }
   if (gone()) return;
   await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone);
   if (gone()) return;
@@ -1046,7 +1046,7 @@ function frame(now, manual) {
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera);
     if (world.animals) world.animals.update(ps ? 0 : dt, camera, rp, state.speed, state.s); }
-  world.terrain.update(camera); if (world.far) world.far.update(camera, renderer.domElement.height);
+  world.terrain.update(camera); if (world.far) world.far.update(camera, U.uDrawn.value.y);
   world.trees.update(camera.position, camera);
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
   if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position, world.propK ?? 1);
@@ -1056,8 +1056,8 @@ function frame(now, manual) {
   if (world.bunting) world.bunting.update(camera.position);
   if (world.startBanner) world.startBanner.update(camera.position);
   if (world.furniture) world.furniture.update(camera.position, world.propK ?? 1);
-  if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
-  if (world.motes) world.motes.update(dt, camera, renderer.domElement.height);
+  if (world.spray) world.spray.update(dt, camera, U.uDrawn.value.y, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
+  if (world.motes) world.motes.update(dt, camera, U.uDrawn.value.y);
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;

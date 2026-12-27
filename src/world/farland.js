@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, AERIAL_GLSL, GRID_GLSL } from './shared.js';
+import { U, AERIAL_GLSL, GRID_GLSL, FINE_GLSL } from './shared.js';
 import { VAR_OF, KIND_BASE } from './treemesh.js';
 import { nz } from './ground.js';
 import { b64ToBytes, gunzip } from '../data.js';
@@ -64,7 +64,7 @@ void main() { vW = position; vN = normal; vLand = aLand; gl_Position = projectio
 const LAND_FRAG = /* glsl */`
 #include <common>
 uniform sampler2D uNoise; varying vec3 vW; varying vec3 vN; varying vec2 vLand;
-${AERIAL_GLSL} ${GRID_GLSL} ${LIGHT_GLSL} ${LAND_GLSL}
+${FINE_GLSL} ${AERIAL_GLSL} ${GRID_GLSL} ${LIGHT_GLSL} ${LAND_GLSL}
 void main() {
   vec2 p = vW.xz; vec3 N = normalize(vN); float px = max(length(dFdx(p)), length(dFdy(p))), big = texture2D(uNoise, p / 2900.0).r, mid = texture2D(uNoise, p / 760.0).g, fine = texture2D(uNoise, p / 210.0).b;
   // fields: pasture, hay, corn, now and then a ploughed one, with hedges between them
@@ -102,7 +102,7 @@ void main() {
 const HOUSE_FRAG = /* glsl */`
 #include <common>
 varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec3 vP; varying float vRoof; varying vec3 vS;
-${AERIAL_GLSL} ${GRID_GLSL} ${LIGHT_GLSL} ${LAND_GLSL}
+${FINE_GLSL} ${AERIAL_GLSL} ${GRID_GLSL} ${LIGHT_GLSL} ${LAND_GLSL}
 void main() {
   vec3 n = normalize(vN), alb = vC.rgb; bool side = abs(n.y) < 0.3;
   if (vRoof > 0.5) alb = vC.w > 1.5 ? vec3(0.12, 0.12, 0.125) : fract(vC.w * 7.3) < 0.64 ? vec3(0.062, 0.066, 0.078) : vec3(0.135, 0.062, 0.042);

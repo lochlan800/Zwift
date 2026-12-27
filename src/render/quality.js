@@ -5,9 +5,10 @@
 // (Auto / Low / Medium / High) and the ?q= URL parameter override the detection.
 //
 // Adaptive quality (AdaptiveQuality): when frames are slow it goes down a ladder of small steps (STEPS below), each taking away what is
-// missed least for the time it saves: first some of the pixels of screens with very small ones, then the fine things far off, then
-// one picture effect after the other. A very slow device goes down several steps at once. After a calm while it tries one step up,
-// and tries that same step ever more seldom when it turns out too much. What a device can do is remembered for its next ride.
+// missed least for the time it saves: first the scene is drawn with fewer pixels (the picture on the screen keeps all of them: render/temporal.js puts them
+// together from several frames) and the fine things far off go, then one picture effect after the other. A very slow device goes down several steps at once.
+// After a calm while it tries one step up, and tries that same step ever more seldom when it turns out too much. What a device can do is remembered for its
+// next ride.
 
 import { light } from './safestart.js';
 
@@ -38,12 +39,12 @@ export function detectTier() {
   const gpu = mobile ? '' : gpuString();
   if (mobile && (cores <= 4 || (navigator.deviceMemory && navigator.deviceMemory <= 3))) tier = 'low';
   if (!mobile && gpu) {
-    const soft = /SwiftShader|llvmpipe|Basic Render|Software|softpipe/i.test(gpu);
+    const slow = /SwiftShader|llvmpipe|Basic Render|Software|softpipe/i.test(gpu);
     const igpu = /Intel|UHD|Iris|HD Graphics|Radeon\(TM\) Graphics|Radeon Graphics|Radeon Vega|Vega \d|Mali|Adreno/i.test(gpu)
       && !/\bArc\b|GeForce|NVIDIA|Radeon RX|Radeon Pro|RTX|GTX/i.test(gpu);
-    if (soft) tier = 'low'; else if (igpu) tier = 'medium';
+    if (slow) tier = 'low'; else if (igpu) tier = 'medium';
   }
-  let fixed = false; if (light) tier = 'low';
+  const soft = /SwiftShader|llvmpipe|Basic Render|Software|softpipe/i.test(gpu); let fixed = false; if (light) tier = 'low';
   if (!light && (q === 'low' || q === 'medium' || q === 'high')) { tier = q; fixed = true; }
   const T = {
     low: { tier: 'low', mobile, dprCap: 1.0, shadowMap: 1536, shadowFar: 130, treeNear: 130, grass: 0.45, lod: 0.7, smaa: false, fxaa: true, bloom: false, ao: 0, godrays: false, msaa: 0, grassRadius: 18, propRadius: 200 },
@@ -54,6 +55,8 @@ export function detectTier() {
   cfg.lens = params.get('lens') === '0' || tier === 'low' ? 0 : tier === 'high' ? 26 : mobile ? 10 : 16;   // samples of the lens blur (render/lens.js)
   cfg.wet = tier === 'low' ? 0 : tier === 'high' ? 18 : 13;   // steps of the mirrored ray on wet roads (render/wet.js)
   cfg.air = tier === 'low' ? null : tier === 'high' ? { steps: 24, div: 2 } : { steps: 13, div: 3 };   // mist and sunbeams (render/air.js)
+  // several frames put together into one picture of outCap pixels for each point (render/temporal.js); the scene itself is drawn with dprCap at most
+  cfg.taa = params.get('taa') !== '0' && !(soft && !fixed); cfg.outCap = !cfg.taa ? cfg.dprCap : mobile ? Math.max(cfg.dprCap, 1.25) : Math.max(cfg.dprCap, 1.5);
   cfg.gpu = gpu; cfg.light = light;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = false;
@@ -78,19 +81,32 @@ const STEPS = [
   { res: 0.68, res1: 0.85, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass: 0.45, props: 0.50, ground: 0.4, shadow: 0.65, detail: 0.60 },
   { res: 0.60, res1: 0.75, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass: 0.35, props: 0.45, ground: 0.3, shadow: 0.55, detail: 0.50 },
 ];
+// the same steps where frames are put together: the share of the pixels drawn goes down further, and the effects may stay for longer
+const JOINED = [
+  { res: 1.00, res1: 1.00, god: 1, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 1.00, props: 1.00, ground: 1.0, shadow: 1.00, detail: 1.00 },
+  { res: 0.87, res1: 0.92, god: 1, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.95, props: 0.95, ground: 0.9, shadow: 1.00, detail: 0.95 },
+  { res: 0.80, res1: 0.87, god: 1, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.90, props: 0.90, ground: 0.8, shadow: 0.95, detail: 0.95 },
+  { res: 0.74, res1: 0.82, god: 0, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.80, props: 0.80, ground: 0.7, shadow: 0.90, detail: 0.90 },
+  { res: 0.67, res1: 0.76, god: 0, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.70, props: 0.70, ground: 0.6, shadow: 0.85, detail: 0.80 },
+  { res: 0.62, res1: 0.70, god: 0, ao: 0, bloom: 1, lens: 1, wet: 0, air: 1, grass: 0.60, props: 0.65, ground: 0.6, shadow: 0.80, detail: 0.75 },
+  { res: 0.56, res1: 0.65, god: 0, ao: 0, bloom: 1, lens: 0, wet: 0, air: 1, grass: 0.48, props: 0.55, ground: 0.5, shadow: 0.70, detail: 0.65 },
+  { res: 0.50, res1: 0.60, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass: 0.35, props: 0.45, ground: 0.3, shadow: 0.55, detail: 0.50 },
+];
 export const MAX_QUALITY_LEVEL = STEPS.length - 1;
-const KEEP = 'hb.speed', recall = (tier) => { try { const v = JSON.parse(localStorage.getItem(KEEP)); return v && v.t === tier && v.l >= 0 && v.l <= MAX_QUALITY_LEVEL ? v.l | 0 : 0; } catch (e) { return 0; } };
+// (what was found out with the steps as they used to be counts as well: OLD says which of these is as much work. Nothing known: small graphics chips start a little lower)
+const KEEP = 'hb.steps', OLD = [0, 1, 2, 3, 4, 4, 5, 5], stored = (key, tier) => { try { const v = JSON.parse(localStorage.getItem(key)); return v && v.t === tier && v.l >= 0 && v.l <= MAX_QUALITY_LEVEL ? v.l | 0 : -1; } catch (e) { return -1; } };
+function recall(cfg) { const l = stored(cfg.taa ? KEEP : 'hb.speed', cfg.tier); if (l >= 0 || !cfg.taa) return Math.max(0, l); const o = stored('hb.speed', cfg.tier); return o >= 0 ? OLD[o] : cfg.tier === 'medium' && !cfg.mobile ? 2 : 0; }
 const approach = (cur, tgt, step) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
 
 export class AdaptiveQuality {
   constructor(renderer, resize, cfg, hooks) {
     this.r = renderer; this.resize = resize; this.cfg = cfg; this.hooks = hooks;
     this.base = { godrays: !!cfg.godrays, ao: cfg.ao || 0, bloom: !!cfg.bloom, shadowFar: cfg.shadowFar, treeNear: cfg.treeNear, lod: cfg.lod };
-    this.auto = !!cfg.autoQuality; this.level = this.auto ? recall(cfg.tier) : 0; this.kept = this.level; this._res = this.resOf(this.level);
+    this.steps = cfg.taa ? JOINED : STEPS; this.auto = !!cfg.autoQuality; this.level = this.auto ? recall(cfg) : 0; this.kept = this.level; this._res = this.resOf(this.level);
     this.ft = 16.7; this.dev = 0; this.cool = 3000; this.bad = 0; this.calm = 0; this.settled = 0; this.capped = 0;
     this.target = 1000 / 58;                                              // what every frame should take at most, ms
     this.wait = new Array(MAX_QUALITY_LEVEL + 1).fill(20000); this.trial = -1;   // how long it has to be calm before a step is tried again
-    const S = STEPS[this.level];
+    const S = this.steps[this.level];
     this.cur = { g: S.god, ao: S.ao, bl: S.bloom, ln: S.lens, wt: S.wet, ar: S.air, sh: S.shadow, dt: S.detail, gr: S.grass, pr: S.props, gd: S.ground };   // live eased values
     this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
     this.pc = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };     // eased location bias
@@ -100,9 +116,10 @@ export class AdaptiveQuality {
   }
   baseDpr() { return Math.min(window.devicePixelRatio || 1, this.cfg.dprCap); }
   // the share of the screen's own pixels that is drawn at a step: never fewer than one for each point of a phone, nor three for every four of a computer
+  // (where frames are put together: four for every five of a phone, three for every four of a computer)
   resOf(level) {
-    const S = STEPS[level], b = this.baseDpr(); if (b <= 1.05) return this.cfg.mobile ? Math.max(0.8, S.res1) : S.res1;
-    return Math.min(1, Math.max(S.res, (this.cfg.mobile ? 1 : 0.95) / b));
+    const S = this.steps[level], b = this.baseDpr(), T = this.cfg.taa; if (b <= 1.05) return this.cfg.mobile ? Math.max(T ? 0.7 : 0.8, S.res1) : S.res1;
+    return Math.min(1, Math.max(S.res, (this.cfg.mobile ? T ? 0.8 : 1 : T ? 0.75 : 0.95) / b));
   }
   current() { return this.baseDpr() * this._res; }
   resolutionActive() { return this._res < 0.995; }
@@ -119,7 +136,7 @@ export class AdaptiveQuality {
   // called every frame with the frame delta (seconds): eases everything toward the current targets
   update(dt) {
     dt = Math.min(dt, 0.1);
-    const S = STEPS[this.level], B = this.base, c = this.cur;
+    const S = this.steps[this.level], B = this.base, c = this.cur;
     c.g = approach(c.g, B.godrays ? S.god : 0, dt * 1.0);
     c.ao = approach(c.ao, B.ao ? S.ao : 0, dt * 1.0);
     c.bl = approach(c.bl, B.bloom ? S.bloom : 0, dt * 1.0);
@@ -163,7 +180,7 @@ export class AdaptiveQuality {
     this.capped = this.level === MAX_QUALITY_LEVEL && this.ft > 31.5 && this.ft < 35.5 && this.dev < 2.5 ? this.capped + dtMs : 0;
     if (this.capped > 8000 && this.target < 30) { this.target = 1000 / 29; this.wait.fill(4000); this.calm = 0; this.capped = 0; this.cool = 1000; return; }
     // remember what works
-    this.settled += dtMs; if (this.settled > 15000 && this.level !== this.kept) { this.kept = this.level; try { localStorage.setItem(KEEP, JSON.stringify({ t: this.cfg.tier, l: this.level })); } catch (e) { /* storage blocked */ } }
+    this.settled += dtMs; if (this.settled > 15000 && this.level !== this.kept) { this.kept = this.level; try { localStorage.setItem(this.cfg.taa ? KEEP : 'hb.speed', JSON.stringify({ t: this.cfg.tier, l: this.level })); } catch (e) { /* storage blocked */ } }
     if (this.cool > 0) return;
     if (this.bad > 1200 && this.level < MAX_QUALITY_LEVEL) {
       if (this.trial === this.level) this.wait[this.level] = Math.min(600000, this.wait[this.level] * 3);   // (the step that was just tried is too much here)

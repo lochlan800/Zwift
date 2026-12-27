@@ -714,7 +714,7 @@ export function createWeather(ctx) {
       rainGeo.instanceCount = n;
       const wx = U.uWind.value.x, wz = U.uWind.value.y;
       rainMat.uniforms.uVel.value.set(wx * 0.7, -9.5, wz * 0.7);
-      rainMat.uniforms.uPx.value = 2 / (camera.projectionMatrix.elements[5] * renderer.domElement.height);
+      rainMat.uniforms.uPx.value = 2 / (camera.projectionMatrix.elements[5] * U.uDrawn.value.y);
       const gc = U.uGreyCol.value;
       rainMat.uniforms.uCol.value.setRGB(gc.r * 1.25 + 0.06, gc.g * 1.25 + 0.065, gc.b * 1.25 + 0.075);
     }
