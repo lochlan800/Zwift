@@ -6,8 +6,8 @@ import { hdStack, flatStack } from '../render/hd.js';
 // are the same red), so a dozen pictures do for every house and garden wall.
 // name, metres one picture spans (across, up), its mean colour, size of one brick / stone / slate for the version drawn by code
 const L = [
-  ['brick', 2.93, 2.93, 0.4348, 0.1938, 0.1025, 0.225, 0.075], ['stock', 1.05, 1.05, 0.1549, 0.0999, 0.0832, 0.225, 0.075], ['sooty', 2.55, 2.55, 0.1917, 0.0901, 0.0458, 0.225, 0.075],
-  ['pitch', 1.62, 1.62, 0.4500, 0.3498, 0.2475, 0.36, 0.23], ['rubble', 2.9, 2.9, 0.2307, 0.1924, 0.1310, 0.30, 0.18], ['ashlar', 1.75, 1.75, 0.1901, 0.1499, 0.1017, 0.55, 0.35],
+  ['brick', 1.42, 1.50, 0.2766, 0.1379, 0.0858, 0.225, 0.075], ['stock', 1.05, 1.05, 0.1549, 0.0999, 0.0832, 0.225, 0.075], ['sooty', 0.98, 1.09, 0.3148, 0.1729, 0.0955, 0.225, 0.075],
+  ['pitch', 1.62, 1.62, 0.4500, 0.3498, 0.2475, 0.36, 0.23], ['rubble', 2.9, 2.9, 0.2307, 0.1924, 0.1310, 0.30, 0.18], ['ashlar', 1.62, 1.50, 0.3774, 0.2892, 0.1766, 0.55, 0.30],
   ['dash', 1.7, 1.7, 0.2731, 0.2515, 0.1885, 0.02, 0.02], ['slate', 2.4, 2.4, 0.1928, 0.1994, 0.1979, 0.26, 0.218], ['plain', 3.0, 2.69, 0.1622, 0.1559, 0.1372, 0.165, 0.103],
   ['pantile', 2.75, 2.05, 0.2537, 0.1848, 0.1286, 0.25, 0.34], ['conc', 7.6, 9.0, 0.1096, 0.1063, 0.0975, 0.33, 0.33],
   ['hedge', 1.6, 1.6, 0.0655, 0.0985, 0.0278, 0.03, 0.03],   // the face of a clipped hedge: not a photograph, grown leaf by leaf for this game
@@ -46,7 +46,7 @@ vec4 mPhoto(int l, vec2 p, float seed, vec2 gx, vec2 gy, out vec2 slope) {
   }
   // every repeat is pushed sideways, in the two pictures with straight courses even every course: no stone stands above its twin
   if (l == 3) row = row * 7.0 + step(0.1519, f) + step(0.3057, f) + step(0.4609, f) + step(0.6152, f) + step(0.7324, f) + step(0.8467, f);
-  else if (l == 5) row = row * 5.0 + step(0.206, f) + step(0.406, f) + step(0.613, f) + step(0.814, f);
+  else if (l == 5) row = row * 5.0 + step(0.2017, f) + step(0.4058, f) + step(0.6016, f) + step(0.8003, f);
   vec3 q = vec3(p.x / S.x + mHash(row * 1.7 + seed * 0.131 + 4.0), t, float(l)); vec2 a = vec2(gx.x, -gx.y) / S, b = vec2(gy.x, -gy.y) / S;
   slope = textureGrad(uMSlope, q, a, b).rg * 2.0 - 1.0039; vec4 c = textureGrad(uMCol, q, a, b); return vec4(c.rgb / M_MEAN[l], c.a);
 }

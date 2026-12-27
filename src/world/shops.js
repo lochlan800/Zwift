@@ -22,10 +22,13 @@ export function shopSigns() {
 }
 const trade = SHOPS.map((s) => s[1]), pick = (i, n) => (n === 1 ? trade[i] : `(s < ${i + n / 2}.0 ? ${pick(i, n / 2)} : ${pick(i + n / 2, n / 2)})`);
 
-export const SHOP_GLSL = /* glsl */`
+export const SIGN_GLSL = /* glsl */`
 uniform sampler2D uSigns;
-int tradeOf(float s) { return ${pick(0, 16)}; }
 float signText(float s, vec2 q, vec2 gx, vec2 gy) { if (abs(q.x) > 0.5 || abs(q.y) > 0.5) return 0.0; vec2 k = vec2(0.5, 0.125); return textureGrad(uSigns, (vec2(mod(s, 2.0), floor(s * 0.5)) + vec2(q.x + 0.5, 0.5 - q.y)) * k, vec2(gx.x, -gx.y) * k, vec2(gy.x, -gy.y) * k).r; }
+`;
+export const SHOP_GLSL = /* glsl */`
+${SIGN_GLSL}
+int tradeOf(float s) { return ${pick(0, 16)}; }
 vec3 cloth(float h) { return h < 0.18 ? vec3(0.05, 0.08, 0.20) : h < 0.34 ? vec3(0.48, 0.10, 0.12) : h < 0.48 ? vec3(0.58, 0.52, 0.40) : h < 0.62 ? vec3(0.12, 0.30, 0.30) : h < 0.76 ? vec3(0.62, 0.36, 0.40) : h < 0.88 ? vec3(0.20, 0.24, 0.13) : vec3(0.60, 0.60, 0.58); }
 vec3 stock(float h) { return h < 0.16 ? vec3(0.50, 0.045, 0.035) : h < 0.30 ? vec3(0.62, 0.40, 0.05) : h < 0.42 ? vec3(0.05, 0.16, 0.42) : h < 0.54 ? vec3(0.62, 0.60, 0.54) : h < 0.66 ? vec3(0.07, 0.28, 0.09) : h < 0.78 ? vec3(0.30, 0.17, 0.08) : h < 0.90 ? vec3(0.66, 0.24, 0.05) : vec3(0.30, 0.09, 0.30); }
 // shelves: rows of things in small groups of the same, each with its label. p: metres along and up, r: how wide a pixel is there

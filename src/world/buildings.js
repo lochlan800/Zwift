@@ -2,122 +2,37 @@ import * as THREE from 'three';
 import { patchMaterial } from './shared.js';
 import { shopSigns } from './shops.js';
 import { MASON } from './masonry.js';
-import { HOUSE_GLSL } from './housepaint.js';
+import { HOUSE_GLSL, NEAR_GLSL } from './housepaint.js';
+import { Houses } from './houses.js';
+import { glassMaterial } from './glass.js';
+import { trimMaterial } from './trim.js';
 import { mulberry32 } from './heightfield.js';
+import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, triOriented, hash2b, polyArea, triangulate } from './bldgeo.js';
 
-const KINDS = ['house', 'terrace', 'residential', 'commercial', 'retail', 'industrial', 'church', 'school', 'garage', 'shed', 'other', 'coop', 'pub', 'mill'];
-export const frontEnds = []; // front-edge endpoints of town-centre buildings (for gap filling)
 export const pubFronts = [];
 // shop units found while building facades (used to place awnings, A-boards, the clock)
 export const shopUnits = [];
 export const BLD = { lite: false, level: 0, uInterior: { value: 1 } }; // level: 0 high, 1 medium, 2 low // low tier: skip small decorative geometry
-const S_WALL = 0, S_ROOF = 1, S_FLAT = 2, S_CHIM = 3, S_SHOP = 5, S_POT = 6, S_BAY = 7, S_FASCIA = 8, S_RIDGE = 9, S_DARK = 10, S_CAP = 11, S_METAL = 12;
-const CELL = 600;
+const CELL = 600, NEARBY = new Set(['house', 'terrace', 'residential', 'commercial', 'retail', 'other', 'pub']);
 
-// --- growable vertex buffers -------------------------------------------------------------
-class GeoBuf {
-  constructor() { this.cap = 4096; this.n = 0; this._alloc(); this.idx = []; }
-  _alloc(old) {
-    const p = new Float32Array(this.cap * 3), nr = new Int8Array(this.cap * 4), w = new Float32Array(this.cap * 4), b = new Uint8Array(this.cap * 4);
-    if (old) { p.set(old.p); nr.set(old.nr); w.set(old.w); b.set(old.b); }
-    this.p = p; this.nr = nr; this.w = w; this.b = b;
-  }
-  v(x, y, z, nx, ny, nz, w0, w1, w2, w3, b0, b1, b2, b3) {
-    if (this.n >= this.cap) { const o = { p: this.p, nr: this.nr, w: this.w, b: this.b }; this.cap *= 2; this._alloc(o); }
-    const i = this.n++;
-    this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z;
-    this.nr[i * 4] = nx * 127; this.nr[i * 4 + 1] = ny * 127; this.nr[i * 4 + 2] = nz * 127; this.nr[i * 4 + 3] = (this.ao === undefined ? 1 : this.ao) * 127;
-    this.w[i * 4] = w0; this.w[i * 4 + 1] = w1; this.w[i * 4 + 2] = w2; this.w[i * 4 + 3] = w3;
-    this.b[i * 4] = b0; this.b[i * 4 + 1] = b1; this.b[i * 4 + 2] = b2; this.b[i * 4 + 3] = b3;
-    return i;
-  }
-  build() {
-    if (this.n === 0) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.p.slice(0, this.n * 3), 3));
-    const nrs = this.nr.slice(0, this.n * 4);
-    g.setAttribute('normal', new THREE.BufferAttribute(nrs, 4, true));
-    g.setAttribute('aN4', new THREE.BufferAttribute(nrs, 4, true));
-    g.setAttribute('aW', new THREE.BufferAttribute(this.w.slice(0, this.n * 4), 4));
-    g.setAttribute('aB', new THREE.BufferAttribute(this.b.slice(0, this.n * 4), 4, false));
-    g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
-    g.computeBoundingSphere(); g.computeBoundingBox();
-    return g;
-  }
-}
-
-// --- geometry helpers ------------------------------------------------------------------------
-function convexHull(pts) {
-  const p = pts.map((q) => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (p.length < 3) return p;
-  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [], up = [];
-  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
-  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
-  up.pop(); lo.pop();
-  return lo.concat(up);
-}
-
-// minimum-area oriented bounding rectangle
-function obb(poly) {
-  const h = convexHull(poly);
-  let best = null;
-  for (let i = 0; i < h.length; i++) {
-    const a = h[i], b = h[(i + 1) % h.length];
-    let ux = b[0] - a[0], uz = b[1] - a[1];
-    const l = Math.hypot(ux, uz); if (l < 1e-6) continue;
-    ux /= l; uz /= l;
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-    for (const q of h) {
-      const u = q[0] * ux + q[1] * uz, v = -q[0] * uz + q[1] * ux;
-      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
-    }
-    const area = (u1 - u0) * (v1 - v0);
-    if (!best || area < best.area) best = { area, ux, uz, u0, u1, v0, v1 };
-  }
-  if (!best) return null;
-  let { ux, uz, u0, u1, v0, v1 } = best;
-  // make U the long axis
-  if (v1 - v0 > u1 - u0) { const nux = -uz, nuz = ux; const t0 = v0, t1 = v1; v0 = -u1; v1 = -u0; u0 = t0; u1 = t1; ux = nux; uz = nuz; }
-  const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
-  return {
-    ux, uz, vx: -uz, vz: ux, cx: cu * ux - cv * uz, cz: cu * uz + cv * ux, hl: (u1 - u0) / 2, hw: (v1 - v0) / 2, area: best.area,
-  };
-}
-
-function obbAxis(poly, ux, uz) {
-  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-  for (const q of poly) { const u = q[0] * ux + q[1] * uz, v = -q[0] * uz + q[1] * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-  const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
-  return { ux, uz, vx: -uz, vz: ux, cx: cu * ux - cv * uz, cz: cu * uz + cv * ux, hl: (u1 - u0) / 2, hw: (v1 - v0) / 2, area: (u1 - u0) * (v1 - v0) };
-}
-function clipHalfB(poly, a, b, c) {
-  const out = [];
-  for (let i = 0; i < poly.length; i++) {
-    const P = poly[i], Q = poly[(i + 1) % poly.length];
-    const dp = a * P[0] + b * P[1] - c, dq = a * Q[0] + b * Q[1] - c;
-    if (dp >= 0) out.push(P);
-    if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); }
-  }
-  return out;
-}
 // Split long sloping terraces into house-width units stepped to the street gradient, and add
 // single-storey rear outshuts to many old terrace houses.
-function expandTerraces(list, hf, roadIdx) {
+function expandTerraces(list, hf, roadIdx, bIdx) {
   if (!hf) return list;
   const out = [];
   const tq = { seg: null, d: 0, t: 0, y: 0 };
   for (const b of list) {
-    if (!b.p || b.p.length < 3 || !(b.k === 'terrace' || (b._old && b.k === 'house')) || (b.r || 'flat') === 'flat') { out.push(b); continue; }
-    const O = obb(b.p);
-    if (!O || O.hl < 6) { out.push(b); continue; }
+    if (!b.p || b.p.length < 3 || !(b.k === 'terrace' || (b._old && b.k === 'house')) || (b.r || 'flat') === 'flat') { if (!b._near) out.push(b); continue; }
+    const O = b._near && b._axis ? obbAxis(b.p, b._axis[0], b._axis[1]) : obb(b.p);
+    if (b._near && (!O || O.hl < 3)) continue;
+    if (!O || O.hl < 6) { if (!b._near) out.push(b); continue; }
     const P0 = [O.cx - O.ux * O.hl, O.cz - O.uz * O.hl], P1 = [O.cx + O.ux * O.hl, O.cz + O.uz * O.hl];
     const dh = hf.sample(P1[0], P1[1]) - hf.sample(P0[0], P0[1]);
     const n = Math.max(1, Math.round(O.hl * 2 / 5.4));
     // rear side: the long side away from the nearest road
     const rv = roadIdx && roadIdx.query(O.cx + O.vx * (O.hw + 6), O.cz + O.vz * (O.hw + 6), 6, null, tq) ? -1 : 1;
     const pieces = [];
-    if (Math.abs(dh) > 0.7 && n > 1) {
+    if (b._near) { /* its own houses are built already */ } else if (Math.abs(dh) > 0.7 && n > 1) {
       const uvp = b.p.map((q) => { const dx = q[0] - O.cx, dz = q[1] - O.cz; return [dx * O.ux + dz * O.uz, dx * O.vx + dz * O.vz]; });
       for (let k = 0; k < n; k++) {
         const u0 = -O.hl + (2 * O.hl * k) / n, u1 = -O.hl + (2 * O.hl * (k + 1)) / n;
@@ -130,48 +45,20 @@ function expandTerraces(list, hf, roadIdx) {
     } else pieces.push(b);
     for (const pc of pieces) out.push(pc);
     // rear outshuts
-    if (b._old && !BLD.lite) {
+    if (b._old && !BLD.lite && !(b._dr > 260)) {
       for (let k = 0; k < n; k++) {
         if (hash2b(b.p[0][0] + k * 3.1, b.p[0][1] - k) > 0.55) continue;
         const uc = -O.hl + (2 * O.hl * (k + 0.5)) / n, w = Math.min(2.6, (2 * O.hl) / n - 0.6), d = 2.8;
         const v0 = rv * O.hw, v1 = rv * (O.hw + d);
         const rect = [[uc - w / 2, v0], [uc + w / 2, v0], [uc + w / 2, v1], [uc - w / 2, v1]].map(([u, v]) => [O.cx + u * O.ux + v * O.vx, O.cz + u * O.uz + v * O.vz]);
         let base = Infinity; for (const q of rect) base = Math.min(base, hf.sample(q[0], q[1]));
-        out.push({ p: rect, h: 3.3, e: 2.4, b: base, r: 'gabled', k: 'shed', c: b.c, _old: true, _parent: b });
+        if (bIdx && rect.some((q) => { const o = bIdx.find(q[0], q[1], 0.3); return o && o !== b; })) continue;
+        out.push({ p: rect, h: 3.3, e: 2.4, b: base, r: 'gabled', k: 'shed', c: b._way ? b._way.side : b.c, _old: true, _parent: b, _dr: b._dr });
       }
     }
   }
   return out;
 }
-function triOriented(G, a, b, c, nx, ny, nz) {
-  const P = G.p;
-  const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
-  const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
-  const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
-  if (cx * nx + cy * ny + cz * nz >= 0) G.idx.push(a, b, c); else G.idx.push(a, c, b);
-}
-function hash2b(x, z) { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); }
-function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; } return a / 2; }
-
-// Sutherland-Hodgman clip of polygon (array of [u,v]) by half-plane a*u + b*v >= c
-function clipHalf(poly, a, b, c) {
-  const out = [];
-  for (let i = 0; i < poly.length; i++) {
-    const P = poly[i], Q = poly[(i + 1) % poly.length];
-    const dp = a * P[0] + b * P[1] - c, dq = a * Q[0] + b * Q[1] - c;
-    if (dp >= 0) out.push(P);
-    if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); }
-  }
-  return out;
-}
-
-function triangulate(poly2) {
-  try {
-    const contour = poly2.map((q) => new THREE.Vector2(q[0], q[1]));
-    return THREE.ShapeUtils.triangulateShape(contour, []);
-  } catch (e) { return []; }
-}
-
 // --- building generation -----------------------------------------------------------------------
 function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   const tq = { seg: null, d: 0, t: 0, y: 0 };
@@ -213,7 +100,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   const c = Math.min(15, b.c | 0);
   // colour, old or not, and one of eight looks (kind of brick or slate, stone or painted sills) shared by the houses of a block
   const q0 = (b._parent || b).p[0], cA = c + (b._old ? 16 : 0) + 32 * Math.floor(hash2b(Math.floor(q0[0] / 45) * 1.7 + c, Math.floor(q0[1] / 45) * 2.3) * 7.999);
-  const seed = (rnd() * 255) | 0;
+  const seed = (rnd() * 255) | 0, fine = !(b._dr > 120);   // no gutters, ridge tiles and pots on houses too far off to see them
   const bottom = base - 1.5;
   const eaveAbs = base + E;
 
@@ -290,7 +177,6 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
       }
     }
     if (b._tc && tcIdx) {
-      if (shopEdge) frontEnds.push({ b, P, Q, nx, nz, base, E, cA, kind, seed, G });
       if (shopEdge && (b.k === 'coop' || b.k === 'pub')) {
         if (b.k === 'pub') pubFronts.push({ x: (P[0] + Q[0]) / 2, z: (P[1] + Q[1]) / 2, y: base, nx, nz, tx: ex / len, tz: ez / len, w: len, E, qinn: !!b._qinn });
         shopEdge = false;
@@ -394,9 +280,9 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
         if (l < 0.05) continue;
         const nx = outSign * ez / l, nz = -outSign * ex / l;
         const ya = base + roofH(ua[0], ua[1]), yb = base + roofH(ub[0], ub[1]);
-        if (!BLD.lite) quad(A, Bq, ya - 0.17, ya + 0.03, yb - 0.17, yb + 0.03, nx, nz, S_FASCIA);
+        if (!BLD.lite && fine) quad(A, Bq, ya - 0.17, ya + 0.03, yb - 0.17, yb + 0.03, nx, nz, S_FASCIA);
         // gutter on horizontal eaves
-        if (Math.abs(ya - yb) < 0.05 && l > 1.0 && BLD.level === 0) {
+        if (Math.abs(ya - yb) < 0.05 && l > 1.0 && BLD.level === 0 && fine) {
           const go = 0.08;
           const A2 = [A[0] + nx * go, A[1] + nz * go], B2 = [Bq[0] + nx * go, Bq[1] + nz * go];
           quad(A2, B2, ya - 0.3, ya - 0.14, yb - 0.3, yb - 0.14, nx, nz, S_DARK);
@@ -405,7 +291,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
       }
     }
     // downpipes at the ends of the longest eave (houses / terraces / town centre)
-    if (longest && (kind <= 2 || b._tc) && !BLD.lite) {
+    if (longest && (kind <= 2 || b._tc) && !BLD.lite && fine) {
       for (const end of [0.25, longest.l - 0.25]) {
         const px = longest.A[0] + longest.ex * end - longest.nx * (OH - 0.07), pz = longest.A[1] + longest.ez * end - longest.nz * (OH - 0.07);
         const w = 0.045, P0 = [px - longest.ex * w, pz - longest.ez * w], P1 = [px + longest.ex * w, pz + longest.ez * w];
@@ -418,7 +304,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     }
     // ridge tiles
     const ru = roof === 'gabled' ? O.hl + OH * 0.8 : Math.max(0, O.hl - O.hw);
-    if (ru > 0.3 && BLD.level === 0) {
+    if (ru > 0.3 && BLD.level === 0 && fine) {
       const yr = base + H, yLap = base + roofH(0, 0.12) - 0.03;   // ridge tiles lap down on to the slates: no daylight under them
       const L0 = toXZ(-ru, 0), L1 = toXZ(ru, 0);
       for (const sd of [-1, 1]) {
@@ -452,7 +338,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     const ny = (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]) - (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]);
     if (ny > 0) G.idx.push(tids[0], tids[1], tids[2], tids[0], tids[2], tids[3]); else G.idx.push(tids[0], tids[2], tids[1], tids[0], tids[3], tids[2]);
   };
-  if (roof !== 'flat' && (kind <= 2 || b._tc) && O.hl > 2.5 && b.k !== 'shed' && b.k !== 'garage') {
+  if (roof !== 'flat' && !(b._dr > 900) && (kind <= 2 || b._tc) && O.hl > 2.5 && b.k !== 'shed' && b.k !== 'garage') {
     const spots = [];
     if (kind === 1 || O.hl > 9) { const sp = b._old ? 5.2 : 6.5; for (let u = -O.hl + sp * 0.5; u < O.hl - 1.5; u += sp + rnd() * 0.6) spots.push(u); }
     else if (rnd() < (b._tc ? 1 : 0.85)) { spots.push((rnd() < 0.5 ? -1 : 1) * (O.hl - (roof === 'hipped' ? O.hw * 0.9 : 0.6))); if (rnd() < (b._tc ? 0.7 : 0.35)) spots.push(-spots[0]); }
@@ -460,10 +346,10 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
       const top = base + roofH(u, 0) + 0.6 + rnd() * 1.0;
       const yb = base + roofH(u, 0.5) - 0.6;
       prism(u, 0, 0.45, 0.7, yb, top, S_CHIM, S_FLAT);
-      if (BLD.level === 0) prism(u, 0, 0.52, 0.77, top - 0.2, top + 0.02, S_CAP, S_CAP);
-      const np = BLD.lite ? 0 : 2 + (rnd() < 0.4 ? 1 : 0);
+      if (BLD.level === 0 && fine) prism(u, 0, 0.52, 0.77, top - 0.2, top + 0.02, S_CAP, S_CAP);
+      const np = BLD.lite || !fine ? 0 : 2 + (rnd() < 0.4 ? 1 : 0);
       for (let k = 0; k < np; k++) prism(u, (k - (np - 1) / 2) * 0.42, 0.1, 0.1, top - 0.02, top + 0.32 + rnd() * 0.12, S_POT, S_POT);
-      const ra = BLD.level > 0 ? 1 : rnd();
+      const ra = BLD.level > 0 || !fine ? 1 : rnd();
       if (ra < 0.3) { // TV aerial strapped to the stack
         prism(u + 0.35, 0.5, 0.02, 0.02, top - 0.6, top + 1.7, S_DARK, S_DARK);
         prism(u + 0.35, 0.5, 0.5, 0.012, top + 1.45, top + 1.48, S_DARK, S_DARK);
@@ -508,7 +394,10 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
 export async function createBuildings(features, slicer, onProgress, tcIdx = null, roadIdx = null, bIdx = null, hf = null) {
   const cells = new Map();
   const rnd = mulberry32(1234);
-  const list = expandTerraces(features.buildings, hf, roadIdx);
+  // ---- the houses along the ride: real openings, frames, sills, shop fronts (houses.js)
+  const near = new Houses({ roadIdx, tcIdx, bIdx, hf, level: BLD.level, shops: shopUnits, pubs: pubFronts }), reach = BLD.level === 0 ? 72 : BLD.level === 1 ? 56 : 38;
+  if (roadIdx && bIdx && hf) for (const [i, b] of features.buildings.entries()) { if (!b._way || !(b._dr < reach) || b.landmarkModel || b._spire || b._millChimney || !NEARBY.has(b.k)) continue; try { b._near = near.build(b); } catch (e) { b._near = false; console.warn('house', e && e.message); } if ((i & 63) === 0) await slicer.tick(); }
+  const list = expandTerraces(features.buildings, hf, roadIdx, bIdx);
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
     const q = b.p[0];
@@ -519,42 +408,14 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
     try { addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx); G.ao = 1; } catch (e) { /* skip broken footprint */ }
     if ((i & 63) === 0) { await slicer.tick(); onProgress && onProgress(i / list.length); }
   }
-  // fill small (<2 m) gaps between adjacent town-centre frontages with a short wall
-  let fills = 0;
-  for (let i = 0; i < 0 * frontEnds.length; i++) {
-    const A = frontEnds[i];
-    for (const pa of [A.P, A.Q]) {
-      let best = null, bd = 2.0;
-      for (const B of frontEnds) {
-        if (B.b === A.b) continue;
-        for (const pb of [B.P, B.Q]) { const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]); if (d > 0.25 && d < bd) { bd = d; best = { B, pb }; } }
-      }
-      if (!best || best.B.b._filled === A.b) continue;
-      {
-        // skip if the gap is already covered by a building (would z-fight with its wall)
-        const mx = (pa[0] + best.pb[0]) / 2, mz = (pa[1] + best.pb[1]) / 2;
-        if (bIdx && (bIdx.find(mx - A.nx * 0.3, mz - A.nz * 0.3) || bIdx.find(mx + A.nx * 0.05, mz + A.nz * 0.05))) continue;
-      }
-      A.b._filled = best.B.b;
-      const G = A.G, pb = best.pb;
-      const ex = pb[0] - pa[0], ez = pb[1] - pa[1];
-      let nx = A.nx + best.B.nx, nz = A.nz + best.B.nz; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
-      const yb = Math.min(A.base, best.B.base) - 1.5, yt = Math.min(A.base + A.E, best.B.base + best.B.E);
-      const L = Math.hypot(ex, ez);
-      const v = (x, z, y, u) => G.v(x, y, z, nx, 0, nz, u, 1.0, Math.min(A.base, best.B.base), yt, A.c, A.kind, S_WALL, A.seed);
-      const a0 = v(pa[0], pa[1], yb, 0), a1 = v(pb[0], pb[1], yb, L), b0 = v(pa[0], pa[1], yt, 0), b1 = v(pb[0], pb[1], yt, L);
-      if (ex * nz - ez * nx > 0) G.idx.push(a0, a1, b0, b0, a1, b1); else G.idx.push(a0, b0, a1, a1, b0, b1);
-      fills++;
-    }
-  }
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0, envMapIntensity: 1.0 });
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
-  patchMaterial(mat, {
-    key: 'buildings', uniforms: { uInterior: BLD.uInterior, uSigns: { value: shopSigns() }, ...MASON },
-    vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;',
-    vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = aN4.w;' },
-    fragmentPars: HOUSE_GLSL,
+  const paint = (m, key, near) => patchMaterial(m, {
+    key, uniforms: { uInterior: BLD.uInterior, ...(near ? {} : { uSigns: { value: shopSigns() } }), ...MASON },
+    vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;' + (near ? 'attribute vec4 aO; attribute vec4 aS; flat varying vec4 vO; varying vec4 vS;' : ''),
+    vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = aN4.w;' + (near ? ' vO = aO; vS = aS;' : '') },
+    fragmentPars: near ? NEAR_GLSL : HOUSE_GLSL,
     fragment: {
       map_fragment: `
         vec3 bNw = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
@@ -567,6 +428,7 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
       emissivemap_fragment: '$\n totalEmissiveRadiance += bEmis;',
     },
   });
+  paint(mat, 'buildings', false);
   const group = new THREE.Group();
   group.name = 'buildings';
   for (const G of cells.values()) {
@@ -577,5 +439,13 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
     m.matrixAutoUpdate = false;
     group.add(m);
   }
-  return { group, material: mat, fills };
+  // three meshes for every stretch of street: walls and roofs, glass and doors, all that stands out of the wall (only from close by)
+  const wall = paint(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 1 }), 'house-near', true), glass = glassMaterial(BLD.uInterior), trim = trimMaterial(), fineParts = []; let nv = 0;
+  for (const c of near.cells.values()) for (const [B, m, shadow] of [[c.G, wall, true], [c.W, glass, false], [c.J, trim, true]]) {
+    nv += B.n; const g = B.build(); if (!g) continue; const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; o.matrixAutoUpdate = false; o.name = m === wall ? 'houses' : m === glass ? 'house-glass' : 'house-trim'; group.add(o); if (m === trim) fineParts.push(o);
+  }
+  const far = BLD.level === 0 ? 190 : BLD.level === 1 ? 130 : 85;
+  const update = (cam) => { for (const o of fineParts) { const s = o.geometry.boundingSphere; if (Math.hypot(cam.x - s.center.x, cam.y - s.center.y, cam.z - s.center.z) - s.radius > far) o.visible = false; } };   // after distanceCull
+  console.info('houses along the ride', near.count, 'corners', nv, 'stretches', near.cells.size);
+  return { group, material: mat, update, near: { count: near.count, corners: nv } };
 }

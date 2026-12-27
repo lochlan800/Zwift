@@ -1,19 +1,10 @@
 import { GRID_GLSL } from './shared.js';
 import { MASON_GLSL, MAS } from './masonry.js';
 import { SHOP_GLSL } from './shops.js';
+import { PAINTS } from './rows.js';
 
-// How the houses are painted. The shapes are plain walls and roofs (buildings.js); everything on them is drawn here for each
-// pixel: photographed brick, stone, render, slates and tiles (masonry.js), weather and soot, windows set back into the wall with
-// frames, rooms, curtains and the street mirrored in the glass, doors, lintels and sills that throw a shadow, shop fronts.
-// vW.x: metres along the wall. vWf: length of the wall, height of the floor, height of the eaves. vB: colour, kind, surface, seed
-export const HOUSE_GLSL = /* glsl */`
-${GRID_GLSL}
-${MASON_GLSL}
-varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;
-uniform sampler2D uNoise; uniform float uInterior; uniform float uWet;
-vec3 bAlb, bEmis, bN; float bRough, bMetal, bAO, hbSun;
-vec3 qX, qY; float qU, qV;   // how the place, and the metres along the wall, change from pixel to pixel
-
+// small tools of the house paint, and what a pane of glass mirrors: also used for the real windows along the ride (glass.js)
+export const SEEN_GLSL = /* glsl */`
 vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }
 float hb(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float boxAA(vec2 p, vec2 lo, vec2 hi, vec2 fw) {
@@ -21,11 +12,6 @@ float boxAA(vec2 p, vec2 lo, vec2 hi, vec2 fw) {
 }
 // a bar of half width r at distance d; bars thinner than a pixel fade instead of flickering
 float lineAA(float d, float r, float fw) { return (1.0 - smoothstep(r - fw, r + fw, abs(d))) * clamp(r / max(fw, 1e-4), 0.0, 1.0); }
-
-${SHOP_GLSL}
-vec3 paintFrame(float s) { float h = hb(s * 3.17 + 1.0); return h < 0.66 ? vec3(0.62, 0.62, 0.60) : h < 0.84 ? vec3(0.56, 0.52, 0.42) : h < 0.93 ? vec3(0.030, 0.033, 0.036) : vec3(0.10, 0.055, 0.03); }
-vec3 paintDoor(float s) { float h = hb(s * 5.31 + 2.0);
-  return h < 0.16 ? vec3(0.018, 0.028, 0.055) : h < 0.32 ? vec3(0.020, 0.052, 0.030) : h < 0.46 ? vec3(0.115, 0.018, 0.016) : h < 0.60 ? vec3(0.014, 0.014, 0.015) : h < 0.72 ? vec3(0.13, 0.065, 0.030) : h < 0.80 ? vec3(0.10, 0.16, 0.17) : vec3(0.58, 0.58, 0.56); }
 
 // daylight without the blue of the sky overhead: what falls on a wall in the shade is mostly light from clouds, street and houses
 vec3 daylight() { vec3 s = skyLUT(vec3(0.0, 1.0, 0.0)); return dot(s, vec3(0.25, 0.65, 0.10)) * vec3(1.03, 1.0, 0.95); }
@@ -38,6 +24,28 @@ vec3 mirrorStreet(vec3 R, float sd) {
   vec3 low = up * (tree > roof ? vec3(0.10, 0.14, 0.065) : vec3(0.21, 0.16, 0.13)) * (0.75 + 0.5 * hb(hs * 1.7));
   return mix(low, sk, smoothstep(top - 0.014, top + 0.014, el));
 }
+`;
+
+// How the houses are painted. The shapes are plain walls and roofs (buildings.js); everything on them is drawn here for each
+// pixel: photographed brick, stone, render, slates and tiles (masonry.js), weather and soot, windows set back into the wall with
+// frames, rooms, curtains and the street mirrored in the glass, doors, lintels and sills that throw a shadow, shop fronts.
+// vW.x: metres along the wall. vWf: length of the wall, height of the floor, height of the eaves. vB: colour, kind, surface, seed
+const PAINT = /* glsl */`
+${GRID_GLSL}
+${MASON_GLSL}
+varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;
+/*NEAR*/flat varying vec4 vO; varying vec4 vS;
+const vec3 TRIM[6] = vec3[6](${PAINTS.map((c) => `vec3(${c.map((v) => v.toFixed(4)).join(', ')})`).join(', ')});
+/*END*/uniform sampler2D uNoise; uniform float uInterior; uniform float uWet;
+vec3 bAlb, bEmis, bN; float bRough, bMetal, bAO, hbSun;
+vec3 qX, qY; float qU, qV;   // how the place, and the metres along the wall, change from pixel to pixel
+
+${SEEN_GLSL}
+/*FAR*/${SHOP_GLSL}
+/*END*//*FAR*/vec3 paintFrame(float s) { float h = hb(s * 3.17 + 1.0); return h < 0.66 ? vec3(0.62, 0.62, 0.60) : h < 0.84 ? vec3(0.56, 0.52, 0.42) : h < 0.93 ? vec3(0.030, 0.033, 0.036) : vec3(0.10, 0.055, 0.03); }
+vec3 paintDoor(float s) { float h = hb(s * 5.31 + 2.0);
+  return h < 0.16 ? vec3(0.018, 0.028, 0.055) : h < 0.32 ? vec3(0.020, 0.052, 0.030) : h < 0.46 ? vec3(0.115, 0.018, 0.016) : h < 0.60 ? vec3(0.014, 0.014, 0.015) : h < 0.72 ? vec3(0.13, 0.065, 0.030) : h < 0.80 ? vec3(0.10, 0.16, 0.17) : vec3(0.58, 0.58, 0.56); }
+
 // glazing bars. st: 0 sash, 1 sash with a middle bar, 2 small panes, 3 casement, 4 wide casement, 5 iron grid of a mill
 float bars(vec2 q, vec2 lo, vec2 hi, int st, float flip, vec2 fw) {
   vec2 s = hi - lo, t = (q - lo) / s; float b;
@@ -47,7 +55,7 @@ float bars(vec2 q, vec2 lo, vec2 hi, int st, float flip, vec2 fw) {
   else { b = max(lineAA((t.x - 0.25) * s.x, 0.038, fw.x), lineAA((t.x - 0.75) * s.x, 0.038, fw.x)); b = max(b, lineAA((t.y - 0.72) * s.y, 0.032, fw.y) * step(0.25, abs(t.x - 0.5))); }
   return b;
 }
-// shade under a ledge (sill, lintel) that stands e metres out of the wall; s: how far shadows run, per metre
+/*END*/// shade under a ledge (sill, lintel) that stands e metres out of the wall; s: how far shadows run, per metre
 float under(vec2 q, vec2 lo, vec2 hi, float e, vec2 s, vec2 fw) {
   if (s.y <= 0.0) return 0.0; float d = max(e * s.y, 1e-3), t = (lo.y - q.y) / d;
   return t < 0.0 ? 0.0 : (1.0 - smoothstep(0.8, 1.15, t)) * boxAA(vec2(q.x + s.x * e * t, 0.5), vec2(lo.x, 0.0), vec2(hi.x, 1.0), fw);
@@ -55,7 +63,7 @@ float under(vec2 q, vec2 lo, vec2 hi, float e, vec2 s, vec2 fw) {
 vec3 fineStone(vec2 p, vec3 tint, vec2 gx, vec2 gy) { vec2 s; vec4 d = mPhoto(${MAS.dash}, p * 0.8, 3.0, gx * 0.8, gy * 0.8, s); return tint * mix(vec3(1.0), d.rgb, 0.9); }
 
 void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look, float seed, float dist) {
-  bool shop = surf == 5, bayW = surf == 7, chim = surf == 3, industrial = kind == 3 || kind == 4 || kind == 5, mill = kind == 13, church = kind == 6;
+  bool shop = surf == 5, bayW = /*FAR*/surf == 7/*END*//*NEAR*/false/*END*/, chim = surf == 3, industrial = kind == 3 || kind == 4 || kind == 5, mill = kind == 13, church = kind == 6;
   bool stone = (c == 4 || c == 5 || c == 9 || church) && !chim, rend = (c == 6 || c == 7 || c == 10 || c == 11) && !chim, brick = !stone && !rend;
   float hgt = w.y - vWf.y, eave = vWf.z - vWf.y, u = vW.x, L = vWf.x, fk = float(look) * 3.1 + float(c);
   float h1 = hb(fk + 0.7), h2 = hb(fk * 1.7 + 2.9), h3 = hb(fk * 2.3 + 5.1);   // the same all along a terrace
@@ -77,8 +85,10 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
     if (chim) tgt = mix(vec3(0.17, 0.105, 0.078), vec3(0.20, 0.165, 0.12), step(3.5, float(c)) * step(float(c), 5.5));
   }
   tgt *= (0.86 + 0.28 * h2) * mix(vec3(1.05, 1.0, 0.93), vec3(0.95, 1.0, 1.07), h3);
-  vec2 sl; vec4 m = mPhoto(l, p, float(look) * 7.0 + seed * 0.2, gx, gy, sl); float cav = smoothstep(0.05, 0.6, m.a);
-  vec3 col = tgt * (rend && l != ${MAS.dash} ? mix(vec3(1.0), m.rgb, 0.18) : m.rgb); bRough = 0.93; bAO = mix(0.55, 1.0, cav); nn = sl * (rend ? 0.8 : 1.15);
+  // the stones of a terrace here are low and long, laid in courses of 14 to 18 cm, their faces worked flat: a smaller, calmer picture than for a field wall
+  float ms = l == ${MAS.pitch} ? 1.46 + 0.22 * h2 : l == ${MAS.rubble} ? 1.35 : 1.0, bump = l == ${MAS.pitch} ? 0.50 : l == ${MAS.rubble} ? 0.75 : l == ${MAS.dash} ? 0.8 : 1.0;
+  vec2 sl; vec4 m = mPhoto(l, p * ms, float(look) * 7.0 + seed * 0.2, gx * ms, gy * ms, sl); float cav = smoothstep(0.05, 0.6, m.a);
+  vec3 col = tgt * (rend ? mix(vec3(1.0), m.rgb, l == ${MAS.dash} ? 0.42 : 0.18) : m.rgb); bRough = 0.93; bAO = mix(l == ${MAS.pitch} ? 0.40 : 0.55, 1.0, cav); nn = sl * bump;
   if (industrial && surf == 0) {   // profiled sheet above a brick base
     if (hgt > 1.8) {
       vec3 clad = c < 3 ? vec3(0.145, 0.185, 0.18) : c < 6 ? vec3(0.105, 0.14, 0.215) : vec3(0.38, 0.35, 0.27); float ph = u / 0.25 * 6.2832, far = clamp(fw.x / 0.12, 0.0, 1.0);
@@ -89,11 +99,11 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
   // ---- weather: drifts of tone, soot on old walls, streaks below the eaves, a damp green foot
   col *= 0.86 + 0.28 * big.g;
   float gable = smoothstep(eave - 0.3, eave + 0.8, hgt), eav = smoothstep(eave - 1.5, eave - 0.05, hgt) * (1.0 - smoothstep(eave, eave + 0.3, hgt));
-  if (old && !shop && !(industrial && hgt > 1.8)) { float k = (stone ? 0.24 + 0.28 * gable : 0.10 + 0.18 * gable) + (stone ? 0.38 : 0.22) * smoothstep(0.35, 0.75, big.r * 0.6 + n3.r * 0.5); if (chim) k += 0.2; col *= 1.0 - clamp(k, 0.0, 0.66) * (c == 9 ? 0.55 : c == 10 ? 0.3 : 1.0); }
+  if (old && !shop && !(industrial && hgt > 1.8)) { float k = (stone ? 0.24 + 0.28 * gable : 0.10 + 0.18 * gable) + (stone ? 0.38 : rend ? 0.10 : 0.22) * smoothstep(0.35, 0.75, big.r * 0.6 + n3.r * 0.5); if (chim) k += 0.2; col *= 1.0 - clamp(k, 0.0, 0.66) * (c == 9 ? 0.55 : c == 10 ? 0.3 : 1.0); }
   if (!shop && !bayW) {
     float streak = smoothstep(0.48, 0.85, texture2D(uNoise, vec2(u * 0.85, hgt * 0.045) + seed * 0.013).b); col *= 1.0 - 0.24 * streak * (0.35 + eav);
     float foot = 1.0 - smoothstep(0.0, 0.35 + 0.7 * n3.g, hgt), north = clamp(-Nw.z, 0.0, 1.0) * smoothstep(0.45, 0.8, n3.g);
-    col *= mix(vec3(1.0), vec3(0.62, 0.68, 0.55), clamp(foot * 0.75 + north * 0.35, 0.0, 0.85)); col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.10, abs(hgt)));
+    col *= mix(vec3(1.0), vec3(0.62, 0.68, 0.55), clamp(foot * 0.75 + north * (rend ? 0.12 : 0.35), 0.0, 0.85)); col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.10, abs(hgt)));
   }
   col *= 1.0 - 0.12 * eav; bAO *= (0.62 + 0.38 * smoothstep(0.0, 1.3, hgt)) * (1.0 - 0.38 * eav);
   col *= mix(0.8, 1.0, vAO); bAO *= mix(0.6, 1.0, vAO);
@@ -119,7 +129,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
   }
 
   vec3 vv = normalize(cameraPosition - w); float ndv = clamp(dot(vv, Nw), 0.02, 1.0);   // (never over 1: seen dead straight on the sum below would break)
-  if (shop && hgt < 3.55) {
+/*FAR*/  if (shop && hgt < 3.55) {
     // ---- shop fronts, one every ~5.5 m
     float nu = max(1.0, floor(L / 5.5 + 0.5)), uw = L / nu, unit = floor(u / uw), lu = u - unit * uw, uh = hb(unit * 5.31 + seed * 0.71 + floor(L)), uh2 = hb(unit * 2.17 + seed * 1.37 + 3.0);
     vec3 fasc = uh < 0.18 ? vec3(0.006, 0.008, 0.026) : uh < 0.34 ? vec3(0.006, 0.006, 0.007) : uh < 0.48 ? vec3(0.070, 0.008, 0.012) : uh < 0.62 ? vec3(0.010, 0.036, 0.018) : uh < 0.74 ? vec3(0.012, 0.042, 0.19) : uh < 0.86 ? vec3(0.13, 0.010, 0.012) : vec3(0.56, 0.54, 0.47);
@@ -233,6 +243,30 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
       }
     }
   }
+/*END*//*NEAR*/
+  // ---- round the real openings of a wall: lintel, the shade and the dirt under a sill, the thickness of the wall
+  if (vO.z > vO.x) {
+    vec2 lo = vO.xy * 0.01, hi = vO.zw * 0.01, lp = vec2(u, hgt); int head = int(vS.x + 0.5), pt = int(vS.z + 0.5); bool sill = vS.y > 0.5; float din = vS.w * 0.01; vec3 tr = pt > 0 ? TRIM[pt] * (0.86 + 0.2 * n3.g) : fineStone(p + lo.x * 1.3, dst, gx, gy);
+    if (surf == 14) {
+      // jambs, underside: in the shade of the wall except where the sun comes in through the opening
+      vec3 up = vec3(0.0, 1.0, 0.0); float side = u <= lo.x + 1e-3 ? 1.0 : -1.0; if (abs(Nw.y) > 0.5) { col = Nw.y < 0.0 ? tgt * 0.75 : dst * 0.7; nn = vec2(0.0); bAO = 1.0; }
+      else { vec3 Nf = cross(Nw * side, up), Tf = Nw * side; float s2 = dot(uSunDir, Nf); vec2 to = s2 > 0.04 ? vec2(dot(uSunDir, Tf), uSunDir.y) / s2 : vec2(99.0); shade = max(shade, 1.0 - boxAA(vec2(side > 0.0 ? lo.x : hi.x, hgt) + to * din, lo - vec2(0.004), hi + vec2(0.004), vec2(max(fw.y, 0.006)))); if (pt > 0 && head == 4) { col = tr; nn = vec2(0.0); } }
+      bAO *= mix(1.0, 0.62, clamp(din / 0.18, 0.0, 1.0));
+    } else {
+      float fade = 1.0 - smoothstep(110.0, 200.0, dist), by = max(max(lo.x - u, u - hi.x), max(lo.y - hgt, hgt - hi.y)); bAO *= 1.0 - 0.30 * fade * (1.0 - smoothstep(0.0, 0.07, by));
+      if (surf == 7 && hgt > lo.y - 0.10) { col = tr; nn = vec2(0.0); bAO = max(bAO, 0.85); }   // posts and head of a bay
+      if (head == 0 || head == 3) {   // a slab of stone, or bricks on end
+        float h = modern ? 0.215 : 0.225, wd = modern ? 0.11 : 0.12; vec2 b0 = vec2(lo.x - wd, hi.y), b1 = vec2(hi.x + wd, hi.y + h); float a = boxAA(lp, b0, b1, fw) * fade; vec3 dd = tr * (0.90 + 0.16 * hb(lo.x + seed)); vec2 dn = vec2(0.0);
+        if (head == 3) { float k = (lp.x - b0.x) / 0.075, f = fract(k), hh = hb(floor(k) + seed); dd = mix(vec3(0.25, 0.225, 0.185), tgt * (0.78 + 0.45 * hh), smoothstep(0.02, 0.10 + fw.x * 8.0, min(f, 1.0 - f))); dd = mix(dd, tgt, clamp(fw.x * 18.0, 0.0, 1.0)); }
+        else { vec2 q = min(lp - b0, b1 - lp); float jt = 1.0 - smoothstep(0.0, 0.007 + fw.y, min(q.x, q.y)); dd *= 1.0 - 0.35 * jt * step(0.012, lp.y - b0.y); dn = vec2(0.0, smoothstep(0.02, 0.0, b1.y - lp.y) * 0.35 - smoothstep(0.02, 0.0, lp.y - b0.y) * 0.4); }
+        col = mix(col, dd, a); nn = mix(nn, dn, a); bRough = mix(bRough, 0.85, a); bAO = mix(bAO, 0.94, a);
+      }
+      if (sill) { vec2 a0 = vec2(lo.x - 0.09, lo.y - (modern ? 0.06 : 0.12)), a1 = vec2(hi.x + 0.09, lo.y); float us = under(lp, a0, a1, modern ? 0.045 : 0.062, sun2, fw); shade = max(shade, us * fade); bAO *= 1.0 - 0.35 * fade * smoothstep(0.12, 0.0, a0.y - lp.y) * step(lp.y, a0.y) * step(a0.x, lp.x) * step(lp.x, a1.x);
+        float run = smoothstep(0.0, 1.0, 1.0 - (a0.y - lp.y) / 1.1) * step(lp.y, a0.y), wv = texture2D(uNoise, vec2(lp.x * 2.1, lp.y * 0.12) + seed * 0.07).b; col *= 1.0 - (old ? 0.36 : 0.22) * run * fade * smoothstep(0.35, 0.75, wv + 0.35 * (lineAA(lp.x - a0.x - 0.03, 0.05, fw.x + 0.03) + lineAA(lp.x - a1.x + 0.03, 0.05, fw.x + 0.03))) * step(a0.x - 0.05, lp.x) * step(lp.x, a1.x + 0.05); }
+      if (head == 1 || head == 2 || head == 4) { float e = head == 4 ? 0.09 : 0.05; vec2 b0 = vec2(lo.x - 0.18, hi.y + (head == 4 ? 0.13 : 0.02)), b1 = vec2(hi.x + 0.18, hi.y + 0.2); shade = max(shade, under(lp, b0, b1, e, sun2, fw) * fade * step(0.0, by)); }
+    }
+  }
+/*END*/
   bAlb = col; hbSun *= 1.0 - shade; float z = sqrt(max(0.06, 1.0 - dot(nn, nn))); bN = normalize(Nw * z + Tr * nn.x + vec3(0.0, 1.0, 0.0) * nn.y);
 }
 
@@ -245,7 +279,11 @@ void roofSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int look, float see
   else if (c == 0 || c == 3 || c == 8 || old) { l = h1 < 0.72 ? ${MAS.plain} : ${MAS.pantile}; tgt = h2 < 0.35 ? vec3(0.205, 0.098, 0.064) : h2 < 0.75 ? vec3(0.150, 0.088, 0.064) : vec3(0.110, 0.074, 0.060); }
   else { l = ${MAS.conc}; tgt = h2 < 0.4 ? vec3(0.112, 0.104, 0.096) : h2 < 0.75 ? vec3(0.150, 0.098, 0.074) : vec3(0.078, 0.078, 0.080); }
   if (industrial) { l = ${MAS.conc}; tgt = vec3(0.15, 0.155, 0.16); }
-  vec2 sl; vec4 m = mPhoto(l, p, float(look) * 5.0 + seed * 0.3, gx, gy, sl); vec4 big = texture2D(uNoise, w.xz / 9.0), n = texture2D(uNoise, w.xz / 2.3);
+  float sc = 1.0;
+/*NEAR*/
+  { int rk = int(vS.x + 0.5); if (rk == 1) { l = ${MAS.slate}; tgt = h2 < 0.6 ? vec3(0.092, 0.097, 0.106) : vec3(0.112, 0.112, 0.110); } else if (rk == 2) { l = ${MAS.plain}; sc = 0.40; tgt = vec3(0.150, 0.134, 0.104); } else if (rk == 3) { l = ${MAS.plain}; tgt = h2 < 0.4 ? vec3(0.185, 0.088, 0.058) : vec3(0.135, 0.080, 0.060); } else if (rk == 4) { l = ${MAS.conc}; tgt = h2 < 0.4 ? vec3(0.110, 0.102, 0.094) : h2 < 0.75 ? vec3(0.142, 0.094, 0.072) : vec3(0.076, 0.076, 0.078); } }
+/*END*/
+  vec2 sl; vec4 m = mPhoto(l, p * sc, float(look) * 5.0 + seed * 0.3, gx * sc, gy * sc, sl); vec4 big = texture2D(uNoise, w.xz / 9.0), n = texture2D(uNoise, w.xz / 2.3);
   vec3 col = tgt * m.rgb * (0.84 + 0.32 * big.g); float cav = smoothstep(0.05, 0.5, m.a);
   if (industrial) { float ph = p.x / 0.3 * 6.2832, far = clamp(fw.x / 0.14, 0.0, 1.0); col = tgt * (0.9 + 0.2 * big.g) * mix(0.9 + 0.1 * sin(ph), 0.9, far); sl = vec2(-cos(ph) * 0.4 * (1.0 - far), 0.0); cav = 1.0; }
   // moss and lichen: on old roofs, on the side the sun does not reach, thicker towards the gutter
@@ -270,7 +308,7 @@ void buildingSurface(vec3 w, vec3 Nw) {
   bRough = 0.85; bMetal = 0.0; bAO = 1.0; bEmis = vec3(0.0); bN = Nw; hbSun = bakedSun(w);
   bool industrial = kind == 3 || kind == 4 || kind == 5, st = c == 4 || c == 5 || c == 9; vec4 n4 = texture2D(uNoise, vec2(w.x + w.z, w.y) / 1.1);
   vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), Nw) + vec3(1e-5)); vec2 pp = vec2(dot(w, r), w.y), px = vec2(dot(qX, r), qX.y), py = vec2(dot(qY, r), qY.y);
-  if (surf == 0 || surf == 3 || surf == 5 || surf == 7) wallSurface(w, Nw, c, old, kind, surf, look, seed, dist);
+  if (surf == 0 || surf == 3 || surf == 5 || surf == 7 || surf == 13 || surf == 14) wallSurface(w, Nw, c, old, kind, surf, look, seed, dist);
   else if (surf == 1) roofSurface(w, Nw, c, old, kind, look, seed, dist);
   else if (surf == 8) {   // boards along the edge of the roof
     float h = hb(seed * 7.7 + 3.0); vec3 fc = old ? (st ? vec3(0.17, 0.15, 0.115) : vec3(0.016, 0.016, 0.018)) : h < 0.55 ? vec3(0.56, 0.56, 0.54) : h < 0.7 ? vec3(0.16, 0.10, 0.06) : vec3(0.022);
@@ -294,3 +332,6 @@ void buildingSurface(vec3 w, vec3 Nw) {
   if (uWet > 0.01) { float up = max(Nw.y, 0.0), soak = uWet * (surf == 1 ? 1.0 : 0.35 + 0.65 * up); bAlb *= 1.0 - 0.42 * soak; bRough = mix(bRough, surf == 1 ? 0.24 : 0.55, soak * (surf == 1 ? 0.85 : 0.4)); }
 }
 `;
+// near: the houses along the ride, whose windows and doors are real openings (houses.js); otherwise everything is painted on
+const keep = (s, no) => s.replace(new RegExp(`/\\*${no}\\*/[\\s\\S]*?/\\*END\\*/`, 'g'), '').replace(/\/\*(NEAR|FAR|END)\*\//g, '');
+export const HOUSE_GLSL = keep(PAINT, 'NEAR'), NEAR_GLSL = keep(PAINT, 'FAR');

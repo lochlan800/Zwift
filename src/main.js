@@ -9,6 +9,8 @@ import { hdPanels } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
 import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
+import { settleHouses, planRows } from './world/rows.js';
+import { roomPictures } from './world/glass.js';
 import { createTrees } from './world/trees.js';
 import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
@@ -408,6 +410,7 @@ async function build() {
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
   leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
   const groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
+  const roomPics = noPics || cfg.tier === 'low' ? Promise.resolve(false) : roomPictures(smallPics);   // the rooms behind the windows
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
@@ -451,6 +454,9 @@ async function build() {
   if (!C.surface.cornerMu) under.follow(features.roads);
   { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
   const roadIdx = buildRoadIndex(features);
+  // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
+  if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
+  console.info('houses set back from the road', JSON.stringify(settleHouses(features, whole.pts, roadIdx)));
   conformTerrain(hf, features);
   carveWater(hf, features, whole.pts);
   const bIdx = new PolygonIndex(24);
@@ -460,6 +466,7 @@ async function build() {
   for (const w of hedgerows.walls) features.walls.push(w);
   for (const t of hedgerows.trees) features.trees.push(t);
   console.info('ages', JSON.stringify(classifyAges(features, bIdx, horbury ? undefined : null)));
+  console.info('rows of houses', JSON.stringify(planRows(features, { roadIdx, bIdx })));
   if (horbury) {
     const qTrees = quarryTrees(qh, hf, bIdx); for (const t of qTrees) features.trees.push(t);
     for (const t of storrsTrees(st, hf, bIdx)) features.trees.push(t);
@@ -541,15 +548,13 @@ async function build() {
   BLD.lite = cfg.tier === 'low';
   BLD.level = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 1 : 0;
   BLD.uInterior.value = cfg.tier === 'low' ? 0 : 1;
-  // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
-  if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
   const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc && tc.tcIdx, roadIdx, bIdx, hf);
-  scene.add(buildings.group); await wallPics;
+  scene.add(buildings.group); await wallPics; await roomPics;
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
   const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, roads.giveWays, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives);
-  if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees, 'gap fills', buildings.fills);
+  if (tc) console.info('landmarks', JSON.stringify(tc.landmarks), 'street trees', tc.streetTrees);
   scene.add(street.group);
   world.street = street;
   console.info('street life', JSON.stringify(street.counts), 'hedgerows', hedgerows.walls.length, 'hedgerow trees', hedgerows.trees.length);
@@ -984,7 +989,7 @@ function frame(now, manual) {
     const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;
     distanceCull(world.roads.mesh, camera.position, 2600 * cfg.lod * k * vk);
-    distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k) * vk);
+    distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k) * vk); world.buildings.update(camera.position);
     if (world.walls) distanceCull(world.walls.mesh, camera.position, (cfg.tier === 'low' ? 700 : cfg.tier === 'medium' ? 1100 : 1700) * k * vk);
     if (world.walls && world.walls.update) world.walls.update(camera.position); // veg: distance-cull hedge leaf cards
   }
