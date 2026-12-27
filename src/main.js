@@ -19,6 +19,7 @@ import { masonryTextures } from './world/masonry.js';
 import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
 import { generateHedgerows, createStreetLife, NearSet } from './world/streetlife.js';
+import { createPosts } from './world/posts.js';
 import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
@@ -41,6 +42,7 @@ import { Route, Physics, turnBy } from './ride/route.js';
 import { easyCadence, Freewheel, DeadRhythm } from './ride/pedalling.js';
 import { ridingLine, moveTrail } from './ride/smoothline.js';
 import { RideGround, meetRide, surfaceAt } from './world/crossings.js';
+import { SideTrack } from './ride/sidetrack.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
@@ -567,7 +569,7 @@ async function build() {
 
   progress(0.9, 'Growing grass');
   await nextFrame();
-  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water });
+  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water, feet: () => world.posts && world.posts.feet });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
 
@@ -630,6 +632,10 @@ async function build() {
   if (world.climb && world.climb.spec && world.people) world.people.keepClear(world.climb.spec.x, world.climb.spec.z, world.climb.info.spectators);
   // stretches with people along both sides: the side camera stays above their heads there
   world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];
+  world.chase.climbs = world.crowdSpans;
+  // old stone posts along open stretches (a taped course has its own stakes)
+  if (!(C.dressing.xcCourse && C.dressing.tape === 'all')) { try { world.posts = createPosts({ route, hf, lc: data.landcover, roadIdx, bIdx, features, trees: world.trees, street: world.street, shore: world.water, crowd: (s) => world.chase._crowd(s), Near: NearSet, cfg, sunDir: sky.sunDir }); if (world.posts.mesh) scene.add(world.posts.mesh); console.info('stone posts', world.posts.list.length, 'in', world.posts.runs.length, 'runs'); } catch (e) { console.error('posts failed', e); } }
+  world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, sun: [sky.sunDir.x, sky.sunDir.z] });
   resize();
   placeRider(0, 0);
 
@@ -653,16 +659,18 @@ function leanAt(s, v) {
   const { route } = world, d = v * 0.55, k = (route.bend(s + d * 0.6) + route.bend(s + d) + route.bend(s + d * 1.4)) / 3, most = C.surface.cornerMu ? 0.26 : 0.34;
   return most * Math.tanh(Math.atan(v * v * k / 9.81) / most);
 }
+// how far left of the line the rider keeps
+function ridesLeft(x, z) {
+  if (world.routeDef.side) return 0;   // route.pts is already the left-of-centre riding line when route.side is given
+  const q = world.roadIdx.query(x, z, 1.0, null, tmpQ), w = q ? q.seg.ref._w : 6; return w >= 4.5 ? Math.min(1.4, w * 0.5 - 1.0) : Math.max(0, w * 0.5 - 0.9);
+}
 function placeRider(dt, speed) {
   const { route, rider, roadIdx, hf } = world;
   route.at(state.s, P, true); P.y = route.groundY(state.s);
   const heading = route.heading(state.s);
   // UK: keep left of the centreline (offset scaled to the carriageway width)
   const lx = Math.cos(heading), lz = -Math.sin(heading);
-  const rq = roadIdx.query(P.x, P.z, 1.0, null, tmpQ);
-  const roadW = rq ? rq.seg.ref._w : 6;
-  // route.pts is already the left-of-centre riding line when route.side is given
-  const wantOff = world.routeDef.side ? 0 : roadW >= 4.5 ? Math.min(1.4, roadW * 0.5 - 1.0) : Math.max(0, roadW * 0.5 - 0.9);
+  const wantOff = ridesLeft(P.x, P.z);
   state.off = dt > 0 ? state.off + (wantOff - state.off) * Math.min(1, dt * 1.5) : wantOff;
   // traffic: swing out round slower vehicles (shift < 0 = towards the centre), max ~1.3 m/s sideways
   const tc = C.dressing.riderAvoidsTraffic && world.traffic && world.traffic.riderCtl;   // e.g. off-road there's no traffic to swing round
@@ -966,10 +974,10 @@ function frame(now, manual) {
     if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps, world.peopleClock);
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
-    if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps); }
+    if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera); }
   world.terrain.update(camera);
   world.trees.update(camera.position, camera);
-  world.street.update(camera.position);
+  world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
   if (world.water) world.water.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
   if ((frameNo++ & 7) === 0) {
@@ -983,6 +991,7 @@ function frame(now, manual) {
   if (world.grass) world.grass.update(camera);
   world.sky.update(U.uTime.value, camera.position);
   U.uRiderPos.value.copy(rider.root.position);
+  { const c = world.chase, e = camera.matrixWorld.elements, p = rider.root.position; U.uCut.value.set(state.mode === 'title' || !c ? 0 : c.cut, -((p.x - camera.position.x) * e[8] + (p.y + 0.5 - camera.position.y) * e[9] + (p.z - camera.position.z) * e[10]), p.y + 0.02, 0); }
   if (dynres && world.place) {
     const pb = placeBias(world.place.at(state.s));
     dynres.setPlace(pb);

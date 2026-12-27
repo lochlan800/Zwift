@@ -808,6 +808,8 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, give
   let scale = 1;
   return {
     group, counts, hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
+    // what stands beside the roads, for the side camera (sidetrack.js): [instances, half length, half width, height], and single posts
+    edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9], [scrub, 0.3, 0.9, 0.8]], dots: [lamps, lampsTall, poles, signs, dsigns, bollards, rails, aboards, planters] },
     setRadiusScale(k) { if (k !== scale) { for (const s of sets) s.radius = s.radius / scale * k; scale = k; for (const s of sets) s.last.set(1e9, 0, 0); } },
     update(cam) { for (const s of sets) s.update(cam); },
   };

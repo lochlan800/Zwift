@@ -81,7 +81,17 @@ float clearView(vec3 p) {
 }
 `;
 
-const BLADE_VERT = COMMON + /* glsl */`
+// the side camera looks across the verge: nothing on this side of the rider may stand higher than the line from the camera to the wheels
+const SIDE_CUT = /* glsl */`
+uniform vec4 uCut;
+float sideCut(vec3 root, float h) {
+  if (uCut.x < 0.01) return h;
+  float t = -(viewMatrix * vec4(root, 1.0)).z; if (t > uCut.y - 0.25) return h;
+  return mix(h, min(h, max(mix(cameraPosition.y, uCut.z, clamp(t / uCut.y, 0.0, 1.0)) - root.y, 0.05)), uCut.x);
+}
+`;
+
+const BLADE_VERT = COMMON + SIDE_CUT + /* glsl */`
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0);
   vec4 r; vec2 rz = rootOf(r); vec4 m = turfAt(rz);
@@ -92,7 +102,7 @@ void main() {
   float t = position.y, long_ = smoothstep(0.15, 0.7, m.z), stalk = step(0.90, r.w) * step(0.35, long_);
   float trail = (1.0 - smoothstep(0.62, 0.74, m.w)) * (1.0 - smoothstep(0.04, 0.12, m.z)); root.y += max(m.y - 0.046, 0.0) * trail; m.y = mix(m.y, min(m.y, 0.046), trail);   // short trodden grass on the course, which lies a little above the land
   float clump = smoothstep(0.30, 0.72, textureLod(uNoise, rz / 4.9, 0.0).g * 0.62 + textureLod(uNoise, rz / 1.9 + 0.3, 0.0).r * 0.38);   // tufts, half a metre to a stride across
-  float h = m.y * mix((0.55 + 0.80 * r.x) * mix(0.66, 1.62, clump), 0.80 + 0.45 * r.x, long_) * s * mix(1.0, 1.30, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h));
+  float h = m.y * mix((0.55 + 0.80 * r.x) * mix(0.66, 1.62, clump), 0.80 + 0.45 * r.x, long_) * s * mix(1.0, 1.30, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h)); h = sideCut(root, h);
   // how it hangs: its own lean, and the wind
   float a1 = r.y * 6.2832, a2 = r.w * 40.0; vec2 lean = vec2(cos(a1), sin(a1)) * mix(0.30 + 0.60 * r.z, 0.22 + 0.42 * r.z, long_) + windAt(rz, r.x) * mix(0.14, 0.62, smoothstep(0.08, 0.5, h));
   lean *= 1.0 + 1.1 * trail; lean *= min(1.0, 1.05 / max(length(lean), 1e-3)); float b2 = dot(lean, lean);
@@ -122,7 +132,7 @@ void main() {
   vCol = applyAerial(col, p); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
-const FLOWER_VERT = COMMON + /* glsl */`
+const FLOWER_VERT = COMMON + SIDE_CUT + /* glsl */`
 uniform float uFlowerR;
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0);
@@ -148,7 +158,7 @@ void main() {
     else if (r.w > 0.972) { R = 0.0190; petal = vec3(0.86, 0.50, 0.010); mid = vec3(0.80, 0.42, 0.008); notch = 0.86; }  // dandelion
     else return;
   }
-  R *= (0.80 + 0.45 * r.x) * s; R = max(R, 0.9 * dist * uPix * s); H *= mix(1.0, clearView(root + vec3(0.0, H, 0.0)), step(0.2, H));
+  R *= (0.80 + 0.45 * r.x) * s; R = max(R, 0.9 * dist * uPix * s); H *= mix(1.0, clearView(root + vec3(0.0, H, 0.0)), step(0.2, H)); H = sideCut(root, H);
   float a1 = r.y * 6.2832; vec2 lean = vec2(cos(a1), sin(a1)) * 0.16 + windAt(rz, r.x) * mix(0.10, 0.42, smoothstep(0.08, 0.5, H)); vec3 top = root + vec3(lean.x * H, H * (1.0 - 0.3 * dot(lean, lean)), lean.y * H), p, N, alb;
   vec3 V0 = normalize(cameraPosition - top);
   if (position.z < 0.5) { vec3 side = normalize(cross(V0, vec3(0.0, 1.0, 0.0))); p = mix(root, top, position.y) + side * position.x * max(0.0012, 0.35 * dist * uPix); N = V0; alb = vec3(0.055, 0.095, 0.024); }
@@ -162,8 +172,8 @@ void main() {
 }`;
 const FRAG = 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 0.4); }';   // 0.4: like leaves, no contact shading between blades (render/post.js)
 
-export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore }) {
-  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore }), group = new THREE.Group(); group.name = 'grass';
+export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore, feet }) {
+  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet }), group = new THREE.Group(); group.name = 'grass';
   const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
   const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map

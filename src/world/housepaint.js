@@ -118,7 +118,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
     col = mix(col, mix(dst * 1.05, dst * 0.3, dg * 0.8), a);
   }
 
-  vec3 vv = normalize(cameraPosition - w); float ndv = max(dot(vv, Nw), 0.02);
+  vec3 vv = normalize(cameraPosition - w); float ndv = clamp(dot(vv, Nw), 0.02, 1.0);   // (never over 1: seen dead straight on the sum below would break)
   if (shop && hgt < 3.55) {
     // ---- shop fronts, one every ~5.5 m
     float nu = max(1.0, floor(L / 5.5 + 0.5)), uw = L / nu, unit = floor(u / uw), lu = u - unit * uw, uh = hb(unit * 5.31 + seed * 0.71 + floor(L)), uh2 = hb(unit * 2.17 + seed * 1.37 + 3.0);
@@ -192,7 +192,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
           wxr = (lp2.x - lo.x) / max(hi.x - lo.x, 0.1); vec3 roomE = vec3(0.012, 0.012, 0.013);
         if (uInterior > 0.5 && !door && dist < 140.0) {
           vec3 rl = vec3(dot(-vv, T), -vv.y, max(ndv, 0.05)); float Wr = max(3.2, (hi.x - lo.x) * 2.2), Hr = 2.6, Dr = 3.0 + 2.0 * hb(seed + bay * 1.3 + fl), floorY = lo.y - 0.9; vec3 ro = vec3(lp2.x - (lo.x + hi.x) * 0.5, lp2.y - floorY, 0.0);
-          float tx = ((rl.x > 0.0 ? Wr * 0.5 : -Wr * 0.5) - ro.x) / (abs(rl.x) < 1e-4 ? 1e-4 : rl.x), ty = ((rl.y > 0.0 ? Hr : 0.0) - ro.y) / (abs(rl.y) < 1e-4 ? 1e-4 : rl.y), tz = Dr / rl.z, tm = min(tx, min(ty, tz)); vec3 hp = ro + rl * tm; float rh = hb(seed * 3.3 + bay * 7.1 + fl * 1.9);
+          float tx = ((rl.x > 0.0 ? Wr * 0.5 : -Wr * 0.5) - ro.x) / (abs(rl.x) < 1e-4 ? (rl.x > 0.0 ? 1e-4 : -1e-4) : rl.x), ty = ((rl.y > 0.0 ? Hr : 0.0) - ro.y) / (abs(rl.y) < 1e-4 ? (rl.y > 0.0 ? 1e-4 : -1e-4) : rl.y), tz = Dr / rl.z, tm = min(tx, min(ty, tz)); vec3 hp = ro + rl * tm; float rh = hb(seed * 3.3 + bay * 7.1 + fl * 1.9);
           vec3 wallC = rh < 0.3 ? vec3(0.50, 0.42, 0.30) : rh < 0.55 ? vec3(0.40, 0.45, 0.47) : rh < 0.75 ? vec3(0.46, 0.35, 0.26) : vec3(0.32, 0.37, 0.28), rc;
           if (tm == ty && rl.y < 0.0) rc = rh < 0.5 ? vec3(0.10, 0.042, 0.016) : vec3(0.08, 0.07, 0.09); else if (tm == ty) rc = vec3(0.62, 0.61, 0.56);
           else if (tm == tz) { rc = wallC; float fx = hb(rh * 13.0); if (fx < 0.55 && hp.y < 0.85 && abs(hp.x - (fx - 0.27) * Wr) < 0.9) rc = vec3(0.024, 0.014, 0.010) * (1.0 + 3.0 * fx); if (fx > 0.6 && abs(hp.x) < 0.45 && hp.y < 2.05) rc = vec3(0.15, 0.095, 0.05); if (abs(hp.x + 0.6 * (fx - 0.5)) < 0.3 && abs(hp.y - 1.6) < 0.22) rc = vec3(0.05, 0.07, 0.13) * (0.6 + fx); }
@@ -255,10 +255,10 @@ void roofSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int look, float see
   bAO = mix(0.6, 1.0, cav); bRough = l == ${MAS.slate} ? 0.76 : 0.88; bRough = mix(bRough, 0.95, moss); vec2 nn = sl * 1.1;
   // roof-lights, and here and there solar panels on the sunny side
   { float ca = floor(p.x / 6.5), hs = hb(ca * 3.1 + seed * 0.37); vec2 q = vec2(p.x - ca * 6.5 - 3.25, up); float a = boxAA(q, vec2(-0.32, 0.98), vec2(0.32, 1.92), fw) * step(hs, 0.16), b = boxAA(q, vec2(-0.27, 1.03), vec2(0.27, 1.87), fw) * step(hs, 0.16);
-    float F = 0.06 + 0.94 * pow(1.0 - max(dot(normalize(cameraPosition - w), Nw), 0.0), 5.0); col = mix(col, vec3(0.045), a); col = mix(col, vec3(0.012), b); bEmis += mirrorStreet(reflect(normalize(w - cameraPosition), Nw), seed) * F * b; bRough = mix(bRough, 0.12, b); nn *= 1.0 - a; bAO *= 1.0 - b; }
+    float F = 0.06 + 0.94 * pow(1.0 - clamp(dot(normalize(cameraPosition - w), Nw), 0.0, 1.0), 5.0); col = mix(col, vec3(0.045), a); col = mix(col, vec3(0.012), b); bEmis += mirrorStreet(reflect(normalize(w - cameraPosition), Nw), seed) * F * b; bRough = mix(bRough, 0.12, b); nn *= 1.0 - a; bAO *= 1.0 - b; }
   if (!old && !st && kind <= 2 && Nw.z > 0.25 && hb(seed * 1.37 + 0.4) < 0.13) {
     vec2 q = vec2(vW.x, up - 0.7) / vec2(1.02, 1.68), id = floor(q), f = fract(q); float on = step(abs(vW.x), 2.04) * step(0.0, q.y) * step(q.y, 2.0) * step(up, 4.2);
-    if (on > 0.5) { vec2 fq = fw / vec2(1.02, 1.68); float fr = 1.0 - boxAA(f, vec2(0.02, 0.015), vec2(0.98, 0.985), fq); vec2 cq = abs(fract(f * vec2(6.0, 10.0)) - 0.5); float cl = smoothstep(0.46, 0.49, max(cq.x, cq.y)) * (1.0 - smoothstep(0.02, 0.06, fq.x)); vec3 vv = normalize(cameraPosition - w); float F = 0.05 + 0.95 * pow(1.0 - max(dot(vv, Nw), 0.0), 5.0);
+    if (on > 0.5) { vec2 fq = fw / vec2(1.02, 1.68); float fr = 1.0 - boxAA(f, vec2(0.02, 0.015), vec2(0.98, 0.985), fq); vec2 cq = abs(fract(f * vec2(6.0, 10.0)) - 0.5); float cl = smoothstep(0.46, 0.49, max(cq.x, cq.y)) * (1.0 - smoothstep(0.02, 0.06, fq.x)); vec3 vv = normalize(cameraPosition - w); float F = 0.05 + 0.95 * pow(1.0 - clamp(dot(vv, Nw), 0.0, 1.0), 5.0);
       col = mix(mix(vec3(0.006, 0.010, 0.026), vec3(0.05, 0.055, 0.06), cl), vec3(0.20, 0.205, 0.21), fr); bEmis += mirrorStreet(reflect(-vv, Nw), seed) * F * (1.0 - fr); bRough = 0.16; nn = vec2(0.0); bAO = fr; }
   }
   bAlb = col; bN = normalize(Nw * sqrt(max(0.06, 1.0 - dot(nn, nn))) + Tr * nn.x + Up * nn.y);

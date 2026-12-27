@@ -37,7 +37,7 @@ vec3 shelves(vec2 p, float id, float rh, float r) {
 }
 // what one sees through the window. q: place on the glass (metres along, metres up), rl: the look (along, up, into the shop), uw: how wide the shop is, id: its own number
 vec3 shopRoom(vec2 q, vec3 rl, float uw, int k, float id, float r) {
-  float D = 4.4 + 1.6 * hb(id + 0.3), H = 2.95, ax = abs(rl.x) < 1e-4 ? 1e-4 : rl.x, ay = abs(rl.y) < 1e-4 ? 1e-4 : rl.y; vec3 o = vec3(q, 0.0), c, li = k == 1 || k == 2 || k == 5 ? vec3(1.12, 0.94, 0.68) : vec3(1.0, 1.0, 0.96);
+  float D = 4.4 + 1.6 * hb(id + 0.3), H = 2.95, ax = abs(rl.x) < 1e-4 ? (rl.x > 0.0 ? 1e-4 : -1e-4) : rl.x, ay = abs(rl.y) < 1e-4 ? (rl.y > 0.0 ? 1e-4 : -1e-4) : rl.y; vec3 o = vec3(q, 0.0), c, li = k == 1 || k == 2 || k == 5 ? vec3(1.12, 0.94, 0.68) : vec3(1.0, 1.0, 0.96);
   float tx = ((ax > 0.0 ? uw - 0.12 : 0.12) - q.x) / ax, ty = ((ay > 0.0 ? H : 0.10) - q.y) / ay, tz = D / rl.z, tm = min(tx, min(ty, tz)); vec3 p = o + rl * tm; float pr = r * (1.0 + 0.10 * p.z), wh = hb(id * 1.7);
   vec3 wall = wh < 0.3 ? vec3(0.62, 0.60, 0.54) : wh < 0.55 ? vec3(0.50, 0.42, 0.30) : wh < 0.8 ? vec3(0.42, 0.50, 0.46) : vec3(0.60, 0.50, 0.44); bool goods = k == 0 || k == 4 && wh > 0.5;
   if (tm == ty) {

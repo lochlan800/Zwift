@@ -124,7 +124,7 @@ const LAND = {
 const XC_UP = 0.034, XC_H = 0.046;   // the painted trail lies this much above its own line (roads.js); how tall trodden grass stands on it
 const BL = 8, NB = TEX / BL, BM = BL * TURF_M / TEX;   // filled in blocks of 8 x 8 readings (4 m)
 
-export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore }) {
+export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet }) {
   const data = new Uint8Array(TEX * TEX * 4), tex = new THREE.DataTexture(data, TEX, TEX, THREE.RGBAFormat, THREE.UnsignedByteType), R = TURF_M / TEX;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true; GROUND.uTurf.value = tex;
   const slot = new Int32Array(NB * NB * 2).fill(-1e9), grows = new Uint8Array(NB * NB), wallIdx = new SegmentIndex(16);
@@ -194,6 +194,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens,
           }
         }
         if (wallIdx.query(x, z, 0.35, null, q3)) { h = Math.max(h, 0.26 + 0.12 * nA); kind = Math.max(kind, 0.65); }
+        const f = feet && feet(), foot = f && f.query(x, z, 0, null, q3); if (foot) { const k = 1 - sstep(0.22, 0.72, foot.d); h = Math.max(h, (0.20 + 0.22 * nA) * k); kind = Math.max(kind, 0.75 * k); }   // nobody mows close to a stone post
         for (const t of near) { const d = Math.hypot(x - t[0], z - t[1]) - t[2]; if (d < 0.75) { if (d < -0.12) cover = 0; else { const k = 1 - sstep(0.25, 0.75, d); h = Math.max(h, (0.15 + 0.15 * nA) * k); kind = Math.max(kind, 0.5 * k); } } }
       }
       if (sd < 0.06 && !laid) { kind = Math.min(kind, 0.08); if (sd < 0 && q1.seg && way) h = way === 1 ? 0 : way === 2 ? 0.0225 : 0.04; }   // under a park path there is only earth; h: 0 tarmac, 0.0225 rolled stone, 0.04 trodden earth

@@ -72,7 +72,7 @@ export function createBirds(scene, hf, lc, features, cfg) {
   const perFlock = cfg.tier === 'low' ? 10 : cfg.tier === 'medium' ? 18 : 26;
   const nCross = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 3 : 5;
   const nPig = cfg.tier === 'low' ? 5 : cfg.tier === 'medium' ? 9 : 14;
-  const N = nFlock * perFlock + nCross + nPig;
+  const nLine = cfg.tier === 'low' ? 7 : 11, N = nFlock * perFlock + nCross + nPig + nLine;
   const rnd = mulberry32(31337);
 
   const geo = birdGeometry();
@@ -121,8 +121,20 @@ export function createBirds(scene, hf, lc, features, cfg) {
     B.push({ kind: 2, ph: rnd() * 6.28, col: pig[(rnd() * pig.length) | 0], sc: 0.9 + rnd() * 0.25, x: sp ? sp[0] : 0, y: sp ? sp[1] : -999, z: sp ? sp[2] : 0, hx: 0, hy: 0, hz: 0, yaw: rnd() * 6.28, flap: 0, fr: 14, state: 0, t: 0, vx: 0, vz: 0, vy: 0, sp, peck: rnd() * 6 });
   }
 
+  // one long line of big birds on their way somewhere, low over the horizon in front of the camera: seen from the side they keep the
+  // rider company for a while, seen from behind they cross the sky ahead
+  const line = { wait: 0, first: true, x: 0, y: 0, z: 0, vx: 0, vz: 0, on: false }; const geese = new THREE.Color('#2a2622'), F = new THREE.Vector3();
+  for (let i = 0; i < nLine; i++) B.push({ kind: 3, i, ph: i * 0.85 + rnd() * 1.4, col: geese, sc: 1.05 + rnd() * 0.22, x: 0, y: 0, z: 0, yaw: 0, flap: 1, fr: 10.5 + rnd() * 1.6, along: i * (4.1 + rnd() * 1.3) + rnd() * 1.6, off: (rnd() - 0.5) * 2.2, up: (rnd() - 0.5) * 0.9, glide: rnd() * 6 });
+  function sendLine(cam, riderYaw, v) {
+    cam.getWorldDirection(F); F.y = 0; if (F.lengthSq() < 0.05) return; F.normalize(); const D = 150 + rnd() * 50, half = D * Math.tan(cam.fov * Math.PI / 360) * cam.aspect, rx = -F.z, rz = F.x;
+    // across the view, the way the rider is going if that is across it too
+    const go = Math.sin(riderYaw) * rx + Math.cos(riderYaw) * rz, sg = Math.abs(go) > 0.35 ? Math.sign(go) : rnd() < 0.5 ? 1 : -1, sp = Math.abs(go) > 0.6 ? Math.max(8, v + 1.6 + rnd()) : 10 + rnd() * 2, back = line.first ? -half * 0.5 : half + 8;
+    line.vx = rx * sg * sp; line.vz = rz * sg * sp; line.x = cam.position.x + F.x * D - rx * sg * back; line.z = cam.position.z + F.z * D - rz * sg * back;
+    line.y = Math.max(cam.position.y + D * Math.min(0.13, Math.tan(cam.fov * Math.PI / 360) * 0.66), hf.sample(line.x, line.z) + 20); line.on = true; line.first = false; line.out = 0;
+  }
+
   let time = 0;
-  function update(dt, camPos, riderPos, riderYaw, riderSpeed, paused) {
+  function update(dt, camPos, riderPos, riderYaw, riderSpeed, paused, cam) {
     if (paused) dt = 0;
     if (dt > 0.1) dt = 0.1;
     time += dt;
@@ -130,12 +142,17 @@ export function createBirds(scene, hf, lc, features, cfg) {
       if (!f.init || Math.hypot(f.cx - camPos.x, f.cz - camPos.z) > 1000) { placeFlock(f, camPos.x, camPos.z); f.init = true; }
       f.a0 += (f.w / f.r) * dt;
     }
+    if (!line.on) { line.wait -= dt; if (line.wait <= 0 && cam && dt > 0) sendLine(cam, riderYaw, riderSpeed); }
+    else {
+      line.x += line.vx * dt; line.z += line.vz * dt; const low = hf.sample(line.x, line.z) + 18; if (line.y < low) line.y += (low - line.y) * Math.min(1, dt * 0.6);
+      if (cam) { cam.getWorldDirection(F); const dx = line.x - camPos.x, dz = line.z - camPos.z, d = Math.hypot(dx, dz) || 1, away = (dx * F.x + dz * F.z) / d < 0.45; line.out = away ? line.out + dt : 0; if (d > 420 || line.out > 14) { line.on = false; line.wait = 14 + rnd() * 26; } }
+    }
     const arr = mesh.instanceMatrix.array, col = mesh.instanceColor.array, am = aMisc.array;
     let n = 0;
     const vis = Math.max(0.05, 1 - 0.85 * U.uStorm.value - 0.35 * U.uRain.value);   // WEATHER: fewer birds in rain/storm
     for (let i = 0; i < B.length; i++) {
       const b = B[i];
-      if (((i * 0.6180339) % 1) > vis) continue;
+      if (b.kind === 3 ? vis < 0.6 : ((i * 0.6180339) % 1) > vis) continue;
       if (b.kind === 0) {
         const f = b.fl, a = f.a0 + b.da, r = f.r + b.dr;
         const nx = f.cx + Math.cos(a) * r, nz = f.cz + Math.sin(a) * r, ny = f.alt + b.dy + Math.sin(time * 0.3 + b.ph) * 2.5;
@@ -153,6 +170,10 @@ export function createBirds(scene, hf, lc, features, cfg) {
         b.glide = Math.max(0, b.glide - dt);
         if (b.glide <= 0 && rnd() < dt * 0.15) b.glide = 1.2 + rnd() * 1.5;
         b.flap = b.glide > 0 ? 0.35 : 1; b.ph += dt * b.fr * (b.glide > 0 ? 0.2 : 1);
+      } else if (b.kind === 3) {
+        if (!line.on) continue; const v = Math.hypot(line.vx, line.vz) || 1, ux = line.vx / v, uz = line.vz / v, sway = Math.sin(time * 0.45 - b.i * 0.35);
+        b.x = line.x - ux * b.along - uz * (b.off + sway * 0.8); b.z = line.z - uz * b.along + ux * (b.off + sway * 0.8); b.y = line.y + b.up + 1.1 * Math.sin(time * 0.33 - b.i * 0.42); b.yaw = Math.atan2(line.vx, line.vz);
+        b.glide -= dt; if (b.glide < -1.4) b.glide = 3.5 + rnd() * 5; b.flap = b.glide < 0 ? 0.55 : 1; b.ph += dt * b.fr * (b.glide < 0 ? 0.12 : 1);
       } else {
         // pigeon
         if (b.state === 0) { // perched
@@ -175,8 +196,8 @@ export function createBirds(scene, hf, lc, features, cfg) {
       const k = 0.5;
       // flock/crossing birds are ~0.6 m span (crow/starling-ish) but grow with distance so they stay a few pixels wide
       const dd = Math.hypot(b.x - camPos.x, b.y - camPos.y, b.z - camPos.z);
-      const sz = b.sc * (b.kind === 2 ? 0.75 : 0.42 * Math.min(3.2, Math.max(1, dd / 60)));
-      setPose(arr, n * 16, b.x, b.y + (b.kind === 2 && b.state === 0 ? 0.11 * b.sc * k : 0), b.z, b.yaw, 0, sz, sz, sz);
+      const sz = b.sc * (b.kind === 2 ? 0.75 : b.kind === 3 ? 1.18 : 0.42 * Math.min(3.2, Math.max(1, dd / 60)));
+      setPose(arr, n * 16, b.x, b.y + (b.kind === 2 && b.state === 0 ? 0.11 * b.sc * k : 0), b.z, b.yaw, 0, sz, sz, b.kind === 3 ? sz * 1.3 : sz);
       col[n * 3] = b.col.r; col[n * 3 + 1] = b.col.g; col[n * 3 + 2] = b.col.b;
       am[n * 3] = b.ph; am[n * 3 + 1] = b.flap; am[n * 3 + 2] = 0;
       n++;

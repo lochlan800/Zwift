@@ -36,6 +36,7 @@ export const U = {
   uSunVis: { value: 1 },                              // sun disc / glare visibility
   uHaze: { value: 0 },                                // 0..1 golden haze: warm glowing air, thickest towards the sun
   uCloudMap: { value: null },                         // (the noise picture again) shadows of the clouds, drifting over the land further off
+  uCut: { value: new THREE.Vector4(0, 5, 0, 0) },     // side camera: how much (0..1) of what stands between it and the rider is taken away, how far away the rider is, the ground there
   uCloudAt: { value: new THREE.Vector3(0, 0, 0) },    // how far they have drifted (m), how dark they are
 };
 
@@ -44,9 +45,9 @@ export const HAZE_GLSL = /* glsl */`
 vec3 hazeAir(vec3 d, vec3 s) {
   float g = acos(clamp(dot(d, s), -1.0, 1.0)), wide = exp(-g * g / 1.1), mid = exp(-g * g / 0.13);
   float low = exp(-max(d.y, 0.0) / 0.22);
-  return mix(mix(vec3(0.56, 0.625, 0.72), vec3(0.86, 0.815, 0.755), low), vec3(1.20, 1.00, 0.735), wide) + vec3(1.05, 0.78, 0.44) * mid;
+  return mix(mix(vec3(0.40, 0.555, 0.80), vec3(0.86, 0.825, 0.775), low), vec3(1.20, 1.00, 0.735), wide) + vec3(1.05, 0.78, 0.44) * mid;
 }
-float hazeHides(float y) { return mix(0.46, 0.97, exp(-max(y, 0.0) / 0.18)); }
+float hazeHides(float y) { return mix(0.30, 0.97, exp(-max(y, 0.0) / 0.17)); }
 `;
 
 // GLSL: aerial perspective / exponential height fog using a sky colour LUT

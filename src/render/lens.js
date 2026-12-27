@@ -8,7 +8,8 @@ import { Pass } from 'postprocessing';
 //   2. small tiles: the widest spread nearby, so blurred things in front can spill over what is behind them
 //   3. half size: the gather
 //   4. full size: put together with the sharp picture
-// The rider moves with the camera, and so does the bike's shadow: both keep still in the picture and stay sharp.
+// The rider moves with the camera and stays sharp. So does the bike's shadow, but the ground it lies on does not: there the
+// streaks run up to the shadow's edge and no further.
 // Off (and free) whenever a shot asks for neither.
 
 const VERT = 'in vec3 position; out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -21,34 +22,36 @@ uniform sampler2D tDepth; uniform mat4 uInv, uPrev, uPrevR, uRid; uniform vec3 u
 // uLens: circle (px) at infinity, focus distance, largest circle in front, how much is let off as sharp; uShut: shutter / frame time, longest streak (px), lean
 // how close the way from a place to the sun comes to a round part of the rider or the bike (middle c, half size r; under 1: right through it)
 float past(vec3 q, vec3 c, vec3 r) { c.x += c.y * uShut.z; vec3 a = (q - c) / r, s = uSunR / r; a += s * max(-dot(a, s) / dot(s, s), 0.0); return dot(a, a); }
-void spread(vec2 uv, float d, out vec2 mv, out float coc, out float z) {
+void spread(vec2 uv, float d, out vec2 mv, out float coc, out float z, out float keep) {
   vec4 p = uInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); p /= p.w; z = -p.z;
   vec3 q = (uRid * p).xyz;   // rider's frame: x left, y up, z ahead, from the ground between the wheels
   float body = smoothstep(0.015, 0.06, q.y) * step(q.y, 2.05) * step(abs(q.z), 1.12) * step(abs(q.x - q.y * uShut.z), 0.46);
-  // in the shadow of the wheels, the legs or the back; its edge is wide and gentle, so that no line shows where the streaks begin
-  float shade = 1.0;
-  if (body < 1.0) { shade = smoothstep(0.7, 3.6, min(min(past(q, vec3(0.0, 0.34, -0.49), vec3(0.10, 0.37, 0.37)), past(q, vec3(0.0, 0.34, 0.50), vec3(0.10, 0.37, 0.37))), min(past(q, vec3(0.0, 0.64, -0.02), vec3(0.18, 0.44, 0.44)), past(q, vec3(0.0, 1.28, 0.16), vec3(0.24, 0.46, 0.50))))); shade = max(body, 1.0 - shade * shade * shade); }
-  mv = vec2(0.0);
+  // keep: in the shadow of the wheels, the legs or the back
+  float shade = 0.0;
+  if (body < 1.0) { shade = smoothstep(0.7, 3.6, min(min(past(q, vec3(0.0, 0.34, -0.49), vec3(0.10, 0.37, 0.37)), past(q, vec3(0.0, 0.34, 0.50), vec3(0.10, 0.37, 0.37))), min(past(q, vec3(0.0, 0.64, -0.02), vec3(0.18, 0.44, 0.44)), past(q, vec3(0.0, 1.28, 0.16), vec3(0.24, 0.46, 0.50))))); shade = (1.0 - shade * shade * shade) * (1.0 - body); }
+  mv = vec2(0.0); keep = shade;
   if (uShut.x > 0.0) {
     vec4 w0 = uPrev * p, w1 = uPrevR * p;
     vec2 m0 = w0.w > 0.0 ? uv - (w0.xy / w0.w * 0.5 + 0.5) : vec2(0.0), m1 = w1.w > 0.0 ? uv - (w1.xy / w1.w * 0.5 + 0.5) : vec2(0.0);
-    mv = mix(m0, m1, shade) * uRes * uShut.x; float l = length(mv); mv *= l > uShut.y ? uShut.y / l : 1.0;
+    mv = mix(m0, m1, body) * uRes * uShut.x; float l = length(mv); mv *= l > uShut.y ? uShut.y / l : 1.0;
   }
   coc = uLens.x * (1.0 - uLens.y / max(z, 0.05)); coc = sign(coc) * max(abs(coc) - uLens.w, 0.0); coc = max(coc, -uLens.z) * (1.0 - body);
 }
 float size(vec2 mv, float coc) { return abs(coc) + 0.5 * length(mv); }
 `;
 
-const PREP = HEAD + SPREAD + /* glsl */`
+const IGN = 'float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n';
+const PREP = HEAD + SPREAD + IGN + /* glsl */`
 uniform sampler2D tColor; layout(location = 0) out vec4 oCol; layout(location = 1) out vec4 oMot;
 void main() {
-  ivec2 b = ivec2(gl_FragCoord.xy) * 2, top = ivec2(uRes) - 1; vec4 c = vec4(0.0), best = vec4(0.0, 0.0, 0.0, 1e4); float most = -1.0;
+  ivec2 b = ivec2(gl_FragCoord.xy) * 2, top = ivec2(uRes) - 1; vec4 c = vec4(0.0), best = vec4(0.0, 0.0, 0.0, 1e4); float most = -1.0, own = 0.0;
   for (int i = 0; i < 4; i++) {
-    ivec2 t = min(b + ivec2(i & 1, i >> 1), top); float d = texelFetch(tDepth, t, 0).r, coc, z; vec2 mv; spread((vec2(t) + 0.5) / uRes, d, mv, coc, z);
+    ivec2 t = min(b + ivec2(i & 1, i >> 1), top); float d = texelFetch(tDepth, t, 0).r, coc, z, keep; vec2 mv; spread((vec2(t) + 0.5) / uRes, d, mv, coc, z, keep);
     float s = size(mv, coc), w = smoothstep(0.2, 0.9, s); vec3 k = texelFetch(tColor, t, 0).rgb; if (!(k.r + k.g + k.b < 1e6)) k = vec3(0.0);
     k = min(k, vec3(14.0)); w *= 1.0 / (1.0 + 0.06 * max(k.r, max(k.g, k.b)));   // one glint must not flicker
-    c += vec4(k * w, w); if (s > most) { most = s; best = vec4(mv, coc, min(z, 3e4)); }
+    c += vec4(k * w, w); if (s > most) { most = s; best = vec4(mv, coc, min(z, 3e4)); own = keep; }
   }
+  if (own > 0.02 + 0.96 * ign(gl_FragCoord.xy)) best.w = -best.w;   // a minus: here lies the rider's shadow
   oCol = c * 0.25; oMot = best;
 }`;
 
@@ -57,7 +60,7 @@ const TILE = HEAD + /* glsl */`
 uniform sampler2D tMot; out vec4 o;
 void main() {
   ivec2 b = ivec2(gl_FragCoord.xy) * 16, top = textureSize(tMot, 0) - 1; vec4 m = vec4(0.0); float l = 0.0;
-  for (int y = 0; y < 16; y += 2) for (int x = 0; x < 16; x += 2) { vec4 s = texelFetch(tMot, min(b + ivec2(x + ((y >> 1) & 1), y), top), 0); float q = dot(s.xy, s.xy); if (q > l) { l = q; m.xy = s.xy; m.w = s.w; } m.z = max(m.z, -s.z); }
+  for (int y = 0; y < 16; y += 2) for (int x = 0; x < 16; x += 2) { vec4 s = texelFetch(tMot, min(b + ivec2(x + ((y >> 1) & 1), y), top), 0); float q = dot(s.xy, s.xy); if (q > l) { l = q; m.xy = s.xy; m.w = abs(s.w); } m.z = max(m.z, -s.z); }
   o = m;
 }`;
 const NEAR = HEAD + /* glsl */`
@@ -70,7 +73,8 @@ void main() {
 
 const GATHER = HEAD + /* glsl */`
 uniform sampler2D tCol, tMot, tNear; uniform int uN; out vec4 o;
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+` + IGN + /* glsl */`
+float light(vec4 c) { return log2(dot(c.rgb, vec3(0.25, 0.6, 0.15)) / max(c.a, 1e-4) + 1e-3); }
 // does the spread of a spot reach a place this far from it?
 float reach(vec2 off, vec2 mv, float r) {
   float l = length(mv); vec2 d = l > 0.5 ? mv / l : vec2(1.0, 0.0); r += 1.2; float e = 0.30 * r + 1.0;
@@ -79,14 +83,14 @@ float reach(vec2 off, vec2 mv, float r) {
 void main() {
   vec4 m0 = texture(tMot, vUv), c0 = texture(tCol, vUv), t = texelFetch(tNear, ivec2(gl_FragCoord.xy) / 16, 0);
   float r0 = abs(m0.z), l0 = length(m0.xy), own = r0 + 0.5 * l0, lt = length(t.xy); vec3 far = vec3(0.0); float cover = 0.0; vec4 nearC = vec4(0.0);
-  float turn = ign(gl_FragCoord.xy) * 6.2831853, n = float(uN); bool sharp = c0.a < 0.004;
+  float jit = ign(gl_FragCoord.xy), turn = ign(gl_FragCoord.xy + 47.0) * 6.2831853, n = float(uN); bool sharp = c0.a < 0.004, keep = m0.w < 0.0; m0.w = abs(m0.w); float L0 = keep ? light(textureLod(tCol, vUv, 1.4)) : 0.0;
   // around a sharp spot: only so that the edge of the blurred part has something to lean on
   float ra = sharp ? 3.0 : max(r0, 0.8); vec2 va = sharp ? vec2(0.0) : m0.xy; vec4 sum = c0 * 0.6;
   if (sharp || own > 0.35) {
     float lod = max(0.0, 0.5 * log2(max((3.1416 * ra * ra + 2.0 * ra * l0) / n * 0.25, 1.0)) - 0.25);
     for (int i = 0; i < uN; i++) {
-      float fi = float(i) + 0.5, a = turn + float(i) * 2.399963, h = fract(fi * 0.618034 + 0.31) - 0.5; vec2 off = vec2(cos(a), sin(a)) * sqrt(fi / n) * ra + va * h, uv = vUv + off / uRes;
-      vec4 c = textureLod(tCol, uv, lod), m = textureLod(tMot, uv, 0.0);
+      float fi = float(i) + 0.5, a = turn + float(i) * 2.399963, h = fract(fi * 0.618034 + jit) - 0.5; vec2 off = vec2(cos(a), sin(a)) * sqrt(fi / n) * ra + va * h, uv = vUv + off / uRes;
+      vec4 c = textureLod(tCol, uv, lod), m = textureLod(tMot, uv, 0.0); m.w = abs(m.w); if (keep) c *= 1.0 - smoothstep(0.40, 0.95, abs(light(c) - L0));   // sunlit ground does not run into the shadow, nor the shadow out
       float front = sharp ? 0.0 : clamp((m0.w - m.w) / (0.06 * m0.w + 0.05), 0.0, 1.0); sum += c * mix(1.0, reach(off, m.xy, abs(m.z)), front);
     }
   }
@@ -96,8 +100,8 @@ void main() {
   if (spill) {
     float rb = max(t.z, 0.8); int nb = uN / 2 + 2; float fb = float(nb), lod = max(0.0, 0.5 * log2(max((3.1416 * rb * rb + 2.0 * rb * lt) / fb * 0.25, 1.0)) - 0.25);
     for (int i = 0; i < nb; i++) {
-      float fi = float(i) + 0.5, a = turn + 1.3 + float(i) * 2.399963, h = fract(fi * 0.618034 + 0.31) - 0.5; vec2 off = vec2(cos(a), sin(a)) * sqrt(fi / fb) * rb + t.xy * h, uv = vUv + off / uRes;
-      vec4 c = textureLod(tCol, uv, lod), m = textureLod(tMot, uv, 0.0);
+      float fi = float(i) + 0.5, a = turn + 1.3 + float(i) * 2.399963, h = fract(fi * 0.618034 + jit) - 0.5; vec2 off = vec2(cos(a), sin(a)) * sqrt(fi / fb) * rb + t.xy * h, uv = vUv + off / uRes;
+      vec4 c = textureLod(tCol, uv, lod), m = textureLod(tMot, uv, 0.0); m.w = abs(m.w);
       nearC += c * clamp((m0.w - m.w) / (0.06 * m0.w + 0.05) - 0.4, 0.0, 1.0) * reach(off, m.xy, abs(m.z));
     }
     cover = clamp(nearC.a / fb * 1.15, 0.0, 1.0);
@@ -109,7 +113,7 @@ void main() {
 const JOIN = HEAD + SPREAD + /* glsl */`
 uniform sampler2D tColor, tBlur; out vec4 o;
 void main() {
-  ivec2 t = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(tColor, t, 0); float d = texelFetch(tDepth, t, 0).r, coc, z; vec2 mv; spread(vUv, d, mv, coc, z);
+  ivec2 t = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(tColor, t, 0); float d = texelFetch(tDepth, t, 0).r, coc, z, keep; vec2 mv; spread(vUv, d, mv, coc, z, keep);
   vec2 e = 1.0 / uRes; vec4 b = (texture(tBlur, vUv + vec2(-1.33, -1.33) * e) + texture(tBlur, vUv + vec2(1.33, -1.33) * e) + texture(tBlur, vUv + vec2(-1.33, 1.33) * e) + texture(tBlur, vUv + vec2(1.33, 1.33) * e)) * 0.25;   // even 3 x 3: cancels the pattern of the gather
   float k = smoothstep(0.55, 1.9, size(mv, coc)); o = vec4(mix(c.rgb, b.rgb, max(k, b.a)), c.a);
 }`;

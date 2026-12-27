@@ -47,7 +47,7 @@ const NEXT = {
   storm: [['rain', 1]],
 };
 // how long each state holds once its transition has finished (seconds, min..max)
-const HOLD = { sunny: [200, 340], golden: [180, 300], windy: [120, 180], cloudy: [150, 240], rain: [90, 150], storm: [50, 80] };
+const HOLD = { sunny: [200, 340], golden: [320, 460], windy: [120, 180], cloudy: [150, 240], rain: [90, 150], storm: [50, 80] };
 
 // ----------------------------------------------------------------------- module level singleton
 const listeners = [];
@@ -758,6 +758,6 @@ export function createWeather(ctx) {
   const q = new URLSearchParams(location.search).get('wx');
   if (pending) { const [n, s] = pending; pending = null; set(n, s); }
   else if (q && (STATES[q] || q === 'auto')) { if (q === 'auto') { set('sunny', 0); set('auto', 0); } else set(q, 0); }
-  else { set('sunny', 0); set('auto', 0); }
+  else { set('golden', 0); set('auto', 0); }   // every ride starts in the best light
   return api;
 }

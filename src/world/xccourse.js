@@ -6,7 +6,9 @@
 //  - corner flags on the outside of the lettered turns (A-E)
 // Everything is static, built once; a handful of draw calls.
 import * as THREE from 'three';
-import { patchMaterial } from './shared.js';
+import { patchMaterial, OCC_GLSL } from './shared.js';
+// the side camera films across the course: the tape on its side of the rider is taken down for it
+const CUT = { fragmentPars: `${OCC_GLSL} uniform vec4 uCut;`, fragment: { alphatest_fragment: '$\n if (uCut.x > 0.01 && vViewPosition.z < uCut.y - 0.7 && ign(gl_FragCoord.xy) < uCut.x) discard;' } };
 
 const TAPE_H = 0.86, STAKE_H = 1.02, STEP = 5.5;
 
@@ -70,7 +72,7 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd 
   for (const r of runs) if (r.length) allRuns.push(r);
 
   const stakeGeo = new THREE.CylinderGeometry(0.018, 0.024, STAKE_H, 5, 1); stakeGeo.translate(0, STAKE_H / 2 - 0.05, 0);
-  const stakeMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.6, metalness: 0.35 }), { key: 'xcStake' });
+  const stakeMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.6, metalness: 0.35 }), { key: 'xcStake', ...CUT });
   const stakeMesh = new THREE.InstancedMesh(stakeGeo, stakeMat, Math.max(1, stakes.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
   stakes.forEach((p, i) => {
@@ -108,7 +110,7 @@ export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd 
   const tapeTex = canvasTex(64, 8, (g, w, h) => { g.fillStyle = '#d42a24'; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f1ea'; g.fillRect(w / 2, 0, w / 2, h); });
   tapeTex.wrapS = THREE.RepeatWrapping; tapeTex.magFilter = THREE.LinearFilter;
   const tapeMat = patchMaterial(new THREE.MeshStandardMaterial({ map: tapeTex, roughness: 0.45, metalness: 0, side: THREE.DoubleSide }), {
-    key: 'xcTape',
+    key: 'xcTape', ...CUT,
     vertexPars: 'attribute float aSway; uniform float uTime;',
     // a gentle flutter: the slack middle of each span moves most
     vertex: { begin_vertex: '$\n float ph = position.x * 0.9 + position.z * 0.7; transformed.y += aSway * (0.012 * sin(uTime * 7.0 + ph * 3.0) + 0.006 * sin(uTime * 13.0 + ph)); transformed.xz += normal.xz * aSway * 0.03 * sin(uTime * 5.0 + ph * 2.0);' },
