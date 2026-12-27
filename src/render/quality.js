@@ -4,10 +4,10 @@
 // Medium, discrete / Apple silicon on High, software renderers on Low). A saved Graphics setting
 // (Auto / Low / Medium / High) and the ?q= URL parameter override the detection.
 //
-// Adaptive quality (AdaptiveQuality): when frames are slow it first steps down settings that do NOT blur the
-// image (god rays -> AO -> bloom -> shadow map -> tree/terrain LOD -> cheaper AA -> shorter shadow/tree ranges)
-// and only then lowers render resolution (never below native on 1x displays, never below 0.85 on others).
-// It steps back up, resolution first, when there is sustained headroom.
+// Adaptive quality (AdaptiveQuality): when frames are slow it goes down a ladder of small steps (STEPS below), each taking away what is
+// missed least for the time it saves: first some of the pixels of screens with very small ones, then the fine things far off, then
+// one picture effect after the other. A very slow device goes down several steps at once. After a calm while it tries one step up,
+// and tries that same step ever more seldom when it turns out too much. What a device can do is remembered for its next ride.
 
 // Old versions stored a Graphics choice; the game is fully automatic now, so drop it and never read it.
 try { localStorage.removeItem('hb.gfx'); } catch (e) { /* storage blocked */ }
@@ -60,47 +60,52 @@ export function detectTier() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Quality ladder (automatic, hidden). Levels only change smooth *targets*; AdaptiveQuality.update() eases the live values
-// toward them (effects fade over ~1 s, ranges over ~3 s) so nothing ever pops. Render resolution is the last resort.
-//   level:        0   1   2    3   4   5    6    7
-const L_GOD = [1, 0, 0, 0, 0, 0, 0, 0];
-const L_AO = [1, 1, 0.6, 0, 0, 0, 0, 0];
-const L_BLOOM = [1, 1, 1, 1, 0, 0, 0, 0];
-const L_LENS = [1, 1, 1, 0, 0, 0, 0, 0];             // blurred background and speed streaks
-const L_WET = [1, 1, 1, 0, 0, 0, 0, 0];              // houses and lamps mirrored in wet roads
-const L_AIR = [1, 1, 1, 1, 0, 0, 0, 0];              // mist and sunbeams
-const L_SHADOW = [1, 1, 1, 1, 1, 0.85, 0.7, 0.6];   // shadow range
-const L_DETAIL = [1, 1, 1, 1, 1, 0.85, 0.7, 0.55];  // tree distance + terrain LOD
-export const MAX_QUALITY_LEVEL = 7;
+// The ladder (automatic, hidden). Its steps only change smooth *targets*; AdaptiveQuality.update() eases the live values
+// toward them (effects fade over ~1 s, ranges over ~3 s) so nothing ever pops.
+//   res: share of the pixels in each direction, on screens with more than one pixel to a point (res1: on the others) · god: light shafts round
+//   the sun · ao: shade in corners · bloom: glow · lens: blurred background and speed streaks · wet: houses mirrored in wet roads · air: mist and
+//   sunbeams · grass: how far out blades of grass stand · props: how far off small things are drawn · ground: how far off the ground
+//   has its fine pictures · shadow: range of the moving shadows · detail: distance of the full trees and of the fine land
+const STEPS = [
+  { res: 1.00, res1: 1.00, god: 1, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 1.00, props: 1.00, ground: 1.0, shadow: 1.00, detail: 1.00 },
+  { res: 0.87, res1: 1.00, god: 1, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.90, props: 0.90, ground: 0.8, shadow: 1.00, detail: 0.95 },
+  { res: 0.80, res1: 1.00, god: 0, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.80, props: 0.80, ground: 0.7, shadow: 0.90, detail: 0.90 },
+  { res: 0.74, res1: 0.92, god: 0, ao: 1, bloom: 1, lens: 1, wet: 1, air: 1, grass: 0.70, props: 0.70, ground: 0.6, shadow: 0.85, detail: 0.80 },
+  { res: 0.74, res1: 0.92, god: 0, ao: 0, bloom: 1, lens: 1, wet: 0, air: 1, grass: 0.62, props: 0.65, ground: 0.6, shadow: 0.80, detail: 0.75 },
+  { res: 0.68, res1: 0.85, god: 0, ao: 0, bloom: 1, lens: 0, wet: 0, air: 1, grass: 0.55, props: 0.60, ground: 0.5, shadow: 0.75, detail: 0.70 },
+  { res: 0.68, res1: 0.85, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass: 0.45, props: 0.50, ground: 0.4, shadow: 0.65, detail: 0.60 },
+  { res: 0.60, res1: 0.75, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass: 0.35, props: 0.45, ground: 0.3, shadow: 0.55, detail: 0.50 },
+];
+export const MAX_QUALITY_LEVEL = STEPS.length - 1;
+const KEEP = 'hb.speed', recall = (tier) => { try { const v = JSON.parse(localStorage.getItem(KEEP)); return v && v.t === tier && v.l >= 0 && v.l <= MAX_QUALITY_LEVEL ? v.l | 0 : 0; } catch (e) { return 0; } };
 const approach = (cur, tgt, step) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
 
 export class AdaptiveQuality {
   constructor(renderer, resize, cfg, hooks) {
     this.r = renderer; this.resize = resize; this.cfg = cfg; this.hooks = hooks;
     this.base = { godrays: !!cfg.godrays, ao: cfg.ao || 0, bloom: !!cfg.bloom, shadowFar: cfg.shadowFar, treeNear: cfg.treeNear, lod: cfg.lod };
-    this.level = 0; this.scale = 1;
-    this.ft = 16.7; this.cool = 3000; this.bad = 0; this.good = 0; this.upWait = 12000;
-    this.target = 1000 / 58;
-    this.auto = !!cfg.autoQuality;
-    this._active = false;
-    this.cur = { g: 1, ao: 1, bl: 1, ln: 1, wt: 1, ar: 1, sh: 1, dt: 1 };          // live eased values
+    this.auto = !!cfg.autoQuality; this.level = this.auto ? recall(cfg.tier) : 0; this.kept = this.level; this._res = this.resOf(this.level);
+    this.ft = 16.7; this.dev = 0; this.cool = 3000; this.bad = 0; this.calm = 0; this.settled = 0; this.capped = 0;
+    this.target = 1000 / 58;                                              // what every frame should take at most, ms
+    this.wait = new Array(MAX_QUALITY_LEVEL + 1).fill(20000); this.trial = -1;   // how long it has to be calm before a step is tried again
+    const S = STEPS[this.level];
+    this.cur = { g: S.god, ao: S.ao, bl: S.bloom, ln: S.lens, wt: S.wet, ar: S.air, sh: S.shadow, dt: S.detail, gr: S.grass, pr: S.props, gd: S.ground };   // live eased values
     this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
     this.pc = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };     // eased location bias
     this.viewK = 1; this.haze = 1;
-    this._applied = { sh: 1, dt: 1 };
+    this._applied = { sh: 1, dt: 1, gr: 1, pr: 1, gd: 1 }; this._active = false;
+    if (this.resolutionActive()) this._pendingSync = true;
   }
   baseDpr() { return Math.min(window.devicePixelRatio || 1, this.cfg.dprCap); }
-  floorScale() {
-    const dpr = window.devicePixelRatio || 1;
-    if (!this.cfg.mobile && dpr <= 1.25) return 1;                         // 1x desktop screens are always rendered at native resolution
-    const b = this.baseDpr();
-    return this.cfg.mobile ? Math.max(0.7, 1 / b) : Math.max(0.85, 1 / b);
+  // the share of the screen's own pixels that is drawn at a step: never fewer than one for each point of a phone, nor three for every four of a computer
+  resOf(level) {
+    const S = STEPS[level], b = this.baseDpr(); if (b <= 1.05) return this.cfg.mobile ? Math.max(0.8, S.res1) : S.res1;
+    return Math.min(1, Math.max(S.res, (this.cfg.mobile ? 1 : 0.95) / b));
   }
-  current() { return this.baseDpr() * Math.max(this.scale, this.floorScale()); }
-  resolutionActive() { return this.scale < 0.995 && this.floorScale() < 0.995; }
+  current() { return this.baseDpr() * this._res; }
+  resolutionActive() { return this._res < 0.995; }
   setPlace(p) { Object.assign(this.place, p); }
   _muls() { return [this.cur.ao * this.pc.ao, this.cur.bl, this.cur.g]; }
-  _sync() { this._pendingSync = true; }
   // called by the main loop before rendering
   applyPending() {
     if (!this._pendingSync) return;
@@ -112,57 +117,57 @@ export class AdaptiveQuality {
   // called every frame with the frame delta (seconds): eases everything toward the current targets
   update(dt) {
     dt = Math.min(dt, 0.1);
-    const L = this.level, B = this.base, c = this.cur;
-    c.g = approach(c.g, B.godrays ? L_GOD[L] : 0, dt * 1.0);
-    c.ao = approach(c.ao, B.ao ? L_AO[L] : 0, dt * 1.0);
-    c.bl = approach(c.bl, B.bloom ? L_BLOOM[L] : 0, dt * 1.0);
-    c.ln = approach(c.ln, L_LENS[L], dt * 0.7);
-    c.wt = approach(c.wt, L_WET[L], dt * 0.7);
-    c.ar = approach(c.ar, L_AIR[L], dt * 0.7);
-    c.sh = approach(c.sh, L_SHADOW[L], dt * 0.15);
-    c.dt = approach(c.dt, L_DETAIL[L], dt * 0.15);
+    const S = STEPS[this.level], B = this.base, c = this.cur;
+    c.g = approach(c.g, B.godrays ? S.god : 0, dt * 1.0);
+    c.ao = approach(c.ao, B.ao ? S.ao : 0, dt * 1.0);
+    c.bl = approach(c.bl, B.bloom ? S.bloom : 0, dt * 1.0);
+    c.ln = approach(c.ln, S.lens, dt * 0.7);
+    c.wt = approach(c.wt, S.wet, dt * 0.7);
+    c.ar = approach(c.ar, S.air, dt * 0.7);
+    c.sh = approach(c.sh, S.shadow, dt * 0.15);
+    c.dt = approach(c.dt, S.detail, dt * 0.15);
+    c.gr = approach(c.gr, S.grass, dt * 0.15);
+    c.pr = approach(c.pr, S.props, dt * 0.15);
+    c.gd = approach(c.gd, S.ground, dt * 0.15);
     // location bias eases too (the route profile is already smoothed over ~150 m); gains above 1 need ladder headroom
-    const cap = L >= 2 ? 1 : 10;
+    const cap = this.level >= 2 ? 1 : 10;
     for (const k of ['shadow', 'ao', 'tree', 'view', 'haze']) {
       const t = k === 'ao' || k === 'haze' ? this.place[k] : Math.min(this.place[k], cap);
       this.pc[k] = approach(this.pc[k], t, dt * 0.5);
     }
     // effects present in the chain only while they contribute (add/remove happens when the contribution is zero)
-    const want = { ao: B.ao > 0 && (c.ao * this.pc.ao > 0.004 || (B.ao && L_AO[L] > 0)), bloom: B.bloom && (c.bl > 0.004 || L_BLOOM[L] > 0), godrays: B.godrays && (c.g > 0.004 || L_GOD[L] > 0) };
+    const want = { ao: B.ao > 0 && (c.ao * this.pc.ao > 0.004 || S.ao > 0), bloom: B.bloom && (c.bl > 0.004 || S.bloom > 0), godrays: B.godrays && (c.g > 0.004 || S.god > 0) };
     // (the chain is built once with every base effect; effects are paused/resumed in place, never rebuilt)
     const key = (want.ao ? 1 : 0) + (want.bloom ? 2 : 0) + (want.godrays ? 4 : 0);
     if (key !== this._wantKey) { this._wantKey = key; if (this.hooks.setActive) this.hooks.setActive(want); }
     this.hooks.setMul(...this._muls());
     // ranges: quantised to 5% steps so we only touch the (slightly costly) range hooks a handful of times per transition
-    const sh = Math.round(c.sh * this.pc.shadow * 20) / 20, dtl = Math.round(c.dt * this.pc.tree * 20) / 20;
-    if (sh !== this._applied.sh || dtl !== this._applied.dt) {
-      this._applied.sh = sh; this._applied.dt = dtl;
-      this.hooks.setRanges(B.shadowFar * sh, B.treeNear * dtl, B.lod * c.dt);
-    }
+    const q = (v) => Math.round(v * 20) / 20, A = this._applied, sh = q(c.sh * this.pc.shadow), dtl = q(c.dt * this.pc.tree), gr = q(c.gr), pr = q(c.pr), gd = q(c.gd);
+    if (gr !== A.gr || gd !== A.gd) { A.gr = gr; A.gd = gd; if (this.hooks.setGround) this.hooks.setGround(gr, gd); }
+    if (sh !== A.sh || dtl !== A.dt || pr !== A.pr) { A.sh = sh; A.dt = dtl; A.pr = pr; this.hooks.setRanges(B.shadowFar * sh, B.treeNear * dtl, B.lod * c.dt, pr); }
     this.viewK = this.pc.view * (0.5 + 0.5 * c.dt);
     this.haze = this.pc.haze;
   }
+  _go(level) { this.level = level; this.bad = 0; this.calm = 0; this.settled = 0; const r = this.resOf(level); if (Math.abs(r - this._res) > 1e-3) { this._res = r; this._pendingSync = true; } }
+  // called every frame with how long the last one took (ms)
   frame(dtMs) {
     if (dtMs > 250) return;                      // tab switch, loading hitch
-    this.ft += (dtMs - this.ft) * 0.05;
-    this.cool -= dtMs;
-    const slow = this.ft > this.target * 1.2, fast = this.ft < this.target * 0.82;
+    this.ft += (dtMs - this.ft) * 0.05; this.dev += (Math.abs(dtMs - this.ft) - this.dev) * 0.05;
+    this.cool -= dtMs; if (!this.auto) return;
+    const slow = this.ft > this.target * 1.2, calm = this.ft < this.target * 1.07;
     this.bad = slow ? this.bad + dtMs : 0;
-    this.good = fast ? this.good + dtMs : 0;
+    this.calm = calm ? this.calm + dtMs : 0;
+    // some screens and phones on low battery are held at 30 pictures a second whatever is drawn: then that is the aim, and the looks come back
+    this.capped = this.level === MAX_QUALITY_LEVEL && this.ft > 31.5 && this.ft < 35.5 && this.dev < 2.5 ? this.capped + dtMs : 0;
+    if (this.capped > 8000 && this.target < 30) { this.target = 1000 / 29; this.wait.fill(4000); this.calm = 0; this.capped = 0; this.cool = 1000; return; }
+    // remember what works
+    this.settled += dtMs; if (this.settled > 15000 && this.level !== this.kept) { this.kept = this.level; try { localStorage.setItem(KEEP, JSON.stringify({ t: this.cfg.tier, l: this.level })); } catch (e) { /* storage blocked */ } }
     if (this.cool > 0) return;
-    if (this.bad > 1500) {                       // sustained slowness: one step down (effects first, resolution last)
-      this.bad = 0; this.good = 0;
-      if (this.auto && this.level < MAX_QUALITY_LEVEL) this.level++;
-      else if (this.scale > this.floorScale() + 1e-3) { this.scale = Math.max(this.floorScale(), this.scale - 0.05); this._sync(); }
-      else return;
-      this.upWait = Math.min(40000, this.upWait * 1.5);
-      this.cool = 3500;
-    } else if (this.good > this.upWait) {        // sustained headroom: one step back up (resolution first)
-      this.good = 0;
-      if (this.scale < 1) { this.scale = Math.min(1, this.scale + 0.05); this._sync(); }
-      else if (this.auto && this.level > 0) this.level--;
-      else return;
-      this.cool = 6000;
-    }
+    if (this.bad > 1200 && this.level < MAX_QUALITY_LEVEL) {
+      if (this.trial === this.level) this.wait[this.level] = Math.min(600000, this.wait[this.level] * 3);   // (the step that was just tried is too much here)
+      this.trial = -1; const r = this.ft / this.target;
+      this._go(Math.min(MAX_QUALITY_LEVEL, this.level + (r > 2.3 ? 3 : r > 1.6 ? 2 : 1))); this.cool = 2500;
+    } else if (this.level > 0 && this.calm > this.wait[this.level - 1]) { this.trial = this.level - 1; this._go(this.level - 1); this.cool = 2500; }
+    else if (this.trial === this.level && this.calm > 12000) this.trial = -1;                              // it holds
   }
 }

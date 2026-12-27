@@ -66,7 +66,8 @@ void main() {
   alb *= mix(0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.22, 1.08, 0.84), t * t * 0.45); alb = mix(alb, vec3(0.128, 0.110, 0.048) * (0.7 + 0.6 * r.z), trail * 0.50);
 
   // light: sun on the side we see or shining through from behind, less of it deep down between the blades; sky from above
-  vec3 V = normalize(cameraPosition - p); float sg = dot(N, V) < 0.0 ? -1.0 : 1.0, nl = dot(N, uSunDir) * sg, far = smoothstep(8.0, 34.0, dist);
+  vec3 V = normalize(cameraPosition - p); float sg = dot(N, V) < 0.0 ? -1.0 : 1.0, nl = dot(N, uSunDir) * sg, far = max(smoothstep(8.0, 34.0, dist), smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist));   // (as the shade on the ground between them: bladeShade in ground.js)
+ 
   float deep = mix(0.24, 1.0, smoothstep(0.0, 0.80, t)); deep = mix(deep, 0.82, far * 0.8);
   float straw = smoothstep(0.92, 1.12, alb.r / max(alb.g, 1e-4)); vec3 thru = mix(vec3(1.62, 1.38, 0.56), vec3(1.36, 1.28, 0.90), straw);   // light through a green blade is yellow, through a dry one pale
   vec3 lit = alb * (0.14 + 0.86 * max(nl, 0.0)) + alb * thru * max(-nl, 0.0) * 0.86; lit = mix(lit, grassFar(alb, normalize(gn + vec3(0.0, 0.6, 0.0)), -V, uSunDir) * 1.12, 0.30 + 0.62 * far);

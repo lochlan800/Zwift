@@ -62,3 +62,41 @@ down from some 15,000-136,000 triangles to three light versions. The makers of t
 The man and the woman at the wheel come from the Microsoft Rocketbox avatar library (MIT licence, above), sat down by `tools/cars/driver.py`.
 
 The street that is mirrored in the paint (`src/cars/street.webp`) was photographed inside this game (`tools/cars/street.py`).
+
+## Skies, ground, walls, bark, rooms and plants: Poly Haven
+
+The pictures in `public/hd/` (they lie beside the page as `hd/*.webp`) and the asphalt inside the page were made from free scans and
+photographs of [Poly Haven](https://polyhaven.com). They are [CC0](https://creativecommons.org/publicdomain/zero/1.0/): free for any
+use, no credit needed. They were cut, evened out, recoloured, mixed and made smaller for the game.
+
+| used for | from |
+|---|---|
+| skies | `kloofendal_48d_partly_cloudy_puresky`, `mud_road_puresky` |
+| walls and roofs | `red_brick`, `red_brick_03`, `brick_4`, `sandstone_blocks_05`, `rough_block_wall`, `sandstone_blocks_08`, `grey_plaster`, `grey_roof_tiles_02`, `roof_slates_03`, `roof_09`, `grey_roof_01` |
+| paving | `large_square_pattern_01`, `cobblestone_floor_08`, `concrete_pavement` |
+| roads | `asphalt_02`, `aerial_asphalt_01`, `asphalt_07` |
+| ground off the road | `brown_mud_03`, `stadium_limestone_gravel_floor`, `grass_ground`, `forest_leaves_03` |
+| bark | `bark_brown_02`, `japanese_zelkova_bark`, `tree_bark_03`, `japanese_sycamore`, `jolcham_oak_bark_01`, `pine_bark` |
+| plants | `fern_02`, `nettle_plant`, `weed_plant_02`, `shrub_03`, `periwinkle_plant`, `dandelion_01` |
+| rooms behind windows | `lythwood_lounge`, `lythwood_room`, `reading_room`, `anniversary_lounge`, `combination_room`, `hotel_room`, `relax_inn_seaview_suite`, `kiara_interior`, `blinds` |
+| shops behind windows | `comfy_cafe`, `decor_shop`, `witsand_woolshop`, `gear_store`, `warm_bar` |
+
+The turf, the hedge, the flowers, berries, seed heads and leaf outlines are drawings made for this game. So are the animals
+(`src/world/beasts.js`), the street furniture, the cafes, the signs and the shop names, which are all made up.
+
+## Far hills: Terrain Tiles
+
+The hills beyond the edge of the map (`src/data/far.bin`, made by `tools/farland.py`) come from the open "Terrain Tiles" collection
+that Mapzen put together (now part of the [Registry of Open Data on AWS](https://registry.opendata.aws/terrain-tiles/)), brought down
+to one height every 200 m. The collection asks for these credits for this part of the world
+([full list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)):
+
+- Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers;
+- United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved;
+- global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+
+## Looked at, never used in the game
+
+To see what Horbury's houses, shops and walls really look like, photographs on Wikimedia Commons (most of them from the Geograph
+project, CC BY-SA) and Mapillary (CC BY-SA 4.0) were looked at. No picture of theirs, and no part of one, is in the game or in this
+repository.

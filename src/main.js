@@ -8,7 +8,7 @@ import { U, makeNoiseTexture } from './world/shared.js';
 import { createSky, SUN_INTENSITY } from './world/sky.js';
 import { hdImage, hdPanels } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
-import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT, LINES } from './world/roads.js';
+import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, layWorn, roadInfo, wornPaths, loadAsphalt, ASPHALT, LINES } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
 import { settleHouses, planRows } from './world/rows.js';
 import { roomPictures } from './world/glass.js';
@@ -16,7 +16,7 @@ import { createTrees } from './world/trees.js';
 import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
 import { createGrass } from './world/grass.js';
-import { groundTextures, landOf } from './world/ground.js';
+import { GROUND, groundTextures, landOf } from './world/ground.js';
 import { createTrailside, treeGrid, woodBeside } from './world/trailside.js';
 import { layGardens } from './world/gardens.js';
 import { masonryTextures } from './world/masonry.js';
@@ -426,7 +426,7 @@ async function build() {
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
-  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Textures: Poly Haven (CC0). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted. Cars, van, camper and buses: vehicles of the CARLA simulator (carla.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed: badges taken off, moved to the British side, repainted and made lighter.';
+  ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Skies, ground, walls, bark, rooms and plants: made with pictures from Poly Haven (polyhaven.com, CC0). Far hills: Terrain Tiles (Mapzen), with data courtesy of the U.S. Geological Survey (SRTM, GMTED2010), © Environment Agency copyright and/or database right 2015, and Copernicus data funded by the European Union (EU-DEM). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted. Cars, van, camper and buses: vehicles of the CARLA simulator (carla.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed: badges taken off, moved to the British side, repainted and made lighter.';
   progress(0.1, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);
@@ -465,14 +465,15 @@ async function build() {
   if (!C.surface.cornerMu) under.follow(features.roads);
   console.info('side paths carried on into the path they lead to:', joinEnds(features.roads, (r) => /^(footway|path|cycleway|track|service|stone|xc)$/.test(r.k) && !r._pave));
   { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
+  // how near the rides somewhere is: only there kerbs go round the corners in full detail (world/pavements.js) and the land comes right up to the paths (roads.js)
+  const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
+  const byRide = (x, z) => rideIdx.query(x, z, 0) !== null; console.info('worn paths laid on the land', wornPaths(features.roads, byRide));
   const roadIdx = buildRoadIndex(features);
   // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
   if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
   console.info('houses set back from the road', JSON.stringify(settleHouses(features, whole.pts, roadIdx)));
-  // how near the rides somewhere is: only there kerbs go round the corners in full detail (world/pavements.js) and the land comes right up to the paths (roads.js)
-  const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
-  const byRide = (x, z) => rideIdx.query(x, z, 0) !== null, tLand = performance.now(); conformTerrain(hf, features, byRide); console.info('land fitted to the roads', Math.round(performance.now() - tLand), 'ms');
-  carveWater(hf, features, whole.pts, roadIdx);
+  const tLand = performance.now(); conformTerrain(hf, features, byRide); console.info('land fitted to the roads', Math.round(performance.now() - tLand), 'ms');
+  carveWater(hf, features, whole.pts, roadIdx); layWorn(features.roads, hf, roadIdx);
   const bIdx = new PolygonIndex(24);
   for (const b of features.buildings) if (b.p && b.p.length >= 3) bIdx.add(b.p, b);
   world.hf = hf; world.roadIdx = roadIdx; world.bIdx = bIdx; world.features = features;
@@ -663,7 +664,8 @@ async function build() {
     setSharpen(on) { if (post && post.setSharpen) post.setSharpen(on); },
     rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg, heightTex, air); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
-    setRanges(shadowFar, treeNear, lod) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; applyRanges(!!(world.chase && world.chase.high)); },
+    setRanges(shadowFar, treeNear, lod, props) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; world.propK = props; applyRanges(!!(world.chase && world.chase.high)); },
+    setGround(blades, detail) { if (world.grass && world.grass.setRadius) world.grass.setRadius(blades); GROUND.uGFar.value = 0.55 * detail; if (world.motes) world.motes.setAmount(blades); },
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
@@ -841,7 +843,7 @@ function applyRanges(high) {
   U.uBakeFade.value.set(world.sun.shadow.camera.far * 0.55, world.sun.shadow.camera.far * 0.95);
   world.trees.setNearRadius(high ? (cfg.tier === 'low' ? cfg.treeNear * 1.2 : Math.max(cfg.treeNear, 260)) : cfg.treeNear, world.sun.shadow.camera.far);
   world.terrain.setLodScale(high ? cfg.lod * 1.3 : cfg.lod);
-  world.street.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1); if (world.fleet) world.fleet.setRadiusScale(high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1);
+  const k = (high ? (cfg.tier === 'low' ? 1.1 : 1.8) : 1) * (world.propK ?? 1); world.street.setRadiusScale(k); if (world.fleet) world.fleet.setRadiusScale(Math.max(0.6, k));
 }
 function updateCineClass() { document.body.classList.toggle('cine', !!world.chase && world.chase.mode === 7 && (state.mode === 'ride' || state.mode === 'paused')); }
 function setCamMode(mode) {
@@ -1025,13 +1027,13 @@ function frame(now, manual) {
   world.terrain.update(camera); if (world.far) world.far.update(camera, renderer.domElement.height);
   world.trees.update(camera.position, camera);
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
-  if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position);
+  if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position, world.propK ?? 1);
   if (world.fleet) world.fleet.update(camera);
   if (world.signs) world.signs.update(camera.position);
-  if (world.cafes) world.cafes.update(camera.position, world.peopleClock);
+  if (world.cafes) world.cafes.update(camera.position, world.peopleClock, world.propK ?? 1);
   if (world.bunting) world.bunting.update(camera.position);
   if (world.startBanner) world.startBanner.update(camera.position);
-  if (world.furniture) world.furniture.update(camera.position);
+  if (world.furniture) world.furniture.update(camera.position, world.propK ?? 1);
   if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
   if (world.motes) world.motes.update(dt, camera, renderer.domElement.height);
   if ((frameNo++ & 7) === 0) {
@@ -1072,7 +1074,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 }, false);
 
 // testing hooks
-window.__hb = { state, world, camera, renderer, asphalt: ASPHALT, breakdown() {
+window.__hb = { state, world, camera, renderer, scene, U, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }

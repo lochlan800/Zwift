@@ -103,6 +103,26 @@ export function buildRoadIndex(features) {
   return idx;
 }
 
+// A path that feet have worn into the grass is nothing built: near the ride it lies on the land and follows it. wornPaths gives it a point
+// every metre (before the road index is made); layWorn sets the heights once the land is ready. Where it meets the ride it keeps the ride's.
+export function wornPaths(roads, near) {
+  let n = 0;
+  for (const r of roads) {
+    if (r.k !== 'path' || r.tu || r.br || r.p.length < 2 || !r.p.some((q) => near(q[0], q[2]))) continue;
+    const p = r.p, m = r._meet, P = [], tilt = [], own = [], carries = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[i + 1]; P.push(a); tilt.push(m ? m.tilt[i] : 0); own.push(m ? m.own[i] : 1); carries.push(m ? m.carries[i] : 0); if (!b) break;
+      for (let k = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 1.1), j = 1; j < k; j++) { const t = j / k; P.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); tilt.push(m ? m.tilt[i] + (m.tilt[i + 1] - m.tilt[i]) * t : 0); own.push(0); carries.push(m && m.carries[i] && m.carries[i + 1] ? 1 : 0); }
+    }
+    r.p = P; r._meet = { ground: m && m.ground, ends: m ? m.ends : [0, 0], tilt: Float32Array.from(tilt), own: Uint8Array.from(own), carries: Uint8Array.from(carries) }; r._land = Float32Array.from(tilt, (t, i) => 1 - Math.max(t, carries[i])); n++;
+  }
+  return n;
+}
+export function layWorn(roads, hf, idx) {
+  for (const r of roads) if (r._land) r.p.forEach((q, i) => { q[1] += (hf.sample(q[0], q[2]) - q[1]) * r._land[i]; });
+  for (const s of idx.segs) if (s.ref._land) { s.ay = s.ref.p[s.i][1]; s.by = s.ref.p[s.i + 1][1]; }
+}
+
 // Carve/raise terrain so it sits just below every road (no poke-through). Under a street with kerbs that is 18 cm. Beside a path nothing
 // would hide such a step, so near the ride the land comes up to a finger's width below it, and a second look (settle) takes it down
 // again wherever its 4 m squares would still show through. near(x, z): is the ride close by?
@@ -137,6 +157,7 @@ export function conformTerrain(hf, features, near = null) {
     const core = r._w / 2 + (r._pave || 0) + vg + 1.2;
     const blend = r._w > 4 ? 7 : 4;
     for (let i = 0; i + 1 < r.p.length; i++) {
+      if (r._land && r._land[i] === 1 && r._land[i + 1] === 1) continue;
       const a = r.p[i], b = r.p[i + 1], lie = r._meet && (r._meet.tilt[i] > 0 || r._meet.tilt[i + 1] > 0) ? (t, ox, oz) => tiltAt(r, i, ox, oz) * (1 - t) + tiltAt(r, i + 1, ox, oz) * t : null;   // a crossing lies in the slope of the ride
       if (vg) {
         consider(a[0], a[1], a[2], b[0], b[1], b[2], r._w / 2 + 0.6, 0.5, -0.18, lie);
@@ -175,7 +196,7 @@ function settle(hf, features, near) {
   const { h, cols, rows, res, x0, z0 } = hf, list = [];
   for (const r of features.roads) {
     if (r.tu || r.br || !KIND[r.k] || r.p.length < 2) continue; const F = frames(r.p), hw = r._w / 2 + (r._pave || 0) + (r._verge || 0), top = KIND[r.k].lift - CLEAR + 0.006;
-    for (let i = 0; i + 1 < r.p.length; i++) if (near(r.p[i][0], r.p[i][2]) || near(r.p[i + 1][0], r.p[i + 1][2])) list.push([r, F, i, hw, top]);
+    for (let i = 0; i + 1 < r.p.length; i++) if (!(r._land && r._land[i] === 1 && r._land[i + 1] === 1) && (near(r.p[i][0], r.p[i][2]) || near(r.p[i + 1][0], r.p[i + 1][2]))) list.push([r, F, i, hw, top]);
   }
   // the highest the land may be at a place: y. Its three corners go down by as little as will do
   const under = (x, z, y) => {
@@ -669,7 +690,8 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     const p = r.p, F = frames(p), hw = r._w / 2;
     const lift = K.lift;
     // where the road crosses the ride it lies in the slope of the ride (crossings.js): how much higher it is o metres to the left of point i
-    const lie = r._meet ? (i, o) => tiltAt(r, i, F.nx[i] * o, F.nz[i] * o) : null, laid = (dy) => (!lie ? dy : typeof dy === 'function' ? (i, o) => dy(i, o) + lie(i, o) : (i, o) => dy + lie(i, o));
+    const land = r._land ? (i, ox, oz) => (hf.sample(p[i][0] + ox, p[i][2] + oz) - p[i][1]) * r._land[i] : null;   // (a worn path follows the land from side to side as well)
+    const lie = r._meet ? (i, o) => tiltAt(r, i, F.nx[i] * o, F.nz[i] * o) + (land ? land(i, F.nx[i] * o, F.nz[i] * o) : 0) : null, laid = (dy) => (!lie ? dy : typeof dy === 'function' ? (i, o) => dy(i, o) + lie(i, o) : (i, o) => dy + lie(i, o));
     // markings/pavements suppressed where another road crosses
     const other = (i, extra) => {
       const q = roadIdx.query(p[i][0], p[i][2], extra, (s) => s.ref !== r && s.ref._w >= 2.5 && s.ref.k !== 'xc', tmp);   // (a grass trail is no junction)
@@ -713,7 +735,14 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     B.cross = r._cross != null ? r._cross : null;
     // footways / paths / cycleways that run inside a wider carriageway are not drawn there (they showed as pale strips)
     const onCarriage = K.t >= RT.FOOT && K.t !== RT.TRACK ? (i) => !roadIdx.query(p[i][0], p[i][2], -0.4, (q) => q.ref !== r && q.ref._w >= 4 && (KIND[q.ref.k] || {}).t <= 3, tmp) : null;
-    strip(B, p, F, -hw, hw, laid(lift), ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && !r.br && tt <= 3 ? 20 : 0), hw, markFn, onCarriage);
+    const top = laid(lift), kindOf = ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && !r.br && tt <= 3 ? 20 : 0);
+    // a grass course has no edge to stand on: its last stride's width comes down to the land beside it
+    const rim = r.k === 'xc' ? 0.7 : 0;
+    if (!rim) strip(B, p, F, -hw, hw, top, kindOf, hw, markFn, onCarriage);
+    else {
+      const at = (i, o) => (typeof top === 'function' ? top(i, o) : top), down = (i, o) => { const h = at(i, o); return Math.abs(o) < hw - 0.01 ? h : Math.max(h - 0.3, Math.min(h, hf.sample(p[i][0] + F.nx[i] * o, p[i][2] + F.nz[i] * o) + 0.012 - p[i][1])); };
+      strip(B, p, F, -hw, rim - hw, down, kindOf, hw, markFn, onCarriage); strip(B, p, F, rim - hw, hw - rim, top, kindOf, hw, markFn, onCarriage); strip(B, p, F, hw - rim, hw, down, kindOf, hw, markFn, onCarriage);
+    }
     B.gw = null;
     // round caps at both ends: fill junction corners / dead ends seamlessly
     for (const e of [0, p.length - 1]) {
@@ -722,7 +751,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
       const ring = [];
       for (let k = 0; k <= seg; k++) {
         const a = (k / seg) * Math.PI * 2;
-        const ox = Math.cos(a) * hw, oz = Math.sin(a) * hw; ring.push(B.vert(c[0] + ox, y + (r._meet ? tiltAt(r, e, ox, oz, true) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, mk));   // (measured along and across the road, as beside it)
+        const ox = Math.cos(a) * hw, oz = Math.sin(a) * hw; ring.push(B.vert(c[0] + ox, y + (r._meet ? tiltAt(r, e, ox, oz, true) : 0) + (land ? land(e, ox, oz) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, mk));   // (measured along and across the road, as beside it)
       }
       // cos/sin in (x,z): increasing angle is clockwise seen from above -> (ci, k+1, k) faces up
       for (let k = 0; k < seg; k++) B.idx.push(ci, ring[k + 1], ring[k]);

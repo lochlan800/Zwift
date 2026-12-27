@@ -454,6 +454,9 @@ export function createClimbFest(ctx) {
     api.dense = k;                                                          // everybody within about 24 * sqrt(k - 1) metres is there
     // whoever is already out there stays a little longer, so nobody pops in and out
     for (let j = shown.length - 1; j >= 0; j--) { const i = shown[j]; if (pk[i] < 0 || SP.sel[i] > 1.3 * k * pk[i]) { humans.release(actor[i]); actor[i] = null; shown.splice(j, 1); } }
+    // (but not in the place of somebody nearer: with all the places taken, those furthest off go first)
+    let over = shown.length - NSPEC; for (let i = 0; i < NS; i++) if (!actor[i] && pk[i] >= 0 && SP.sel[i] <= k * pk[i]) over++;
+    if (over > 0) for (const i of shown.filter((i) => SP.sel[i] > k * pk[i]).sort((p, q) => SP.sel[q] / pk[q] - SP.sel[p] / pk[p]).slice(0, over)) { humans.release(actor[i]); actor[i] = null; shown.splice(shown.indexOf(i), 1); }
     for (let i = 0; i < NS && shown.length < NSPEC; i++) {
       if (actor[i] || pk[i] < 0 || SP.sel[i] > k * pk[i]) continue;
       const a = humans.claim(); if (!a) break; const m = SP.mate[i];
