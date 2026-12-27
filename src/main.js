@@ -1018,7 +1018,8 @@ function frame(now, manual) {
   if (world.crowd && state.mode !== 'paused') { const pdt = Math.min(dt, 0.1); world.peopleClock += pdt; world.crowd.rider(rider.root.position, pdt); }
   if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, route.wrapS(state.s), world.peopleClock); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;
-    if (world.traffic) world.traffic.update(dt, camera.position, rp, state.heading, state.speed, ps);
+    // on a slow device the traffic takes several small steps a frame: were it slower than the rider, they would ride into cars that should have pulled away
+    if (world.traffic) { const n = Math.max(1, Math.min(6, Math.ceil(rawDt / 0.05 - 1e-6))), d = Math.min(0.05, rawDt / n); for (let i = 0; i < n; i++) world.traffic.update(d, camera.position, rp, state.heading, state.speed, ps); }
     if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps, world.peopleClock);
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }

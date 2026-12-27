@@ -574,7 +574,8 @@ void roadSurface(vec3 w) {
     // wanders across the width the way riders cut the corners, with the grooves of their tyres in it and water in the hollows
     vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg, hm = 0.5, line;
     vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7), e = texture2D(uNoise, w.xz / 5.3);
-    float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.g - 0.5) * 0.44); if (trod < 0.05 + 0.04 * d.g) discard;
+    float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.g - 0.5) * 0.44); if (trod < 0.05 + 0.04 * d.g && av > 0.93 + 0.05 * d.r) discard;   // only at the very edge, which lies on the land: a hole further in would look down on dark ground
+   
     float mud = mudLine(w.xz, v, hw, line); vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);
     vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = mix(turf * vec3(1.12, 0.92, 0.88), G_WORN * vec3(0.60, 0.60, 0.68), 0.72), soil = G_MUD * vec3(1.02, 0.96, 0.90); float ph = gFade(fw);
     turf *= (1.0 - bladeShade(here, hk, dist) * 0.8) * vec3(0.90, 0.86, 0.90); worn *= 0.92;
@@ -740,7 +741,14 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     const rim = r.k === 'xc' ? 0.7 : 0;
     if (!rim) strip(B, p, F, -hw, hw, top, kindOf, hw, markFn, onCarriage);
     else {
-      const at = (i, o) => (typeof top === 'function' ? top(i, o) : top), down = (i, o) => { const h = at(i, o); return Math.abs(o) < hw - 0.01 ? h : Math.max(h - 0.3, Math.min(h, hf.sample(p[i][0] + F.nx[i] * o, p[i][2] + F.nz[i] * o) + 0.012 - p[i][1])); };
+      // its outer edge: as low as the land, but nowhere so low that the land in between would show through
+      const at = (i, o) => (typeof top === 'function' ? top(i, o) : top), edge = new Map();
+      const down = (i, o) => {
+        const h = at(i, o); if (Math.abs(o) < hw - 0.01) return h; const key = i * 2 + (o > 0 ? 1 : 0); if (edge.has(key)) return edge.get(key);
+        const s = Math.sign(o), P = p[i]; let y = -1;
+        for (const [k, t] of [[i, 0], [i - 1, 0.25], [i - 1, 0.5], [i + 1, 0.25], [i + 1, 0.5]]) { const Q = p[k]; if (!Q) continue; const x = P[0] + (Q[0] - P[0]) * t, z = P[2] + (Q[2] - P[2]) * t, g = P[1] + (Q[1] - P[1]) * t; for (const f of [0.3, 0.55, 0.8, 1]) { const d = s * (hw - rim + rim * f); y = Math.max(y, (hf.sample(x + F.nx[i] * d, z + F.nz[i] * d) + 0.014 - g - h * (1 - f)) / f); } }
+        y = Math.max(h - 0.3, Math.min(h, y)); edge.set(key, y); return y;
+      };
       strip(B, p, F, -hw, rim - hw, down, kindOf, hw, markFn, onCarriage); strip(B, p, F, rim - hw, hw - rim, top, kindOf, hw, markFn, onCarriage); strip(B, p, F, hw - rim, hw, down, kindOf, hw, markFn, onCarriage);
     }
     B.gw = null;
@@ -850,7 +858,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         }`,
       aomap_fragment: `$
         if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
-        reflectedLight.indirectDiffuse *= mix(vec3(1.24, 1.19, 1.08), vec3(1.45), rVeg);
+        reflectedLight.indirectDiffuse *= mix(vec3(1.24, 1.19, 1.08), vec3(1.45 * (rVeg > 0.0 ? texture2D(uLandN, gridUV(vAerialWorld.xz)).a : 1.0)), rVeg);   // (under trees the turf of a path or a bank is as dark as the land beside it)
         reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
         { float matt = max(rVeg, min(rOwn, 1.0) * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.85 * uGrey) * (1.0 - 0.90 * matt) * (1.0 - 0.78 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',

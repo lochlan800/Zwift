@@ -611,18 +611,16 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
     const A1 = last.p[last._s1 > last._s0 ? last.p.length - 1 : 0];
     const dx = A1[0] - A0[0], dz = A1[2] - A0[2], L = Math.hypot(dx, dz);
     const ux = dx / L, uz = dz / L, side = all[0]._paveSide, nx = uz * side, nz = -ux * side;
-    const tops = [];
-    for (let k = -1; k <= Math.ceil(L / 320) + 1; k++) {
-      const px = A0[0] + ux * k * 320 + nx * 115, pz = A0[2] + uz * k * 320 + nz * 115;
-      if (bIdx.find(px, pz, 6)) continue;
-      const gy = hf.sample(px, pz);
-      push(pylons, px, gy, pz, Math.atan2(ux, uz) + Math.PI / 2, 1, 1, 1, [1, 1, 1]);
-      tops.push([px, gy, pz]);
-    }
+    // where the pylons stand: as few as possible, but close enough together over the hill that no wire hangs lower than 9 m
+    const spot = []; for (let d = -320; d <= L + 640; d += 20) { const px = A0[0] + ux * d + nx * 115, pz = A0[2] + uz * d + nz * 115; if (!bIdx.near(px, pz, 6) && !roadIdx.query(px, pz, 6, null, tmp)) spot.push({ d, px, pz, gy: hf.sample(px, pz), cost: 1e9, from: -1 }); }
+    const sagOf = (span) => 6 * (span / 320) ** 2, clear = (A, B, span) => { for (let q = 1; q < 16; q++) { const t = q / 16, y = A.gy + (B.gy - A.gy) * t + 22.8 - sagOf(span) * 4 * t * (1 - t); for (const arm of [-6.5, 0, 6.5]) if (y < hf.sample(A.px + (B.px - A.px) * t + nx * arm, A.pz + (B.pz - A.pz) * t + nz * arm) + 9) return false; } return true; };
+    for (let j = 0; j < spot.length; j++) { const B = spot[j]; if (B.d < -200) { B.cost = 1; continue; } for (let i = j - 1; i >= 0 && B.d - spot[i].d <= 340; i--) { const A = spot[i], span = B.d - A.d, c = A.cost + 1 + ((span - 320) / 320) ** 2 * 0.4; if (c < B.cost && clear(A, B, span)) { B.cost = c; B.from = i; } } }
+    const tops = []; { let j = spot.length - 1; while (j > 0 && (spot[j].cost > 1e8 || spot[j].d > L + 500)) j--; for (; j >= 0 && spot[j].cost < 1e8; j = spot[j].from) { const q = spot[j]; tops.unshift([q.px, q.gy, q.pz, q.d]); if (q.from < 0) break; } }
+    for (const [px, gy, pz] of tops) push(pylons, px, gy, pz, Math.atan2(ux, uz) + Math.PI / 2, 1, 1, 1, [1, 1, 1]);
     for (let k = 0; k + 1 < tops.length; k++) for (const arm of [-6.5, 6.5]) for (const hgt of [24, 30]) {
-      const A = tops[k], Bq = tops[k + 1], N = 16;
+      const A = tops[k], Bq = tops[k + 1], N = 16, low = sagOf(Bq[3] - A[3]);
       for (let q = 0; q < N; q++) {
-        const t0 = q / N, t1 = (q + 1) / N, sag = (t) => -6 * 4 * t * (1 - t);
+        const t0 = q / N, t1 = (q + 1) / N, sag = (t) => -low * 4 * t * (1 - t);
         const ax = (t) => [A[0] + (Bq[0] - A[0]) * t + nx * arm, A[1] + (Bq[1] - A[1]) * t + hgt - 1.2 + sag(t), A[2] + (Bq[2] - A[2]) * t + nz * arm];
         pylonWire.push(...ax(t0), ...ax(t1));
       }
