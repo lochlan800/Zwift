@@ -4,18 +4,20 @@ import * as THREE from 'three';
 // starts and are not part of index.html. If one cannot be had (the page opened on its own, no connection) the answer is null
 // and whoever asked keeps the look that is drawn by code, so the game always runs.
 const base = () => new URL('hd/', document.baseURI);
-const got = new Map();
+const got = new Map(); let until = 0;   // what has not come by then is done without: a very slow connection must not hold up the ride
 export const HD = { bytes: 0, missing: [] };
 
 export function hdBlob(name) {
   if (!got.has(name)) got.set(name, (async () => {
+    if (!until) until = performance.now() + 60000;
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), Math.max(4000, until - performance.now()));
     try {
-      const r = await fetch(new URL(name, base()));
+      const r = await fetch(new URL(name, base()), { signal: stop.signal });
       if (!r.ok) throw new Error(String(r.status));
       const b = await r.blob();
       if (b.type && !/^(image|application)\//.test(b.type)) throw new Error(b.type);   // a "not found" page instead of the picture
       HD.bytes += b.size; return b;
-    } catch (e) { HD.missing.push(name); console.info('hd: no', name); return null; }
+    } catch (e) { HD.missing.push(name); console.info('hd: no', name); return null; } finally { clearTimeout(t); }
   })());
   return got.get(name);
 }

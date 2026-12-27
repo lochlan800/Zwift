@@ -76,7 +76,7 @@ export class Hud {
     this._set('power', String(Math.round(st.power)));
     this._set('dist', (st.dist / 1000).toFixed(2));
     const gp = st.grade * 100;
-    this._set('grad', `${gp >= 0 ? '' : '−'}${Math.abs(gp).toFixed(1)}%`);
+    { const g = Math.abs(gp).toFixed(1); this._set('grad', `${gp < 0 && g !== '0.0' ? '−' : ''}${g}%`); }   // never "−0.0%"
     this._set('elev', String(Math.round(st.elev)));
     this._set('time', fmtTime(st.time));
     this.drawMarker(st.s);

@@ -262,7 +262,11 @@ export class Houses {
     this.shops.push({ x: W.at(u0 + w / 2, 0)[0], z: W.at(u0 + w / 2, 0)[2], y: base + y, nx: W.nx, nz: W.nz, tx: W.tx, tz: W.tz, w, c: way.c, k: i, eave: E, id: this.shops.length });
     // the whole front is one opening in the wall
     const h = { fl: 0, u0: p - 0.02, u1: q + 0.02, y0: Math.min(-1.2, y - 0.8), y1: hF + 0.02, t: P_SHOP, d: dep }; (e.shopHoles ||= []).push(h);
-    const sg = Math.floor(r(6) * 15.99), dark = mul(c, 0.8), rise = 0.52, sillY = y + rise, headY = hF, back = -dep, door = ctr ? (p + q) / 2 : left ? p + lw / 2 + 0.04 : q - lw / 2 - 0.04, room = [0.3, w - 0.3], shopSeed = Math.floor(r(7) * 255);
+    // which shop it is: never the same as one close by
+    const me = this.shops[this.shops.length - 1]; let sg = Math.floor(r(6) * 15.99);
+    for (let t = 0; t < 15 && this.shops.some((o) => o !== me && o.sg === sg && Math.hypot(o.x - me.x, o.z - me.z) < 62 - 4 * t); t++) sg = (sg + 5) % 16;
+    me.sg = sg;
+    const dark = mul(c, 0.8), rise = 0.52, sillY = y + rise, headY = hF, back = -dep, door = ctr ? (p + q) / 2 : left ? p + lw / 2 + 0.04 : q - lw / 2 - 0.04, room = [0.3, w - 0.3], shopSeed = Math.floor(r(7) * 255);
     // pilasters with a foot, a cap and a bracket under the cornice
     for (const [s, t] of [[a, p], [q, b]]) { W.box(J, s, t, y - 0.6, hF, 0, 0.085, pil, pm, 'tb'); W.box(J, s - 0.02, t + 0.02, y - 0.6, y + 0.34, 0, 0.12, pil, pm, 'b'); W.box(J, s + 0.05, t - 0.05, y + 0.46, hF - 0.24, 0.085, 0.097, mul(pil, 1.12), pm, 'tb'); W.box(J, s - 0.015, t + 0.015, hF - 0.13, hF - 0.03, 0, 0.115, pil, pm); W.run(J, s + 0.02, t - 0.02, [[0, hF - 0.03], [0.10, hF - 0.03], [0.13, hF + 0.10], [0.20, hF + 0.33], [0.24, hF + 0.42], [0.24, hT + 0.02], [0, hT + 0.02]], pil, pm); }
     // the board with the name, leaning forward a little, and the cornice over it

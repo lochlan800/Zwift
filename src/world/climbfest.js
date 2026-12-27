@@ -62,24 +62,25 @@ function grain(ctx, x0, y0, w, h, rnd, fade) {
 }
 function chalkText(ctx, text, x0, y0, w, h, col, rnd) {
   let size = h * 0.82; ctx.font = `bold ${size}px ${FONT}`;
-  while (ctx.measureText(text).width > w * 0.9 && size > 18) { size -= 3; ctx.font = `bold ${size}px ${FONT}`; }
-  const tw = ctx.measureText(text).width;
+  const wide = () => ctx.measureText(text).width + (text.length - 1) * size * 0.10;   // with a little air between the letters: the strokes are thick
+  while (wide() > w * 0.92 && size > 18) { size -= 3; ctx.font = `bold ${size}px ${FONT}`; }
+  const tw = wide(), k = size / (h * 0.82);
   let x = x0 + (w - tw) / 2;
   const base = y0 + h * 0.5 + size * 0.32;
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.strokeStyle = col; ctx.fillStyle = col;
   for (const ch of text) {
     const cw = ctx.measureText(ch).width;
     ctx.save();
-    ctx.translate(x + cw / 2 + (rnd() - 0.5) * 3, base + (rnd() - 0.5) * 7);
+    ctx.translate(x + cw / 2 + (rnd() - 0.5) * 3 * k, base + (rnd() - 0.5) * 7 * k);
     ctx.rotate((rnd() - 0.5) * 0.16); ctx.scale(1 + (rnd() - 0.5) * 0.1, 1 + (rnd() - 0.5) * 0.16);
     for (let p = 0; p < 3; p++) {
-      const jx = (rnd() - 0.5) * 3.5, jy = (rnd() - 0.5) * 3.5;
-      ctx.globalAlpha = p === 0 ? 1.0 : 0.55; ctx.lineWidth = 11 + rnd() * 5;
+      const jx = (rnd() - 0.5) * 3.5 * k, jy = (rnd() - 0.5) * 3.5 * k;
+      ctx.globalAlpha = p === 0 ? 1.0 : 0.55; ctx.lineWidth = size * (0.075 + rnd() * 0.035);
       ctx.strokeText(ch, jx, jy); ctx.globalAlpha = 0.9; ctx.fillText(ch, jx, jy);
     }
     ctx.globalAlpha = 0.18; ctx.fillText(ch, 5 + rnd() * 3, 1);   // smear
     ctx.restore();
-    x += cw;
+    x += cw + size * 0.10;
   }
   ctx.globalAlpha = 1;
 }
