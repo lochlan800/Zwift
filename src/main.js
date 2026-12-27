@@ -45,6 +45,7 @@ import carsB64 from './cars/cars.bin?gz64';
 import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
+import { createFarLand } from './world/farland.js'; // the real hills beyond the edge of the map, with their towns and landmarks
 import { createSpray } from './world/spray.js';
 import { createSigns } from './world/signs.js';
 import { createMotes } from './world/motes.js';
@@ -572,13 +573,13 @@ async function build() {
   if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
-  if (horbury) try { world.cafes = createCafes({ route, hf, bIdx, roadIdx, shopUnits, pubFronts, trees: eachTree, cfg, scene }); console.info('cafes', JSON.stringify(world.cafes.count())); } catch (e) { console.error('cafes failed', e); }
+  if (C.id === 'horbury') try { world.cafes = createCafes({ route, hf, bIdx, roadIdx, shopUnits, pubFronts, trees: eachTree, cfg, scene }); console.info('cafes', JSON.stringify(world.cafes.count())); } catch (e) { console.error('cafes failed', e); }
   const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard, world.cafes ? world.cafes.taken : null);
   if (world.cafes) street.edges.dots.push(world.cafes.dots);
   // flags and a banner across the street, benches, post boxes and bins, the painted start line (the park rides have their own gates)
   const kerb = kerbside({ route, roadIdx, bIdx, hf, pave: roads.pave, trees: eachTree, edges: street.edges });
   for (const L of LINES.value) L.set(0, 0, 0, 0);
-  if (C.id.startsWith('horbury')) {
+  if (C.id === 'horbury') {
     const o = kerb.here(0); LINES.value[0].set(o.x, o.z, o.tx, o.tz); if (C.topology !== 'loop') { const e = kerb.here(route.length - 0.5); LINES.value[1].set(e.x, e.z, e.tx, e.tz); }
     try { world.startBanner = createStartBanner({ o, bIdx, cfg, scene, title: 'HORBURY RIDE', sub: C.topology === 'loop' ? 'START  ·  FINISH' : 'START' }); } catch (e) { console.error('start banner failed', e); }
     try { world.bunting = createBunting({ route, bIdx, lamps: street.lamps, trees: eachTree, spans: [[9, 60, 7.5], [8372, 8480, 8.5], [8570, 8730, 8.5]], cfg, scene }); if (world.bunting) console.info('bunting', world.bunting.made, world.bunting.flags); } catch (e) { console.error('bunting failed', e); }
@@ -594,6 +595,7 @@ async function build() {
   const trees = createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
+  try { world.far = await createFarLand({ hf, meta, scene, cfg, trees, sunDir: sky.sunDir, slicer }); } catch (e) { console.error('far land failed', e); }
 
   const water = createWater(features, hf, { line: whole.pts, roadIdx, bankMat: roads.material, heightTex, Near: NearSet, tier: cfg.tier, lc: data.landcover });
   if (water) scene.add(water.mesh);
@@ -1015,7 +1017,7 @@ function frame(now, manual) {
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera); }
-  world.terrain.update(camera);
+  world.terrain.update(camera); if (world.far) world.far.update(camera, renderer.domElement.height);
   world.trees.update(camera.position, camera);
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
   if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position);

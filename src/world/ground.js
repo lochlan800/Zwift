@@ -34,7 +34,7 @@ export async function groundTextures(renderer, small) {
 
 // ---- the same soft noise the shaders read, for the map below
 let ND = null, NS = 0;
-const nz = (ch, u, v) => {
+export const nz = (ch, u, v) => {
   if (!ND) { ND = U.uNoise.value.image.data; NS = U.uNoise.value.image.width; }
   u = u * NS - 0.5; v = v * NS - 0.5; const i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, m = NS - 1, a = (j & m) * NS, b = ((j + 1) & m) * NS, p = i & m, q = (i + 1) & m;
   return ((ND[(a + p) * 4 + ch] * (1 - f) + ND[(a + q) * 4 + ch] * f) * (1 - g) + (ND[(b + p) * 4 + ch] * (1 - f) + ND[(b + q) * 4 + ch] * f) * g) / 255;
