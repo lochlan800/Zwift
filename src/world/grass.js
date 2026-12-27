@@ -13,7 +13,7 @@ import { GROUND, GROUND_GLSL, createTurfMap } from './ground.js';
 // drawing itself costs next to nothing.
 // =====================================================================================
 const TILE = 2, MID = 0.37, FAR = 0.080, D0 = 9.2, D1 = 28;
-const SIZE = { low: { n: 260, r: 26, fl: 12, fr: 14 }, medium: { n: 700, r: 44, fl: 28, fr: 22 }, high: { n: 1350, r: 60, fl: 56, fr: 32 } };
+const SIZE = { low: { n: 260, r: 26, fl: 12, fr: 14 }, medium: { n: 700, r: 44, fl: 28, fr: 22 }, high: { n: 1700, r: 60, fl: 56, fr: 32 } };
 
 // n places spread evenly over a square however many of them are used (the R2 sequence), with a little disorder
 function places(n, seed) { const r = mulberry32(seed), out = []; for (let i = 0; i < n; i++) out.push([(0.5 + i * 0.7548776662 + (r() - 0.5) * 0.05) % 1, (0.5 + i * 0.5698402910 + (r() - 0.5) * 0.05) % 1, i, r()]); return out; }
@@ -90,26 +90,32 @@ void main() {
   float keep = min(1.0, pow(4.3 / (dist * uZoom), 1.38)), s = smoothstep(0.0, 0.25, 1.0 - aB.z / keep) * (1.0 - smoothstep(uBladeR * 0.70, uBladeR, dist));
   if (s <= 0.0) return;
   float t = position.y, long_ = smoothstep(0.15, 0.7, m.z), stalk = step(0.90, r.w) * step(0.35, long_);
-  float h = m.y * mix(0.55 + 0.80 * r.x, 0.80 + 0.45 * r.x, long_) * s * mix(1.0, 1.30, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h));
+  float trail = (1.0 - smoothstep(0.62, 0.74, m.w)) * (1.0 - smoothstep(0.04, 0.12, m.z)); root.y += max(m.y - 0.046, 0.0) * trail; m.y = mix(m.y, min(m.y, 0.046), trail);   // short trodden grass on the course, which lies a little above the land
+  float clump = smoothstep(0.30, 0.72, textureLod(uNoise, rz / 4.9, 0.0).g * 0.62 + textureLod(uNoise, rz / 1.9 + 0.3, 0.0).r * 0.38);   // tufts, half a metre to a stride across
+  float h = m.y * mix((0.55 + 0.80 * r.x) * mix(0.66, 1.62, clump), 0.80 + 0.45 * r.x, long_) * s * mix(1.0, 1.30, stalk); h *= mix(1.0, clearView(root + vec3(0.0, h, 0.0)), smoothstep(0.08, 0.3, h));
   // how it hangs: its own lean, and the wind
   float a1 = r.y * 6.2832, a2 = r.w * 40.0; vec2 lean = vec2(cos(a1), sin(a1)) * mix(0.30 + 0.60 * r.z, 0.22 + 0.42 * r.z, long_) + windAt(rz, r.x) * mix(0.14, 0.62, smoothstep(0.08, 0.5, h));
-  lean *= min(1.0, 1.05 / max(length(lean), 1e-3)); float b2 = dot(lean, lean);
+  lean *= 1.0 + 1.1 * trail; lean *= min(1.0, 1.05 / max(length(lean), 1e-3)); float b2 = dot(lean, lean);
   vec3 p = root + vec3(lean.x * h * t * t, h * (t - 0.40 * b2 * t * t), lean.y * h * t * t), T = normalize(vec3(2.0 * lean.x * t, 1.0 - 0.80 * b2 * t, 2.0 * lean.y * t)), W = vec3(cos(a2), 0.0, sin(a2));
-  float hw = 0.5 * mix(0.0050, 0.0125, long_) * (0.70 + 0.60 * r.x) * uWide * pow(keep, -0.62) * (1.0 - 0.35 * t);
+  float hw = 0.5 * mix(0.0076, 0.0096, long_) * (0.70 + 0.60 * r.x) * uWide * pow(keep, mix(-0.62, -0.50, long_)) * (1.0 - 0.35 * t);
   if (stalk > 0.5) hw *= t > 0.6 ? 1.9 : 0.42;
-  hw = max(hw, 0.46 * dist * uPix); p += W * (position.x * hw);
+  hw = max(hw, 0.46 * dist * uPix); vec3 E = normalize(vec3(p.z - cameraPosition.z, 0.0, cameraPosition.x - p.x)); E *= dot(E, W) < 0.0 ? -1.0 : 1.0;
+  p += normalize(mix(W, E, 0.80 * smoothstep(2.5, 9.0, dist))) * (position.x * hw);
   vec3 N = normalize(cross(W, T)); N = normalize(N + W * position.x * 0.45);
 
   // colour: the ground's own rule, varied from blade to blade
   vec4 na = textureLod(uNoise, rz / 260.0, 0.0), nb = textureLod(uNoise, rz / 41.0, 0.0), nc = textureLod(uNoise, rz / 7.3, 0.0);
   vec3 alb = grassTone(na, nb, nc, m.z) * (0.70 + 0.62 * r.z) * mix(vec3(0.94, 1.0, 0.98), vec3(1.20, 1.04, 0.78), r.x * r.x);
-  float dry = step(1.0 - (0.035 + 0.17 * m.z + 0.16 * smoothstep(0.55, 0.85, nc.r)), r.y); alb = mix(alb, vec3(0.205, 0.178, 0.098) * (0.65 + 0.6 * r.x), max(dry * 0.85, stalk * smoothstep(0.35, 0.8, t)));
-  alb *= mix(0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.26, 1.10, 0.80), t * t * 0.55);
+  float dry = step(1.0 - (0.035 + 0.17 * m.z + 0.16 * smoothstep(0.55, 0.85, nc.r)), r.y); alb = mix(alb, vec3(0.212, 0.184, 0.118) * (0.65 + 0.6 * r.x), max(dry * 0.85, stalk * smoothstep(0.35, 0.8, t)));
+  alb = mix(alb, mix(alb * vec3(0.70, 0.98, 0.72), alb, smoothstep(0.05, 0.60, t)), long_);   // long grass is still green at the foot
+  alb *= mix(0.84, 1.14, clump * (1.0 - long_) + long_ * r.z);
+  alb *= mix(0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.22, 1.08, 0.84), t * t * 0.45); alb = mix(alb, vec3(0.128, 0.110, 0.048) * (0.7 + 0.6 * r.z), trail * 0.50);
 
   // light: sun on the side we see or shining through from behind, less of it deep down between the blades; sky from above
   vec3 V = normalize(cameraPosition - p); float sg = dot(N, V) < 0.0 ? -1.0 : 1.0, nl = dot(N, uSunDir) * sg, far = smoothstep(8.0, 34.0, dist);
-  float deep = mix(0.20, 1.0, smoothstep(0.0, 0.80, t)); deep = mix(deep, 0.80, far * 0.8);
-  vec3 lit = alb * max(nl, 0.0) + alb * vec3(1.62, 1.38, 0.56) * max(-nl, 0.0) * 0.86; lit = mix(lit, grassFar(alb, normalize(gn + vec3(0.0, 0.6, 0.0)), -V, uSunDir) * 1.12, 0.30 + 0.62 * far);
+  float deep = mix(0.24, 1.0, smoothstep(0.0, 0.80, t)); deep = mix(deep, 0.82, far * 0.8);
+  float straw = smoothstep(0.92, 1.12, alb.r / max(alb.g, 1e-4)); vec3 thru = mix(vec3(1.62, 1.38, 0.56), vec3(1.36, 1.28, 0.90), straw);   // light through a green blade is yellow, through a dry one pale
+  vec3 lit = alb * (0.14 + 0.86 * max(nl, 0.0)) + alb * thru * max(-nl, 0.0) * 0.86; lit = mix(lit, grassFar(alb, normalize(gn + vec3(0.0, 0.6, 0.0)), -V, uSunDir) * 1.12, 0.30 + 0.62 * far);
   float gloss = pow(max(dot(N * sg, normalize(uSunDir + V)), 0.0), 22.0) * 0.085 * t * (1.0 - 0.6 * far);
   vec3 col = uSunColor * uSunI * RECIPROCAL_PI * sunAt(root + vec3(0.0, max(0.04, h * 0.6), 0.0), rz) * deep * (lit + gloss);
   col += uSkyAmb * alb * mix(0.42, 1.0, mix(smoothstep(0.0, 0.8, t), 0.8, far * 0.8)) * (0.80 + 0.2 * N.y * sg);

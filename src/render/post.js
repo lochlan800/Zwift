@@ -92,6 +92,7 @@ class GradeEffect extends Effect {
       uniform float uContrast;
       uniform float uSat;
       uniform float uVig;
+      uniform float uWarm;
       // ACES filmic (Narkowicz fit) with a gentle highlight desaturation like a real camera response
       vec3 acesTM(vec3 x) {
         x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
@@ -108,6 +109,9 @@ class GradeEffect extends Effect {
         g = vec3(0.012, 0.012, 0.013) + g * (1.0 - vec3(0.012, 0.012, 0.013));
         g += vec3(-0.002, 0.0, 0.004) * (1.0 - l) * (1.0 - l);
         g += vec3(0.008, 0.004, -0.007) * l * l;
+        // grass and leaves: a camera sees them more olive and less strong than plain colour sums make them
+        { float green = clamp((g.g - max(g.r, g.b)) / max(g.g, 1e-3) * 3.0, 0.0, 1.0), k = green * (1.0 - 0.35 * uWarm); g.r += (g.g - g.r) * 0.20 * k; float gl = dot(g, vec3(0.2126, 0.7152, 0.0722)); g = mix(vec3(gl), g, 1.0 - 0.17 * k); }
+        g = mix(g, g * vec3(1.035, 1.0, 0.915) + vec3(0.012, 0.008, 0.0), uWarm);
         // neutral saturation (no vibrance push)
         float lum = dot(g, vec3(0.2126, 0.7152, 0.0722));
         g = max(mix(vec3(lum), g, uSat), 0.0);
@@ -125,11 +129,14 @@ class GradeEffect extends Effect {
         ['uContrast', new THREE.Uniform(opts.contrast ?? 0.06)],
         ['uSat', new THREE.Uniform(opts.sat ?? 1.02)],
         ['uVig', new THREE.Uniform(opts.vignette ?? 0.14)],
+        ['uWarm', new THREE.Uniform(0)],
       ]),
     });
   }
   set exposure(v) { this.uniforms.get('uExposure').value = v; }
   get exposure() { return this.uniforms.get('uExposure').value; }
+  set warm(v) { this.uniforms.get('uWarm').value = v; }
+  get warm() { return this.uniforms.get('uWarm').value; }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -494,7 +494,7 @@ async function build() {
   scene.add(sky.dome);
   scene.environment = sky.envMap;
   scene.environmentIntensity = 2.5; // sky-lighting hook: open shade reads as shade, never as black
-  U.uNoise.value = makeNoiseTexture(256);
+  U.uNoise.value = U.uCloudMap.value = makeNoiseTexture(256);
   world.sky = sky;
 
   const sun = new SunLight(0xffffff, SUN_INTENSITY);

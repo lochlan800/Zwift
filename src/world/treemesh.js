@@ -173,7 +173,7 @@ void main() {
   #endif
   vec3 nl = R * q.x + T * q.y + F * sqrt(max(0.0, 1.0 - dot(q, q))); if (dot(F, V) < 0.0) nl = -nl;
   vec3 alb = a.rgb * mix(vec3(1.0), vTint.rgb, b.a), nc = normalize(vN);
-  vis *= neighbourShade(vW.y, vK.z) * texture2D(uShadowBake, gridUV(vW.xz)).r;
+  vis *= neighbourShade(vW.y, vK.z) * texture2D(uShadowBake, gridUV(vW.xz)).r * cloudSun(vW);
   vec3 col = leafLight(alb, nl, nc, vis, vK.y * mix(1.0, b.z, 0.75), V, detail, b.a, b.a);
   gl_FragColor = vec4(applyAerial(col, vW), 0.4);   // 0.4 marks leaves for the contact shading (render/post.js)
 }`;
@@ -208,7 +208,7 @@ void main() {
   alb = mix(vec3(dot(alb, vec3(0.33))) * vec3(0.86, 0.80, 0.70) * (uKind.w > 2.5 && uKind.w < 3.5 ? 0.45 : 0.9), alb, smoothstep(0.1, 0.55, vThin));        // twigs are plain brown
   // moss and green dust on the shady side and round the foot
   float ms = smoothstep(0.35, 0.8, texture2D(uNoise, vW.xz * 0.31 + vW.y * 0.17).g + 0.30 * dot(n.xz, -uSunDir.xz) + 0.45 * exp(-max(vK.w, 0.0) * 0.9) - 0.12); alb = mix(alb, vec3(0.050, 0.068, 0.018) * (0.6 + 0.8 * t.a), ms * 0.55 * vThin);
-  float vis = vK.x * mix(0.10, 1.0, smoothstep(vK.z - 1.6, vK.z + 1.8, vW.y)) * texture2D(uShadowBake, gridUV(vW.xz)).r, ao = vK.y * mix(0.45, 1.0, t.a);
+  float vis = vK.x * mix(0.10, 1.0, smoothstep(vK.z - 1.6, vK.z + 1.8, vW.y)) * texture2D(uShadowBake, gridUV(vW.xz)).r * cloudSun(vW), ao = vK.y * mix(0.45, 1.0, t.a);
   vec3 col = alb * (uSunColor * uSunI * 0.3183 * max(dot(n, uSunDir), 0.0) * vis + uSkyAmb * ao * (0.55 + 0.45 * n.y) + uSunColor * uSunI * vec3(0.022, 0.024, 0.010) * (0.55 - 0.45 * n.y) * ao);
   gl_FragColor = vec4(applyAerial(col, vW), 1.0);
 }`;
@@ -236,7 +236,7 @@ void main() {
     t = vec2(col * 0.5 + 0.5, (ym + 0.35) / (K.y + 0.35)); vR = right; vUp = up; vB = normalize(cross(right, up));
   }
   vUv = (vec2(view, floor(iD.z + 0.5)) + mix(vec2(0.006), vec2(0.994), t)) / vec2(${COLS}.0, ${VARIANTS.length}.0);
-  vW = w; vTint = iC.rgb; vK = vec3(texture2D(uShadowBake, gridUV(iA.xz)).r, iD.x, 0.0); vYaw = vec4(lessThan(abs(iC.www - vec3(0.0, 1.0, 2.0)), vec3(0.5)), abs(iC.w - 3.0) < 0.5);
+  vW = w; vTint = iC.rgb; vK = vec3(texture2D(uShadowBake, gridUV(iA.xz)).r * cloudSun(iA.xyz), iD.x, 0.0); vYaw = vec4(lessThan(abs(iC.www - vec3(0.0, 1.0, 2.0)), vec3(0.5)), abs(iC.w - 3.0) < 0.5);
   gl_Position = vFade <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
 const FAR_FRAG = /* glsl */`

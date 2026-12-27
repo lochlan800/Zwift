@@ -4,7 +4,7 @@ import { lensState } from './weatherfx.js';
 
 // =============================================================================================
 // WEATHER SYSTEM
-//   States : sunny | cloudy | rain | storm | windy        (+ 'auto' mode that cycles them)
+//   States : sunny | golden | cloudy | rain | storm | windy   (+ 'auto' mode that cycles them)
 //   Coupling with the rest of the game is ONLY through the shared uniforms in shared.js `U`
 //   (uWet, uRain, uStorm, uGrey/uGreyCol/uOver/uOverDark, uLightning, uWind, uSunVis, uWxTime, uFog*)
 //   plus a few scene-light multipliers applied here (sun intensity, environment intensity, exposure).
@@ -13,38 +13,41 @@ import { lensState } from './weatherfx.js';
 //   Draw calls added: rain 1, splashes 1, leaves 1, bolt 1, lens flare 1 (high tier) = max 5.
 //
 // PUBLIC API (module exports, usable before/after the world is built):
-//   setWeather(name, transitionSeconds = 25)  name: 'sunny'|'cloudy'|'rain'|'storm'|'windy'|'auto'
+//   setWeather(name, transitionSeconds = 25)  name: 'sunny'|'golden'|'cloudy'|'rain'|'storm'|'windy'|'auto'
 //   getWeather()   -> live info object { name, auto, rain, wet, storm, cloudCover, overcast, wind, lightning, ... }
 //   onWeatherEvent(cb) -> unsubscribe fn. cb receives
 //        { type:'lightning', distance:<m>, azimuth:<rad>, intensity:0..1, visible:<bool> }  (thunder = distance / 343 s later)
 //        { type:'weather', name, auto, duration }                                             (state change started)
-//   cycleWeather() -> advances Sunny > Cloudy > Rain > Storm > Auto and returns the new mode name
+//   cycleWeather() -> advances Sunny > Golden > Cloudy > Rain > Storm > Auto and returns the new mode name
 // =============================================================================================
 
-export const WEATHER_MODES = ['sunny', 'cloudy', 'rain', 'storm', 'auto'];
+export const WEATHER_MODES = ['sunny', 'golden', 'cloudy', 'rain', 'storm', 'auto'];
 
 // tunable look per state (values are blended smoothly)
 const STATES = {
-  sunny:  { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.25, envMul: 1.00, expMul: 1.00, fogMul: 0.75, rain: 0, storm: 0, wind: 0.55, gust: 0.15, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 1.0 },
-  cloudy: { cover: 0.74, grey: 0.55, over: 0.60, dark: 0.15, sunMul: 0.20, envMul: 1.20, expMul: 1.08, fogMul: 1.30, rain: 0, storm: 0, wind: 1.00, gust: 0.25, sunVis: 0.30, cr: 0.50, cg: 0.525, cb: 0.56, drift: 1.8 },
-  rain:   { cover: 0.95, grey: 0.97, over: 1.00, dark: 0.55, sunMul: 0.03, envMul: 1.0, expMul: 1.12, fogMul: 3.4, rain: 0.8, storm: 0, wind: 1.60, gust: 0.35, sunVis: 0.0, cr: 0.30, cg: 0.318, cb: 0.345, drift: 2.6 },
-  storm:  { cover: 1.00, grey: 1.00, over: 1.00, dark: 1.00, sunMul: 0.0, envMul: 0.62, expMul: 1.05, fogMul: 5.0, rain: 1.0, storm: 1.0, wind: 4.20, gust: 0.55, sunVis: 0.0, cr: 0.085, cg: 0.092, cb: 0.105, drift: 6.0 },
-  windy:  { cover: 0.42, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.15, envMul: 1.00, expMul: 1.00, fogMul: 0.8, rain: 0, storm: 0, wind: 3.30, gust: 0.50, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 4.0 },
+  sunny:  { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.25, envMul: 1.00, expMul: 1.00, fogMul: 0.75, rain: 0, storm: 0, wind: 0.55, gust: 0.15, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 1.0, haze: 0.10, shade: 0.62 },
+  golden: { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.12, envMul: 0.96, expMul: 1.02, fogMul: 3.6, rain: 0, storm: 0, wind: 0.45, gust: 0.15, sunVis: 1.0, cr: 0.62, cg: 0.58, cb: 0.52, drift: 0.8, haze: 1.0, shade: 0.35 },
+  cloudy: { cover: 0.74, grey: 0.55, over: 0.60, dark: 0.15, sunMul: 0.20, envMul: 1.20, expMul: 1.08, fogMul: 1.30, rain: 0, storm: 0, wind: 1.00, gust: 0.25, sunVis: 0.30, cr: 0.50, cg: 0.525, cb: 0.56, drift: 1.8, haze: 0, shade: 0.25 },
+  rain:   { cover: 0.95, grey: 0.97, over: 1.00, dark: 0.55, sunMul: 0.03, envMul: 1.0, expMul: 1.12, fogMul: 3.4, rain: 0.8, storm: 0, wind: 1.60, gust: 0.35, sunVis: 0.0, cr: 0.30, cg: 0.318, cb: 0.345, drift: 2.6, haze: 0, shade: 0 },
+  storm:  { cover: 1.00, grey: 1.00, over: 1.00, dark: 1.00, sunMul: 0.0, envMul: 0.62, expMul: 1.05, fogMul: 5.0, rain: 1.0, storm: 1.0, wind: 4.20, gust: 0.55, sunVis: 0.0, cr: 0.085, cg: 0.092, cb: 0.105, drift: 6.0, haze: 0, shade: 0 },
+  windy:  { cover: 0.42, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.15, envMul: 1.00, expMul: 1.00, fogMul: 0.8, rain: 0, storm: 0, wind: 3.30, gust: 0.50, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 4.0, haze: 0.05, shade: 0.70 },
 };
 const KEYS = Object.keys(STATES.sunny);
+const GOLD = new THREE.Color().setRGB(1.0, 0.735, 0.44);
 const RAIN_LIKE = new Set(['rain', 'storm']);
 // auto weather (always on). Weighted next-state choices; plain sunny is the normal state and lasts longest, rain and
-// storms are kept fairly rare and short so they stay a treat rather than the default. Roughly: sunny/windy ~65%,
-// cloudy ~20%, rain ~11%, storm ~4% of ride time.
+// storms are kept fairly rare and short so they stay a treat rather than the default. Golden is a hazy sun low over
+// the fields. Roughly: sunny/golden/windy ~70%, cloudy ~17%, rain ~10%, storm ~3% of ride time.
 const NEXT = {
-  sunny: [['cloudy', 0.7], ['windy', 0.3]],
-  windy: [['sunny', 0.7], ['cloudy', 0.3]],
-  cloudy: [['sunny', 0.65], ['rain', 0.35]],
+  sunny: [['golden', 0.45], ['cloudy', 0.35], ['windy', 0.2]],
+  golden: [['sunny', 0.6], ['cloudy', 0.4]],
+  windy: [['sunny', 0.4], ['golden', 0.35], ['cloudy', 0.25]],
+  cloudy: [['sunny', 0.4], ['golden', 0.25], ['rain', 0.35]],
   rain: [['cloudy', 0.75], ['storm', 0.25]],
   storm: [['rain', 1]],
 };
 // how long each state holds once its transition has finished (seconds, min..max)
-const HOLD = { sunny: [240, 420], windy: [120, 180], cloudy: [150, 240], rain: [90, 150], storm: [50, 80] };
+const HOLD = { sunny: [200, 340], golden: [180, 300], windy: [120, 180], cloudy: [150, 240], rain: [90, 150], storm: [50, 80] };
 
 // ----------------------------------------------------------------------- module level singleton
 const listeners = [];
@@ -350,6 +353,7 @@ export function createWeather(ctx) {
   const base = {
     sunI: sun.intensity, env: scene.environmentIntensity, fog: U.uFogDensity.value, shadowR: sun.shadow.radius,
     amb: U.uSkyAmb.value.clone(),
+    sunCol: U.uSunColor.value.clone(),
     exposure: (getPost() && getPost().tone && getPost().tone.exposure) || 1.1,
   };
   const du = sky.dome.material.uniforms;
@@ -685,6 +689,13 @@ export function createWeather(ctx) {
     U.uFogDensity.value = base.fog * cur.fogMul * U.uPlaceHaze.value;
     const gk = clamp01(cur.grey);
     U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7);
+    // golden haze: the sun warmer and lower in feeling, its light also coming out of the air all round
+    const hz = cur.haze * (1 - gk);
+    U.uHaze.value = hz; U.uSunColor.value.copy(base.sunCol).lerp(GOLD, hz); sun.color.copy(U.uSunColor.value);
+    U.uSkyAmb.value.lerp(cScr.setRGB(1.02 * U.uSkyAmb.value.g, 0.92 * U.uSkyAmb.value.g, 0.76 * U.uSkyAmb.value.g), hz * 0.8);
+    // the clouds' shadows drift the way the wind blows
+    const cs = Math.hypot(U.uWind.value.x, U.uWind.value.y) || 1, cv = 5 * cur.drift * dt; U.uCloudAt.value.x -= U.uWind.value.x / cs * cv; U.uCloudAt.value.y -= U.uWind.value.y / cs * cv; U.uCloudAt.value.z = cur.shade;
+    if (post && post.tone && post.tone.warm !== undefined) post.tone.warm = hz;
     U.uSkyAmb.value.r += U.uLightning.value * 0.8; U.uSkyAmb.value.g += U.uLightning.value * 0.95; U.uSkyAmb.value.b += U.uLightning.value * 1.5;
 
     // sky dome clouds

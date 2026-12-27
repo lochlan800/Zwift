@@ -1,4 +1,4 @@
-import { U } from './shared.js';
+import { U, HAZE_GLSL } from './shared.js';
 
 // Sky-dome weather overlay (used by world/sky.js). Reads shared weather uniforms; with
 // uGrey = uOver = uLightning = 0 and uSunVis = 1 it returns the colour unchanged.
@@ -13,12 +13,18 @@ uniform vec3 uLightDir;
 uniform float uSunVis;
 uniform float uWxTime;
 uniform float uStorm;
+uniform float uHaze;
 `;
 
-export const WX_SKY_GLSL = /* glsl */`
+export const WX_SKY_GLSL = HAZE_GLSL + /* glsl */`
 vec3 wxSky(vec3 d, vec3 col) {
   float y = d.y;
   float yy = max(y, 0.0);
+  // 0) golden haze: pale warm air in front of the sky and its clouds, and the sun a soft disc in it
+  if (uHaze > 0.003) {
+    float veil = hazeHides(y) * uHaze, mu = dot(d, uSun); col = mix(col, hazeAir(d, uSun), veil);
+    col += vec3(1.0, 0.86, 0.62) * uHaze * uSunVis * (7.0 * smoothstep(0.99930, 0.99972, mu) + 0.9 * exp(-acos(clamp(mu, -1.0, 1.0)) / 0.055));
+  }
   // 1) flatten the clear sky toward the overcast haze colour (same grade as the fog LUT)
   col = mix(col, uGreyCol * (1.12 + 0.3 * (1.0 - yy)), uGrey);
   float cover = 0.0;
@@ -60,5 +66,5 @@ vec3 wxSky(vec3 d, vec3 col) {
 
 export const WX_SKY_UNIFORM_OBJECTS = {
   uGrey: U.uGrey, uGreyCol: U.uGreyCol, uOver: U.uOver, uOverDark: U.uOverDark, uLightning: U.uLightning,
-  uLightDir: U.uLightDir, uSunVis: U.uSunVis, uWxTime: U.uWxTime, uStorm: U.uStorm,
+  uLightDir: U.uLightDir, uSunVis: U.uSunVis, uWxTime: U.uWxTime, uStorm: U.uStorm, uHaze: U.uHaze,
 };

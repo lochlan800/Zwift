@@ -34,7 +34,20 @@ export const U = {
   uOver: { value: 0 },                                // overcast cloud sheet coverage
   uOverDark: { value: 0 },                            // 0 pale grey .. 1 charcoal
   uSunVis: { value: 1 },                              // sun disc / glare visibility
+  uHaze: { value: 0 },                                // 0..1 golden haze: warm glowing air, thickest towards the sun
+  uCloudMap: { value: null },                         // (the noise picture again) shadows of the clouds, drifting over the land further off
+  uCloudAt: { value: new THREE.Vector3(0, 0, 0) },    // how far they have drifted (m), how dark they are
 };
+
+// GLSL: air full of golden haze. d: where we look, s: where the sun is. How bright the air is there, and how much of the sky it hides
+export const HAZE_GLSL = /* glsl */`
+vec3 hazeAir(vec3 d, vec3 s) {
+  float g = acos(clamp(dot(d, s), -1.0, 1.0)), wide = exp(-g * g / 1.1), mid = exp(-g * g / 0.13);
+  float low = exp(-max(d.y, 0.0) / 0.22);
+  return mix(mix(vec3(0.56, 0.625, 0.72), vec3(0.86, 0.815, 0.755), low), vec3(1.20, 1.00, 0.735), wide) + vec3(1.05, 0.78, 0.44) * mid;
+}
+float hazeHides(float y) { return mix(0.46, 0.97, exp(-max(y, 0.0) / 0.18)); }
+`;
 
 // GLSL: aerial perspective / exponential height fog using a sky colour LUT
 // (equirect, rendered from the same Preetham sky as the background) so the
@@ -49,10 +62,13 @@ uniform float uFogBase;
 uniform float uGrey;      // WEATHER: overcast flattening of sky/fog colour
 uniform vec3 uGreyCol;
 uniform float uLightning;
+uniform float uHaze;
+${HAZE_GLSL}
 vec3 skyLUT(vec3 d) {
   d = normalize(vec3(d.x, max(d.y, 0.07), d.z));
   vec3 c = texture2D(uSkyLUT, equirectUv(d)).rgb * vec3(0.97, 0.99, 1.05);
   // WEATHER: overcast/storm haze colour (identical grade in the sky dome so the horizon seam vanishes)
+  c = mix(c, hazeAir(d, uSunDir), hazeHides(d.y) * uHaze);
   c = mix(c, uGreyCol * (1.12 + 0.3 * (1.0 - d.y)), uGrey);
   c += vec3(0.55, 0.65, 1.0) * uLightning * 0.45 * (0.3 + uGrey);
   return c;
@@ -65,6 +81,7 @@ float aerialAmount(vec3 wpos, out vec3 rd, out float dist) {
   float ry = rd.y;
   ry = abs(ry) < 1e-4 ? 1e-4 : ry;
   float f = uFogDensity * exp(-(cameraPosition.y - uFogBase) * b) * (1.0 - exp(-dist * ry * b)) / (ry * b);
+  if (uHaze > 0.0) { float m = max(dot(rd, uSunDir), 0.0); f *= 1.0 + uHaze * (0.5 * m + 1.6 * m * m * m * m); }   // looking into the sun the haze is thickest
   return 1.0 - exp(-max(f, 0.0));
 }
 vec3 applyAerial(vec3 col, vec3 wpos) {
@@ -75,7 +92,7 @@ vec3 applyAerial(vec3 col, vec3 wpos) {
   float fl = dot(fc, vec3(0.2126, 0.7152, 0.0722));
   fc *= min(1.0, 1.3 / max(fl, 1e-4));
   // slight blue extinction tint of mid-distance before full haze
-  col *= mix(vec3(1.0), vec3(0.86, 0.93, 1.06), clamp(t * 1.6, 0.0, 1.0));
+  col *= mix(vec3(1.0), mix(vec3(0.86, 0.93, 1.06), vec3(1.0, 0.95, 0.88), uHaze), clamp(t * 1.6, 0.0, 1.0));
   return mix(col, fc, t);
 }
 `;
@@ -103,13 +120,21 @@ uniform vec2 uGridSize;
 uniform float uGridRes;
 uniform sampler2D uShadowBake;
 uniform vec2 uBakeFade;
+uniform sampler2D uCloudMap;
+uniform vec3 uCloudAt;
 vec2 gridUV(vec2 xz) { return ((xz - uGridOrigin) / uGridRes + 0.5) / uGridSize; }
+// shadows of the clouds further off (none round the rider, who would stay in the sun)
+float cloudSun(vec3 w) {
+  float d = distance(w, cameraPosition); if (uCloudAt.z < 0.01 || d < 110.0) return 1.0;
+  float n = textureLod(uCloudMap, (w.xz + uCloudAt.xy) / 2600.0, 0.0).r + 0.16 * (textureLod(uCloudMap, (w.xz + uCloudAt.xy) / 720.0, 0.0).g - 0.5);
+  return 1.0 - uCloudAt.z * smoothstep(0.50, 0.63, n) * smoothstep(110.0, 330.0, d);
+}
 // x: terrain self-shadow (always), y: objects shadow (only beyond realtime cascades)
 float bakedSun(vec3 wpos) {
   vec2 s = texture2D(uShadowBake, gridUV(wpos.xz)).rg;
   float d = distance(wpos, cameraPosition);
   float far = smoothstep(uBakeFade.x, uBakeFade.y, d);
-  return s.r * mix(1.0, s.g, far);
+  return s.r * mix(1.0, s.g, far) * cloudSun(wpos);
 }
 `;
 

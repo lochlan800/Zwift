@@ -285,9 +285,9 @@ void roadSurface(vec3 w) {
   // neutral warm-grey asphalt, fine aggregate
   vec3 asph = lin3(vec3(0.27, 0.268, 0.265)) * (1.0 + (n5.a - 0.5) * 0.28 * fa + (n4.b - 0.5) * 0.1) * (0.95 + 0.1 * n2.g);
   float photoRough = 0.9;
-  if (uAsOn > 0.5 && (t <= 3 || t == ${RT.TOWN} || t == ${RT.FOOT} || t == ${RT.CYCLE})) {
+  if (uAsOn > 0.5 && (t <= 3 || t == ${RT.TOWN} || t == ${RT.FOOT} || t == ${RT.CYCLE} || t == ${RT.XC})) {
     vec3 pd; vec3 pn;
-    asphaltPhoto(w.xz, (t == ${RT.FOOT} || t == ${RT.CYCLE}) ? 0.55 : 1.0, pd, photoRough, pn);
+    asphaltPhoto(w.xz, (t == ${RT.FOOT} || t == ${RT.CYCLE} || t == ${RT.XC}) ? 0.55 : 1.0, pd, photoRough, pn);
     rPhotoF = 1.0 - smoothstep(35.0, 60.0, dist);
     // photo detail replaces the procedural fine aggregate; macro variation stays on top
     vec3 base = lin3(vec3(0.27, 0.268, 0.265)) * (0.95 + 0.1 * n2.g);
@@ -431,7 +431,7 @@ void roadSurface(vec3 w) {
   } else if (t == ${RT.FOOT} || t == ${RT.CYCLE}) {
     rAlb = asph * (t == ${RT.CYCLE} ? vec3(1.35, 0.85, 0.8) : vec3(1.1));
     if (vRoad.w == vRoad.w && abs(v) <= hw) {
-      float in_ = hw - abs(v), wob = n4.b * 0.6 + texture2D(uNoise, w.xz / 0.83).r * 0.4; if (in_ < 0.02 + 0.16 * smoothstep(0.35, 0.75, wob)) discard;
+      float in_ = hw - abs(v), wob = n4.b * 0.6 + texture2D(uNoise, w.xz / 0.83).r * 0.4; if (in_ < 0.02 + 0.08 * smoothstep(0.35, 0.75, wob)) discard;
       float crept = 1.0 - smoothstep(0.02, 0.34, in_ + (n4.g - 0.5) * 0.22); vec3 mossy = mix(vec3(0.062, 0.050, 0.034), vec3(0.052, 0.066, 0.024), smoothstep(0.4, 0.6, n3.b)) * (0.8 + 0.4 * n5.a);
       rAlb = mix(rAlb, mossy, crept * 0.85); rRough = mix(rRough, 0.95, crept);
       float lf = smoothstep(0.80, 0.88, texture2D(uNoise, w.xz / 0.61).b) * smoothstep(0.45, 0.70, n2.b) * fa; rAlb = mix(rAlb, vec3(0.135, 0.080, 0.030) * (0.6 + 0.8 * n5.a), lf * 0.7);   // a few fallen leaves
@@ -463,8 +463,8 @@ void roadSurface(vec3 w) {
     vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7), e = texture2D(uNoise, w.xz / 5.3);
     float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.a - 0.5) * 0.4); if (trod < 0.03 + 0.10 * d.g) discard;
     float mud = mudLine(w.xz, v, hw, line); vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);
-    vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = mix(turf * vec3(1.18, 0.94, 0.88), G_WORN * vec3(0.66, 0.68, 0.74), 0.72), soil = G_MUD * vec3(1.02, 0.96, 0.90); float ph = gFade(fw);
-    turf *= 1.0 - bladeShade(here, hk, dist) * 0.8;
+    vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = mix(turf * vec3(1.12, 0.92, 0.88), G_WORN * vec3(0.60, 0.60, 0.68), 0.72), soil = G_MUD * vec3(1.02, 0.96, 0.90); float ph = gFade(fw);
+    turf *= (1.0 - bladeShade(here, hk, dist) * 0.8) * vec3(0.90, 0.86, 0.90); worn *= 0.92;
     if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, e.g * 0.6 + c.a * 0.4, gx, gy, sm); worn *= mix(vec3(1.0), g.rgb / G_WORN, 0.72 * ph); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); hm = mix(0.5, m.a, ph); sw *= ph; sm *= ph; }
     float close = 1.0 - smoothstep(0.2, 1.0, abs(v - line) / (0.7 + hw * 0.45)), wear = smoothstep(0.05, 0.9, trod) * (0.35 + 0.65 * close);   // most worn along the racing line
     float m = smoothstep(0.30, 0.56, mud * 1.12 + (d.g - 0.5) * 0.35 + (0.5 - hg) * 0.22 + (0.5 - hm) * 0.12);
@@ -483,6 +483,13 @@ void roadSurface(vec3 w) {
     // across the trail, on the ground: the way v grows
     float det = gx.x * gy.y - gx.y * gy.x; vec2 dv = vec2(dFdx(v), dFdy(v)), across = abs(det) > 1e-12 ? vec2(dv.x * gy.y - dv.y * gx.y, dv.y * gx.x - dv.x * gy.x) / det : vec2(0.0);
     vec2 sl = mix(mix(sg, sw, wear), sm * 1.25, m) - across * clamp(rs, -1.6, 1.6) * mix(0.10, 0.55, m); rNw = landN(w, sl * (1.0 - pud));
+    // where the course runs over a hard path the path shows, with mud and bits of grass carried on to it (ground.js: what the path is made of)
+    float hard = here.y < 0.032 ? hk * (1.0 - smoothstep(-0.14, 0.02, here.x + (d.r - 0.5) * 0.12)) : 0.0;
+    if (hard > 0.001) {
+      vec3 top = asph * 1.1; if (here.y > 0.012) { vec2 s; top = vec3(0.222, 0.188, 0.142) * (0.88 + 0.2 * n4.b); if (ph > 0.0) top *= mix(vec3(1.0), gPhoto2(w.xz, 1.0, 2.0, d.g * 0.5 + c.a * 0.5, gx, gy, s).rgb / G_PATH, 1.15 * ph); }
+      float smear = clamp(m * 0.55 + smoothstep(0.52, 0.80, d.b * 0.5 + e.g * 0.5) * 0.30 * trod, 0.0, 0.75); top = mix(top, soil * 1.25, smear);
+      rAlb = mix(rAlb, top, hard); rRough = mix(rRough, 0.9, hard); rVeg *= 1.0 - hard; rPud *= 1.0 - hard; rMud *= 1.0 - hard * 0.7; rNw = normalize(mix(rNw, landN(w, vec2(0.0)), hard * 0.8));
+    }
   } else if (t == ${RT.BANK}) {
     // the edge of a beck or the river (water.js). v: height above the water, hw: metres from its edge. Wet stones and gravel first, then a
     // bank of bare earth, then turf that hangs over it
