@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, U } from '../world/shared.js';
 import { T_MIS, PROP } from './pose.js';
@@ -41,7 +42,7 @@ export function signAtlas(rnd, place) {
     g.restore();
   });
   FLAGS.forEach((draw, i) => { g.save(); g.beginPath(); g.rect(i * 256, 1024, 256, 256); g.clip(); g.translate(i * 256, 1024); g.scale(256 / 1.54, 256); draw(g); g.restore(); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return sent(t);
 }
 
 const paint = (geo, col, tint = 0, ex = {}) => {   // tint 1: takes the person's own prop colour; 2: picture from the sign atlas; 3: moves in the wind

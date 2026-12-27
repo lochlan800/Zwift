@@ -38,7 +38,7 @@ function buildRoadTest(features, margin) {
 }
 
 
-export function createTrees(features, hf, opts) {
+export async function createTrees(features, hf, opts) {
   const { renderer, sunDir, dsm, line } = opts, low = opts.tier === 'low';
   const noise2 = (x, z, s) => {
     const gx = Math.floor(x / s), gz = Math.floor(z / s);
@@ -159,7 +159,7 @@ export function createTrees(features, hf, opts) {
 
   // ---- the drawings
   const group = new THREE.Group(); group.name = 'trees'; const shadows = new THREE.Group(); shadows.name = 'tree shadows'; shadows.visible = false; group.add(shadows);
-  const atlas = leafAtlas(renderer), kinds = buildKinds(sunDir.toArray(), low), far = bakeFar(renderer, kinds, atlas, opts.bark, low || opts.mobile ? 128 : 192), lod = { uLod: { value: new THREE.Vector4(19, 48, 120, 0) }, uEye: { value: new THREE.Vector3(0, 1e5, 0) } };
+  const atlas = await leafAtlas(renderer), kinds = buildKinds(sunDir.toArray(), low), far = await bakeFar(renderer, kinds, atlas, opts.bark, low || opts.mobile ? 128 : 192), lod = { uLod: { value: new THREE.Vector4(19, 48, 120, 0) }, uEye: { value: new THREE.Vector3(0, 1e5, 0) } };
   const STR = 16, names = ['iA', 'iB', 'iC', 'iD'];
   const wire = (geos, cap) => { const b = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STR), STR); b.setUsage(THREE.DynamicDrawUsage); for (const g of geos) names.forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); return b; };
   // one list of trees and the leaf and wood drawings that use it

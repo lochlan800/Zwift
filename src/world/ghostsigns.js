@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 
 // Old painted advertisements, half worn away, on the blank gables that face an oncoming rider, and one big new mural.
 // Every name is made up. Eight in one picture, four across and two down; the paint is laid on the bricks by housepaint.js.
@@ -38,7 +39,7 @@ export function ghostPicture() {
     g.restore();
   });
   g.save(); g.translate(3 * W, H); g.beginPath(); g.rect(2, 2, W - 4, H - 4); g.clip(); mural(g); g.restore();
-  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return picture;
+  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return sent(picture);
 }
 export const GHOST_GLSL = /* glsl */`
 uniform sampler2D uGhost;

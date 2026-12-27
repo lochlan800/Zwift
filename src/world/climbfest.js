@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { U, patchMaterial } from './shared.js';
 import { mulberry32 } from './heightfield.js';
@@ -127,7 +128,7 @@ function makeChalkAtlas(rnd) {
     grain(ctx, x0, y0, CW, CH, rnd, 1.12);
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
-  return t;
+  return sent(t);
 }
 
 const SPONSORS = [
@@ -168,7 +169,7 @@ function makeBannerAtlas() {
     lines.forEach((l, k) => ctx.fillText(l, x0 + 150, y0 + H / 2 + (k - (lines.length - 1) / 2) * size * 1.02));
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
-  return t;
+  return sent(t);
 }
 // ------------------------------------------------------------------------------ main
 export const SPECTATORS = { low: 130, medium: 300, high: 520 };     // most on show at once

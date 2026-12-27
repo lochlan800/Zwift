@@ -6,6 +6,7 @@
 //  - corner flags on the outside of the lettered turns (A-E)
 // Everything is static, built once; a handful of draw calls.
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
 // the side camera films across the course: the tape on its side of the rider is taken down for it
 const CUT = { fragmentPars: `${OCC_GLSL} uniform vec4 uCut;`, fragment: { alphatest_fragment: '$\n if (uCut.x > 0.01 && vViewPosition.z < uCut.y - 0.7 && ign(gl_FragCoord.xy) < uCut.x) discard;' } };
@@ -17,7 +18,7 @@ function canvasTex(w, h, draw, srgb = true) {
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4;
-  return t;
+  return sent(t);
 }
 
 export function createXcCourse({ scene, route, def, hf, cfg, banner = '', crowd = false, tape = 'all', bIdx = null, trees = [], ground = (x, z) => hf.sample(x, z) }) {

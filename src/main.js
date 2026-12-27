@@ -65,7 +65,8 @@ import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } f
 import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
-import { slim } from './render/diet.js';
+import { slim, allPacked, leanShadow } from './render/diet.js';
+import { dismiss } from './render/bc.js';
 import { airMap } from './render/air.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
@@ -420,7 +421,7 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
-  leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
+  const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
   const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
   const roomPics = roomPictures(renderer, smallPics);   // the rooms behind the windows
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
@@ -529,7 +530,7 @@ async function build() {
   U.uSunI.value = sun.intensity;
   sun.position.copy(sky.sunDir);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(cfg.shadowMap, cfg.shadowMap);
+  sun.shadow.mapSize.set(cfg.shadowMap, cfg.shadowMap); leanShadow(sun.shadow);
   sun.shadow.camera.far = cfg.shadowFar;
   sun.shadow.camera.near = 0.5;
   sun.shadow.bias = -0.0004;
@@ -597,7 +598,8 @@ async function build() {
 
   progress(0.83, 'Planting trees');
   await nextFrame();
-  const trees = createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, line: whole.pts, bark: await bark });
+  await leaves;
+  const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
   try { world.far = await createFarLand({ hf, meta, scene, cfg, trees, sunDir: sky.sunDir, slicer }); } catch (e) { console.error('far land failed', e); }
@@ -690,6 +692,7 @@ async function build() {
 
   // get the drawing programs ready, for the picture the scene is really drawn into (compiled for the screen, whose colours are worked
   // out differently, every one of them had to be made a second time), side by side where the browser can do that
+  await allPacked(); dismiss();   // (every picture is on the chip now)
   console.info('shapes the page lets go of once they are sent', Math.round(slim(scene) / 1048576), 'MB');
   progress(0.97, 'Preparing the graphics');
   await nextFrame();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL } from './shared.js';
-import { hdImage } from '../render/hd.js';
+import { hdBlob } from '../render/hd.js';
+import { cutPicture } from '../render/bc.js';
 import { openStack } from '../render/diet.js';
 import { SEEN_GLSL } from './housepaint.js';
 import { SIGN_GLSL, shopSigns } from './shops.js';
@@ -34,12 +35,13 @@ export class PaneBuf {
 // real rooms (Poly Haven, CC0), as much of each as one sees from the window (230 degrees): ten homes in public/hd/rooms.webp, six shops and cafes in shops.webp
 const grey = () => { const t = new THREE.DataArrayTexture(new Uint8Array(4 * 10).fill(90), 1, 1, 10); t.needsUpdate = true; return t; };
 export const ROOMS = { uRooms: { value: null }, uShops: { value: null }, uRoomOn: { value: 0 } };
-async function stack(renderer, name, cols, count) {
-  const im = await hdImage(name); if (!im) return null; const n = im.width / cols, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d', { willReadFrequently: true }), S = openStack(renderer, n, count, THREE.RGBAFormat, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter });
-  for (let i = 0; i < count; i++) { g.drawImage(im, (i % cols) * n, Math.floor(i / cols) * n, n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; S.layer(i, new Uint8Array(d.buffer)); } im.close?.(); return S.done();
+async function stack(renderer, name, n, cols, count) {
+  const b = await hdBlob(name); if (!b) return null; const S = openStack(renderer, n, n, count, 1, { wrapS: THREE.ClampToEdgeWrapping });
+  try { (await cutPicture(b, 0, 0, Array.from({ length: count }, (_, i) => ({ w: n, h: n, rgb: [(i % cols) * n, Math.floor(i / cols) * n], how: 1 })), S.packed)).forEach((x, i) => S.layer(i, x)); } catch (e) { S.texture.dispose(); return null; }
+  return S.done();
 }
 export async function roomPictures(renderer, small) {
-  const s = small ? '_s' : '', [a, b] = await Promise.all([stack(renderer, `rooms${s}.webp`, 4, 10), stack(renderer, `shops${s}.webp`, 3, 6)]); if (!a || !b) return false; ROOMS.uRooms.value = a; ROOMS.uShops.value = b; ROOMS.uRoomOn.value = 1; return true;
+  const s = small ? '_s' : '', k = small ? 2 : 1, [a, b] = await Promise.all([stack(renderer, `rooms${s}.webp`, 512 / k, 4, 10), stack(renderer, `shops${s}.webp`, 1024 / k, 3, 6)]); if (!a || !b) return false; ROOMS.uRooms.value = a; ROOMS.uShops.value = b; ROOMS.uRoomOn.value = 1; return true;
 }
 
 const GLASS = /* glsl */`

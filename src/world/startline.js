@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 
 // =====================================================================================
@@ -11,7 +12,7 @@ function cloth(title, sub) {
   g.fillStyle = ORANGE; for (const [x, k] of [[0, 1], [W, -1]]) for (const o of [0, 92]) { g.beginPath(); g.moveTo(x + k * (o + (o ? 26 : 0)), 0); g.lineTo(x + k * (o + 92), 0); g.lineTo(x + k * (o + 22), H); g.lineTo(x + k * (o - 48 + (o ? 4 : 0)), H); g.fill(); } g.fillStyle = CREAM; g.fillRect(0, 0, W, 9); g.fillRect(0, H - 9, W, 9);
   const say = (t, y, px, col, most, sp) => { g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; if ('letterSpacing' in g) g.letterSpacing = sp + 'px'; let s = px; do { g.font = `900 ${s}px "Arial Black", "Helvetica Neue", Arial, sans-serif`; s -= 4; } while (g.measureText(t).width > most && s > 20); g.fillText(t, W / 2 + sp / 2, y); };
   say(title, 118, 158, CREAM, 1500, 10); say(sub, 234, 58, '#ffb27c', 1300, 16);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return sent(t);
 }
 
 /** o: the road at the line (kerbside.js: here); ties: how high and how far out the ropes can be tied is looked up in bIdx */

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 
 // The shops of the town centre: a made-up name over every door and, behind the glass, a lit room with shelves, a counter
 // and something in the window that goes with the trade.
@@ -18,7 +19,7 @@ const W = 512, H = 64;
 export function shopSigns() {
   const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 8; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   SHOPS.forEach(([name, , font], i) => { g.save(); g.translate((i % 2 + 0.5) * W, (Math.floor(i / 2) + 0.5) * H + 2); g.font = font; const w = g.measureText(name).width, k = Math.min(1, (W - 26) / w); g.scale(k, Math.min(1, k * 1.15)); g.fillText(name, 0, 0); g.restore(); });
-  const t = new THREE.CanvasTexture(c); t.format = THREE.RedFormat; t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+  const t = new THREE.CanvasTexture(c); t.format = THREE.RedFormat; t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return sent(t);
 }
 const trade = SHOPS.map((s) => s[1]), pick = (i, n) => (n === 1 ? trade[i] : `(s < ${i + n / 2}.0 ? ${pick(i, n / 2)} : ${pick(i + n / 2, n / 2)})`);
 

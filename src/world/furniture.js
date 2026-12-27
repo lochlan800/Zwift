@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { Kit, Stand, kitMaterial, PAINT, WOOD, METAL, PRINT, IRON, SLATE, GLAZE } from './kit.js';
 import { kerbside } from './kerbside.js';
 import { hash2 } from './heightfield.js';
@@ -23,7 +24,7 @@ function paint() {
   for (const [i, n] of [[0, '14'], [1, '27']]) { g.fillStyle = '#e9e7de'; g.fillRect(768, i * 128 * 2 / 1, 256, 256); say(n, 896, i * 256 + 132, 'bold 170px Arial, sans-serif', '#23252a', 220); }
   g.fillStyle = css(GREEN); g.fillRect(512, 512, 512, 512); const d = css(GREEN, 0.42), l = css(GREEN, 1.5); for (const x of [512, 768]) { g.strokeStyle = d; g.lineWidth = 7; g.strokeRect(x + 14, 528, 228, 480); g.strokeStyle = l; g.lineWidth = 2; g.strokeRect(x + 20, 534, 216, 468); for (const y of [566, 916]) for (let k = 0; k < 6; k++) { g.fillStyle = d; g.fillRect(x + 58, y + k * 11, 140, 5); g.fillStyle = l; g.fillRect(x + 58, y + 5 + k * 11, 140, 2); } g.fillStyle = '#777a78'; g.fillRect(x + (x > 600 ? 30 : 206), 748, 16, 40); } g.fillStyle = '#d9b62a'; g.beginPath(); g.moveTo(640, 672); g.lineTo(672, 728); g.lineTo(608, 728); g.fill(); say('!', 640, 710, 'bold 40px Arial', '#1a1a18');
   const p = g.createLinearGradient(0, 512, 0, 640); p.addColorStop(0, '#b98f45'); p.addColorStop(1, '#8a6528'); g.fillStyle = p; g.fillRect(0, 512, 512, 128); say('Sit a while', 256, 578, 'italic 64px Georgia, serif', '#3a280c', 440);
-  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return picture;
+  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return sent(picture);
 }
 // a piece of picture bent round an upright cylinder, seen from outside; a: from which angle to which (0 = the front, +z)
 const round = (K, r, y0, y1, a0, a1, uv, n = 6) => { for (let i = 0; i < n; i++) { const p = a0 + (a1 - a0) * i / n, q = a0 + (a1 - a0) * (i + 1) / n, u = uv[0] + (uv[2] - uv[0]) * i / n, v = uv[0] + (uv[2] - uv[0]) * (i + 1) / n, X = (a) => Math.sin(a) * r, Z = (a) => Math.cos(a) * r; K.face([X(p), y0, Z(p)], [X(q), y0, Z(q)], [X(q), y1, Z(q)], [X(p), y1, Z(p)], ONE, PRINT, { uv: [u, uv[1], v, uv[3]] }); } };

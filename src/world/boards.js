@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
 
@@ -25,7 +26,7 @@ function boardPicture() {
   tile(7, () => board('#23402f', '#d9c58c', () => { line(g, 'Old', T / 2, 70, 52, 'italic bold', SERIF, 200, '#efe3bd'); line(g, '& Curious', T / 2, 128, 48, 'italic bold', SERIF, 206, '#efe3bd'); line(g, 'BOUGHT · SOLD', T / 2, 196, 24, 'bold', SANS, 200, '#d9c58c'); }));
   const long = (k, bg, col, name, small) => { const y = T * 2 + k * 96; g.fillStyle = bg; g.fillRect(0, y, CW, 96); g.strokeStyle = col; g.lineWidth = 4; g.strokeRect(10, y + 10, CW - 20, 76); line(g, name, CW / 2, y + 50, 58, 'bold', SERIF, 560, col); line(g, small[0], 132, y + 50, 26, 'italic', SERIF, 200, col); line(g, small[1], CW - 132, y + 50, 26, 'italic', SERIF, 200, col); };
   long(0, '#14161a', '#e0c27a', 'THE MILL WHEEL', ['Fine ales', 'Good food']); long(1, '#3b1216', '#ead9ac', 'THE STONEMASON', ['Hand-pulled ales', 'Beer garden']);
-  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return picture;
+  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return sent(picture);
 }
 
 // plain parts carry a colour, printed faces a place on the picture (aT: across, down, 1). The square is chosen by the thing's own colour: r = number / 10

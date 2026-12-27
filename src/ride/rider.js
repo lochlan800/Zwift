@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { patchMaterial } from '../world/shared.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { tubeGeo } from './bodykit.js';
@@ -303,7 +304,7 @@ function decalTexture() {
   c.fillStyle = hex('navy'); c.fillRect(0, 166, W, 6);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
-  return t;
+  return sent(t);
 }
 
 // saddle: rows across from tail to nose. y = height of the top where the rider sits, z0 = tail, len = length

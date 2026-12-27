@@ -18,10 +18,11 @@ const swap = (from, to) => { if (!text.includes(from)) { ok = false; return; } t
 						shadow += texture(shadowMap, vec3(shadowCoord.xy + o, shadowCoord.z + dz - hbB));
 					#endif
 				} shadow /= float(HB_TAPS);${src.slice(b + 8)}`;
-  swap('// Interleaved Gradient Noise for randomizing sampling patterns', `#ifndef HB_TAPS
+  swap('float interleavedGradientNoise(', `#ifndef HB_TAPS
 		#define HB_TAPS 8
 		#endif
-		vec2 hbSlope = vec2(0.0); float hbDeep = 0.0;   // how the height of the surface changes across the shadow picture; 1.6 m in its units`);
+		vec2 hbSlope = vec2(0.0); float hbDeep = 0.0;   // how the height of the surface changes across the shadow picture; 1.6 m in its units
+		float interleavedGradientNoise(`);
   swap('vec4 cascade = sunShadowCascade[ cascadeOffset + i ];', `vec4 cascade = sunShadowCascade[ cascadeOffset + i ];
 				#if defined( STANDARD ) && defined( SHADOWMAP_TYPE_PCF )
 				{ mat3 hbM = mat3(sunShadowMatrix[cascadeOffset + i]); vec3 a = hbM * hbPx, b = hbM * hbPy; float d = a.x * b.y - a.y * b.x; hbDeep = 1.6 * length(vec3(hbM[0].z, hbM[1].z, hbM[2].z));

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sheetPicture } from '../render/diet.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
 import { kerbside, drivable as drive } from './kerbside.js';
 
@@ -166,8 +167,8 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
   }
 
   // ---- built
-  const tex = new THREE.CanvasTexture(A.cv); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  const tex = sheetPicture(renderer, A.cv, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const mat = patchMaterial(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0, envMapIntensity: 0.9 }), { key: 'signs', fragmentPars: OCC_GLSL, fragment: { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;', color_fragment: '$\n diffuseColor.rgb *= 0.88;' } }); let tris = 0;
   for (const P of cells.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(P.t, 2)); g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.castShadow = cfg.tier !== 'low'; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); tris += P.p.length / 9; }
-  return { group, dots, count, tris, used: A.used(), sheet: A.cv, update(cam) { for (const m of group.children) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius; m.visible = d < 210; } } };
+  return { group, dots, count, tris, used: A.used(), update(cam) { for (const m of group.children) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius; m.visible = d < 210; } } };
 }

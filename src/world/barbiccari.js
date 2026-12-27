@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { blossomMound } from './flowers.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
@@ -53,7 +54,7 @@ function letteringTexture(text, w, h, size) {
   gr.addColorStop(0, '#f6dc8a'); gr.addColorStop(0.5, '#c99a3a'); gr.addColorStop(1, '#8a6420');
   g.fillStyle = gr; g.fillText(text, w / 2, h / 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+  return sent(t);
 }
 
 export function createBarBiccari(features, hf, cfg) {

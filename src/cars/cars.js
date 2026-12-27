@@ -1,4 +1,5 @@
 import '../render/sunshade.js';
+import { sent } from '../render/diet.js';
 import * as THREE from 'three';
 import { patchMaterial, OCC_GLSL } from '../world/shared.js';
 import { depthMaterialFor, setPose } from '../world/lifeutil.js';
@@ -41,7 +42,7 @@ function plateSheet(px) {
     const k = W / 520, x0 = (i & 1) * W, y0 = (i >> 1) * H; let x = 41;                                                      // sizes in millimetres, as the law has them: letters 79 high, 50 wide, 11 between, 33 between the groups
     for (let c = 0; c < 7; c++) { const w = g.measureText(s[c]).width, narrow = s[c] === '1'; g.save(); g.translate(x0 + (x + 25) * k, y0 + H * 0.5 + 39.5 * H / 111); g.scale((narrow ? 30 : 50) / w * k, 79 / cap * H / 111); g.fillText(s[c], 0, 0); g.restore(); x += 50 + (c === 3 ? 33 : 11); }
   }
-  const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; t.flipY = false; return t;
+  const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; t.flipY = false; return sent(t);
 }
 
 // ---------------------------------------------------------------- shader pieces

@@ -4,6 +4,8 @@ import { readPack, readPerson, readClip, MORPH_SCALE } from './pack.js';
 import { Rig, fitClip, evalPose, HAND, NB, ROW, TEXELS, T_TOP, T_BOT, T_MIS, T_FEET, T_POS, T_GND } from './pose.js';
 import { createMoves } from './moves.js';
 import { createProps, signAtlas } from './props.js';
+import { sent, openStack } from '../render/diet.js';
+import { packWhole } from '../render/bc.js';
 
 // =============================================================================================
 // PEOPLE: photo-textured bodies with recorded movement (spectators, people on the pavements).
@@ -110,7 +112,7 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
 
   // ---- pictures
   const [tw, th] = pk.tile, k = T.half ? 2 : 1, W = tw / k, H = th / k, R = pk.rects;
-  const colD = new Uint8Array(W * H * 4 * NC), nw = tw / 2, nh = th / 2, norD = T.normals ? new Uint8Array(nw * nh * 2 * NC) : null;
+  const nw = tw / 2, nh = th / 2, norD = T.normals ? new Uint8Array(nw * nh * 2 * NC) : null, aniso = cfg.tier === 'low' ? 1 : 4, looks = openStack(renderer, W, H, NC, 3, { anisotropy: aniso });
   const read = async (b, w, h) => {
     const bmp = await createImageBitmap(new Blob([b], { type: 'image/webp' })), cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
     const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close(); return g.getImageData(0, 0, w, h).data;
@@ -118,20 +120,16 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
   const hs = R.opacity[2], hx = R.opacity[0] / k, hy = R.opacity[1] / k, bw = R.body[2] / k;
   await Promise.all(chars.map(async (c, i) => {
     const [a, m, n] = await Promise.all([read(pk.cut(c.col), W, H), read(pk.cut(c.alpha), hs, hs * 2), norD ? read(pk.cut(c.nrm), nw, nh) : null]);
-    let o = i * W * H * 4; for (let j = 0; j < a.length; j += 4, o += 4) { colD[o] = a[j]; colD[o + 1] = a[j + 1]; colD[o + 2] = a[j + 2]; colD[o + 3] = 128; }
+    const col = new Uint8Array(a.buffer); for (let j = 3; j < col.length; j += 4) col[j] = 128;
     // small extra picture: top half = which cloth may be recoloured (stretched over the body part), bottom half = hair cut-out
-    const at = (x, y) => m[(Math.min(hs - 1, y) * hs + Math.min(hs - 1, x)) * 4], base = i * W * H * 4 + 3;
-    for (let y = 0; y < bw; y++) for (let x = 0; x < bw; x++) { const u = Math.max(0, (x + 0.5) / bw * hs - 0.5), v = Math.max(0, (y + 0.5) / bw * hs - 0.5), x0 = u | 0, y0 = v | 0, f = u - x0, g = v - y0; colD[base + (y * W + x) * 4] = (at(x0, y0) * (1 - f) + at(x0 + 1, y0) * f) * (1 - g) + (at(x0, y0 + 1) * (1 - f) + at(x0 + 1, y0 + 1) * f) * g; }
-    for (let y = 0; y < hs / k; y++) for (let x = 0; x < hs / k; x++) { let s = 0; for (let v = 0; v < k; v++) for (let u = 0; u < k; u++) s += m[((hs + y * k + v) * hs + x * k + u) * 4]; colD[base + ((hy + y) * W + hx + x) * 4] = s / (k * k); }
+    const at = (x, y) => m[(Math.min(hs - 1, y) * hs + Math.min(hs - 1, x)) * 4], base = 3;
+    for (let y = 0; y < bw; y++) for (let x = 0; x < bw; x++) { const u = Math.max(0, (x + 0.5) / bw * hs - 0.5), v = Math.max(0, (y + 0.5) / bw * hs - 0.5), x0 = u | 0, y0 = v | 0, f = u - x0, g = v - y0; col[base + (y * W + x) * 4] = (at(x0, y0) * (1 - f) + at(x0 + 1, y0) * f) * (1 - g) + (at(x0, y0 + 1) * (1 - f) + at(x0 + 1, y0 + 1) * f) * g; }
+    for (let y = 0; y < hs / k; y++) for (let x = 0; x < hs / k; x++) { let s = 0; for (let v = 0; v < k; v++) for (let u = 0; u < k; u++) s += m[((hs + y * k + v) * hs + x * k + u) * 4]; col[base + ((hy + y) * W + hx + x) * 4] = s / (k * k); }
+    looks.layer(i, looks.packed ? await packWhole(col, W, H, 3, true) : col);
     if (n) { let q = i * nw * nh * 2; for (let j = 0; j < n.length; j += 4, q += 2) { norD[q] = n[j]; norD[q + 1] = n[j + 1]; } }
   }));
-  const arrTex = (d, w, h, fmt, srgb) => {
-    const t = new THREE.DataArrayTexture(d, w, h, NC); t.format = fmt; t.type = THREE.UnsignedByteType; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = cfg.tier === 'low' ? 1 : 4; t.unpackAlignment = 1; t.needsUpdate = true;
-    t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };                  // it lives on the graphics card from here on
-    renderer.initTexture(t); return t;
-  };
-  const uTile = { value: arrTex(colD, W, H, THREE.RGBAFormat, true) }, uNor = { value: norD ? arrTex(norD, nw, nh, THREE.RGFormat, false) : null };
+  const bumps = (d) => { const t = new THREE.DataArrayTexture(d, nw, nh, NC); t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.unpackAlignment = 1; t.needsUpdate = true; return sent(t, renderer); };
+  const uTile = { value: looks.done() }, uNor = { value: norD ? bumps(norD) : null };
 
   // ---- bodies: near versions as vertex buffers, far versions as corner records
   const bodies = chars.map((c) => readPerson(pk, c));

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { U, AERIAL_GLSL, GRID_GLSL, OCC_GLSL } from './shared.js';
 import { mulberry32 } from './heightfield.js';
 import { growTree, KINDS } from './treegen.js';
-import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture } from './leaves.js';
+import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture, sizedPicture, stripSheet } from './leaves.js';
 
 // =====================================================================================
 // Turns grown trees (treegen.js) into things the graphics card can draw: leaf cards, bark-covered tubes, a flat picture of every
@@ -275,27 +275,24 @@ vec3 enc(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.
 void main() { vec4 t = texture(uBark, vec3(vUv, uLayer)); vec3 n = normalize(vN), a = t.rgb * mix(0.5, 1.0, t.a) * 0.8; a = mix(vec3(dot(a, vec3(0.33))) * vec3(0.86, 0.80, 0.70) * 0.7, a, smoothstep(0.1, 0.55, vM.y));
   o0 = vec4(enc(a), 1.0); o1 = vec4(n.xy * 0.5 + 0.5, vM.x, 0.0); o2 = vL; }`;
 
-export function bakeFar(renderer, kinds, atlas, bark, tile) {
-  const W = tile * COLS, H = tile * kinds.length, rt = new THREE.WebGLRenderTarget(W, H, { count: 3, samples: 4, depthBuffer: true, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  const uni = { uVP: { value: new THREE.Matrix4() }, uR: { value: new THREE.Matrix3() }, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark }, uLayer: { value: 0 } };
+export async function bakeFar(renderer, kinds, atlas, bark, tile) {
+  const W = tile * COLS, H = tile * kinds.length, uni = { uVP: { value: new THREE.Matrix4() }, uR: { value: new THREE.Matrix3() }, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark }, uLayer: { value: 0 } };
   const ml = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: uni, vertexShader: BAKE_LEAF_V, fragmentShader: BAKE_LEAF_F, side: THREE.DoubleSide }), mw = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: uni, vertexShader: BAKE_WOOD_V, fragmentShader: BAKE_WOOD_F });
-  const old = renderer.getRenderTarget(), auto = renderer.autoClear, cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.autoClear = false;
-  const cam = new THREE.OrthographicCamera(), scene = new THREE.Scene(), dummy = new THREE.Camera(), a = new THREE.Vector3(), c = new THREE.Vector3();
-  kinds.forEach((K, row) => {
-    const plain = (g) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) if (!/^i[ABCD]$/.test(k)) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); return o; };
-    const l = new THREE.Mesh(plain(K.leaf[0]), ml), w = new THREE.Mesh(plain(K.wood[0]), mw); l.frustumCulled = w.frustumCulled = false; scene.add(w, l); uni.uLayer.value = K.bark;
+  const cam = new THREE.OrthographicCamera(), a = new THREE.Vector3(), c = new THREE.Vector3(), plain = (g) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) if (!/^i[ABCD]$/.test(k)) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); return o; };
+  const px = await stripSheet(renderer, COLS, kinds.length, tile, tile, 3, (row, put) => {
+    const K = kinds[row], l = plain(K.leaf[0]), w = plain(K.wood[0]);
     for (let v = 0; v < COLS; v++) {
-      const top = v === VIEWS, an = v / VIEWS * Math.PI * 2; cam.left = -K.half; cam.right = K.half; cam.near = 0.1; cam.far = 80;
-      if (top) { cam.top = K.half; cam.bottom = -K.half; cam.up.set(0, 0, -1); cam.position.set(0, 40, 0); cam.lookAt(0, 0, 0); } else { const hh = (K.top + 0.35) / 2; cam.top = hh; cam.bottom = -hh; cam.up.set(0, 1, 0); c.set(0, hh - 0.35, 0); a.set(Math.sin(an), 0, Math.cos(an)); cam.position.copy(c).addScaledVector(a, 40); cam.lookAt(c); }
-      cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); uni.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); uni.uR.value.setFromMatrix4(cam.matrixWorldInverse); ml.uniformsNeedUpdate = mw.uniformsNeedUpdate = true;
-      rt.viewport.set(v * tile, row * tile, tile, tile); rt.scissor.copy(rt.viewport); rt.scissorTest = true; renderer.setRenderTarget(rt); renderer.render(scene, dummy);
+      const set = () => {
+        const top = v === VIEWS, an = v / VIEWS * Math.PI * 2; cam.left = -K.half; cam.right = K.half; cam.near = 0.1; cam.far = 80;
+        if (top) { cam.top = K.half; cam.bottom = -K.half; cam.up.set(0, 0, -1); cam.position.set(0, 40, 0); cam.lookAt(0, 0, 0); } else { const hh = (K.top + 0.35) / 2; cam.top = hh; cam.bottom = -hh; cam.up.set(0, 1, 0); c.set(0, hh - 0.35, 0); a.set(Math.sin(an), 0, Math.cos(an)); cam.position.copy(c).addScaledVector(a, 40); cam.lookAt(c); }
+        cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); uni.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); uni.uR.value.setFromMatrix4(cam.matrixWorldInverse); uni.uLayer.value = K.bark;
+      };
+      put(new THREE.Mesh(w, mw), v, set); put(new THREE.Mesh(l, ml), v, set);
     }
-    scene.remove(l, w);
   });
-  const px = [0, 1, 2].map((i) => { const b = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, b, undefined, i); return b; });
-  renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); renderer.autoClear = auto; rt.dispose(); ml.dispose(); mw.dispose();
+  ml.dispose(); mw.dispose();
   tidyCells(px[0], [px[1], px[2]], W, H, COLS, kinds.length); const m = coverMips(px[0], px[1], W, COLS, kinds.length, H, 0.5, [px[2]]);
-  const f = { a: mipTexture(m[0], 4, true), b: mipTexture(m[1], 2), c: mipTexture(m[2], 2) }; for (const k in f) renderer.initTexture(f[k]); return f;
+  const f = { a: sizedPicture(renderer, m[0], 4), b: mipTexture(tile > 128 ? m[1].slice(1) : m[1], 2), c: mipTexture(tile > 128 ? m[2].slice(1) : m[2], 2) }; renderer.initTexture(f.b); renderer.initTexture(f.c); return f;   // (directions and light of a far tree are fine at half the size)
 }
 export function farMaterial(kinds, far, lod) {
   return new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: FAR_VERT, fragmentShader: FAR_FRAG, side: THREE.DoubleSide });

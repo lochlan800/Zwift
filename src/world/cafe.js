@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sent } from '../render/diet.js';
 import { Kit, Stand, kitMaterial, PAINT, WOOD, METAL, CLOTH, PLANT, LIGHT, GLAZE, PRINT, IRON, SLATE } from './kit.js';
 import { blossomMound } from './flowers.js';
 import { plainBike } from '../ride/rider.js';
@@ -27,7 +28,7 @@ function paint() {
   const list = (x0, head, rows, col) => { say(head, x0 + 184, 262, `bold 42px ${HAND}`, col, 330); rows.forEach(([a, b], i) => { g.textAlign = 'left'; say(a, x0 + 26, 314 + i * 38, `30px ${HAND}`, w, 240); g.textAlign = 'right'; say(b, x0 + 344, 314 + i * 38, `bold 30px ${HAND}`, col); g.textAlign = 'center'; }); };
   list(0, 'Coffee', [['flat white', '2.80'], ['latte', '3.00'], ['black', '2.20'], ['hot chocolate', '3.10'], ['pot of tea', '1.90']], y); list(368, 'Cake', [['parkin', '2.40'], ['lemon slice', '2.60'], ['flapjack', '2.20'], ['carrot cake', '2.90'], ['fat rascal', '2.50']], p);
   ['FRUIT & VEG', 'FLOWERS', 'FRESH BREAD'].forEach((s, i) => { const Y = 224 + i * 96; g.fillStyle = ['#23452f', '#5a2140', '#5b3417'][i]; g.fillRect(737, Y, 287, 92); g.strokeStyle = '#d8c08a'; g.lineWidth = 3; g.strokeRect(744, Y + 7, 273, 78); say(s, 880, Y + 49, `bold 40px ${SERIF}`, '#f3e7c8', 250); });
-  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return picture;
+  picture = new THREE.CanvasTexture(c); picture.colorSpace = THREE.SRGBColorSpace; picture.flipY = false; picture.anisotropy = 8; picture.generateMipmaps = true; picture.minFilter = THREE.LinearMipmapLinearFilter; return sent(picture);
 }
 
 // ---- things

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { openStack } from './diet.js';
+import { cutPicture } from './bc.js';
 
 // Pictures that live beside the page (hd/*.webp): photographed skies, ground, walls, bark and so on. They are fetched when the game
 // starts and are not part of index.html. If one cannot be had (the page opened on its own, no connection) the answer is null
@@ -47,20 +48,10 @@ export async function hdPanels(name, panels) {
 // pictures of four panels each (colour | height / slope across | slope up or down) -> two stacks of layers: { col: colour with the height in alpha, slope }.
 // null when one of them cannot be had.
 export async function hdStack(renderer, names, small) {
-  const n = small ? 512 : 1024, L = names.length, W = n * 2, blobs = await Promise.all(names.map((f) => hdBlob(`${f}${small ? '_s' : ''}.webp`))); if (blobs.some((b) => !b)) return null;
-  const set = { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: Math.min(small ? 4 : 8, renderer.capabilities.getMaxAnisotropy()) };
-  const A = openStack(renderer, n, L, THREE.RGBAFormat, { ...set, colorSpace: THREE.SRGBColorSpace }), B = openStack(renderer, n, L, THREE.RGFormat, set), col = new Uint8Array(n * n * 4), slo = new Uint8Array(n * n * 2);
-  const cv = document.createElement('canvas'); cv.width = cv.height = W; const g = cv.getContext('2d', { willReadFrequently: true });
-  for (let l = 0; l < L; l++) {
-    const im = await hdImage(`${names[l]}${small ? '_s' : ''}.webp`); if (!im) { A.texture.dispose(); B.texture.dispose(); return null; }
-    g.drawImage(im, 0, 0, W, W); im.close?.();
-    const s = new Uint32Array(g.getImageData(0, 0, W, W).data.buffer);
-    for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o++) {
-      const p = y * W + x, c = s[p]; col[o * 4] = c & 255; col[o * 4 + 1] = (c >> 8) & 255; col[o * 4 + 2] = (c >> 16) & 255; col[o * 4 + 3] = s[p + n] & 255;
-      slo[o * 2] = s[p + n * W] & 255; slo[o * 2 + 1] = s[p + n * W + n] & 255;
-    }
-    A.layer(l, col); B.layer(l, slo); await new Promise((r) => setTimeout(r));
-  }
+  const n = small ? 512 : 1024, blobs = await Promise.all(names.map((f) => hdBlob(`${f}${small ? '_s' : ''}.webp`))); if (blobs.some((b) => !b)) return null;
+  const set = { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(small ? 4 : 8, renderer.capabilities.getMaxAnisotropy()) };
+  const A = openStack(renderer, n, n, names.length, 3, set), B = openStack(renderer, n, n, names.length, 5, set), pics = [{ w: n, h: n, rgb: [0, 0], a: [n, 0], how: 3 }, { w: n, h: n, r: [0, n], g: [n, n], how: 5 }];
+  try { await Promise.all(blobs.map(async (b, l) => { const [c, s] = await cutPicture(b, n * 2, n * 2, pics, A.packed); A.layer(l, c); B.layer(l, s); })); } catch (e) { console.warn('hd: a picture cannot be read', e); A.texture.dispose(); B.texture.dispose(); return null; }
   return { col: A.done(), slope: B.done() };
 }
 // a stand-in of one grey pixel per layer until (or if never) the real one is there

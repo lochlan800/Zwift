@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mulberry32 } from './heightfield.js';
-import { hdImage } from '../render/hd.js';
-import { sent } from '../render/diet.js';
+import { hdBlob } from '../render/hd.js';
+import { sent, packs, openStack, openPicture } from '../render/diet.js';
+import { cutPicture, packLevels, packWhole } from '../render/bc.js';
 
 // =====================================================================================
 // Leaves and bark for the trees, bushes and hedges.
@@ -202,27 +203,46 @@ export function mipTexture(levels, aniso, srgb = false) {
   t.mipmaps = levels; t.generateMipmaps = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return sent(t);
 }
 
+// a colour picture with its own smaller sizes: packed where the chip can read that (it is there when t.ready says so)
+export function sizedPicture(renderer, levels, aniso) {
+  const { width: w, height: h } = levels[0]; if (packs(renderer) && w % 4 === 0 && h % 4 === 0) return openPicture(renderer, w, h, levels.length, 3, { anisotropy: aniso }, packLevels(levels, 3));
+  const t = mipTexture(levels, aniso, true); renderer.initTexture(t); return t;
+}
+
 let _atlas = null;
-export function leafAtlas(renderer, size = 2048) {
-  if (_atlas) return _atlas;
-  const rt = new THREE.WebGLRenderTarget(size, size, { count: 2, samples: 4, depthBuffer: true, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: 'precision highp float;\n' + VERT, fragmentShader: FRAG, uniforms: { uCell: { value: new THREE.Vector4() }, uVein: { value: 6 } }, side: THREE.DoubleSide, depthTest: true, depthWrite: true });
-  const kinds = ['oak', 'oak', 'sycamore', 'sycamore', 'ash', 'ash', 'birch', 'birch', 'beech', 'beech', 'conifer', 'conifer', 'thorn', 'thorn'], scene = new THREE.Scene(), cam = new THREE.Camera(), old = renderer.getRenderTarget(), auto = renderer.autoClear, cc = new THREE.Color(), ca = renderer.getClearAlpha(); renderer.getClearColor(cc);
-  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.autoClear = false;
-  for (let i = 0; i < 16; i++) {
-    const M = i < 14 ? fit(sprayMesh(kinds[i], 11 + i), kinds[i] === 'conifer' ? 1.45 : 1) : i === 14 ? hedgeMesh('privet', 5, 900, 0.085, [0.050, 0.092, 0.022]) : hedgeMesh('beech', 9, 420, 0.125, [0.048, 0.090, 0.020]);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(M.n, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(M.u, 4)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(M.c, 3)); g.setIndex(M.i);
-    const cx = i % 4, cy = Math.floor(i / 4); mat.uniforms.uCell.value.set(cx / 4, cy / 4, 0.25, 0.25); mat.uniforms.uVein.value = kinds[i] === 'beech' || i === 15 ? 9 : kinds[i] === 'birch' ? 7 : 6;
-    rt.viewport.set(cx * size / 4, cy * size / 4, size / 4, size / 4); rt.scissor.copy(rt.viewport); rt.scissorTest = true; mat.uniforms.uCell.value.set(0, 0, 1, 1); renderer.setRenderTarget(rt);
-    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m); renderer.render(scene, cam); scene.remove(m); g.dispose();
+// Draws a sheet of cols x rows small pictures, `cw` x `ch` pixels each, one row at a time in a strip of its own (a sheet with four samples to a
+// pixel takes 200 MB while it is made, a strip a tenth of that), and gives back the bytes of its `count` layers. fill(row, put): put(mesh, col, set)
+// adds a mesh to picture `col`; set() fills in the values of its material just before it is drawn. drop: the shapes are not needed again.
+export async function stripSheet(renderer, cols, rows, cw, ch, count, fill, drop = false) {
+  const W = cols * cw, rt = new THREE.WebGLRenderTarget(W, ch, { count, samples: 4, depthBuffer: true, resolveDepthBuffer: false, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const out = Array.from({ length: count }, () => new Uint8Array(W * ch * rows * 4)), cam = new THREE.Camera(), box = new THREE.Vector4(), cc = new THREE.Color();
+  for (let r = 0; r < rows; r++) {
+    const scene = new THREE.Scene(), done = []; fill(r, (m, c, set) => { m.frustumCulled = false; m.onBeforeRender = () => { set(); m.material.uniformsNeedUpdate = true; box.set(c * cw, 0, cw, ch); renderer.state.viewport(box); renderer.state.scissor(box); renderer.state.setScissorTest(true); }; m.onAfterRender = () => renderer.state.setScissorTest(false); scene.add(m); done.push(m); });   // (the box must be off again before the four samples are put together: only what is inside it would arrive)
+    const old = renderer.getRenderTarget(), auto = renderer.autoClear, ca = renderer.getClearAlpha(); renderer.getClearColor(cc);
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.autoClear = false; renderer.render(scene, cam);
+    for (let i = 0; i < count; i++) renderer.readRenderTargetPixels(rt, 0, 0, W, ch, out[i].subarray(r * W * ch * 4, (r + 1) * W * ch * 4), undefined, i);
+    renderer.state.setScissorTest(false); renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); renderer.autoClear = auto; if (drop) for (const m of done) m.geometry.dispose();
+    await new Promise((ok) => setTimeout(ok));
   }
-  const A = new Uint8Array(size * size * 4), B = new Uint8Array(size * size * 4);
-  renderer.readRenderTargetPixels(rt, 0, 0, size, size, A, undefined, 0); renderer.readRenderTargetPixels(rt, 0, 0, size, size, B, undefined, 1);
-  renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); renderer.autoClear = auto; rt.dispose(); mat.dispose();
+  rt.dispose(); return out;
+}
+
+export async function leafAtlas(renderer, size = 2048) {
+  if (_atlas) return _atlas;
+  const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: 'precision highp float;\n' + VERT, fragmentShader: FRAG, uniforms: { uCell: { value: new THREE.Vector4(0, 0, 1, 1) }, uVein: { value: 6 } }, side: THREE.DoubleSide, depthTest: true, depthWrite: true });
+  const kinds = ['oak', 'oak', 'sycamore', 'sycamore', 'ash', 'ash', 'birch', 'birch', 'beech', 'beech', 'conifer', 'conifer', 'thorn', 'thorn'];
+  const [A, B] = await stripSheet(renderer, 4, 4, size / 4, size / 4, 2, (row, put) => {
+    for (let c = 0; c < 4; c++) {
+      const i = row * 4 + c, M = i < 14 ? fit(sprayMesh(kinds[i], 11 + i), kinds[i] === 'conifer' ? 1.45 : 1) : i === 14 ? hedgeMesh('privet', 5, 900, 0.085, [0.050, 0.092, 0.022]) : hedgeMesh('beech', 9, 420, 0.125, [0.048, 0.090, 0.020]);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(M.n, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(M.u, 4)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(M.c, 3)); g.setIndex(M.i);
+      put(new THREE.Mesh(g, mat), c, () => { mat.uniforms.uVein.value = kinds[i] === 'beech' || i === 15 ? 9 : kinds[i] === 'birch' ? 7 : 6; });
+    }
+  }, true);
+  mat.dispose();
   // empty pixels carry no cover in the second picture: work it out before the colours are tidied
   tidyCells(A, [B], size, size, 4, 4);
   const [la, lb] = coverMips(A, B, size, 4, 4);
-  _atlas = { color: mipTexture(la, 4, true), facing: mipTexture(lb, 2), size }; renderer.initTexture(_atlas.color); renderer.initTexture(_atlas.facing);
+  _atlas = { color: sizedPicture(renderer, la, 4), facing: mipTexture(size > 1024 ? lb.slice(1) : lb, 2), size }; renderer.initTexture(_atlas.facing); await _atlas.color.ready;
   return _atlas;
 }
 
@@ -248,15 +268,16 @@ vec4 foliageSurface(vec3 w, float cell, float scale, vec3 tint) {
 // ---------------------------------------------------------------- bark
 // six photographs side by side down one picture (colour on the left, how deep the cracks are on the right):
 // 0 oak  1 sycamore  2 ash  3 birch  4 beech  5 pine. Without the pictures: plain bark drawn by code.
-export async function barkTexture(size = 512) {
-  const L = 6, data = new Uint8Array(size * size * 4 * L), img = await hdImage('bark.webp');
-  if (img) {
-    const cv = document.createElement('canvas'); cv.width = size * 2; cv.height = size * L; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, cv.width, cv.height); const s = g.getImageData(0, 0, cv.width, cv.height).data;
-    for (let y = 0; y < size * L; y++) for (let x = 0; x < size; x++) { const o = (y * size + x) * 4, p = (y * size * 2 + x) * 4; data[o] = s[p]; data[o + 1] = s[p + 1]; data[o + 2] = s[p + 2]; data[o + 3] = s[p + size * 4]; }
-    img.close?.();
-  } else {
+export async function barkTexture(renderer, size = 512) {
+  const L = 6, blob = await hdBlob('bark.webp'), S = openStack(renderer, size, size, L, 3, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 }); let done = false;
+  if (blob) try { (await cutPicture(blob, size * 2, size * L, Array.from({ length: L }, (_, l) => ({ w: size, h: size, rgb: [0, l * size], a: [size, l * size], how: 3 })), S.packed)).forEach((x, l) => S.layer(l, x)); done = true; } catch (e) { console.warn('bark: picture cannot be read', e); }
+  if (!done) {
     const col = [[104, 92, 76], [128, 118, 104], [138, 132, 112], [206, 200, 188], [130, 126, 116], [122, 92, 74]];
-    for (let l = 0; l < L; l++) { const rnd = mulberry32(l + 3), ph = [], N = 9; for (let i = 0; i < N; i++) ph.push([Math.floor(6 + rnd() * 26), rnd() * TAU, 1 + Math.floor(rnd() * 5), rnd() * TAU, 0.5 + rnd()]); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { let v = 0; for (const p of ph) v += Math.sin(x / size * TAU * p[0] + p[1] + p[4] * 1.4 * Math.sin(y / size * TAU * p[2] + p[3])) * p[4]; v = clamp(0.5 + v / N * 0.9, 0, 1); const o = ((l * size + y) * size + x) * 4, k = 0.62 + 0.55 * v; for (let c = 0; c < 3; c++) data[o + c] = clamp(col[l][c] * k, 0, 255); data[o + 3] = v * 255; } }
+    for (let l = 0; l < L; l++) {
+      const rnd = mulberry32(l + 3), ph = [], N = 9, data = new Uint8Array(size * size * 4); for (let i = 0; i < N; i++) ph.push([Math.floor(6 + rnd() * 26), rnd() * TAU, 1 + Math.floor(rnd() * 5), rnd() * TAU, 0.5 + rnd()]);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { let v = 0; for (const p of ph) v += Math.sin(x / size * TAU * p[0] + p[1] + p[4] * 1.4 * Math.sin(y / size * TAU * p[2] + p[3])) * p[4]; v = clamp(0.5 + v / N * 0.9, 0, 1); const o = (y * size + x) * 4, k = 0.62 + 0.55 * v; for (let c = 0; c < 3; c++) data[o + c] = clamp(col[l][c] * k, 0, 255); data[o + 3] = v * 255; }
+      S.layer(l, S.packed ? await packWhole(data, size, size, 3, true) : data);
+    }
   }
-  const t = new THREE.DataArrayTexture(data, size, size, L); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return sent(t);
+  return S.done();
 }
