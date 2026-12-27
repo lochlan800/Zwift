@@ -562,7 +562,7 @@ export function createRider(cfg, figure, { shade = true, spokes = true } = {}) {
   // static bike: one mesh; wheels: one mesh each
   const bike = new THREE.Group(); lean.add(bike);
   const bikeMesh = new THREE.Mesh(bikeGeo(tier), bikeMat); bikeMesh.castShadow = true; bikeMesh.receiveShadow = true; bike.add(bikeMesh);
-  const wR = new THREE.Group(), wF = new THREE.Group(), turning = [], veils = [], veil = veilGeo(tier), veilMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.75, metalness: 0 });
+  const wR = new THREE.Group(), wF = new THREE.Group(), turning = [], veils = [], veil = veilGeo(tier), veilMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: 0.75, metalness: 0 });
   wR.position.set(...RA); wF.position.set(...FA);
   for (const [w, rear] of [[wR, true], [wF, false]]) {
     for (const [i, g] of wheelGeo(rear, tier, true).entries()) { if (i && !spokes) break; const m = new THREE.Mesh(g, bikeMat); m.castShadow = true; m.receiveShadow = true; w.add(m); if (i) turning.push(m); }
