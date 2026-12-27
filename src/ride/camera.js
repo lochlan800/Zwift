@@ -47,7 +47,7 @@ export class ChaseCamera {
     this.baseFov = camera.fov; this.fovLive = 1; this.fovT = 1; this.fovOut = 1; this.gc = 1.1; this.near = camera.near;
     this.sg = 1; this.sgT = 0; this.sd = 3.5; this.ang = 0; this.bobPh = 0; this.clk = 0;
     this.spot = new THREE.Vector3(); this.spotDir = new THREE.Vector3(); this.spotN = 0;
-    this.pending = -1; this.fade = 0; this.dirT = 0; this.dirLast = -1; this.noPick = false; this.dR = new THREE.Vector3(); this.cine = 0; this.lean = 0; this.place = null; this.climbs = null; this.track = null; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
+    this.pending = -1; this.fade = 0; this.dirT = 0; this.dirLast = -1; this.noPick = false; this.dR = new THREE.Vector3(); this.cine = 0; this.lean = 0; this.place = null; this.climbs = null; this.track = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
   }
   get high() { return this.mode === 1; }
   setMode(m) {
@@ -125,7 +125,7 @@ export class ChaseCamera {
     route.at(s - this.dist, this.desired);
     const back = this.tmp.subVectors(this.desired, this.rLine); back.y = 0;
     const bl = back.length() || 1; back.multiplyScalar(1 / bl);
-    const maxD = this.dist + Math.min(1.5, speed * 0.08);
+    const maxD = this.dist + Math.min(0.55, speed * 0.04);
     const clip = this._clipDistance(riderPos, back, maxD);
     this.curDist += (clip - this.curDist) * Math.min(1, dt * (clip < this.curDist ? 8 : 1.5));
     // tight turns: raise and pull back a little, and keep the look target closer to the rider
@@ -177,7 +177,11 @@ export class ChaseCamera {
     this.cut += ((sh === SH.SIDE ? 1 : 0) - this.cut) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 3.5));
     if (this.fresh) this.fovLive = this.fovT;
     this.fovLive += (this.fovT - this.fovLive) * (1 - Math.exp(-dt * (sh === SH.SIDE ? 9 : 3)));
-    { const L = LENS[sh] || LENS[0], l = this.lens, e = this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 2.6); l.coc += (L[0] - l.coc) * e; l.near += (L[1] - l.near) * e; l.shutter += (L[2] - l.shutter) * e; }
+    // speed: the faster, the wider the view (the camera behind the rider moves in as it widens, so the rider stays as big as ever) and the
+    // longer the streaks at the sides; a slow climb draws the view in a little
+    const fast = Math.min(1, Math.max(0, (speed - 3) / 13)), fs = fast * fast * (3 - 2 * fast), wide = sh === SH.CHASE ? 0.97 + 0.18 * fs : sh === SH.FPV ? 0.98 + 0.10 * fs : 1;
+    this.rush += (wide - this.rush) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 1.3));
+    { const L = LENS[sh] || LENS[0], l = this.lens, e = this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 2.6); l.coc += (L[0] - l.coc) * e; l.near += (L[1] - l.near) * e; l.shutter += ((sh === SH.CHASE || sh === SH.FPV ? L[2] + 0.0040 * fs : L[2]) - l.shutter) * e; }
     this.fresh = false;
     this.gc += (GCLEAR[sh] - this.gc) * (1 - Math.exp(-dt * 4));
     const cp = this.cp, cl = this.cl;
@@ -199,6 +203,12 @@ export class ChaseCamera {
       cl.x += Math.sin(t * 1.9 + 0.7) * 0.12 * k; cl.y += Math.sin(t * 1.6 + 3.0) * 0.1 * k; cl.z += Math.sin(t * 2.1 + 5.0) * 0.12 * k;
       roll += Math.sin(t * 0.9 + 1.0) * 0.006 * k;
     }
+    // rough ground shakes the camera that rides along, a centimetre at most (not for people who ask their device for less movement)
+    { const want = this.calm || !(sh === SH.CHASE || sh === SH.FPV || sh === SH.CLOSE) ? 0 : this.rough * Math.min(1, Math.max(0, (speed - 2) / 10)); this.jolt += (want - this.jolt) * (1 - Math.exp(-dt * 4)); }
+    if (this.jolt > 0.01) {
+      const t = this.clk, k = this.jolt, n1 = Math.sin(t * 37) * 0.45 + Math.sin(t * 59 + 1.3) * 0.30 + Math.sin(t * 21 + 0.4) * 0.45, n2 = Math.sin(t * 31 + 2.1) * 0.5 + Math.sin(t * 47 + 0.6) * 0.35 + Math.sin(t * 17) * 0.4, g = 0.55 + 0.45 * Math.sin(t * 1.7 + Math.sin(t * 0.61) * 2);   // g: it comes and goes
+      cp.y += 0.0085 * k * g * n1; cl.y += 0.0085 * k * g * (n1 - 1.4 * n2); roll += 0.0017 * k * g * n2;
+    }
     // chase: never let the rider slide out of frame (fast corners, swinging out round cars, narrow portrait screens).
     // If the rider sits more than ~60% of the way to the screen edge, swing the look direction toward them just enough.
     if (sh === SH.CHASE && this.blendT >= 1) {
@@ -217,7 +227,7 @@ export class ChaseCamera {
     const cam = this.cam;
     cam.position.copy(cp); cam.lookAt(cl);
     if (roll) cam.rotateZ(roll);
-    const fov = Math.min(100, this.baseFov * this.fovOut);
+    const fov = Math.min(100, this.baseFov * this.fovOut * this.rush);
     const nearT = (sh === SH.FPV || (this.blendT < 1 && this.prevShot === SH.FPV)) ? 0.12 : 0.35;
     if (Math.abs(fov - cam.fov) > 0.01 || nearT !== this.near) { cam.fov = fov; cam.near = this.near = nearT; cam.updateProjectionMatrix(); }
   }

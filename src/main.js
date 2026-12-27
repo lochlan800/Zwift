@@ -41,6 +41,7 @@ import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
 import { createSpray } from './world/spray.js';
+import { createMotes } from './world/motes.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
 import { Route, Physics, turnBy } from './ride/route.js';
@@ -520,6 +521,12 @@ async function build() {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = cfg.tier === 'low' ? 1.5 : 3.0;
+  // the shadow picture is laid out for the view; a view that widens and narrows with speed would make every shadow crawl, so it is laid out in steps
+  { const lay = sun.shadow.updateMatrices.bind(sun.shadow), v = new THREE.PerspectiveCamera(); let step = 0; sun.shadow.updateMatrices = (light, cam) => {
+    if (!cam || !cam.isPerspectiveCamera) return lay(light, cam); if (cam.fov > step || cam.fov < step - 9) step = Math.ceil((cam.fov + 1) / 8) * 8;
+    if (v.fov !== step || v.aspect !== cam.aspect || v.near !== cam.near || v.far !== cam.far) { v.fov = step; v.aspect = cam.aspect; v.near = cam.near; v.far = cam.far; v.coordinateSystem = cam.coordinateSystem; v._reversedDepth = cam.reversedDepth; v.updateProjectionMatrix(); }
+    v.matrixWorld.copy(cam.matrixWorld); return lay(light, v);
+  }; }
   scene.add(sun);
   world.sun = sun;
   U.uBakeFade.value.set(cfg.shadowFar * 0.55, cfg.shadowFar * 0.95);
@@ -638,6 +645,7 @@ async function build() {
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
   try { world.spray = createSpray({ scene, cfg, rider, fleet: world.fleet, roadIdx }); } catch (e) { console.error('spray failed', e); }
+  try { world.motes = createMotes({ scene, cfg, own: grass.own }); } catch (e) { console.error('dust failed', e); }
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
   if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
@@ -952,7 +960,7 @@ function frame(now, manual) {
     const sent = devices.connected ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
     const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.connected && glide) ? 0 : easyCadence(v, state.grade);
     rider.update(vdt, v, lean, rpm, state.grade, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
-    chase.lean = state.lean; chase.place = world.place; chase.climbs = world.crowdSpans;
+    chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.place = world.place; chase.climbs = world.crowdSpans;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
     if (!world.droneMark) {
@@ -995,6 +1003,7 @@ function frame(now, manual) {
   if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
   if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
+  if (world.motes) world.motes.update(dt, camera, renderer.domElement.height);
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;

@@ -128,7 +128,7 @@ export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, rende
   const put = (S, x, z) => { if (S.n < S.cap) { S.a.array[S.n * 2] = x; S.a.array[S.n * 2 + 1] = z; S.n++; } };
   const M = new THREE.Matrix4(), F = new THREE.Frustum(), pl = new Float32Array(24); let R = Q.r;
   return {
-    mesh: group, turf,
+    mesh: group, turf, own,
     stats: () => ({ near: near.n, mid: mid.n, far: far.n, flowers: fl.n, herbs: herbs.count(), ktris: Math.round(sets.reduce((s, S) => s + S.n * S.g.index.count / 3, 0) / 1000) }),
     setRadius(k) { R = Q.r * k; GROUND.uBladeR.value = R; herbs.setRadius(k); },
     update(cam) {

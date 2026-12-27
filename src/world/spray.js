@@ -72,5 +72,5 @@ export function createSpray({ scene, cfg, rider, fleet, roadIdx }) {
     for (let i = 0; i < CARS; i++) { const c = near[i], f = uP.uF.value[i + 1]; if (!c) { f.set(0, 0, 0, 0); continue; } const v = c[1], a = step(2, 10, v.v) * step(0.12, 0.7, wet) * 0.34 * (1 - step(70, 95, c[0])); any = Math.max(any, a); uP.uE.value[i + 1].set(v.x, v.y, v.z, v.yaw); f.set(v.v, v.half, a, 0); uP.uP.value[i + 1] = v.len / 2; }
     puffs.visible = any > 0.003;
   }
-  return { group, drops, puffs, update };
+  return { group, drops, puffs, update, rough: () => (under === 'mud' ? 1 : under === 'dust' ? 0.55 : 0.10) };   // rough: how much what lies under the wheels shakes a rider
 }
