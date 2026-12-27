@@ -2,7 +2,8 @@ import { setShadeTaps } from './render/sunshade.js';
 import './style.css';
 import * as THREE from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
-import { loadData, b64ToBytes, gunzip } from './data.js';
+import { loadData, mapFile } from './data.js';
+import { createFiles } from './files.js';
 import { HeightField, PolygonIndex, Slicer, nextFrame } from './world/heightfield.js';
 import { U, makeNoiseTexture } from './world/shared.js';
 import { createSky, SUN_INTENSITY } from './world/sky.js';
@@ -38,13 +39,13 @@ import { createBunting } from './world/bunting.js'; // flags on strings across t
 import { createCafes, SEATS } from './world/cafe.js'; // sitting outside: sunshades, tables, a coffee trailer, strings of bulbs
 import { createHumans } from './people/humans.js'; // PEOPLE: photo-real bodies for the crowd and the pavements
 import { createCrowd } from './people/crowd.js';
-import castB64 from './people/cast.bin?gz64';
+import peopleFile from './people/cast.bin?file=people';
 import { createDogs } from './people/dogs.js';
-import dogsB64 from './people/dogs.bin?gz64';
+import dogsFile from './people/dogs.bin?file=dogs';
 import { createFleet } from './cars/cars.js';
-import carsB64 from './cars/cars.bin?gz64';
+import carsFile from './cars/cars.bin?file=cars';
 import { loadFigure } from './ride/figure.js';
-import riderB64 from './ride/rider.bin?gz64';
+import riderFile from './ride/rider.bin?file=rider';
 import { createBirds } from './world/birds.js';
 import { createAnimals, openFields } from './world/animals.js';
 import { createFarLand } from './world/farland.js'; // the real hills beyond the edge of the map, with their towns and landmarks
@@ -117,15 +118,25 @@ const ui = {
   loader: $('loader'), attrib: $('attrib'), routeInfo: $('routeInfo'), glerr: $('glerror'), stats: $('stats'), finish: $('finish'),
 };
 
-function fatal(title, msg) {
+function fatal(title, msg, word = 'Reload', act = again) {   // word, act: what the button says and does
   $('glErrTitle').textContent = title; $('glErrText').textContent = msg; const m = performance.memory;
   $('glErrInfo').textContent = [cfg.gpu || 'graphics chip unknown', cfg.light ? 'light graphics' : cfg.tier, lastStep(), m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : ''].filter(Boolean).join(' · ');
+  const b = $('reloadBtn'); b.querySelector('span').textContent = word; b.onclick = () => act();
   ui.glerr.classList.remove('hidden');
 }
-$('reloadBtn').onclick = () => again();
 // loads the page afresh, with the same ride
 function again() { try { if (COURSE) sessionStorage.setItem('hb.go', COURSE); } catch (e) { /* the ride has to be picked again */ } location.reload(); }
 if (light) { $('lightNote').classList.remove('hidden'); $('lightOff').onclick = () => { fullAgain(); again(); }; }
+
+// the heavy files (files.js): what every ride needs is fetched while the home page is being looked at, the map once a ride is picked.
+// When one cannot be had the player is asked; the button, or the connection coming back, carries on where the loading stopped
+const SHARED = [peopleFile, riderFile, dogsFile, carsFile];
+const files = createFiles({ askAgain: () => new Promise((go) => {
+  const on = () => { window.removeEventListener('online', on); if (contextLost) return; ui.glerr.classList.add('hidden'); go(); };
+  fatal('The ride could not be fetched', 'Check your internet connection, then press Try again.', 'Try again', on); $('glErrInfo').textContent = '';
+  window.addEventListener('online', on);
+}) });
+setTimeout(() => { if (!COURSE) files.ahead(SHARED); }, 300);   // (with a ride picked already, build() has asked for them itself)
 
 function progress(f, label) {
   ui.fill.style.width = `${Math.round(Math.min(1, f) * 100)}%`;
@@ -427,16 +438,17 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
+  const [mapParts, people, riderPack, dogPack, carPack] = await files.get([mapFile(C.world.bundle), ...SHARED], (k) => progress(0.02 + 0.08 * k, `Fetching the ride ${Math.round(k * 100)}%`));
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
   const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
   const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
   const roomPics = roomPictures(renderer, smallPics);   // the rooms behind the windows
-  const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
-  const data = await loadData(C.world.bundle, progress);
+  const castBytes = people.data(), riderBytes = riderPack.data(), dogBytes = dogPack.data(), carBytes = carPack.data(); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
+  const data = await loadData(C.world.bundle, mapParts, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
   ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Skies, ground, walls, bark, rooms and plants: made with pictures from Poly Haven (polyhaven.com, CC0). Far hills: Terrain Tiles (Mapzen), with data courtesy of the U.S. Geological Survey (SRTM, GMTED2010), © Environment Agency copyright and/or database right 2015, and Copernicus data funded by the European Union (EU-DEM). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted. Cars, van, camper and buses: vehicles of the CARLA simulator (carla.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed: badges taken off, moved to the British side, repainted and made lighter.';
-  progress(0.1, 'Shaping terrain');
+  progress(0.13, 'Shaping terrain');
   await nextFrame();
   const hf = new HeightField(meta, data.height);
   // this course's line in the world data (features.courses.<line>, or the older top-level keys route / xc), without the traced

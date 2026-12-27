@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { U, AERIAL_GLSL, GRID_GLSL, FINE_GLSL } from './shared.js';
 import { VAR_OF, KIND_BASE } from './treemesh.js';
 import { nz } from './ground.js';
-import { b64ToBytes, gunzip } from '../data.js';
+import { b64ToBytes, gunzip } from '../files.js';
 import farB64 from '@data/far.bin?gz64';
 
 // ---------------------------------------------------------------------------------------------

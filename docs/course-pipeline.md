@@ -148,7 +148,8 @@ You reply **yes**, or mark what's wrong: draw on a screenshot, or say it in word
 - Set `picker.hidden` to false.
 - Bump the course's `layout` if its riding line changed since the last publish, so old best laps and ghosts stop counting.
 - Build, run the regression tests (`npm test`, the lap tests and the pick-flow test), then publish.
-- The new area bundle is published alongside the page as artifact files. The page fetches it only when that ride is picked.
+- The new area's map is a file beside the page (`data/map-<bundle>.<fingerprint>.json`), published with it. The page fetches it only when that ride is picked.
+- Publish `index.html` together with every file in `dist/data/`, in one go, and take the old `data/` files with other fingerprints away in the same go: the page asks for exactly the names it was built with.
 
 ---
 

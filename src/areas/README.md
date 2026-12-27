@@ -6,5 +6,8 @@ approved; drafts are built under `data/areas/<id>/out` (not committed) and previ
 See docs/course-pipeline.md.
 
 Areas (EA LiDAR Composite 2022): `middleton` (Middleton Park, Leeds; approved 2026-12-22) and `rothwell` (Springhead Park,
-Rothwell, Leeds; approved 2026-12-22). The game is one file and may be at most 16 MiB when published; each area adds about
-1.5 MB, so after about one more the bundles need to be files of their own.
+Rothwell, Leeds; approved 2026-12-22).
+
+Each area's map is a file of its own beside the page, `data/map-<bundle>.<fingerprint>.json` (vite.config.js writes it, src/files.js
+fetches it once a ride there is picked), so a new area adds nothing to `index.html` but its `meta.json`. The page itself may be at most
+16 MiB when published and is about 3.3 MB; a file beside it may be up to 32 MiB, and there may be 256 files in all.

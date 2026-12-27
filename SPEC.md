@@ -5,8 +5,9 @@ v0.1 scope: a title screen with a **Ride** button; pressing it starts an automat
 along a real road loop through Horbury. Focus is **visual quality** (modern game look)
 while staying smooth on a phone. No trainer / Bluetooth yet.
 
-Deliverable: a **single self-contained HTML file** (`dist/index.html`) built with Vite +
-`vite-plugin-singlefile`. All data is embedded. No network requests at runtime.
+Deliverable: a page (`dist/index.html`, all code inside) built with Vite + `vite-plugin-singlefile`, with its own files beside it:
+`data/*.json` (each area's map, the people, the rider, the dogs, the cars; `src/files.js`) and `hd/*.webp` (pictures; `src/render/hd.js`).
+It asks no other site for anything. (v0.1 was one single file with all data embedded.)
 
 ## Data sources (all open licence – attribution must appear on the title screen)
 - Elevation: Environment Agency **LiDAR Composite DTM 1m** and **DSM (first return) 1m**

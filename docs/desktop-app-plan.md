@@ -33,10 +33,11 @@ Points to be honest about:
 
 ### Phase 1: make the game lighter (helps web and desktop)
 
-1. **Load world data as binary files, not base64 text.**
-   - Today about 11 MB of gzip+base64 sits inside the page. It is held as text and then decoded, so it is in memory twice.
-   - Publish the area data as separate files instead, fetched when a ride is picked.
-   - This fits with "pick a ride before it loads" and with per-course area bundles from the course-generation work.
+1. **Load world data from files of its own. (Done 2026-12-27.)**
+   - About 12.5 MB of gzip+base64 used to sit inside the page, in memory for the whole visit.
+   - Now each area's map, the people, the rider, the dogs and the cars are files beside the page (`data/*.json`, written by `vite.config.js`, fetched by `src/files.js`). The page is about 3.3 MB.
+   - Only the map of the ride that is picked is fetched. The text is let go once it is unpacked.
+   - They are JSON with gzip+base64 inside because the page's host serves that kind of file; the desktop app can load the same files.
 2. **Graphics setting on the home page.**
    - Auto / Low / Medium / High already exist (`src/render/quality.js`, `?q=`) but are hidden.
    - Show them on the home page and remember the choice.
@@ -47,7 +48,7 @@ Points to be honest about:
 ### Phase 2: desktop shell
 
 1. Add `src-tauri/` (Tauri 2).
-   - The window loads the same Vite build, using the multi-file build, not the single-file one.
+   - The window loads the same Vite build: `index.html` with `data/` and `hd/` beside it, all inside the app, so it needs no internet to ride.
    - Full-screen toggle and a remembered window size.
 2. Detect the desktop build in the page (`window.__TAURI__`) and switch the Bluetooth layer (phase 3).
 3. Ride history and weight:

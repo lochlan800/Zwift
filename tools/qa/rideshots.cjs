@@ -22,7 +22,12 @@ const every = +arg('every', 150), [W, H] = arg('size', '960x540').split('x').map
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => { try { localStorage.setItem('hb.weight', '75'); } catch (e) { /* test profile only */ } });
-  await page.goto('file://' + path.resolve(page0) + `?course=${encodeURIComponent(id)}&dev=1${arg('q') ? '&q=' + arg('q') : ''}`);
+  const root = path.dirname(path.resolve(page0)), srv = require('node:http').createServer((q, r) => {   // the page fetches its map from beside itself, which browsers don't allow from file://
+    const f = path.join(root, path.normalize(decodeURIComponent(q.url.split('?')[0]))); if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'content-type': { '.html': 'text/html', '.json': 'application/json', '.webp': 'image/webp' }[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(page0)}?course=${encodeURIComponent(id)}&dev=1${arg('q') ? '&q=' + arg('q') : ''}`);
   await page.waitForFunction(() => !document.getElementById('rideBtn').disabled, null, { timeout: 600000 });
   await page.evaluate(() => document.getElementById('rideBtn').click());
   await page.waitForTimeout(1000);

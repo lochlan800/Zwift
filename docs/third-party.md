@@ -34,7 +34,8 @@ The library is under the MIT licence:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
-The same notice is inside the game's page itself (a comment in `index.html`), because the page is what people receive.
+The same notice is inside the game's page itself (a comment in `index.html`), because the page is what people receive. The figures come
+in files beside the page (`data/people.*.json`, `data/rider.*.json`); each names where it is from and points to that notice.
 
 ## Dogs: the dog in dm_control
 
@@ -47,6 +48,7 @@ eyeballs, collars, painted hair and new coat patterns, and brought down to fewer
 used. The way they walk is worked out in `src/people/dogs.js` and does not come from dm_control.
 
 The notice and the whole licence are also inside the game's page (a comment in `index.html`), because the page is what people receive.
+The dogs come in a file beside the page (`data/dogs.*.json`), which names where they are from and points to that notice.
 
 ## Cars, van, camper and buses: vehicles of the CARLA simulator
 
@@ -60,6 +62,8 @@ the older cars are not used, only their shapes and plain average colours; the sh
 down from some 15,000-136,000 triangles to three light versions. The makers of the real vehicles have nothing to do with this game.
 
 The man and the woman at the wheel come from the Microsoft Rocketbox avatar library (MIT licence, above), sat down by `tools/cars/driver.py`.
+
+The vehicles come in a file beside the page (`data/cars.*.json`), which carries the credit and the link to the licence too.
 
 The street that is mirrored in the paint (`src/cars/street.webp`) was photographed inside this game (`tools/cars/street.py`).
 
