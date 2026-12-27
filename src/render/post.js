@@ -7,6 +7,7 @@ import { sunDirection } from '../world/sky.js';
 import { WetPass } from './wet.js';
 import { LensPass } from './lens.js';
 import { AOEffect } from './ao.js';
+import { AirEffect } from './air.js';
 import { createLensDrops } from '../world/weatherfx.js'; // WEATHER: rain-on-lens effect
 
 
@@ -94,7 +95,7 @@ class CASEffect extends Effect {
   }
 }
 
-export function createPost(renderer, scene, camera, cfg, heightTex = null) {
+export function createPost(renderer, scene, camera, cfg, heightTex = null, air = null) {
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: cfg.msaa || 0 });
   composer.addPass(new RenderPass(scene, camera));
   let lensPass = null, wetPass = null;
@@ -104,6 +105,9 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null) {
   const effects = [];
   let ao = null;
   if (cfg.ao) { ao = new AOEffect(camera, cfg.ao); effects.push(ao); }
+  // mist and sunbeams. air: { sun, map } (the sun's light and what the land is like, air.js)
+  let mist = null;
+  if (cfg.air && air) { mist = new AirEffect(camera, air.sun, air.map, cfg.air); effects.push(mist); }
 
   // Bloom on HDR highlights only (sun disc, specular glints, windows catching the sun): threshold is in
   // scene-linear units, well above normal sunlit surfaces. mipmapBlur = ~2*levels small passes.
@@ -170,6 +174,6 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null) {
     if (godrays) { godrays.hbOn = !!w.godrays; if (!w.godrays) godrays.blendMode.opacity.value = 0; }
   };
   const setSharpen = (on) => { cas.uniforms.get('uOn').value = on ? 1 : 0; };
-  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1) => { if (wetPass) wetPass.track(wet); if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
-  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, trackLens, setMul, setActive, setSharpen };
+  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1, airK = 1) => { if (wetPass) wetPass.track(wet); if (mist) mist.k = airK; if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
+  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, air: mist, trackLens, setMul, setActive, setSharpen };
 }

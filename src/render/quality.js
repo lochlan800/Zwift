@@ -51,6 +51,7 @@ export function detectTier() {
   const cfg = T[tier];
   cfg.lens = params.get('lens') === '0' || tier === 'low' ? 0 : tier === 'high' ? 26 : mobile ? 10 : 16;   // samples of the lens blur (render/lens.js)
   cfg.wet = tier === 'low' ? 0 : tier === 'high' ? 18 : 13;   // steps of the mirrored ray on wet roads (render/wet.js)
+  cfg.air = tier === 'low' ? null : tier === 'high' ? { steps: 24, div: 2 } : { steps: 13, div: 3 };   // mist and sunbeams (render/air.js)
   cfg.gpu = gpu;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = false;
@@ -67,6 +68,7 @@ const L_AO = [1, 1, 0.6, 0, 0, 0, 0, 0];
 const L_BLOOM = [1, 1, 1, 1, 0, 0, 0, 0];
 const L_LENS = [1, 1, 1, 0, 0, 0, 0, 0];             // blurred background and speed streaks
 const L_WET = [1, 1, 1, 0, 0, 0, 0, 0];              // houses and lamps mirrored in wet roads
+const L_AIR = [1, 1, 1, 1, 0, 0, 0, 0];              // mist and sunbeams
 const L_SHADOW = [1, 1, 1, 1, 1, 0.85, 0.7, 0.6];   // shadow range
 const L_DETAIL = [1, 1, 1, 1, 1, 0.85, 0.7, 0.55];  // tree distance + terrain LOD
 export const MAX_QUALITY_LEVEL = 7;
@@ -81,7 +83,7 @@ export class AdaptiveQuality {
     this.target = 1000 / 58;
     this.auto = !!cfg.autoQuality;
     this._active = false;
-    this.cur = { g: 1, ao: 1, bl: 1, ln: 1, wt: 1, sh: 1, dt: 1 };          // live eased values
+    this.cur = { g: 1, ao: 1, bl: 1, ln: 1, wt: 1, ar: 1, sh: 1, dt: 1 };          // live eased values
     this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
     this.pc = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };     // eased location bias
     this.viewK = 1; this.haze = 1;
@@ -116,6 +118,7 @@ export class AdaptiveQuality {
     c.bl = approach(c.bl, B.bloom ? L_BLOOM[L] : 0, dt * 1.0);
     c.ln = approach(c.ln, L_LENS[L], dt * 0.7);
     c.wt = approach(c.wt, L_WET[L], dt * 0.7);
+    c.ar = approach(c.ar, L_AIR[L], dt * 0.7);
     c.sh = approach(c.sh, L_SHADOW[L], dt * 0.15);
     c.dt = approach(c.dt, L_DETAIL[L], dt * 0.15);
     // location bias eases too (the route profile is already smoothed over ~150 m); gains above 1 need ladder headroom

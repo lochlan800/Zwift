@@ -25,15 +25,15 @@ export const WEATHER_MODES = ['sunny', 'golden', 'cloudy', 'rain', 'storm', 'aut
 
 // tunable look per state (values are blended smoothly)
 const STATES = {
-  sunny:  { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.25, envMul: 1.00, expMul: 1.00, fogMul: 0.75, rain: 0, storm: 0, wind: 0.55, gust: 0.15, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 1.0, haze: 0.10, shade: 0.62 },
-  golden: { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.12, envMul: 0.96, expMul: 1.02, fogMul: 3.6, rain: 0, storm: 0, wind: 0.45, gust: 0.15, sunVis: 1.0, cr: 0.62, cg: 0.58, cb: 0.52, drift: 0.8, haze: 1.0, shade: 0.35 },
-  cloudy: { cover: 0.74, grey: 0.55, over: 0.60, dark: 0.15, sunMul: 0.20, envMul: 1.20, expMul: 1.08, fogMul: 1.30, rain: 0, storm: 0, wind: 1.00, gust: 0.25, sunVis: 0.30, cr: 0.50, cg: 0.525, cb: 0.56, drift: 1.8, haze: 0, shade: 0.25 },
-  rain:   { cover: 0.95, grey: 0.97, over: 1.00, dark: 0.55, sunMul: 0.03, envMul: 1.0, expMul: 1.12, fogMul: 3.4, rain: 0.8, storm: 0, wind: 1.60, gust: 0.35, sunVis: 0.0, cr: 0.30, cg: 0.318, cb: 0.345, drift: 2.6, haze: 0, shade: 0 },
-  storm:  { cover: 1.00, grey: 1.00, over: 1.00, dark: 1.00, sunMul: 0.0, envMul: 0.62, expMul: 1.05, fogMul: 5.0, rain: 1.0, storm: 1.0, wind: 4.20, gust: 0.55, sunVis: 0.0, cr: 0.085, cg: 0.092, cb: 0.105, drift: 6.0, haze: 0, shade: 0 },
-  windy:  { cover: 0.42, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.15, envMul: 1.00, expMul: 1.00, fogMul: 0.8, rain: 0, storm: 0, wind: 3.30, gust: 0.50, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 4.0, haze: 0.05, shade: 0.70 },
+  sunny:  { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.25, envMul: 1.00, expMul: 1.00, fogMul: 0.75, rain: 0, storm: 0, wind: 0.55, gust: 0.15, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 1.0, haze: 0.10, shade: 0.62, air: 0.0006, mist: 0.0002, wood: 0.0022, beam: 0.80 },
+  golden: { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.12, envMul: 0.96, expMul: 1.02, fogMul: 3.6, rain: 0, storm: 0, wind: 0.45, gust: 0.15, sunVis: 1.0, cr: 0.62, cg: 0.58, cb: 0.52, drift: 0.8, haze: 1.0, shade: 0.35, air: 0.0010, mist: 0.0060, wood: 0.0060, beam: 0.78 },
+  cloudy: { cover: 0.74, grey: 0.55, over: 0.60, dark: 0.15, sunMul: 0.20, envMul: 1.20, expMul: 1.08, fogMul: 1.30, rain: 0, storm: 0, wind: 1.00, gust: 0.25, sunVis: 0.30, cr: 0.50, cg: 0.525, cb: 0.56, drift: 1.8, haze: 0, shade: 0.25, air: 0.0005, mist: 0.0040, wood: 0.0024, beam: 0.05 },
+  rain:   { cover: 0.95, grey: 0.97, over: 1.00, dark: 0.50, sunMul: 0.03, envMul: 1.0, expMul: 1.32, fogMul: 3.0, rain: 0.8, storm: 0, wind: 1.60, gust: 0.35, sunVis: 0.0, cr: 0.314, cg: 0.324, cb: 0.336, drift: 2.6, haze: 0, shade: 0, air: 0.0014, mist: 0.0090, wood: 0.0150, beam: 0 },
+  storm:  { cover: 1.00, grey: 1.00, over: 1.00, dark: 1.00, sunMul: 0.0, envMul: 0.62, expMul: 1.05, fogMul: 5.0, rain: 1.0, storm: 1.0, wind: 4.20, gust: 0.55, sunVis: 0.0, cr: 0.085, cg: 0.092, cb: 0.105, drift: 6.0, haze: 0, shade: 0, air: 0.0022, mist: 0.0100, wood: 0.0170, beam: 0 },
+  windy:  { cover: 0.42, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.15, envMul: 1.00, expMul: 1.00, fogMul: 0.8, rain: 0, storm: 0, wind: 3.30, gust: 0.50, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 4.0, haze: 0.05, shade: 0.70, air: 0.0005, mist: 0.0000, wood: 0.0014, beam: 0.70 },
 };
 const KEYS = Object.keys(STATES.sunny);
-const GOLD = new THREE.Color().setRGB(1.0, 0.735, 0.44);
+const GOLD = new THREE.Color().setRGB(1.0, 0.735, 0.44), GREYGOLD = new THREE.Color().setRGB(0.36, 0.335, 0.300);
 const RAIN_LIKE = new Set(['rain', 'storm']);
 // auto weather (always on). Weighted next-state choices; plain sunny is the normal state and lasts longest, rain and
 // storms are kept fairly rare and short so they stay a treat rather than the default. Golden is a hazy sun low over
@@ -693,6 +693,9 @@ export function createWeather(ctx) {
     const hz = cur.haze * (1 - gk);
     U.uHaze.value = hz; U.uSunColor.value.copy(base.sunCol).lerp(GOLD, hz); sun.color.copy(U.uSunColor.value);
     U.uSkyAmb.value.lerp(cScr.setRGB(1.02 * U.uSkyAmb.value.g, 0.92 * U.uSkyAmb.value.g, 0.76 * U.uSkyAmb.value.g), hz * 0.8);
+    // the air near the rider (render/air.js): mist between the trees and in the hollows, the sun's beams in it
+    U.uAir.value.set(cur.air, cur.mist, 3.2 + 3.5 * gk, cur.wood); U.uBeam.value.set(cur.beam * (1 - gk), 0.62, 0.35 + 0.25 * gk, 0);
+    U.uMistCol.value.copy(U.uGreyCol.value).multiplyScalar(1.18).lerp(cScr.setRGB(U.uSkyAmb.value.r * 0.40, U.uSkyAmb.value.g * 0.40, U.uSkyAmb.value.b * 0.40).lerp(GREYGOLD, hz * 0.7), 1 - gk);
     // the clouds' shadows drift the way the wind blows
     const cs = Math.hypot(U.uWind.value.x, U.uWind.value.y) || 1, cv = 5 * cur.drift * dt; U.uCloudAt.value.x -= U.uWind.value.x / cs * cv; U.uCloudAt.value.y -= U.uWind.value.y / cs * cv; U.uCloudAt.value.z = cur.shade;
     if (post && post.tone && post.tone.warm !== undefined) post.tone.warm = hz;

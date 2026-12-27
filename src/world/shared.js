@@ -38,6 +38,9 @@ export const U = {
   uCloudMap: { value: null },                         // (the noise picture again) shadows of the clouds, drifting over the land further off
   uCut: { value: new THREE.Vector4(0, 5, 0, 0) },     // side camera: how much (0..1) of what stands between it and the rider is taken away, how far away the rider is, the ground there
   uCloudAt: { value: new THREE.Vector3(0, 0, 0) },    // how far they have drifted (m), how dark they are
+  uAir: { value: new THREE.Vector4(0, 0, 4, 0) },     // the air near the rider (render/air.js), share of light lost per metre: everywhere, low mist, how high that reaches (m), in woods
+  uBeam: { value: new THREE.Vector4(0, 0.6, 0.5, 0) },  // the sun's beams in it: how bright, how much of the light goes straight on; how much of the mist there is far away
+  uMistCol: { value: new THREE.Color(0.5, 0.55, 0.6) },
 };
 
 // GLSL: air full of golden haze. d: where we look, s: where the sun is. How bright the air is there, and how much of the sky it hides
