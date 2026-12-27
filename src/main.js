@@ -39,6 +39,7 @@ import carsB64 from './cars/cars.bin?gz64';
 import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
+import { createSpray } from './world/spray.js';
 import { createTraffic } from './world/traffic.js'; // street life (traffic / people / birds): sky-lighting agent hook
 
 import { Route, Physics, turnBy } from './ride/route.js';
@@ -632,6 +633,7 @@ async function build() {
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
+  try { world.spray = createSpray({ scene, cfg, rider, fleet: world.fleet, roadIdx }); } catch (e) { console.error('spray failed', e); }
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
   if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees }); } catch (e) { console.error('xc course failed', e); } }
@@ -987,6 +989,7 @@ function frame(now, manual) {
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
   if (world.water) world.water.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
+  if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;

@@ -650,7 +650,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     B.cross = r._cross != null ? r._cross : null;
     // footways / paths / cycleways that run inside a wider carriageway are not drawn there (they showed as pale strips)
     const onCarriage = K.t >= RT.FOOT && K.t !== RT.TRACK ? (i) => !roadIdx.query(p[i][0], p[i][2], -0.4, (q) => q.ref !== r && q.ref._w >= 4 && (KIND[q.ref.k] || {}).t <= 3, tmp) : null;
-    strip(B, p, F, -hw, hw, laid(lift), ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && tt <= 3 ? 20 : 0), hw, markFn, onCarriage);
+    strip(B, p, F, -hw, hw, laid(lift), ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && !r.br && tt <= 3 ? 20 : 0), hw, markFn, onCarriage);
     B.gw = null;
     // round caps at both ends: fill junction corners / dead ends seamlessly
     for (const e of [0, p.length - 1]) {
