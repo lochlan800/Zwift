@@ -200,7 +200,7 @@ export function createTrees(features, hf, opts) {
   setNearRadius(opts.nearRadius || 200, opts.shadowFar || 180);
   const stats = () => ({ trees: N, near: all.reduce((s, a) => s + a.l0.n, 0), mid: all.reduce((s, a) => s + a.l1.n, 0), cast: all.reduce((s, a) => s + a.s0.n + a.s1.n, 0) });
   return {
-    each(x0, z0, x1, z1, cb) { const c0 = Math.max(0, Math.floor((x0 - hf.x0) / CELLW)), c1 = Math.min(gx - 1, Math.floor((x1 - hf.x0) / CELLW)), d0 = Math.max(0, Math.floor((z0 - hf.z0) / CELLW)), d1 = Math.min(gz - 1, Math.floor((z1 - hf.z0) / CELLW)); for (let cz = d0; cz <= d1; cz++) for (let cx = c0; cx <= c1; cx++) for (let c = cz * gx + cx, k = cellStart[c]; k < cellStart[c + 1]; k++) { const i = order[k]; if (tx[i] >= x0 && tx[i] <= x1 && tz[i] >= z0 && tz[i] <= z1) cb(tx[i], tz[i], th[i], tr[i]); } },
+    each(x0, z0, x1, z1, cb) { const c0 = Math.max(0, Math.floor((x0 - hf.x0) / CELLW)), c1 = Math.min(gx - 1, Math.floor((x1 - hf.x0) / CELLW)), d0 = Math.max(0, Math.floor((z0 - hf.z0) / CELLW)), d1 = Math.min(gz - 1, Math.floor((z1 - hf.z0) / CELLW)); for (let cz = d0; cz <= d1; cz++) for (let cx = c0; cx <= c1; cx++) for (let c = cz * gx + cx, k = cellStart[c]; k < cellStart[c + 1]; k++) { const i = order[k]; if (tx[i] >= x0 && tx[i] <= x1 && tz[i] >= z0 && tz[i] <= z1) cb(tx[i], tz[i], th[i], tr[i], KIND_BASE[tv[i]].foot * base[i * 16 + 6], KIND_BASE[tv[i]].bark); } },   // (…, how wide its foot is, which bark)
     group, count: N, farMaterial: farMat, stats, update, setNearRadius,   // big trees stay solid further out than small ones (see treeSize in the shaders)
   };
 }

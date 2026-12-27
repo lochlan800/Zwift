@@ -493,11 +493,13 @@ void roadSurface(vec3 w) {
   } else if (t == ${RT.PATH}) {
     // a path that feet have made: worn turf, soil in the middle of it, grass coming in from both sides
     vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg; vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
-    if (av > 0.62 + 0.55 * (d.r * 0.6 + n4.b * 0.4)) discard;
-    vec3 turf = turfGround(w.xz, a, b, c, d, 0.0, 1.0, gx, gy, sg, hg), worn = G_WORN * 0.85, soil = G_MUD * 1.05; float ph = gFade(fw);
-    if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, c.r, gx, gy, sm); worn *= mix(vec3(1.0), g.rgb / G_WORN, ph); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); sw *= ph; sm *= ph; }
+    float edge = av + (texture2D(uNoise, w.xz / 5.3).g - 0.5) * 0.5; if (edge > 0.92) discard; vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);
+    vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg) * (1.0 - bladeShade(here, hk, dist) * 0.8) * vec3(0.92, 0.88, 0.91), worn = mix(turf * vec3(1.06, 0.88, 0.84), G_WORN * vec3(0.58, 0.58, 0.66), 0.72) * 0.94, soil = G_MUD * vec3(0.98, 0.93, 0.88); float ph = gFade(fw);
+    if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, c.r, gx, gy, sm); worn *= mix(vec3(1.0), g.rgb / G_WORN, 0.72 * ph); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); sw *= ph; sm *= ph; }
     float mid = 1.0 - smoothstep(0.15, 0.75, av + (c.b - 0.5) * 0.6), bare = mid * smoothstep(0.42, 0.62, c.g * 0.6 + d.b * 0.4);
-    rAlb = mix(mix(turf, worn, smoothstep(0.95, 0.35, av)), soil, bare); rRough = 0.95; rVeg = 1.0 - bare; rOwn = 1.0; rNw = landN(w, mix(mix(sg, sw, 0.7), sm, bare));
+    vec2 sl = mix(mix(sg, sw, 0.7), sm, bare); rAlb = mix(mix(turf, worn, smoothstep(1.05, 0.50, edge)), soil, bare);
+    float lv = smoothstep(0.25, 0.75, vMark + (c.g - 0.5) * 0.5) * smoothstep(0.42, 0.60, c.b * 0.35 + d.g * 0.40 + 0.25 * (1.0 - mid)) * smoothstep(1.0, 0.8, edge) * 0.9; if (lv > 0.01) { vec2 s = vec2(0.0); vec3 l = G_LEAF * mix(vec3(0.80, 0.90, 1.02), vec3(1.10, 1.02, 0.98), c.g); if (ph > 0.0) l *= mix(vec3(1.0), gPhoto2(w.xz, 3.0, 2.3, d.g, gx, gy, s).rgb / G_LEAF, ph); rAlb = mix(rAlb, l, lv); sl = mix(sl, s * ph, lv); }
+    rRough = 0.95; rVeg = (1.0 - bare) * (1.0 - lv); rOwn = 1.0; rNw = landN(w, sl);
   } else if (t == ${RT.STONE}) {
     // rolled limestone fines: pale and compact where feet and wheels go, darker and looser at the edges, a few damp hollows,
     // soil and grass creeping in over the last hand's width
@@ -515,13 +517,21 @@ void roadSurface(vec3 w) {
     // wanders across the width the way riders cut the corners, with the grooves of their tyres in it and water in the hollows
     vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg, hm = 0.5, line;
     vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7), e = texture2D(uNoise, w.xz / 5.3);
-    float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.a - 0.5) * 0.4); if (trod < 0.03 + 0.10 * d.g) discard;
+    float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.g - 0.5) * 0.44); if (trod < 0.05 + 0.04 * d.g) discard;
     float mud = mudLine(w.xz, v, hw, line); vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);
     vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = mix(turf * vec3(1.12, 0.92, 0.88), G_WORN * vec3(0.60, 0.60, 0.68), 0.72), soil = G_MUD * vec3(1.02, 0.96, 0.90); float ph = gFade(fw);
     turf *= (1.0 - bladeShade(here, hk, dist) * 0.8) * vec3(0.90, 0.86, 0.90); worn *= 0.92;
     if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, e.g * 0.6 + c.a * 0.4, gx, gy, sm); worn *= mix(vec3(1.0), g.rgb / G_WORN, 0.72 * ph); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); hm = mix(0.5, m.a, ph); sw *= ph; sm *= ph; }
     float close = 1.0 - smoothstep(0.2, 1.0, abs(v - line) / (0.7 + hw * 0.45)), wear = smoothstep(0.05, 0.9, trod) * (0.35 + 0.65 * close);   // most worn along the racing line
     float m = smoothstep(0.30, 0.56, mud * 1.12 + (d.g - 0.5) * 0.35 + (0.5 - hg) * 0.22 + (0.5 - hm) * 0.12);
+    // under the trees hardly any grass grows: a line of packed earth and stones, with old leaves beside it and on it
+    float wood = smoothstep(0.25, 0.75, vMark + (c.g - 0.5) * 0.5), lv = 0.0, stony = 0.0; vec2 sf = vec2(0.0), sq = vec2(0.0); vec3 fallenC = G_LEAF, grit = G_PATH;
+    if (wood > 0.01) {
+      float lane = 1.0 - smoothstep(0.62, 1.45, abs(v - line * 0.7) + (e.g - 0.5) * 1.0 + (d.b - 0.5) * 0.45), hl = 0.5, hq = 0.5; fallenC *= mix(vec3(0.80, 0.90, 1.02), vec3(1.10, 1.02, 0.98), c.g);
+      if (ph > 0.0) { vec4 q = gPhoto2(w.xz, 3.0, 2.3, d.g * 0.7 + c.r * 0.3, gx, gy, sf), g = gPhoto2(w.xz, 1.0, 1.7, d.a, gx, gy, sq); fallenC *= mix(vec3(1.0), q.rgb / G_LEAF, ph); grit *= mix(vec3(1.0), g.rgb / G_PATH, ph); hl = mix(0.5, q.a, ph); hq = mix(0.5, g.a, ph); sf *= ph; sq *= ph; }
+      stony = lane * wood * smoothstep(0.44, 0.60, e.b * 0.45 + c.r * 0.55 + (hq - 0.5) * 0.5); m = max(m, lane * wood);
+      lv = wood * mix(smoothstep(0.40, 0.56, hl * 0.22 + c.b * 0.33 + e.r * 0.45 + 0.05 * wood) * smoothstep(0.04, 0.50, trod), smoothstep(0.52, 0.74, hl * 0.5 + d.a * 0.3 + e.g * 0.2) * 0.75, lane);
+    }
     // tyre grooves: each wanders its own way and comes and goes
     float groove = 0.0, rs = 0.0;
     if (fw < 0.030) for (int k = 0; k < 6; k++) {
@@ -533,10 +543,10 @@ void roadSurface(vec3 w) {
     vec3 dirt = soil * (1.0 - 0.34 * groove); float wet = m * smoothstep(0.36, 0.66, b.a * 0.35 + c.r * 0.65), film = wet * smoothstep(0.52, 0.30, hm) * mid;   // damp mud is dark; only the water lying in its hollows shines
     float pud = smoothstep(0.55, 0.92, m * mud) * smoothstep(0.605, 0.650, texture2D(uNoise, w.xz / 11.0 + 0.4).g * 0.60 + d.b * 0.24 + (0.5 - hm) * 0.36 + 0.10) * mid;
     rAlb = mix(mix(turf, worn, wear * 0.85) * (1.0 + 0.14 * groove), dirt * mix(1.0, 0.50, wet), m); rAlb = mix(rAlb, mix(dirt * 0.5, vec3(0.074, 0.054, 0.034), 0.65), pud);   // (standing water here is brown, not clear)
-    rRough = mix(0.96, mix(0.94, 0.42, film), m); rRough = mix(rRough, 0.05, pud); rVeg = (1.0 - m) * (1.0 - 0.75 * wear); rPud = pud; rOwn = 1.0; rMud = m * (1.0 - pud);
+    rAlb = mix(rAlb, grit * vec3(0.44, 0.45, 0.48) * mix(1.0, 0.72, wet), stony * (1.0 - pud)); rAlb = mix(rAlb, fallenC, lv * (1.0 - pud)); rRough = mix(0.96, mix(0.94, 0.42, film * (1.0 - lv)), m); rRough = mix(rRough, 0.05, pud); rVeg = (1.0 - m) * (1.0 - 0.75 * wear); rPud = pud; rOwn = 1.0; rMud = m * (1.0 - pud); rVeg *= 1.0 - wood;
     // across the trail, on the ground: the way v grows
     float det = gx.x * gy.y - gx.y * gy.x; vec2 dv = vec2(dFdx(v), dFdy(v)), across = abs(det) > 1e-12 ? vec2(dv.x * gy.y - dv.y * gx.y, dv.y * gx.x - dv.x * gy.x) / det : vec2(0.0);
-    vec2 sl = mix(mix(sg, sw, wear), sm * 1.25, m) - across * clamp(rs, -1.6, 1.6) * mix(0.10, 0.55, m); rNw = landN(w, sl * (1.0 - pud));
+    vec2 sl = mix(mix(mix(mix(sg, sw, wear), sm * 1.25, m), sq, stony), sf, lv) - (1.0 - lv) * across * clamp(rs, -1.6, 1.6) * mix(0.10, 0.55, m); rNw = landN(w, sl * (1.0 - pud));
     // where the course runs over a hard path the path shows, with mud and bits of grass carried on to it (ground.js: what the path is made of)
     float hard = here.y < 0.032 ? hk * (1.0 - smoothstep(-0.14, 0.02, here.x + (d.r - 0.5) * 0.12)) : 0.0;
     if (hard > 0.001) {
@@ -629,7 +639,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
       const q = roadIdx.query(p[i][0], p[i][2], extra, (s) => s.ref !== r && s.ref._w >= 2.5 && s.ref.k !== 'xc', tmp);   // (a grass trail is no junction)
       return q !== null;
     };
-    const markFn = (i) => (other(i, 1.0) ? 0 : 1); // plain asphalt near junctions -> overlapping ribbons look identical
+    const markFn = r._wood ? (i) => r._wood[i] : (i) => (other(i, 1.0) ? 0 : 1); // plain asphalt near junctions -> overlapping ribbons look identical (off the road: how wooded it is beside it)
     // UK practice: no centre line on narrow lanes
     const tt = r._forceT !== undefined ? r._forceT : ((K.t <= 1 && (r._w < 6.0 || (!r._pave && r._w < 6.6 && (r.k === 'tertiary' || r.k === 'unclassified')))) ? RT.MINOR : K.t);
     // give-way where this (minor) road ends on a road of higher rank
@@ -672,11 +682,11 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     // round caps at both ends: fill junction corners / dead ends seamlessly
     for (const e of [0, p.length - 1]) {
       const c = p[e], seg = 14, y = c[1] + lift - 0.004;
-      const ci = B.vert(c[0], y, c[2], 0, 1, 0, F.L[e], 0, hw, K.t, 0.5);
+      const mk = r._wood ? r._wood[e] : 0.5, ci = B.vert(c[0], y, c[2], 0, 1, 0, F.L[e], 0, hw, K.t, mk);
       const ring = [];
       for (let k = 0; k <= seg; k++) {
         const a = (k / seg) * Math.PI * 2;
-        const ox = Math.cos(a) * hw, oz = Math.sin(a) * hw; ring.push(B.vert(c[0] + ox, y + (r._meet ? tiltAt(r, e, ox, oz, true) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, 0.5));   // (measured along and across the road, as beside it)
+        const ox = Math.cos(a) * hw, oz = Math.sin(a) * hw; ring.push(B.vert(c[0] + ox, y + (r._meet ? tiltAt(r, e, ox, oz, true) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, mk));   // (measured along and across the road, as beside it)
       }
       // cos/sin in (x,z): increasing angle is clockwise seen from above -> (ci, k+1, k) faces up
       for (let k = 0; k < seg; k++) B.idx.push(ci, ring[k + 1], ring[k]);

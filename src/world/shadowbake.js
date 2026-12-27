@@ -3,8 +3,9 @@ import { pointInPoly } from './heightfield.js';
 
 // Bakes long-range sun shadows on the 4 m grid:
 //  R = terrain self-shadow (hills), G = shadow from buildings + tree canopy, B = how high trees and buildings stand over the
-//  land there (fifths of a metre), for what the water mirrors.
+//  land there (fifths of a metre), for what the water mirrors, A = how thick the trees stand (0 open .. 1 deep wood), for what grows under them.
 // The realtime cascades cover the near field; this covers the distance.
+export const WOOD_FULL = 3;   // so many trees' worth is a full wood
 export async function bakeShadows(hf, features, sunDir, slicer, onProgress) {
   const { cols, rows, res } = hf;
   const n = cols * rows;
@@ -31,6 +32,12 @@ export async function bakeShadows(hf, features, sunDir, slicer, onProgress) {
         const top = y + h * (0.55 + 0.45 * Math.sqrt(1 - d2));
         const k = j * cols + i; if (top > O[k]) O[k] = top;
       }
+  }
+  // (the same measure as in ground.js: every tree within 9 m counts, the nearer the more)
+  const D = new Float32Array(n), RD = 9 / res;
+  for (const t of features.trees) {
+    if (t[3] <= 5) continue; const ci = (t[0] - hf.x0) / res, cj = (t[2] - hf.z0) / res;
+    for (let j = Math.max(0, Math.ceil(cj - RD)); j <= Math.min(rows - 1, Math.floor(cj + RD)); j++) for (let i = Math.max(0, Math.ceil(ci - RD)); i <= Math.min(cols - 1, Math.floor(ci + RD)); i++) { const q = 1 - ((i - ci) ** 2 + (j - cj) ** 2) / (RD * RD); if (q > 0) D[j * cols + i] += q * q; }
   }
   await slicer.tick();
 
@@ -66,7 +73,7 @@ export async function bakeShadows(hf, features, sunDir, slicer, onProgress) {
         if (sT <= 0) break;
       }
       const q = k0 * 4;
-      out[q] = Math.min(1, sT) * 255; out[q + 1] = Math.min(1, sO) * 255; out[q + 2] = Math.min(255, Math.max(0, O[k0] - H[k0]) * 5); out[q + 3] = 255;
+      out[q] = Math.min(1, sT) * 255; out[q + 1] = Math.min(1, sO) * 255; out[q + 2] = Math.min(255, Math.max(0, O[k0] - H[k0]) * 5); out[q + 3] = Math.min(255, D[k0] / WOOD_FULL * 255);
     }
     if ((j & 15) === 0) { await slicer.tick(); onProgress && onProgress(j / rows); }
   }

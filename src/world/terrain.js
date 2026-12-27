@@ -172,9 +172,12 @@ void terrainSurface(vec3 w) {
   sb = clamp(sb + en * sb * (1.0 - sb) * 2.0, 0.0, 1.0) * step(0.004, sb);
   float wg = clamp(1.0 - dot(sa, vec4(1.0)) - dot(sb, vec4(1.0)), 0.0, 1.0);
   float tot = max(wg + dot(sa, vec4(1.0)) + dot(sb, vec4(1.0)), 1e-3); wg /= tot; sa /= tot; sb /= tot;
+  // the floor of a wood goes wherever trees stand close together, whatever the map calls the place (the same rule as in ground.js)
+  // Under single trees old leaves lie in drifts, and at the foot of a big one hardly anything grows
+  vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);                  // what stands on it, near the camera
+  { float crowd = texture2D(uShadowBake, uv).a * 3.0, k = smoothstep(1.25, 2.7, crowd + (n3.g - 0.5) * 0.9); k = max(k, max(smoothstep(0.21, 1.2, crowd + (n3.g - 0.5) * 0.6) * smoothstep(0.44, 0.60, n3.b * 0.35 + n4.g * 0.45 + n2.g * 0.20) * 0.85, hk * smoothstep(0.50, 0.12, here.w) * smoothstep(0.02, 0.25, here.x) * smoothstep(0.2, 0.6, crowd))) * (wg + sa.r + sb.r + sb.g); float left = 1.0 - k / max(wg + sa.r + sb.r + sb.g, 1e-3); wg *= left; sa.r *= left; sb.r *= left; sb.g *= left; sa.g += k; }
 
   // ---- grass of every kind, one colour rule (ground.js)
-  vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);                  // what stands on it, near the camera
   float rough = (wg + sa.r) * meadow(w.xz, 0.56) + sb.r * meadow(w.xz, 0.605) + sb.g + sa.g * 0.5; rough = mix(rough, here.z, hk);
   vec2 slope; float hgt, ph = gFade(fw);
   vec3 grass = turfGround(w.xz, n1, n2, n3, n4, clamp(rough, 0.0, 1.0), clamp(sb.r + sa.b, 0.0, 1.0), gx, gy, slope, hgt);

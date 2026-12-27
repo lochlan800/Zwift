@@ -238,7 +238,7 @@ export function createWater(features, hf, { line = [], roadIdx = null, bankMat =
 }
 
 // a stone worn round by water: a ball with a few flat sides
-function stoneGeometry(detail) {
+export function stoneGeometry(detail) {
   const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.82 + 0.15 * Math.sin(v.x * 2.7 + 1.3) * Math.cos(v.y * 2.1 + v.z * 1.9) + 0.10 * Math.sin(v.z * 3.9 + v.x * 1.7) + 0.05 * Math.sin(v.y * 6.1 + v.x * 5.3); v.multiplyScalar(k); for (const [x, y, z, d] of [[0.9, 0.2, 0.4, 0.70], [-0.5, 0.3, 0.8, 0.72], [0.1, 0.95, -0.2, 0.60], [-0.8, 0.5, -0.35, 0.68], [0.3, 0.35, -0.9, 0.74]]) { const o = v.x * x + v.y * y + v.z * z - d; if (o > 0) { v.x -= x * o * 0.85; v.y -= y * o * 0.85; v.z -= z * o * 0.85; } } p.setXYZ(i, v.x, v.y, v.z); }
   g.deleteAttribute('uv'); g.deleteAttribute('normal');
@@ -247,17 +247,17 @@ function stoneGeometry(detail) {
   const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setIndex(idx); o.computeVertexNormals(); return o;
 }
 // each stone's "colour" is what it is: how pale, how mossy, and how high the water stands
-function stoneMaterial() {
+export function stoneMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 0.8 });
   return patchMaterial(mat, {
     key: 'beckstone', uniforms: { ...GROUND },
     vertexPars: 'varying vec3 vWhat;', vertex: { color_vertex: 'vWhat = instanceColor.rgb;' },
-    fragmentPars: 'varying vec3 vWhat; uniform sampler2D uNoise; float sWet, sB = 0.0;\n' + GRID_GLSL + '\nfloat hbSun;',
+    fragmentPars: 'varying vec3 vWhat; uniform sampler2D uNoise; uniform float uWet; float sWet, sB = 0.0;\n' + GRID_GLSL + '\nfloat hbSun;',
     fragment: {
       color_fragment: `{ vec3 w = vAerialWorld; vec4 a = texture2D(uNoise, w.xz / 1.3 + w.y * 0.7), b = texture2D(uNoise, w.zy / 0.45 + w.x), c = texture2D(uNoise, w.xz / 0.21 + w.yy); hbSun = bakedSun(w);
         vec3 s = mix(vec3(0.075, 0.064, 0.048), vec3(0.195, 0.172, 0.134), vWhat.x) * (0.62 + 0.50 * a.g + 0.55 * (b.b - 0.5) + 0.60 * (c.a - 0.5)); sB = a.g * 0.6 + b.g * 0.5 + b.b * 0.10;
         float up = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz).y, h = w.y - vWhat.z + (a.b - 0.5) * 0.03; s = mix(s, vec3(0.045, 0.062, 0.018) * (0.6 + 0.9 * c.b), smoothstep(0.45, 0.8, up * 0.6 + a.r * 0.5) * smoothstep(0.35, 0.7, vWhat.y) * smoothstep(0.03, 0.09, h) * 0.85);
-        sWet = 1.0 - smoothstep(0.012, 0.05, h); diffuseColor.rgb = s * mix(1.0, 0.42, sWet); }`,
+        sWet = max(1.0 - smoothstep(0.012, 0.05, h), uWet * 0.7); diffuseColor.rgb = s * mix(1.0, 0.42, sWet); }`,
       roughnessmap_fragment: 'float roughnessFactor = mix(0.94, 0.34, sWet);',
       normal_fragment_begin: `$
  { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1); normal = normalize(abs(det) * normal - sign(det) * (dFdx(sB) * r1 + dFdy(sB) * r2) * 0.045); }`,

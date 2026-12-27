@@ -15,8 +15,8 @@ import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture } from './leaves.j
 
 export const VARIANTS = [['oak', 1], ['oak', 4], ['sycamore', 2], ['sycamore', 5], ['ash', 1], ['birch', 3], ['beech', 2], ['conifer', 1], ['thorn', 1], ['thorn', 6]];
 export const VAR_OF = { oak: [0, 1], sycamore: [2, 3], ash: [4], birch: [5], beech: [6], conifer: [7], thorn: [8, 9] };
-export const KIND_BASE = VARIANTS.map(([k]) => ({ kind: k, H: KINDS[k].H, R: KINDS[k].R, base: KINDS[k].base * KINDS[k].H }));
 const BARK_OF = { oak: 0, sycamore: 1, ash: 2, birch: 3, beech: 4, conifer: 5, thorn: 0 };
+export const KIND_BASE = VARIANTS.map(([k]) => ({ kind: k, H: KINDS[k].H, R: KINDS[k].R, base: KINDS[k].base * KINDS[k].H, foot: KINDS[k].trunk * 1.66, bark: BARK_OF[k] }));   // foot: how wide the trunk is where it enters the ground
 export const S1 = 0.38, S2 = 0.21, SHADOW_FAR_SHARE = 0.05, GROW = 0.46;   // shares of the twigs: middle model starts / ends with, far shadows
 const VIEWS = 8, COLS = VIEWS + 1;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -97,7 +97,7 @@ vec3 sway(float hh, float ph) {   // slow bending of the whole tree, gusts roll 
 float treeSize() { return clamp(iB.y * uKind.y / 12.0, 0.55, 1.7); }
 `;
 // how light falls on leaves, the same for a card a metre away and for a tree on the horizon
-const LEAFLIGHT = /* glsl */`
+export const LEAFLIGHT = /* glsl */`
 uniform float uSunI; uniform vec3 uSkyAmb;
 vec3 leafLight(vec3 alb, vec3 nl, vec3 nc, float vis, float ao, vec3 toEye, float detail, float gloss, float leafy) {
   vec3 thr = alb * mix(vec3(0.5), vec3(1.14, 1.12, 0.46), leafy);                                         // light that has come through a leaf is yellower

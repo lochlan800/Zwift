@@ -9,8 +9,8 @@ const SWITCH = 22, STEP = 0.12;
 
 export class SideTrack {
   // offset(x, z): how far left of the line the rider keeps; crowd(s): people behind barriers on both sides
-  constructor({ route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, sun }) {
-    Object.assign(this, { route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, sun });
+  constructor({ route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, lying, sun }) {
+    Object.assign(this, { route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, lying, sun });
     this.s0 = 0; this.n = 0; this.d = new Float32Array(ROWS); this.sg = new Int8Array(ROWS); this.out = { d: 4, side: 1 }; this.sIdx = null;
   }
   // what stands beside the roads: walls, hedges and parked cars as lines, posts as dots
@@ -22,6 +22,7 @@ export class SideTrack {
     for (const arr of E.dots) for (let i = 0; i < arr.length; i += 10) I.add(arr[i], arr[i + 1], arr[i + 2], arr[i], arr[i + 1], arr[i + 2], 1.7, { h: 2, dot: 1 });
     for (const v of (this.fleet && this.fleet.parked) || []) { const l = Math.max(0.5, v.len / 2 - 0.6), dx = Math.sin(v.yaw) * l, dz = Math.cos(v.yaw) * l; I.add(v.x - dx, v.y, v.z - dz, v.x + dx, v.y, v.z + dz, (v.half || 0.9) + 0.35, { h: v.high || 1.5 }); }
     for (const p of (this.posts && this.posts.list) || []) I.add(p.x, p.y, p.z, p.x, p.y, p.z, 1.7, { h: 1, dot: 1 });
+    for (const p of this.lying || []) I.add(p.x, p.y, p.z, p.x, p.y, p.z, 1.7, { h: p.h, dot: 1 });   // trunks and boulders (trailside.js)
   }
   // what it costs to stand in each place of one row
   _row(s, C, o) {

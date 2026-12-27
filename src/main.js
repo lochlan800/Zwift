@@ -6,7 +6,7 @@ import { loadData, b64ToBytes, gunzip } from './data.js';
 import { HeightField, PolygonIndex, Slicer, nextFrame } from './world/heightfield.js';
 import { U, makeNoiseTexture } from './world/shared.js';
 import { createSky, SUN_INTENSITY } from './world/sky.js';
-import { hdPanels } from './render/hd.js';
+import { hdImage, hdPanels } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
 import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, roadInfo, loadAsphalt, ASPHALT } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
@@ -16,7 +16,8 @@ import { createTrees } from './world/trees.js';
 import { leafAtlas, barkTexture } from './world/leaves.js';
 import { createWater, carveWater } from './world/water.js';
 import { createGrass } from './world/grass.js';
-import { groundTextures } from './world/ground.js';
+import { groundTextures, landOf } from './world/ground.js';
+import { createTrailside, treeGrid, woodBeside } from './world/trailside.js';
 import { layGardens } from './world/gardens.js';
 import { masonryTextures } from './world/masonry.js';
 import { createWalls } from './world/walls.js';
@@ -410,7 +411,7 @@ async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
   leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
-  const groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
+  const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
   const roomPics = noPics || cfg.tier === 'low' ? Promise.resolve(false) : roomPictures(smallPics);   // the rooms behind the windows
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
@@ -544,6 +545,7 @@ async function build() {
   loadAsphalt(renderer, cfg.tier !== 'low');
   // how near the rides somewhere is: only there kerbs go round the corners in full detail (world/pavements.js)
   const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
+  const eachTree = treeGrid(features.trees); for (const r of features.roads) if (r.k === 'xc' || r.k === 'stone' || r.k === 'path' || r.k === 'track') r._wood = woodBeside(r.p, eachTree);
   const roads = await createRoads(features, hf, data.landcover, roadIdx, slicer, bIdx, heightTex, (x, z) => rideIdx.query(x, z, 0) !== null); world.pave = roads.pave;
   scene.add(roads.mesh);
 
@@ -578,7 +580,7 @@ async function build() {
 
   progress(0.9, 'Growing grass');
   await nextFrame();
-  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water, feet: () => world.posts && world.posts.feet, yard, corners: roads.pave.corners });
+  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water, feet: () => world.posts && world.posts.feet, yard, corners: roads.pave.corners, plantPic });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
 
@@ -646,7 +648,8 @@ async function build() {
   world.chase.climbs = world.crowdSpans;
   // old stone posts along open stretches (a taped course has its own stakes)
   if (!(C.dressing.xcCourse && C.dressing.tape === 'all')) { try { world.posts = createPosts({ route, hf, lc: data.landcover, roadIdx, bIdx, features, trees: world.trees, street: world.street, shore: world.water, crowd: (s) => world.chase._crowd(s), Near: NearSet, cfg, sunDir: sky.sunDir }); if (world.posts.mesh) scene.add(world.posts.mesh); console.info('stone posts', world.posts.list.length, 'in', world.posts.runs.length, 'runs'); } catch (e) { console.error('posts failed', e); } }
-  world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, sun: [sky.sunDir.x, sky.sunDir.z] });
+  try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
+  world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z] });
   resize();
   placeRider(0, 0);
 
@@ -989,7 +992,7 @@ function frame(now, manual) {
   world.terrain.update(camera);
   world.trees.update(camera.position, camera);
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
-  if (world.water) world.water.update(camera.position);
+  if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
   if (world.spray) world.spray.update(dt, camera, renderer.domElement.height, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
   if ((frameNo++ & 7) === 0) {
