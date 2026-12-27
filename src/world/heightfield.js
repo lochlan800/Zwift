@@ -166,34 +166,31 @@ export class Slicer {
 
 // Split an indexed BufferGeometry into per-cell geometries (by triangle centroid) so
 // large merged meshes (roads, hedges) get frustum + distance culling.
-import { BufferGeometry, BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from 'three';
+import { BufferGeometry, BufferAttribute } from 'three';
 export function splitByCell(geo, cell) {
-  const pos = geo.attributes.position.array, idx = geo.index.array;
-  const names = Object.keys(geo.attributes);
-  const buckets = new Map();
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
-    const cx = Math.floor((pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3 / cell), cz = Math.floor((pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3 / cell);
-    const k = cx + ',' + cz;
-    let B = buckets.get(k);
-    if (!B) { B = { map: new Map(), verts: [], tris: [] }; buckets.set(k, B); }
-    for (const v of [a, b, c]) {
-      let n = B.map.get(v);
-      if (n === undefined) { n = B.verts.length; B.map.set(v, n); B.verts.push(v); }
-      B.tris.push(n);
-    }
+  const pos = geo.attributes.position.array, idx = geo.index.array, nv = pos.length / 3, nt = idx.length / 3, names = Object.keys(geo.attributes);
+  // which piece every triangle goes to (pieces in the order they turn up), and the triangles sorted by piece
+  const of = new Uint16Array(nt), ids = new Map(), count = [];
+  for (let t = 0; t < nt; t++) {
+    const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
+    const k = Math.floor((pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3 / cell) * 100003 + Math.floor((pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3 / cell);
+    let n = ids.get(k); if (n === undefined) { n = ids.size; ids.set(k, n); count.push(0); } of[t] = n; count[n]++;
   }
-  const out = [];
-  for (const B of buckets.values()) {
+  const from = [0]; for (const n of count) from.push(from[from.length - 1] + n); const next = from.slice(), order = new Uint32Array(nt); for (let t = 0; t < nt; t++) order[next[of[t]]++] = t;
+  const last = new Uint16Array(nv).fill(65535), at = new Uint32Array(nv), out = []; let verts = new Uint32Array(4096);
+  for (let p = 0; p < count.length; p++) {
+    const tris = new Uint32Array(count[p] * 3); let n = 0, o = 0;
+    for (let q = from[p]; q < from[p + 1]; q++) for (let k = 0; k < 3; k++) {
+      const v = idx[order[q] * 3 + k]; if (last[v] !== p) { last[v] = p; at[v] = n; if (n >= verts.length) { const w = new Uint32Array(verts.length * 2); w.set(verts); verts = w; } verts[n++] = v; }
+      tris[o++] = at[v];
+    }
     const g = new BufferGeometry();
     for (const nm of names) {
-      const src = geo.attributes[nm], sz = src.itemSize, arr = new src.array.constructor(B.verts.length * sz);
-      for (let i = 0; i < B.verts.length; i++) for (let k = 0; k < sz; k++) arr[i * sz + k] = src.array[B.verts[i] * sz + k];
+      const src = geo.attributes[nm], sz = src.itemSize, S = src.array, arr = new S.constructor(n * sz);
+      for (let i = 0; i < n; i++) for (let k = 0, a = i * sz, b = verts[i] * sz; k < sz; k++) arr[a + k] = S[b + k];
       g.setAttribute(nm, new BufferAttribute(arr, sz, src.normalized));
     }
-    g.setIndex(B.verts.length > 65535 ? new Uint32BufferAttribute(B.tris, 1) : new Uint16BufferAttribute(B.tris, 1));
-    g.computeBoundingSphere();
-    out.push(g);
+    g.setIndex(new BufferAttribute(n > 65535 ? tris : new Uint16Array(tris), 1)); g.computeBoundingSphere(); out.push(g);
   }
   return out;
 }

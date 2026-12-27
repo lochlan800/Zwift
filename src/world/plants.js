@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U, AERIAL_GLSL } from './shared.js';
 import { FIELD_GLSL, SIDE_CUT, places } from './field.js';
 import { LEAFLIGHT } from './treemesh.js';
+import { sent } from '../render/diet.js';
 
 // =====================================================================================
 // What grows between the grass, and what has fallen on it.
@@ -149,7 +150,7 @@ export function createPlants({ cfg, add, own, pic }) {
   const near = add(plantGeometry(P, n, n, 4, 3), M1, 220), mid = add(plantGeometry(P, n, n, 2, 2), M1, 900), leaves = add(litterGeometry(PL, nl, nl), M2, 420); let ready = false, R = Q.r, RL = Q.lr;
   Promise.resolve(pic).then((im) => {
     if (!im) return; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.premultiplyAlpha = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = cfg.mobile ? 1 : 4; t.needsUpdate = true;
-    uni.uPlants.value = t; uni.uPx.value = im.width; for (const m of [M1, M2]) { m.uniforms.uPlants.value = t; m.uniforms.uPx.value = im.width; } ready = true;
+    uni.uPlants.value = t; uni.uPx.value = im.width; for (const m of [M1, M2]) { m.uniforms.uPlants.value = t; m.uniforms.uPx.value = im.width; } sent(t); ready = true;
   });
   return {
     put(put, x, z, d, dz) { if (!ready) return; if (d < R) put(dz < 8 ? near : mid, x, z); if (d < RL) put(leaves, x, z); },

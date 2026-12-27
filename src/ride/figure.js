@@ -3,6 +3,7 @@
 // the kit, helmet, glasses and shoes are our own designs.
 import * as THREE from 'three';
 import { patchMaterial } from '../world/shared.js';
+import { sent } from '../render/diet.js';
 import { readPack, cols16, cols8, dirTo, unpackLists } from '../people/pack.js';
 
 // size of the colour picture and of the picture with surface direction, openness and roughness; bumps drawn or not
@@ -35,7 +36,7 @@ export async function loadFigure(bytes, tier, renderer) {
   // pictures
   const [cw, ch] = Q.col, [dw, dh] = Q.det, [c, x, y, o, r] = await Promise.all([pixels(at('pic_col'), cw, ch), pixels(at('pic_dx'), dw, dh), pixels(at('pic_dy'), dw, dh), pixels(at('pic_ao'), dw, dh), pixels(at('pic_ro'), dw, dh)]);
   const det = new Uint8Array(dw * dh * 4); for (let i = 0; i < det.length; i += 4) { det[i] = x[i]; det[i + 1] = y[i]; det[i + 2] = o[i]; det[i + 3] = r[i]; }
-  const tex = (d, w, h, srgb) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.UnsignedByteType); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = Q.aniso; t.needsUpdate = true; if (renderer) renderer.initTexture(t); return t; };
+  const tex = (d, w, h, srgb) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.UnsignedByteType); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = Q.aniso; t.needsUpdate = true; return sent(t, renderer); };
   const material = figureMaterial({ uCol: { value: tex(new Uint8Array(c.buffer), cw, ch, true) }, uDet: { value: tex(det, dw, dh, false) } }, Q.bumps);
   return { geometry, material, stats: { tris: pk.lods[lod][1] / 3, points: n }, addMuscles: (Bm, B, dims) => addMuscles(geometry, Bm, B, dims), lens: lensAt(position, mat, n) };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pointInPoly } from './heightfield.js';
+import { sent } from '../render/diet.js';
 
 // Bakes long-range sun shadows on the 4 m grid:
 //  R = terrain self-shadow (hills), G = shadow from buildings + tree canopy, B = how high trees and buildings stand over the
@@ -79,6 +80,6 @@ export async function bakeShadows(hf, features, sunDir, slicer, onProgress) {
   }
   const tex = new THREE.DataTexture(out, cols, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
-  tex.needsUpdate = true;
+  tex.needsUpdate = true; sent(tex);
   return { texture: tex, dsm: O };
 }

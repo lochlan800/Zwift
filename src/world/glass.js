@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL } from './shared.js';
 import { hdImage } from '../render/hd.js';
+import { openStack } from '../render/diet.js';
 import { SEEN_GLSL } from './housepaint.js';
 import { SIGN_GLSL, shopSigns } from './shops.js';
 
@@ -33,13 +34,12 @@ export class PaneBuf {
 // real rooms (Poly Haven, CC0), as much of each as one sees from the window (230 degrees): ten homes in public/hd/rooms.webp, six shops and cafes in shops.webp
 const grey = () => { const t = new THREE.DataArrayTexture(new Uint8Array(4 * 10).fill(90), 1, 1, 10); t.needsUpdate = true; return t; };
 export const ROOMS = { uRooms: { value: null }, uShops: { value: null }, uRoomOn: { value: 0 } };
-async function stack(name, cols, rows, count) {
-  const im = await hdImage(name); if (!im) return null; const n = im.width / cols, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d', { willReadFrequently: true }), d = new Uint8Array(n * n * 4 * count); void rows;
-  for (let i = 0; i < count; i++) { g.drawImage(im, (i % cols) * n, Math.floor(i / cols) * n, n, n, 0, 0, n, n); d.set(g.getImageData(0, 0, n, n).data, i * n * n * 4); } im.close?.();
-  const t = new THREE.DataArrayTexture(d, n, n, count); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+async function stack(renderer, name, cols, count) {
+  const im = await hdImage(name); if (!im) return null; const n = im.width / cols, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d', { willReadFrequently: true }), S = openStack(renderer, n, count, THREE.RGBAFormat, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter });
+  for (let i = 0; i < count; i++) { g.drawImage(im, (i % cols) * n, Math.floor(i / cols) * n, n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; S.layer(i, new Uint8Array(d.buffer)); } im.close?.(); return S.done();
 }
-export async function roomPictures(small) {
-  const s = small ? '_s' : '', [a, b] = await Promise.all([stack(`rooms${s}.webp`, 4, 3, 10), stack(`shops${s}.webp`, 3, 2, 6)]); if (!a || !b) return false; ROOMS.uRooms.value = a; ROOMS.uShops.value = b; ROOMS.uRoomOn.value = 1; return true;
+export async function roomPictures(renderer, small) {
+  const s = small ? '_s' : '', [a, b] = await Promise.all([stack(renderer, `rooms${s}.webp`, 4, 10), stack(renderer, `shops${s}.webp`, 3, 6)]); if (!a || !b) return false; ROOMS.uRooms.value = a; ROOMS.uShops.value = b; ROOMS.uRoomOn.value = 1; return true;
 }
 
 const GLASS = /* glsl */`

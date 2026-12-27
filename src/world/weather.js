@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from './shared.js';
 import { lensState } from './weatherfx.js';
+import { sent } from '../render/diet.js';
 
 // =============================================================================================
 // WEATHER SYSTEM
@@ -396,7 +397,7 @@ export function createWeather(ctx) {
     }
     const t = new THREE.DataTexture(data, cols, rows, THREE.RedFormat, THREE.UnsignedByteType);
     t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-    return t;
+    return sent(t);
   })();
 
   // ---------------------------------------------------------------- splashes (ring + crown, one draw call)

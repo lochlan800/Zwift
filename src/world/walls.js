@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 import { splitByCell } from './heightfield.js';
+import { Grow, takeIndex } from './grow.js';
 import { leafMaterial, LEAF_GLSL, LEAF_SUN } from './vegbush.js';
 import { MASON, MASON_GLSL } from './masonry.js';
 import { roadInfo } from './roads.js';
@@ -33,11 +34,11 @@ function resample(p, step) {
 export async function createWalls(features, slicer, castShadow = true, roadIdx = null, tier = 'high') {
   const list = features.walls || [], bridges = features.roads.filter((r) => r.br && !r.tu && roadInfo(r) && r.p.length > 1);
   if (!list.length && !bridges.length) return null;
-  const pos = [], at = [], idx = [], around = [];   // around: metres over the profile from the foot (from either side), for the pictures
+  const pos = new Grow(), at = new Grow(), idx = new Grow(Uint32Array), around = new Grow();   // around: metres over the profile from the foot (from either side), for the pictures
   let v = 0;
   // leaf cards on hedge surfaces (medium/high): ragged leafy silhouette like the scrub
-  const cpos = [], cnor = [], cuv = [], ccol = [], cidx = [];
-  const dpos = [], dnor = [], duv = [], dcol = [], didx = []; // set B: extra density for the nearest ~60 m
+  const cpos = new Grow(), cnor = new Grow(), cuv = new Grow(), ccol = new Grow(), cidx = new Grow(Uint32Array);
+  const dpos = new Grow(), dnor = new Grow(), duv = new Grow(), dcol = new Grow(), didx = new Grow(Uint32Array); // set B: extra density for the nearest ~60 m
   let cv = 0, dv = 0, ringN = 0, cardN = 0;
   const cardsPerRing = tier === 'low' ? 0 : tier === 'medium' ? 3 : 4;
   const cardRnd = (() => { let a = 12345; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();
@@ -192,9 +193,9 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
     }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('aWl', new THREE.Float32BufferAttribute(at, 4)); g.setAttribute('aAr', new THREE.Float32BufferAttribute(around, 1));
-  g.setIndex(v > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+  g.setAttribute('position', new THREE.BufferAttribute(pos.take(), 3));
+  g.setAttribute('aWl', new THREE.BufferAttribute(at.take(), 4)); g.setAttribute('aAr', new THREE.BufferAttribute(around.take(), 1));
+  g.setIndex(new THREE.BufferAttribute(takeIndex(idx, v), 1));
   g.computeVertexNormals();
   g.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
@@ -278,11 +279,11 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
   const mkCards = (pp, nn, uu, cc, ii, vn, tag) => {
     if (!vn) return;
     const cg = new THREE.BufferGeometry();
-    cg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
-    cg.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3));
-    cg.setAttribute('uv', new THREE.Float32BufferAttribute(uu, 2));
-    cg.setAttribute('color', new THREE.Float32BufferAttribute(cc, 3));
-    cg.setIndex(vn > 65535 ? new THREE.Uint32BufferAttribute(ii, 1) : new THREE.Uint16BufferAttribute(ii, 1));
+    cg.setAttribute('position', new THREE.BufferAttribute(pp.take(), 3));
+    cg.setAttribute('normal', new THREE.BufferAttribute(nn.take(), 3));
+    cg.setAttribute('uv', new THREE.BufferAttribute(uu.take(), 2));
+    cg.setAttribute('color', new THREE.BufferAttribute(cc.take(), 3));
+    cg.setIndex(new THREE.BufferAttribute(takeIndex(ii, vn), 1));
     for (const sg of splitByCell(cg, 200)) {
       const m = new THREE.Mesh(sg, lm);
       m.castShadow = false; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.card = tag;

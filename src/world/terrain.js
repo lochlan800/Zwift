@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U, GRID_GLSL, patchMaterial, WET_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
+import { sent } from '../render/diet.js';
 
 const CHUNK = 128; // cells per chunk side (512 m)
 
@@ -32,7 +33,7 @@ export function makeNormalTexture(hf) {
   const t = new THREE.DataTexture(d, cols, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
   t.needsUpdate = true;
-  return t;
+  return sent(t);
 }
 
 // class -> channel (A: farm, wood, residential, hard | B: mown, scrub, water, allotment); grass = remainder
@@ -66,7 +67,7 @@ export function makeSplatTextures(hf, lc) {
   const t = new THREE.DataTexture(AB, W, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  t.needsUpdate = true;
+  t.needsUpdate = true; sent(t);
   return { splatA: t, splatB: t };
 }
 

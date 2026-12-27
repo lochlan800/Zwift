@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { layPavements } from './pavements.js';
 import { SegmentIndex, pointInPoly, splitByCell } from './heightfield.js';
+import { Grow, takeIndex } from './grow.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
 import { tiltAt } from './crossings.js';
@@ -221,7 +222,7 @@ function settle(hf, features, near) {
 // ---------------------------------------------------------------------------------------------
 
 class RibbonBuilder {
-  constructor() { this.pos = []; this.nor = []; this.road = []; this.mark = []; this.idx = []; this.n = 0; this.gw = null; this.cross = null; }
+  constructor() { this.pos = new Grow(); this.nor = new Grow(); this.road = new Grow(); this.mark = new Grow(); this.idx = new Grow(Uint32Array); this.n = 0; this.gw = null; this.cross = null; }
   vert(x, y, z, nx, ny, nz, u, v, hw, t, m) {
     this.pos.push(x, y, z); this.nor.push(nx, ny, nz); this.road.push(u, v, hw, t);
     // give-way: signed distance from the stop line, lane side, active
@@ -239,11 +240,11 @@ class RibbonBuilder {
   quad(a, b, c, d) { this.idx.push(a, c, b, b, c, d); } // a,b along left edge... see usage
   build() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('aRoad', new THREE.Float32BufferAttribute(this.road, 4));
-    g.setAttribute('aMark', new THREE.Float32BufferAttribute(this.mark, 4));
-    g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos.take(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.nor.take(), 3));
+    g.setAttribute('aRoad', new THREE.BufferAttribute(this.road.take(), 4));
+    g.setAttribute('aMark', new THREE.BufferAttribute(this.mark.take(), 4));
+    g.setIndex(new THREE.BufferAttribute(takeIndex(this.idx, this.n), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }
@@ -874,5 +875,5 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     mesh.add(m);
   }
   geo.dispose();
-  return { mesh, geometry: geo, giveWays, material: mat, pave };
+  return { mesh, giveWays, material: mat, pave };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openStack } from './diet.js';
 
 // Pictures that live beside the page (hd/*.webp): photographed skies, ground, walls, bark and so on. They are fetched when the game
 // starts and are not part of index.html. If one cannot be had (the page opened on its own, no connection) the answer is null
@@ -46,20 +47,21 @@ export async function hdPanels(name, panels) {
 // pictures of four panels each (colour | height / slope across | slope up or down) -> two stacks of layers: { col: colour with the height in alpha, slope }.
 // null when one of them cannot be had.
 export async function hdStack(renderer, names, small) {
-  const n = small ? 512 : 1024, L = names.length, col = new Uint8Array(n * n * 4 * L), slo = new Uint8Array(n * n * 2 * L), W = n * 2;
-  const cv = document.createElement('canvas'); cv.width = cv.height = W; const g = cv.getContext('2d', { willReadFrequently: true }), imgs = names.map((f) => hdImage(`${f}${small ? '_s' : ''}.webp`));
+  const n = small ? 512 : 1024, L = names.length, W = n * 2, blobs = await Promise.all(names.map((f) => hdBlob(`${f}${small ? '_s' : ''}.webp`))); if (blobs.some((b) => !b)) return null;
+  const set = { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: Math.min(small ? 4 : 8, renderer.capabilities.getMaxAnisotropy()) };
+  const A = openStack(renderer, n, L, THREE.RGBAFormat, { ...set, colorSpace: THREE.SRGBColorSpace }), B = openStack(renderer, n, L, THREE.RGFormat, set), col = new Uint8Array(n * n * 4), slo = new Uint8Array(n * n * 2);
+  const cv = document.createElement('canvas'); cv.width = cv.height = W; const g = cv.getContext('2d', { willReadFrequently: true });
   for (let l = 0; l < L; l++) {
-    const im = await imgs[l]; if (!im) return null;
+    const im = await hdImage(`${names[l]}${small ? '_s' : ''}.webp`); if (!im) { A.texture.dispose(); B.texture.dispose(); return null; }
     g.drawImage(im, 0, 0, W, W); im.close?.();
     const s = new Uint32Array(g.getImageData(0, 0, W, W).data.buffer);
-    for (let y = 0, o = l * n * n; y < n; y++) for (let x = 0; x < n; x++, o++) {
+    for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o++) {
       const p = y * W + x, c = s[p]; col[o * 4] = c & 255; col[o * 4 + 1] = (c >> 8) & 255; col[o * 4 + 2] = (c >> 16) & 255; col[o * 4 + 3] = s[p + n] & 255;
       slo[o * 2] = s[p + n * W] & 255; slo[o * 2 + 1] = s[p + n * W + n] & 255;
     }
-    await new Promise((r) => setTimeout(r));
+    A.layer(l, col); B.layer(l, slo); await new Promise((r) => setTimeout(r));
   }
-  const mk = (d, f) => { const t = new THREE.DataArrayTexture(d, n, n, L); t.format = f; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(small ? 4 : 8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; };
-  const a = mk(col, THREE.RGBAFormat); a.colorSpace = THREE.SRGBColorSpace; return { col: a, slope: mk(slo, THREE.RGFormat) };
+  return { col: A.done(), slope: B.done() };
 }
 // a stand-in of one grey pixel per layer until (or if never) the real one is there
 export const flatStack = (fmt, n, layers) => { const t = new THREE.DataArrayTexture(new Uint8Array(n * layers).fill(128), 1, 1, layers); t.format = fmt; t.needsUpdate = true; return t; };

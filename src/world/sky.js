@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from './shared.js';
 import { detectTier } from '../render/quality.js';
+import { sent } from '../render/diet.js';
 import { WX_SKY_UNIFORMS, WX_SKY_GLSL, WX_SKY_UNIFORM_OBJECTS } from './weathersky.js'; // WEATHER: overcast/storm overlay
 
 // Bright, clear, late afternoon: a lowish warm sun in the WSW, deep-blue sky, big white cumulus.
@@ -184,7 +185,7 @@ export function createSky(renderer, photo = null) {
   let clouds = null;
   if (photo) {
     clouds = new THREE.DataTexture(photo.data, photo.w, photo.h, THREE.RGBAFormat, THREE.UnsignedByteType);
-    clouds.wrapS = THREE.RepeatWrapping; clouds.wrapT = THREE.ClampToEdgeWrapping; clouds.magFilter = clouds.minFilter = THREE.LinearFilter; clouds.generateMipmaps = false; clouds.needsUpdate = true;
+    clouds.wrapS = THREE.RepeatWrapping; clouds.wrapT = THREE.ClampToEdgeWrapping; clouds.magFilter = clouds.minFilter = THREE.LinearFilter; clouds.generateMipmaps = false; clouds.needsUpdate = true; sent(clouds);
   }
 
   // visible dome. Drawn AFTER opaque geometry (renderOrder 1000) with depth test at the far plane, so it only costs where sky shows.

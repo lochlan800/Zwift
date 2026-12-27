@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patchMaterial } from '../world/shared.js';
+import { sent } from '../render/diet.js';
 import { readPack, cols16, cols8, dirTo, unpackLists } from './pack.js';
 
 // =============================================================================================
@@ -71,7 +72,7 @@ export async function createDogs({ scene, renderer, cfg, bytes, cap, rnd = Math.
   const px = async (b, w, h) => { const bmp = await createImageBitmap(new Blob([b], { type: 'image/webp' })), cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close(); return g.getImageData(0, 0, w, h).data; };
   const FS = high ? 768 : low ? 384 : 512, [fur, coat] = await Promise.all([px(at('fur'), FS, FS), px(at('coats'), 1024, 512)]), layers = new Uint8Array(256 * 256 * 4 * 8);
   for (let l = 0; l < 8; l++) for (let y = 0; y < 256; y++) { const o = ((l & 1) * 256 + y) * 1024 * 4 + (l >> 1) * 1024; layers.set(coat.subarray(o, o + 1024), (l * 256 + y) * 1024); }                   // layer = breed * 2 + pattern
-  const set = (t) => { t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = low ? 1 : 4; t.needsUpdate = true; return t; };
+  const set = (t) => { t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = low ? 1 : 4; t.needsUpdate = true; return sent(t, renderer); };
   const uFur = { value: set(new THREE.DataTexture(new Uint8Array(fur.buffer), FS, FS, THREE.RGBAFormat, THREE.UnsignedByteType)) }, uCoat = { value: set(Object.assign(new THREE.DataArrayTexture(layers, 256, 256, 8), { format: THREE.RGBAFormat, type: THREE.UnsignedByteType })) };
 
   // ---- shapes

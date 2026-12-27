@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from './heightfield.js';
 import { hdImage } from '../render/hd.js';
+import { sent } from '../render/diet.js';
 
 // =====================================================================================
 // Leaves and bark for the trees, bushes and hedges.
@@ -198,7 +199,7 @@ export function tidyCells(A, others, W, H, cellsX, cellsY) {
 }
 export function mipTexture(levels, aniso, srgb = false) {
   const t = new THREE.DataTexture(levels[0].data, levels[0].width, levels[0].height, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.mipmaps = levels; t.generateMipmaps = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+  t.mipmaps = levels; t.generateMipmaps = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return sent(t);
 }
 
 let _atlas = null;
@@ -221,7 +222,7 @@ export function leafAtlas(renderer, size = 2048) {
   // empty pixels carry no cover in the second picture: work it out before the colours are tidied
   tidyCells(A, [B], size, size, 4, 4);
   const [la, lb] = coverMips(A, B, size, 4, 4);
-  _atlas = { color: mipTexture(la, 4, true), facing: mipTexture(lb, 2), size };
+  _atlas = { color: mipTexture(la, 4, true), facing: mipTexture(lb, 2), size }; renderer.initTexture(_atlas.color); renderer.initTexture(_atlas.facing);
   return _atlas;
 }
 
@@ -257,5 +258,5 @@ export async function barkTexture(size = 512) {
     const col = [[104, 92, 76], [128, 118, 104], [138, 132, 112], [206, 200, 188], [130, 126, 116], [122, 92, 74]];
     for (let l = 0; l < L; l++) { const rnd = mulberry32(l + 3), ph = [], N = 9; for (let i = 0; i < N; i++) ph.push([Math.floor(6 + rnd() * 26), rnd() * TAU, 1 + Math.floor(rnd() * 5), rnd() * TAU, 0.5 + rnd()]); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { let v = 0; for (const p of ph) v += Math.sin(x / size * TAU * p[0] + p[1] + p[4] * 1.4 * Math.sin(y / size * TAU * p[2] + p[3])) * p[4]; v = clamp(0.5 + v / N * 0.9, 0, 1); const o = ((l * size + y) * size + x) * 4, k = 0.62 + 0.55 * v; for (let c = 0; c < 3; c++) data[o + c] = clamp(col[l][c] * k, 0, 255); data[o + 3] = v * 255; } }
   }
-  const t = new THREE.DataArrayTexture(data, size, size, L); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+  const t = new THREE.DataArrayTexture(data, size, size, L); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return sent(t);
 }

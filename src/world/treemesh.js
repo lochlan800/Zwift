@@ -295,7 +295,7 @@ export function bakeFar(renderer, kinds, atlas, bark, tile) {
   const px = [0, 1, 2].map((i) => { const b = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, b, undefined, i); return b; });
   renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); renderer.autoClear = auto; rt.dispose(); ml.dispose(); mw.dispose();
   tidyCells(px[0], [px[1], px[2]], W, H, COLS, kinds.length); const m = coverMips(px[0], px[1], W, COLS, kinds.length, H, 0.5, [px[2]]);
-  return { a: mipTexture(m[0], 4, true), b: mipTexture(m[1], 2), c: mipTexture(m[2], 2) };
+  const f = { a: mipTexture(m[0], 4, true), b: mipTexture(m[1], 2), c: mipTexture(m[2], 2) }; for (const k in f) renderer.initTexture(f[k]); return f;
 }
 export function farMaterial(kinds, far, lod) {
   return new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: FAR_VERT, fragmentShader: FAR_FRAG, side: THREE.DoubleSide });

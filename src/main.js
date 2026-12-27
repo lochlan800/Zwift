@@ -65,6 +65,7 @@ import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } f
 import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
+import { slim } from './render/diet.js';
 import { airMap } from './render/air.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
@@ -421,7 +422,7 @@ async function build() {
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
   leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048); const bark = barkTexture(), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
   const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
-  const roomPics = roomPictures(smallPics);   // the rooms behind the windows
+  const roomPics = roomPictures(renderer, smallPics);   // the rooms behind the windows
   const castBytes = gunzip(b64ToBytes(castB64)), riderBytes = gunzip(b64ToBytes(riderB64)), dogBytes = gunzip(b64ToBytes(dogsB64)), carBytes = gunzip(b64ToBytes(carsB64)); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
@@ -689,6 +690,7 @@ async function build() {
 
   // get the drawing programs ready, for the picture the scene is really drawn into (compiled for the screen, whose colours are worked
   // out differently, every one of them had to be made a second time), side by side where the browser can do that
+  console.info('shapes the page lets go of once they are sent', Math.round(slim(scene) / 1048576), 'MB');
   progress(0.97, 'Preparing the graphics');
   await nextFrame();
   try {
