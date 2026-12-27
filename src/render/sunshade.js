@@ -23,9 +23,11 @@ const swap = (from, to) => { if (!text.includes(from)) { ok = false; return; } t
 		#ifndef HB_TAPS
 		#define HB_TAPS 8
 		#endif
+		#define HB_SPREAD ${(+(new URLSearchParams(location.search).get('spread') ?? 0.3)).toFixed(3)}
 		vec2 hbSlope = vec2(0.0); float hbDeep = 0.0;   // how the height of the surface changes across the shadow picture; 1.6 m in its units
 		float interleavedGradientNoise(`);
-  text = text.replaceAll('interleavedGradientNoise( gl_FragCoord.xy )', 'interleavedGradientNoise( gl_FragCoord.xy + uNz )');   // another pattern every frame: put together they are one soft edge
+  // where several frames are put together (uNz moves on) the ring of readings turns by the golden angle from frame to frame, nearly the same for all pixels: no grain, and together one soft edge
+  text = text.replaceAll('interleavedGradientNoise( gl_FragCoord.xy )', 'fract(interleavedGradientNoise( gl_FragCoord.xy ) * (uNz > 0.0 ? HB_SPREAD : 1.0) + uNz * 0.1105955)');
   swap('vec4 cascade = sunShadowCascade[ cascadeOffset + i ];', `vec4 cascade = sunShadowCascade[ cascadeOffset + i ];
 				#if defined( STANDARD ) && defined( SHADOWMAP_TYPE_PCF )
 				{ mat3 hbM = mat3(sunShadowMatrix[cascadeOffset + i]); vec3 a = hbM * hbPx, b = hbM * hbPy; float d = a.x * b.y - a.y * b.x; hbDeep = 1.6 * length(vec3(hbM[0].z, hbM[1].z, hbM[2].z));

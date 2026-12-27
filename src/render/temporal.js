@@ -14,11 +14,12 @@ import { Pass } from 'postprocessing';
 const VERT = 'in vec3 position; out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }';
 const HEAD = 'precision highp float; precision highp int; precision highp sampler2D;\nin vec2 vUv;\n';
 
-const JOIN = (n) => HEAD + /* glsl */`
+const JOIN = (n = 5) => HEAD + /* glsl */`
 uniform sampler2D tColor, tDepth, tOld, tFar, tMove; uniform vec2 uIn, uOut, uJit; uniform mat4 uInv, uPrev; uniform float uFresh;
 layout(location = 0) out vec4 o; layout(location = 1) out vec4 oz;
 const int N = ${n};
 #define CURVE 0.65
+#define SPREAD 0.7
 #define RING 0.1
 #define LONG 11.0
 #define SHORT 2.2
@@ -42,12 +43,12 @@ vec4 old(vec2 uv, float c, out vec3 round_) {
 void main() {
   // the new picture round this spot. Its pixels stand uJit to the side of where they would
   vec2 q = vUv * uIn + uJit; ivec2 c = ivec2(floor(q)), top = ivec2(uIn) - 1, tn = c; vec2 f = q - vec2(c) - 0.5, wide = uOut / uIn;
-  vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), lo = vec3(9.0), hi = vec3(-9.0); float w = 0.0, near = 0.0, z[N], d = 1.0;
+  vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0); float w = 0.0, vw = 0.0, near = 0.0, z[N], d = 1.0;
   for (int i = 0; i < N; i++) {
-    ivec2 t = clamp(c + AT[i], ivec2(0), top); vec3 k = pack(texelFetch(tColor, t, 0).rgb); vec2 r = vec2(AT[i]) - f; float g = exp(-3.0 * dot(r * wide, r * wide));
-    sum += k * g; w += g; near = max(near, g); m1 += k; m2 += k * k; lo = min(lo, k); hi = max(hi, k); z[i] = texelFetch(tDepth, t, 0).r; if (z[i] < d) { d = z[i]; tn = t; }
+    ivec2 t = clamp(c + AT[i], ivec2(0), top); vec3 k = pack(texelFetch(tColor, t, 0).rgb); vec2 r = vec2(AT[i]) - f; float g = exp(-2.0 * dot(r * wide, r * wide)), v = exp(-SPREAD * dot(r, r));
+    sum += k * g; w += g; near = max(near, g); m1 += k * v; m2 += k * k * v; vw += v; z[i] = texelFetch(tDepth, t, 0).r; if (z[i] < d) { d = z[i]; tn = t; }
   }
-  vec3 now = sum / max(w, 1e-6), alone = pack(textureLod(tColor, q / uIn, 0.0).rgb), mean = m1 / float(N), dev = sqrt(max(m2 / float(N) - mean * mean, 0.0));
+  vec3 now = sum / max(w, 1e-6), alone = pack(textureLod(tColor, q / uIn, 0.0).rgb), mean = m1 / vw, dev = sqrt(max(m2 / vw - mean * mean, 0.0));   // (weighed by how near they are: what may stay then changes smoothly from spot to spot)
   float flat_ = 1.0 - smoothstep(0.004, 0.02, (abs(z[1] + z[2] - 2.0 * z[0]) + abs(z[3] + z[4] - 2.0 * z[0])) / max(1.0 - z[0], 1e-6));   // 1 on a flat piece, 0 where something ends
   // where that was in the last frame: the rider, who moves in ways of their own, has left a note about it (MOVE below)
   vec4 p = uInv * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); p /= p.w; vec4 a = uPrev * p, own = texelFetch(tMove, clamp(tn, ivec2(0), top), 0);
@@ -60,9 +61,9 @@ void main() {
   if (seen > 0.5) {
     vec3 rnd; vec4 h = old(at, CURVE, rnd); if (h.r > -1.0 && h.r < 9.0) {
       // what does not fit the new picture any more is brought to the nearest that does, and counts for less from now on
-      // (as long as it is as bright all round as it was, something fine that this frame's pixels happened to miss may stay)
-      float same = 1.0 - smoothstep(SAME0, SAME1, abs(rnd.x - mean.x) / (dev.x + 0.012));
-      vec3 r = dev * mix(1.5, 1.05, clamp(moved * 0.06, 0.0, 1.0)) + 0.006, R = dev * LOOSE + LOOSER, k = clamp(h.rgb, mix(max(mean - r, lo), mean - R, same), mix(min(mean + r, hi), mean + R, same)); float off = length((h.rgb - k) / (r + 0.02));
+      // (as long as it hardly moves and is as bright all round as it was, something fine that this frame's pixels happened to miss may stay)
+      float same = (1.0 - smoothstep(SAME0, SAME1, abs(rnd.x - mean.x) / (dev.x + 0.012))) * (1.0 - clamp(moved * 0.25, 0.0, 1.0));
+      vec3 r = dev * mix(1.5, 0.85, clamp(moved * 0.06, 0.0, 1.0)) + 0.006, R = dev * LOOSE + LOOSER, k = clamp(h.rgb, mean - mix(r, R, same), mean + mix(r, R, same)); float off = length((h.rgb - k) / (r + 0.02));
       // what changed is taken from this frame evenly: only where nothing did may each pixel wait for the frame that has looked closest to it
       float odd = clamp(off * ODD, 0.0, 1.0); had = min(h.a, mix(LONG, SHORT, clamp(moved * 0.25, 0.0, 1.0) * flat_)) / (1.0 + 0.9 * off); near = mix(near, EVEN, odd); res = mix(k, mix(alone, now, had / (had + 1.5) * (1.0 - odd)), near / (had + near));
     }
@@ -114,8 +115,8 @@ const mat = (fragmentShader, uniforms) => new THREE.RawShaderMaterial({ glslVers
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 
 export class TemporalPass extends Pass {
-  /** fine: look at nine neighbours instead of five; grain: a shared uniform that moves the pattern of soft shadows and fading things from frame to frame */
-  constructor(camera, { fine = true, sharp = 0.15, grain = null } = {}) {
+  /** grain: a shared uniform that moves the pattern of soft shadows and fading things from frame to frame */
+  constructor(camera, { sharp = 0.15, grain = null } = {}) {
     super('TemporalPass'); this.needsDepthTexture = true; this.needsSwap = false; this.cam = camera; this.grain = grain;
     const u = this.u = { tColor: { value: null }, tDepth: { value: null }, tOld: { value: null }, tFar: { value: null }, uIn: { value: new THREE.Vector2(1, 1) }, uOut: { value: new THREE.Vector2(1, 1) }, uJit: { value: new THREE.Vector2() },
       tMove: { value: null }, uInv: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() }, uFresh: { value: 1 } };
@@ -123,7 +124,7 @@ export class TemporalPass extends Pass {
     // two pictures of the past, one to read and one to write: colour and how much it is worth; distance
     const kept = () => { const rt = new THREE.WebGLRenderTarget(4, 4, { ...o, count: 2 }), z = rt.textures[1]; z.format = THREE.RedFormat; z.minFilter = z.magFilter = THREE.NearestFilter; return rt; }; this.a = kept(); this.b = kept();
     this.mv = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.u.tMove.value = this.mv.texture; this.stage = new THREE.Scene(); this.stage.matrixWorldAutoUpdate = false; this.parts = [];
-    this.mJoin = mat(JOIN(fine ? 9 : 5), u); this.mShow = mat(SHOW, { tNew: { value: null }, uSharp: { value: sharp }, uGrain: { value: 0 } }); this.fullscreenMaterial = this.mJoin;
+    this.mJoin = mat(JOIN(), u); this.mShow = mat(SHOW, { tNew: { value: null }, uSharp: { value: sharp }, uGrain: { value: 0 } }); this.fullscreenMaterial = this.mJoin;
     this.n = 0; this.fresh = true; this.all = false; this.rider = null;   // (all: draw everything that could ever move, to have its programs made)
      this.vp = new THREE.Matrix4(); this.old = new THREE.Matrix4(); this.rOld = new THREE.Matrix4(); this.m = new THREE.Matrix4(); this.r = new THREE.Matrix4(); this.proj = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.at = new THREE.Vector3(); this.was = new THREE.Vector3(); this.t = 0;
   }
@@ -160,7 +161,7 @@ export class TemporalPass extends Pass {
     // the part of a pixel this frame stands to the side: as many different places as it takes to fill the pixels of the screen evenly
     const I = u.uIn.value, O = u.uOut.value, many = Math.min(40, Math.max(8, Math.ceil(8 * (O.x / I.x) * (O.y / I.y)))), i = this.n++ % many + 1, j = u.uJit.value.set(halton(i, 2) - 0.5, halton(i, 3) - 0.5);
     P.elements[8] -= 2 * j.x / I.x; P.elements[9] -= 2 * j.y / I.y; cam.projectionMatrixInverse.copy(P).invert();
-    const g = (this.n % 64) * 5.588238; if (this.grain) this.grain.value = g; this.mShow.uniforms.uGrain.value = g;
+    const g = (this.n % 64 + 1) * 5.588238; if (this.grain) this.grain.value = g; this.mShow.uniforms.uGrain.value = g;
   }
   end() {
     const cam = this.cam; cam.projectionMatrix.copy(this.proj); cam.projectionMatrixInverse.copy(this.inv); this.old.copy(this.vp); if (this.rider) { this.rOld.copy(this.roll.matrixWorld); for (const m of MOVERS) m.after(); for (const p of this.parts) if (p.then) { p.then.image.data.set(p.o.skeleton.boneMatrices); p.then.needsUpdate = true; } }

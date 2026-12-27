@@ -8,8 +8,10 @@ import { mulberry32 } from '../world/heightfield.js';
 const lin = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 const deck = (list) => { const o = []; for (const [h, n] of list) for (let i = 0; i < n; i++) o.push(lin(h)); return o; };
 // what people actually wear standing about outdoors in Yorkshire: mostly navy, black, grey and earth colours, now and then something bright
-const TOPS = deck([['#1f2a44', 9], ['#1b1c1f', 8], ['#3a3d42', 8], ['#7b7f85', 6], ['#b4b6b8', 4], ['#e4e3de', 5], ['#4b4f36', 5], ['#1f4034', 4], ['#5c1f2b', 5], ['#a3262c', 4], ['#274b8f', 4], ['#8fb0cf', 4], ['#4a6585', 4],
-  ['#b98a2e', 3], ['#a48660', 4], ['#574334', 3], ['#1f6668', 3], ['#b9858a', 3], ['#4d3560', 2], ['#c25a24', 2], ['#cfc3a6', 3], ['#355e3b', 2]]);
+const TOP_COLOURS = [['#1f2a44', 9], ['#1b1c1f', 8], ['#3a3d42', 8], ['#7b7f85', 6], ['#b4b6b8', 4], ['#e4e3de', 5], ['#4b4f36', 5], ['#1f4034', 4], ['#5c1f2b', 5], ['#a3262c', 4], ['#274b8f', 4], ['#8fb0cf', 4], ['#4a6585', 4],
+  ['#b98a2e', 3], ['#a48660', 4], ['#574334', 3], ['#1f6668', 3], ['#b9858a', 3], ['#4d3560', 2], ['#c25a24', 2], ['#cfc3a6', 3], ['#355e3b', 2]], TOPS = deck(TOP_COLOURS);
+// a sleeveless top must not have the colour of skin
+const NEAR_SKIN = ['#b98a2e', '#a48660', '#574334', '#b9858a', '#cfc3a6', '#c25a24'], TOPS_BARE = deck(TOP_COLOURS.filter(([h]) => !NEAR_SKIN.includes(h)));
 const KID_TOPS = deck([['#c22f34', 3], ['#2a5cb0', 3], ['#e0b52c', 2], ['#3b8f4c', 2], ['#cf6f95', 3], ['#6a4796', 2], ['#d96a26', 2], ['#2a9aa0', 2], ['#e4e3de', 2], ['#1f2a44', 2]]);
 const BOTTOMS = deck([['#273449', 7], ['#46618a', 5], ['#7288a3', 3], ['#1c1d20', 7], ['#3b3d41', 4], ['#232c40', 4], ['#8d7d5d', 3], ['#6d7074', 2], ['#4a4b38', 2], ['#4a3b2f', 2]]);
 
@@ -25,7 +27,7 @@ export function createCrowd(H) {
 
   function dress(a, r) {
     const c = H.chars[a.ch], t = c.tag || {}, set = (list, l) => { const p = pick(list, r()), k = 0.85 + r() * 0.3, g = Math.max(p[0], p[1], p[2]) * k / l, m = g > 7 ? 7 / g : 1; return [p[0] * k * m, p[1] * k * m, p[2] * k * m]; };
-    a.top = t.top && r() > 0.34 ? set(t.kid ? KID_TOPS : TOPS, c.lt) : null; a.bot = t.bottom && r() > 0.42 ? set(BOTTOMS, c.lb) : null;
+    a.top = t.top && r() > 0.34 ? set(t.kid ? KID_TOPS : F(c.skel) ? TOPS_BARE : TOPS, c.lt) : null; a.bot = t.bottom && r() > 0.42 ? set(BOTTOMS, c.lb) : null;
     const f = F(c.skel); a.scale = t.kid ? 0.82 + r() * 0.2 : t.marshal || t.medic ? 0.97 + r() * 0.06 : (f ? 0.945 : 0.935) + r() * 0.105;
     const b = r(); a.fat = t.kid ? r() * 0.006 : (b * b * (f ? 0.019 : 0.024) - 0.004) + (t.older ? 0.004 : 0); a.hash = r();
   }

@@ -151,7 +151,7 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
   composer.addPass(new EffectPass(camera, ...effects));
 
   // several frames put together into one sharp picture of full size (temporal.js); without it: smoothed edges (SMAA, on low FXAA) and sharpening
-  let temporal = null; if (cfg.taa) { temporal = new TemporalPass(camera, { fine: cfg.tier === 'high', grain: U.uNz }); composer.addPass(temporal); }
+  let temporal = null; if (cfg.taa) { temporal = new TemporalPass(camera, { grain: U.uNz }); composer.addPass(temporal); }
   else if (cfg.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: cfg.mobile ? SMAAPreset.MEDIUM : SMAAPreset.HIGH })));
   else if (cfg.fxaa) composer.addPass(new EffectPass(camera, new FXAAEffect()));
   // sharpening: always in the chain (switching it on/off must not rebuild anything), active only while the resolution is reduced
