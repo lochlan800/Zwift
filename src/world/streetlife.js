@@ -124,7 +124,7 @@ export function generateHedgerows(features, hf, lc, roadIdx, bIdx) {
 }
 
 // ------------------------------------------------------------------ instanced props near the camera
-class NearSet {
+export class NearSet {
   // tilt: how much the ground rises per metre along each piece (its z axis), for walls and hedges that follow a slope
   constructor(geo, mat, items, max, radius, hf, shadow = true, tilt = null) {
     this.tilt = tilt;

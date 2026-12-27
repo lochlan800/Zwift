@@ -22,6 +22,7 @@ export const GROUND = {
   uGCol: { value: flatStack(THREE.RGBAFormat, 4, FILES.length) }, uGSlope: { value: flatStack(THREE.RGFormat, 2, FILES.length) }, uGOn: { value: 0 },
   uTurf: { value: null }, uTurfC: { value: new THREE.Vector3(1e7, 1e7, HALF) },
   uBladeR: { value: 40 },   // how far out blades of grass stand on the turf
+  uGFar: { value: 0.55 },   // the pictures are gone where one pixel covers more metres of ground than this
   uLandN: { value: null },  // which way the land faces (terrain.js)
 };
 
@@ -50,13 +51,15 @@ const mudLine = (x, z, v, hw) => {
 
 export const GROUND_GLSL = /* glsl */`
 precision highp sampler2DArray;
-uniform sampler2DArray uGCol; uniform sampler2DArray uGSlope; uniform float uGOn; uniform sampler2D uTurf; uniform vec3 uTurfC; uniform float uBladeR;
+uniform sampler2DArray uGCol; uniform sampler2DArray uGSlope; uniform float uGOn; uniform sampler2D uTurf; uniform vec3 uTurfC; uniform float uBladeR; uniform float uGFar;
 const vec3 G_MUD = vec3(0.0942, 0.0739, 0.0486), G_PATH = vec3(0.4683, 0.3781, 0.2670), G_WORN = vec3(0.1593, 0.1198, 0.0498), G_LEAF = vec3(0.0722, 0.0472, 0.0189), G_FLAG = vec3(0.2125, 0.1998, 0.1669), G_TURF = vec3(0.0817, 0.1070, 0.0338);
 // colour and height (.a) of ground number l, one picture spanning s metres; slope: which way it faces
 vec4 gPhoto(vec2 p, float l, float s, vec2 gx, vec2 gy, out vec2 slope) {
   slope = textureGrad(uGSlope, vec3(p / s, l), gx / s, gy / s).rg * 2.0 - 1.0039;
   return textureGrad(uGCol, vec3(p / s, l), gx / s, gy / s);
 }
+// how much of a ground picture shows: all of it near by, fading to its average colour where a pixel covers more ground. fw: metres to a pixel
+float gFade(float fw) { return uGOn > 0.5 ? 1.0 - smoothstep(uGFar * 0.4, uGFar, fw) : 0.0; }
 // the same laid twice, the second time turned and larger, so that it never shows as a pattern. k: which of the two, 0..1
 vec4 gPhoto2(vec2 p, float l, float s, float k, vec2 gx, vec2 gy, out vec2 slope) {
   mat2 R = mat2(0.788, 0.616, -0.616, 0.788) * 0.77; vec2 s1, s2;
@@ -86,19 +89,20 @@ vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float m
   float fw = length(gx) + length(gy); vec3 g = grassTone(n1, n2, n3, rough);
   // the faint stripes a mower leaves, and a little greener
   float st = smoothstep(-0.35, 0.35, sin(dot(p, vec2(0.62, 0.785)) * 1.30 + n1.g * 2.0)); g *= mix(vec3(1.0), vec3(0.93, 1.0, 0.95) * (0.955 + 0.085 * st), mown * (1.0 - rough));
-  slope = vec2(0.0); hgt = 0.5;
-  if (uGOn > 0.5 && fw < 0.14) { vec2 s; vec4 t = gPhoto2(p, 4.0, 2.0, n4.r * 0.6 + n3.a * 0.4, gx, gy, s); g *= t.rgb / G_TURF; slope = s * 0.85; hgt = t.a; }
-  else { float t1 = texture2D(uNoise, p / 1.93).a, t3 = texture2D(uNoise, p / 0.85 + 0.37).b, k = 1.0 - smoothstep(0.03, 0.4, fw); g *= mix(1.0, 0.72 + 0.56 * t1, k) * mix(1.0, 0.86 + 0.28 * t3, k); }
+  slope = vec2(0.0); hgt = 0.5; float ph = gFade(fw); vec3 m = vec3(1.0);
+  if (ph < 1.0) { float t1 = texture2D(uNoise, p / 1.93).a, t3 = texture2D(uNoise, p / 0.85 + 0.37).b, k = 1.0 - smoothstep(0.03, 0.4, fw); m = vec3(mix(1.0, 0.72 + 0.56 * t1, k) * mix(1.0, 0.86 + 0.28 * t3, k)); }
+  if (ph > 0.0) { vec2 s; vec4 t = gPhoto2(p, 4.0, 2.0, n4.r * 0.6 + n3.a * 0.4, gx, gy, s); m = mix(m, t.rgb / G_TURF, ph); slope = s * 0.85 * ph; hgt = mix(0.5, t.a, ph); }
+  g *= m;
   // clumps a stride or two across: what is left of the blades further off
   return g * mix(0.86 + 0.28 * n4.b, 1.0, smoothstep(0.10, 0.5, fw)) * (0.90 + 0.20 * n3.g);
 }
 // tarmac under and between the painted streets: marked by "long grass" where there is no room for any
 float tarHere(vec4 here, float hk) { return hk * smoothstep(0.10, 0.32, here.z) * (1.0 - smoothstep(-0.08, 0.03, here.x)); }
 // what the hard ground is made of: tarmac, or (in gardens) worn concrete or gravel
-vec3 hardHere(vec4 here, vec2 xz, vec4 n4, vec4 n3, bool photo, vec2 gx, vec2 gy, out vec2 slope, out float rough) {
+vec3 hardHere(vec4 here, vec2 xz, vec4 n4, vec4 n3, float ph, vec2 gx, vec2 gy, out vec2 slope, out float rough) {
   slope = vec2(0.0); rough = 0.80; vec3 c = vec3(0.0562, 0.0553, 0.0525) * (0.92 + 0.16 * n4.a); if (here.y < 0.15) return c;
   if (here.y < 0.36) { rough = 0.9; return vec3(0.262, 0.250, 0.222) * (0.74 + 0.36 * n3.g + 0.18 * n4.a) * (1.0 - 0.35 * smoothstep(0.55, 0.8, n4.r * 0.5 + n3.b * 0.5)); }
-  rough = 0.95; c = vec3(0.300, 0.268, 0.215); if (photo) { vec4 t = gPhoto(xz, 1.0, 1.05, gx, gy, slope); c *= t.rgb / G_PATH; } return c * (0.80 + 0.36 * n3.g);
+  rough = 0.95; c = vec3(0.300, 0.268, 0.215); if (ph > 0.0) { vec4 t = gPhoto(xz, 1.0, 1.05, gx, gy, slope); c *= mix(vec3(1.0), t.rgb / G_PATH, ph); slope *= ph; } return c * (0.80 + 0.36 * n3.g);
 }
 // how much the blades that stand on the turf shade it (they end at uBladeR)
 float bladeShade(vec4 here, float hk, float dist) { return hk * here.w * smoothstep(0.0, 0.10, here.y) * smoothstep(0.0, 0.10, here.x) * (1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist)) * mix(0.42, 0.80, here.z); }
@@ -119,7 +123,7 @@ const LAND = {
 const XC_LIFT = 0.05;   // the painted trail lies this much above the ground (roads.js)
 const BL = 8, NB = TEX / BL, BM = BL * TURF_M / TEX;   // filled in blocks of 8 x 8 readings (4 m)
 
-export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens }) {
+export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore }) {
   const data = new Uint8Array(TEX * TEX * 4), tex = new THREE.DataTexture(data, TEX, TEX, THREE.RGBAFormat, THREE.UnsignedByteType), R = TURF_M / TEX;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true; GROUND.uTurf.value = tex;
   const slot = new Int32Array(NB * NB * 2).fill(-1e9), grows = new Uint8Array(NB * NB), wallIdx = new SegmentIndex(16);
@@ -134,7 +138,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens 
       const x = (bx * BL + i + 0.5) * R, z = (bz * BL + j + 0.5) * R, o = ((sz * BL + j) * TEX + sx * BL + i) * 4;
       // land class, read with a wobble so that no edge follows the 4 m squares of the map
       const ci = Math.round((x + (nz(2, x / 9.1, z / 9.1) - 0.5) * 5 - hf.x0) / hf.res), cj = Math.round((z + (nz(2, x / 9.1 + 0.37, z / 9.1 + 0.11) - 0.5) * 5 - hf.z0) / hf.res);
-      const cls = ci >= 0 && cj >= 0 && ci < hf.cols && cj < hf.rows ? lc[cj * hf.cols + ci] : -1, C = LAND[cls]; let sd = C ? 4 : -1, h = C ? C[0] : 0.1, kind = C ? C[1] : 0, cover = C ? C[2] : 0;
+      const cls = ci >= 0 && cj >= 0 && ci < hf.cols && cj < hf.rows ? lc[cj * hf.cols + ci] : -1, C = LAND[cls]; let sd = C ? 4 : -1, h = C ? C[0] : 0.1, kind = C ? C[1] : 0, cover = C ? C[2] : 0, laid = false;   // laid: tarmac, concrete or gravel (hardHere)
       if (cls === 2) { h = lerp(0.12, 0.20, dense); kind = lerp(0.2, 0.6, dense); cover = lerp(0.97, 0.26, dense); }   // single trees in a park stand on grass, only a real wood has a floor of leaves
       const nA = nz(3, x / 5.3, z / 5.3), nB = nz(1, x / 11.7, z / 11.7); h *= 0.80 + 0.45 * nB;
       if (C && C[3]) { const m = meadow(x, z, C[3]); if (m > 0) { h = lerp(h, 0.40 + 0.26 * nB, m); kind = lerp(kind, 0.95, m); } }
@@ -150,7 +154,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens 
             // a side road cuts the verge; the corner between two paved streets is tarmac, like all ground under paved streets (tarHere)
             const o = sd > 0 && !bare && roadIdx.query(x, z, 3.6, (g) => g.ref !== r && hard(g), q3);
             if (o) { const g = o.seg, d = o.d - g.hw; if (verge) sd = Math.min(sd, d); else if (!vg && g.ref._pave > 0 && !g.ref._verge && Math.abs((g.bx - g.ax) * (s.bz - s.az) - (g.bz - g.az) * (s.bx - s.ax)) > 0.5 * Math.hypot(s.bx - s.ax, s.bz - s.az) * Math.hypot(g.bx - g.ax, g.bz - g.az)) sd = Math.min(sd, Math.max(sd, d) - 2.4); }
-            if (sd <= 0) { kind = 1; cover = 0; h = 0; }
+            if (sd <= 0) { kind = 1; cover = 0; h = 0; laid = true; }
           }
           if (sd > 0 && !r._pave && RURAL(cls)) { const k = 1 - Math.max(0, sd - 0.3) / 3.6; if (k > 0) { h = Math.max(h, 0.55 * (0.45 + 0.55 * k) * (0.75 + 0.5 * nA)); kind = Math.max(kind, 0.55 + 0.45 * k); cover = 1; } }
           else if (sd > 0 && sd < 0.6) h = Math.max(h, 0.13 * (1 - sd / 0.6) + h * sd / 0.6);
@@ -160,7 +164,7 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens 
         if (sd > -0.5) {
           const g = gardens && gardens.idx.query(x, z, 1.2, null, q3); if (g && g.d - g.seg.hw < sd) { sd = Math.max(-1, g.d - g.seg.hw); paved = g.seg.ref.kind; }
           const n = bIdx.near(x, z, 2.2, bn), w = n ? STRIP(n.ref) : 0; if (n && n.d - w < sd) { sd = n.d <= 0 ? -1 : Math.max(-1, n.d - w); if (w === 0) paved = -1; else if (paved < 0) paved = w < 1.2 ? 1 : 0; }
-          if (sd <= 0 && paved >= 0) { kind = 1; cover = 0; h = paved * 0.25; }
+          if (sd <= 0 && paved >= 0) { kind = 1; cover = 0; h = paved * 0.25; laid = true; }
         }
         const t = sd > -0.5 ? roadIdx.query(x, z, 1.4, trail, q2) : null;
         if (t) {
@@ -170,9 +174,22 @@ export function createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens 
           const tape = 1 - sstep(0.16, 0.42, Math.abs(t.d - w - 0.55)); if (tape > 0) { h = Math.max(h, (0.13 + 0.13 * nA) * tape); kind = Math.max(kind, 0.4 * tape); }
           h = lerp(h, 0.046, trod) + XC_LIFT * sstep(0.0, 0.25, trod); kind = lerp(kind, 0, trod); cover = lerp(cover, 0.60, trod) * (1 - sstep(0.14, 0.50, mud));
         }
+        // along a beck or a river the grass grows long, in tufts, down to the water's edge (water.js)
+        const b = shore && shore.idx.query(x, z, 0, null, q3);
+        if (b) {
+          const s = b.seg, e = ((x - s.ax) * s.ref.nx + (z - s.az) * s.ref.nz) > 0 ? b.d : -b.d;
+          if (e < 0.14) { sd = Math.min(sd, Math.max(-1, e - 0.14)); cover = 0; h = 0.05; kind = 0; }
+          else {
+            const k = 1 - sstep(0.5, 2.7, e), tuft = sstep(0.36, 0.62, nA * 0.6 + nB * 0.4), wild = lerp(1, 0.6, s.ref.bare || 0); sd = Math.min(sd, e - 0.06);
+            h = Math.max(h, lerp(0.13, 0.50, tuft) * k * (0.5 + 0.5 * sstep(0.1, 0.5, e)) * wild); kind = Math.max(kind, k * lerp(0.25, 0.62, tuft)); cover = lerp(cover, 1, k);
+            // the bank stands higher than the land it is built on, and blades grow from the land
+            h += Math.min(0.55, Math.max(0, s.ref.y + shore.rise(e, s.ref.steep) - hf.sample(x, z)));
+          }
+        }
         if (wallIdx.query(x, z, 0.35, null, q3)) { h = Math.max(h, 0.26 + 0.12 * nA); kind = Math.max(kind, 0.65); }
         for (const t of near) { const d = Math.hypot(x - t[0], z - t[1]) - t[2]; if (d < 0.75) { if (d < -0.12) cover = 0; else { const k = 1 - sstep(0.25, 0.75, d); h = Math.max(h, (0.15 + 0.15 * nA) * k); kind = Math.max(kind, 0.5 * k); } } }
       }
+      if (sd < 0.06 && !laid) kind = Math.min(kind, 0.08);   // under a park path there is only earth
       data[o] = Math.min(255, Math.max(0, (sd + 1) * 51)); data[o + 1] = Math.min(255, Math.sqrt(h) * 255); data[o + 2] = kind * 255; data[o + 3] = cover * 255; if (sd > -0.3 && cover > 0.02) any = 1;
     }
     grows[sl] = any;

@@ -6,7 +6,7 @@ import { GROUND, GROUND_GLSL } from './ground.js';
 import { tiltAt } from './crossings.js';
 
 // type codes used by the road shader
-export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16 };
+export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16, BANK: 17 };
 
 const KIND = {
   primary: { t: RT.MAJOR, w: 7.3, lift: 0.07, pave: true },
@@ -425,7 +425,7 @@ void roadSurface(vec3 w) {
     // farm and park tracks: two wheel ways of stone, grass left standing between them and at the sides
     vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, ss = vec2(0.0); float fw = length(gx) + length(gy), hg; vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
     if (abs(v) / hw > 0.84 + 0.36 * (d.r * 0.6 + n4.b * 0.4)) discard;
-    vec3 grav = vec3(0.150, 0.132, 0.104) * (0.8 + 0.35 * n4.a); if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g, gx, gy, ss); grav = g.rgb * 0.33 * (0.8 + 0.35 * c.g); }
+    float ph = gFade(fw); vec3 grav = G_PATH * 0.33 * (0.8 + 0.35 * c.g); if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g, gx, gy, ss); grav *= mix(vec3(1.0), g.rgb / G_PATH, ph); ss *= ph; }
     vec3 turf = turfGround(w.xz, a, b, c, d, 0.25, 0.0, gx, gy, sg, hg); float rq = (abs(v) - 0.8) / 0.42, m = smoothstep(0.30, 0.62, exp(-rq * rq) * 1.1 + (d.b - 0.5) * 0.7 + (c.r - 0.5) * 0.5);
     rAlb = mix(turf * vec3(1.06, 1.0, 0.95), grav, m); rRough = 0.94; rVeg = 1.0 - m; rOwn = 1.0; rNw = landN(w, mix(sg, ss * 0.9, m));
   } else if (t == ${RT.FOOT} || t == ${RT.CYCLE}) {
@@ -440,8 +440,8 @@ void roadSurface(vec3 w) {
     // a path that feet have made: worn turf, soil in the middle of it, grass coming in from both sides
     vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sw = vec2(0.0), sm = vec2(0.0); float av = abs(v) / hw, fw = length(gx) + length(gy), hg; vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7);
     if (av > 0.62 + 0.55 * (d.r * 0.6 + n4.b * 0.4)) discard;
-    vec3 turf = turfGround(w.xz, a, b, c, d, 0.0, 1.0, gx, gy, sg, hg), worn = turf * vec3(1.35, 1.05, 0.95), soil = vec3(0.105, 0.080, 0.052) * (0.8 + 0.4 * d.a);
-    if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, c.r, gx, gy, sm); worn = g.rgb * 0.85; soil = m.rgb * 1.05; }
+    vec3 turf = turfGround(w.xz, a, b, c, d, 0.0, 1.0, gx, gy, sg, hg), worn = G_WORN * 0.85, soil = G_MUD * 1.05; float ph = gFade(fw);
+    if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, c.r, gx, gy, sm); worn *= mix(vec3(1.0), g.rgb / G_WORN, ph); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); sw *= ph; sm *= ph; }
     float mid = 1.0 - smoothstep(0.15, 0.75, av + (c.b - 0.5) * 0.6), bare = mid * smoothstep(0.42, 0.62, c.g * 0.6 + d.b * 0.4);
     rAlb = mix(mix(turf, worn, smoothstep(0.95, 0.35, av)), soil, bare); rRough = 0.95; rVeg = 1.0 - bare; rOwn = 1.0; rNw = landN(w, mix(mix(sg, sw, 0.7), sm, bare));
   } else if (t == ${RT.STONE}) {
@@ -451,10 +451,10 @@ void roadSurface(vec3 w) {
     if (av > 0.80 + 0.40 * (nB.r * 0.6 + n4.b * 0.4)) discard;   // ragged edge into the grass
     float tread = 1.0 - smoothstep(0.30, 0.85, av + (nB.g - 0.5) * 0.35), verge = smoothstep(0.70, 1.02, av + (nB.b - 0.5) * 0.5);
     vec3 fines = mix(vec3(0.165, 0.138, 0.103), vec3(0.235, 0.200, 0.152), tread) * (0.88 + 0.2 * n4.b + 0.08 * n2.g);
-    if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g * 0.5 + c.a * 0.5, gx, gy, ss); fines *= mix(vec3(1.0), g.rgb / G_PATH, 1.15); }
+    float ph = gFade(fw); if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 1.0, 2.0, d.g * 0.5 + c.a * 0.5, gx, gy, ss); fines *= mix(vec3(1.0), g.rgb / G_PATH, 1.15 * ph); ss *= ph; }
     fines *= 1.0 - 0.30 * smoothstep(0.60, 0.80, c.r + 0.12 * n4.r);            // damp
     fines *= 1.0 - 0.10 * exp(-pow((abs(v) - 0.55) / 0.30, 2.0)) * smoothstep(0.35, 0.6, c.g);   // where most wheels run
-    vec3 soil = vec3(0.092, 0.070, 0.046) * (0.8 + 0.4 * d.a); if (uGOn > 0.5 && fw < 0.14) { vec2 s; soil *= gPhoto(w.xz, 0.0, 1.3, gx, gy, s).rgb / G_MUD; ss = mix(ss, s, verge); }
+    vec3 soil = vec3(0.092, 0.070, 0.046) * (0.8 + 0.4 * d.a); if (ph > 0.0) { vec2 s; soil *= mix(vec3(1.0), gPhoto(w.xz, 0.0, 1.3, gx, gy, s).rgb / G_MUD, ph); ss = mix(ss, s * ph, verge); }
     rAlb = mix(fines, soil, verge * 0.8); rRough = 0.95; rOwn = 1.0; rNw = landN(w, ss * 0.9);
   } else if (t == ${RT.XC}) {
     // cross-country course on park grass: trodden turf that fades into the sward at the edges, and a muddy racing line that
@@ -463,9 +463,9 @@ void roadSurface(vec3 w) {
     vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7), e = texture2D(uNoise, w.xz / 5.3);
     float trod = 1.0 - smoothstep(0.66, 1.06, av + (e.a - 0.5) * 0.4); if (trod < 0.03 + 0.10 * d.g) discard;
     float mud = mudLine(w.xz, v, hw, line); vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);
-    vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = turf * vec3(1.18, 0.94, 0.88), soil = vec3(0.098, 0.073, 0.047) * (0.75 + 0.5 * d.a);
+    vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 1.0, gx, gy, sg, hg), worn = mix(turf * vec3(1.18, 0.94, 0.88), G_WORN * vec3(0.66, 0.68, 0.74), 0.72), soil = G_MUD * vec3(1.02, 0.96, 0.90); float ph = gFade(fw);
     turf *= 1.0 - bladeShade(here, hk, dist) * 0.8;
-    if (uGOn > 0.5 && fw < 0.14) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, e.g * 0.6 + c.a * 0.4, gx, gy, sm); worn = mix(worn, g.rgb * vec3(0.66, 0.70, 0.66), 0.72); soil = m.rgb * vec3(1.02, 0.96, 0.90); hm = m.a; }
+    if (ph > 0.0) { vec4 g = gPhoto2(w.xz, 2.0, 2.51, d.g, gx, gy, sw), m = gPhoto2(w.xz, 0.0, 1.3, e.g * 0.6 + c.a * 0.4, gx, gy, sm); worn *= mix(vec3(1.0), g.rgb / G_WORN, 0.72 * ph); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); hm = mix(0.5, m.a, ph); sw *= ph; sm *= ph; }
     float close = 1.0 - smoothstep(0.2, 1.0, abs(v - line) / (0.7 + hw * 0.45)), wear = smoothstep(0.05, 0.9, trod) * (0.35 + 0.65 * close);   // most worn along the racing line
     float m = smoothstep(0.30, 0.56, mud * 1.12 + (d.g - 0.5) * 0.35 + (0.5 - hg) * 0.22 + (0.5 - hm) * 0.12);
     // tyre grooves: each wanders its own way and comes and goes
@@ -476,13 +476,23 @@ void roadSurface(vec3 w) {
         float knob = smoothstep(0.35, 0.5, abs(fract(u / 0.036 + abs(v - at) / 0.045) - 0.5) * 2.0); groove = max(groove, g * on * (0.70 + 0.30 * knob)); rs += on * (q * q * q * g * 1.5 - sign(q) * (abs(q) - 1.75) * rim * 1.6); }
     }
     float fine = 1.0 - smoothstep(0.012, 0.030, fw), mid = 1.0 - smoothstep(0.03, 0.10, fw); groove *= fine; rs *= fine;
-    vec3 dirt = soil * (1.0 - 0.34 * groove); float wet = m * smoothstep(0.36, 0.66, b.a * 0.35 + c.r * 0.65);
+    vec3 dirt = soil * (1.0 - 0.34 * groove); float wet = m * smoothstep(0.36, 0.66, b.a * 0.35 + c.r * 0.65), film = wet * smoothstep(0.52, 0.30, hm) * mid;   // damp mud is dark; only the water lying in its hollows shines
     float pud = smoothstep(0.55, 0.92, m * mud) * smoothstep(0.605, 0.650, texture2D(uNoise, w.xz / 11.0 + 0.4).g * 0.60 + d.b * 0.24 + (0.5 - hm) * 0.36 + 0.10) * mid;
-    rAlb = mix(mix(turf, worn, wear * 0.85) * (1.0 + 0.14 * groove), dirt * mix(1.0, 0.50, wet), m); rAlb = mix(rAlb, dirt * 0.42, pud);
-    rRough = mix(0.96, mix(0.92, 0.56, wet * mid), m); rRough = mix(rRough, 0.05, pud); rVeg = (1.0 - m) * (1.0 - 0.55 * wear); rPud = pud; rOwn = 1.0; rMud = m;
+    rAlb = mix(mix(turf, worn, wear * 0.85) * (1.0 + 0.14 * groove), dirt * mix(1.0, 0.50, wet), m); rAlb = mix(rAlb, mix(dirt * 0.5, vec3(0.074, 0.054, 0.034), 0.65), pud);   // (standing water here is brown, not clear)
+    rRough = mix(0.96, mix(0.94, 0.42, film), m); rRough = mix(rRough, 0.05, pud); rVeg = (1.0 - m) * (1.0 - 0.75 * wear); rPud = pud; rOwn = 1.0; rMud = m * (1.0 - pud);
     // across the trail, on the ground: the way v grows
     float det = gx.x * gy.y - gx.y * gy.x; vec2 dv = vec2(dFdx(v), dFdy(v)), across = abs(det) > 1e-12 ? vec2(dv.x * gy.y - dv.y * gx.y, dv.y * gx.x - dv.x * gy.x) / det : vec2(0.0);
     vec2 sl = mix(mix(sg, sw, wear), sm * 1.25, m) - across * clamp(rs, -1.6, 1.6) * mix(0.10, 0.55, m); rNw = landN(w, sl * (1.0 - pud));
+  } else if (t == ${RT.BANK}) {
+    // the edge of a beck or the river (water.js). v: height above the water, hw: metres from its edge. Wet stones and gravel first, then a
+    // bank of bare earth, then turf that hangs over it
+    vec2 gx = dFdx(w.xz), gy = dFdy(w.xz), sg, sm = vec2(0.0), ss = vec2(0.0); float fw = length(gx) + length(gy), hg, ph = gFade(fw);
+    vec4 a = texture2D(uNoise, w.xz / 260.0), b = texture2D(uNoise, w.xz / 41.0), c = texture2D(uNoise, w.xz / 7.3), d = texture2D(uNoise, w.xz / 1.7), e = texture2D(uNoise, w.xz / 0.7);
+    vec4 here = turfAt(w.xz); float hk = turfHere(w.xz); vec3 turf = turfGround(w.xz, a, b, c, d, here.z * hk, 0.0, gx, gy, sg, hg) * (1.0 - bladeShade(here, hk, dist)), soil = G_MUD * 0.88, stone = vec3(0.150, 0.130, 0.098);
+    turf = mix(turf, mix(G_LEAF * vec3(0.75, 0.85, 0.95), turf * 0.75, smoothstep(0.35, 0.65, d.b * 0.5 + c.g * 0.5)), vMark);   // vMark: under trees
+    if (ph > 0.0) { vec2 k = vec2(u, hw + v * 1.4), kx = dFdx(k), ky = dFdy(k); vec4 m = gPhoto2(k, 0.0, 1.3, c.r, kx, ky, sm), g = gPhoto2(k, 1.0, 1.3, d.g, kx, ky, ss); soil *= mix(vec3(1.0), m.rgb / G_MUD, ph); stone *= mix(vec3(1.0), g.rgb / G_PATH, ph); sm *= ph; ss *= ph; }   // (laid along the slope, so that it does not stretch)
+    float q = v + (d.r - 0.5) * 0.20 + (e.g - 0.5) * 0.08, grown = max(smoothstep(0.13, 0.25, q), smoothstep(0.55, 0.95, hw + (d.b - 0.5) * 0.5)), bar = (0.25 + 0.75 * smoothstep(0.42, 0.58, c.b)) * (1.0 - smoothstep(0.04, 0.17, q)), damp = 1.0 - smoothstep(0.015, 0.10, v + (e.b - 0.5) * 0.04);
+    rAlb = mix(mix(soil, stone, bar) * mix(1.0, 0.44, damp), turf, grown); rRough = mix(mix(0.95, 0.36, damp), 0.95, grown); rVeg = grown; rMud = (1.0 - grown) * 0.5; rOwn = 2.0; rBump = 0.5; vec2 sl = mix(mix(sm * 1.2, ss, bar), sg, grown); rNw = vec3(sl.x, 0.0, sl.y);
   } else if (t == ${RT.PAVE}) {
     // paving slabs 0.6 x 0.6, every other row set over by half a slab; each is one of the nine in the photo, with a tone of its own
     vec2 q = vec2(u, abs(v) - hw), gu = vec2(dFdx(u), dFdx(abs(v))), gv = vec2(dFdy(u), dFdy(abs(v))); q.x += 0.3 * mod(floor(q.y / 0.6), 2.0);
@@ -713,7 +723,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
             vec3 Np = normalize(vec3(pn.x, 0.0, pn.y) * 1.4 + Nw * pn.z);
             Nw = normalize(mix(Nw, Np, k));
           }
-          if (rOwn > 0.5) Nw = rNw;
+          if (rOwn > 1.5) Nw = normalize(Nw + rNw); else if (rOwn > 0.5) Nw = rNw;
           Nw = hbWetNormal(Nw); // WEATHER: puddle ripples
           normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
           hbNw = Nw;
@@ -722,7 +732,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
         reflectedLight.indirectDiffuse *= mix(vec3(1.24, 1.19, 1.08), vec3(1.45), rVeg);
         reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
-        { float matt = max(rVeg, rOwn * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.62 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
+        { float matt = max(rVeg, min(rOwn, 1.0) * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.78 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
     },
     uniforms: { ...ASPHALT, ...GROUND },
@@ -735,5 +745,5 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     mesh.add(m);
   }
   geo.dispose();
-  return { mesh, geometry: geo, giveWays };
+  return { mesh, geometry: geo, giveWays, material: mat };
 }

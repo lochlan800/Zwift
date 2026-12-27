@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { pointInPoly } from './heightfield.js';
 
 // Bakes long-range sun shadows on the 4 m grid:
-//  R = terrain self-shadow (hills), G = shadow from buildings + tree canopy.
+//  R = terrain self-shadow (hills), G = shadow from buildings + tree canopy, B = how high trees and buildings stand over the
+//  land there (fifths of a metre), for what the water mirrors.
 // The realtime cascades cover the near field; this covers the distance.
 export async function bakeShadows(hf, features, sunDir, slicer, onProgress) {
   const { cols, rows, res } = hf;
@@ -65,7 +66,7 @@ export async function bakeShadows(hf, features, sunDir, slicer, onProgress) {
         if (sT <= 0) break;
       }
       const q = k0 * 4;
-      out[q] = Math.min(1, sT) * 255; out[q + 1] = Math.min(1, sO) * 255; out[q + 2] = 0; out[q + 3] = 255;
+      out[q] = Math.min(1, sT) * 255; out[q + 1] = Math.min(1, sO) * 255; out[q + 2] = Math.min(255, Math.max(0, O[k0] - H[k0]) * 5); out[q + 3] = 255;
     }
     if ((j & 15) === 0) { await slicer.tick(); onProgress && onProgress(j / rows); }
   }

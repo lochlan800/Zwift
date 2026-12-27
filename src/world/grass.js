@@ -126,19 +126,19 @@ void main() {
   if (s <= 0.0) return;
   // which flower: each has its own drifts
   float f1 = textureLod(uNoise, rz / 8.3, 0.0).g, f2 = textureLod(uNoise, rz / 13.7 + 0.5, 0.0).b, f3 = textureLod(uNoise, rz / 27.0 + 0.2, 0.0).r, f4 = textureLod(uNoise, rz / 39.0 + 0.7, 0.0).g;
-  bool wild = m.z > 0.5; float R, H, notch = 0.62; vec3 petal, mid;
+  bool wild = m.z > 0.5; float R, H, notch = 0.62, cup = 0.08; vec3 petal, mid;   // cup: how far the petals turn up
   if (wild) {
     H = m.y * (0.85 + 0.45 * r.x);
     if (f1 > 0.50 + 0.30 * r.y) { R = 0.024; petal = vec3(0.80, 0.80, 0.74); mid = vec3(0.72, 0.42, 0.02); }           // oxeye daisy
-    else if (f3 > 0.48 + 0.30 * r.w) { R = 0.018; petal = vec3(0.34, 0.085, 0.34); mid = vec3(0.22, 0.05, 0.22); notch = 0.8; }  // knapweed
-    else if (f2 > 0.46 + 0.30 * r.y) { R = 0.014; petal = vec3(0.86, 0.58, 0.012); mid = vec3(0.70, 0.48, 0.02); notch = 0.9; }  // buttercup
-    else if (f4 > 0.66 + 0.20 * r.w) { R = 0.034; petal = vec3(0.62, 0.030, 0.012); mid = vec3(0.03, 0.015, 0.02); notch = 0.92; } // poppy
+    else if (f3 > 0.48 + 0.30 * r.w) { R = 0.018; petal = vec3(0.34, 0.085, 0.34); mid = vec3(0.22, 0.05, 0.22); notch = 0.8; cup = 0.85; }  // knapweed
+    else if (f2 > 0.46 + 0.30 * r.y) { R = 0.014; petal = vec3(0.86, 0.58, 0.012); mid = vec3(0.70, 0.48, 0.02); notch = 0.9; cup = 0.6; }  // buttercup
+    else if (f4 > 0.66 + 0.20 * r.w) { R = 0.034; petal = vec3(0.62, 0.030, 0.012); mid = vec3(0.03, 0.015, 0.02); notch = 0.90; cup = 0.75; } // poppy
     else return;
   } else {
     H = m.y * 0.95 + 0.014;
     if (f1 > 0.50 + 0.26 * r.y) { R = 0.0125; petal = vec3(0.82, 0.81, 0.77); mid = vec3(0.78, 0.50, 0.02); }          // daisy
-    else if (f3 > 0.60 + 0.24 * r.w) { R = 0.0115; petal = vec3(0.70, 0.60, 0.56); mid = vec3(0.62, 0.50, 0.44); notch = 0.95; }  // white clover
-    else if (f2 > 0.60 + 0.24 * r.y) { R = 0.0120; petal = vec3(0.86, 0.60, 0.012); mid = vec3(0.70, 0.48, 0.02); H *= 1.25; notch = 0.9; }  // buttercup
+    else if (f3 > 0.60 + 0.24 * r.w) { R = 0.0115; petal = vec3(0.70, 0.60, 0.56); mid = vec3(0.62, 0.50, 0.44); notch = 0.95; cup = -0.5; }  // white clover
+    else if (f2 > 0.60 + 0.24 * r.y) { R = 0.0120; petal = vec3(0.86, 0.60, 0.012); mid = vec3(0.70, 0.48, 0.02); H *= 1.25; notch = 0.9; cup = 0.5; }  // buttercup
     else if (r.w > 0.972) { R = 0.0190; petal = vec3(0.86, 0.50, 0.010); mid = vec3(0.80, 0.42, 0.008); notch = 0.86; }  // dandelion
     else return;
   }
@@ -149,15 +149,15 @@ void main() {
   else {
     // the head looks up, a little to the sun and a little its own way
     vec3 F = normalize(vec3(cos(a1 * 3.0) * 0.35, 1.0, sin(a1 * 3.0) * 0.35) + uSunDir * 0.35), A = normalize(cross(F, vec3(0.31, 0.12, 0.94))), B = cross(F, A);
-    float q = position.z < 1.5 ? 0.0 : position.z < 2.5 ? 1.0 : notch; p = top + (A * position.x + B * position.y) * R * q + F * R * (position.z < 1.5 ? 0.10 : 0.0); N = normalize(F + (A * position.x + B * position.y) * 0.25 * q); alb = position.z < 1.5 ? mid : petal * (0.82 + 0.18 * q);
+    float q = position.z < 1.5 ? 0.0 : position.z < 2.5 ? 1.0 : notch; vec3 O = A * position.x + B * position.y; p = top + O * R * q * (1.0 - 0.22 * abs(cup)) + F * R * (position.z < 1.5 ? 0.10 : cup * (position.z < 2.5 ? 1.0 : 0.78)); N = normalize(F + O * (0.25 - cup) * q); alb = position.z < 1.5 ? mid : petal * (0.82 + 0.18 * q);
   }
   float nl = dot(N, uSunDir); vec3 col = uSunColor * uSunI * RECIPROCAL_PI * sunAt(root + vec3(0.0, H, 0.0), rz) * alb * (max(nl, 0.0) * 0.8 + 0.22) + uSkyAmb * alb * 0.85;
   vCol = applyAerial(col, p); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const FRAG = 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 0.4); }';   // 0.4: like leaves, no contact shading between blades (render/post.js)
 
-export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens }) {
-  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens }), group = new THREE.Group(); group.name = 'grass';
+export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore }) {
+  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore }), group = new THREE.Group(); group.name = 'grass';
   const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
   const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map

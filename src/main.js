@@ -18,7 +18,7 @@ import { layGardens } from './world/gardens.js';
 import { masonryTextures } from './world/masonry.js';
 import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
-import { generateHedgerows, createStreetLife } from './world/streetlife.js';
+import { generateHedgerows, createStreetLife, NearSet } from './world/streetlife.js';
 import { markTownCentre, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
@@ -450,7 +450,7 @@ async function build() {
   { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
   const roadIdx = buildRoadIndex(features);
   conformTerrain(hf, features);
-  carveWater(hf, features);
+  carveWater(hf, features, whole.pts);
   const bIdx = new PolygonIndex(24);
   for (const b of features.buildings) if (b.p && b.p.length >= 3) bIdx.add(b.p, b);
   world.hf = hf; world.roadIdx = roadIdx; world.bIdx = bIdx; world.features = features;
@@ -558,15 +558,16 @@ async function build() {
   scene.add(trees.group);
   world.trees = trees;
 
-  const water = createWater(features, hf);
+  const water = createWater(features, hf, { line: whole.pts, roadIdx, bankMat: roads.material, heightTex, Near: NearSet, tier: cfg.tier, lc: data.landcover });
   if (water) scene.add(water.mesh);
+  world.water = water;
   const walls = await createWalls(features, slicer, cfg.tier !== 'low', roadIdx, cfg.tier);
   world.walls = walls; world.roads = roads;
   if (walls) scene.add(walls.mesh);
 
   progress(0.9, 'Growing grass');
   await nextFrame();
-  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens });
+  const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
 
@@ -969,6 +970,7 @@ function frame(now, manual) {
   world.terrain.update(camera);
   world.trees.update(camera.position, camera);
   world.street.update(camera.position);
+  if (world.water) world.water.update(camera.position);
   if (world.fleet) world.fleet.update(camera);
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.high ? 1.6 : 1;

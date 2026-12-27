@@ -176,7 +176,7 @@ void terrainSurface(vec3 w) {
   // ---- grass of every kind, one colour rule (ground.js)
   vec4 here = turfAt(w.xz); float hk = turfHere(w.xz);                  // what stands on it, near the camera
   float rough = (wg + sa.r) * meadow(w.xz, 0.56) + sb.r * meadow(w.xz, 0.605) + sb.g + sa.g * 0.5; rough = mix(rough, here.z, hk);
-  vec2 slope; float hgt; bool photo = uGOn > 0.5 && fw < 0.14;
+  vec2 slope; float hgt, ph = gFade(fw);
   vec3 grass = turfGround(w.xz, n1, n2, n3, n4, clamp(rough, 0.0, 1.0), clamp(sb.r + sa.b, 0.0, 1.0), gx, gy, slope, hgt);
   // fields: each its own green, some with the lines of the last cut
   if (sa.r > 0.01) {
@@ -190,9 +190,9 @@ void terrainSurface(vec3 w) {
 
   // ---- bare and hard ground
   // woodland floor: fallen leaves over dark soil, moss and ivy in patches
-  vec3 wood = mix(lin(0.17, 0.15, 0.09), lin(0.25, 0.18, 0.10), n3.g) * (0.8 + 0.4 * n4.b);
-  if (photo && sa.g > 0.01) { vec2 s; vec4 t = gPhoto2(w.xz, 3.0, 2.3, n4.g * 0.7 + n3.r * 0.3, gx, gy, s); wood = t.rgb * mix(vec3(0.95, 0.98, 1.0), vec3(1.30, 1.12, 1.0), n3.g); slope = mix(slope, s, sa.g); }
-  wood = mix(wood, grass * vec3(0.72, 0.80, 0.70), smoothstep(0.50, 0.74, n3.b * 0.55 + n2.g * 0.45) * 0.75);
+  vec3 leaf = G_LEAF * mix(vec3(0.72, 0.88, 1.12), vec3(1.02, 1.00, 1.10), n3.g), wood = leaf * (0.8 + 0.4 * n4.b);
+  if (ph > 0.0 && sa.g > 0.01) { vec2 s; vec4 t = gPhoto2(w.xz, 3.0, 2.3, n4.g * 0.7 + n3.r * 0.3, gx, gy, s); wood = mix(wood, leaf * t.rgb / G_LEAF, ph); slope = mix(slope, s, sa.g * ph); }
+  wood = mix(wood, grass * vec3(0.72, 0.80, 0.70), smoothstep(0.40, 0.64, n3.b * 0.55 + n2.g * 0.45) * 0.80);
   wood = mix(wood, grass, hk * smoothstep(0.35, 0.90, here.w));
   // yards and car parks: mostly tarmac and concrete, now and then gravel, weeds only at the edges
   vec4 nY = texture2D(uNoise, w.xz / 140.0);
@@ -203,9 +203,9 @@ void terrainSurface(vec3 w) {
   green = max(green, (1.0 - smoothstep(0.55, 0.85, sa.a)) * smoothstep(0.45, 0.65, n2.b) * 0.7);
   hard = mix(hard, grass, green);
   // earth: riverside, allotment beds, steep banks
-  vec3 earth = lin(0.27, 0.225, 0.165) * (0.75 + 0.4 * n3.r); if (photo) { vec2 s; vec4 t = gPhoto(w.xz, 0.0, 1.3, gx, gy, s); earth *= t.rgb / G_MUD; }
-  vec2 plot = floor(w.xz / vec2(6.0, 11.0)); float ph = h12(plot);
-  vec3 allot = ph < 0.5 ? earth * (0.8 + 0.3 * rows(w.xz, 0.0, 0.6)) : mix(grass, lin(0.28, 0.34, 0.14), ph * 0.5);
+  vec3 earth = lin(0.27, 0.225, 0.165) * (0.75 + 0.4 * n3.r); if (ph > 0.0) { vec2 s; vec4 t = gPhoto(w.xz, 0.0, 1.3, gx, gy, s); earth *= mix(vec3(1.0), t.rgb / G_MUD, ph); }
+  vec2 plot = floor(w.xz / vec2(6.0, 11.0)); float pl = h12(plot);
+  vec3 allot = pl < 0.5 ? earth * (0.8 + 0.3 * rows(w.xz, 0.0, 0.6)) : mix(grass, lin(0.28, 0.34, 0.14), pl * 0.5);
 
   float gw = wg + sa.r + sa.b + sb.r + sb.g;
   vec3 alb = grass * gw + wood * sa.g + hard * sa.a + earth * sb.b + allot * sb.a;
@@ -213,7 +213,7 @@ void terrainSurface(vec3 w) {
   float rgh = mix(0.92, 0.80, sa.a * (1.0 - green));
   // trodden edge along paths and roads: soil shows between thinner grass
   { float e = hk * (1.0 - smoothstep(0.01, 0.20, here.x + (n4.r - 0.5) * 0.34)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.65); veg *= 1.0 - 0.65 * e; }
-  { float tar = tarHere(here, hk); if (tar > 0.003) { vec2 s; float r; vec3 c = hardHere(here, w.xz, n4, n3, photo, gx, gy, s, r); alb = mix(alb, c, tar); veg *= 1.0 - tar; rgh = mix(rgh, r, tar); slope = mix(slope, s, tar); } }
+  { float tar = tarHere(here, hk); if (tar > 0.003) { vec2 s; float r; vec3 c = hardHere(here, w.xz, n4, n3, ph, gx, gy, s, r); alb = mix(alb, c, tar); veg *= 1.0 - tar; rgh = mix(rgh, r, tar); slope = mix(slope, s, tar); } }
   float steep = smoothstep(0.86, 0.70, N.y); alb = mix(alb, earth * 0.85, steep * 0.5); veg *= 1.0 - 0.5 * steep;   // banks: mostly grown over, earth only in patches
 
   tNw = normalize(N + vec3(slope.x, 0.0, slope.y) * (1.0 - blades));
