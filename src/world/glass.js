@@ -118,11 +118,11 @@ void glassSurface(vec3 w, vec3 N) {
 
   if (pane > 0.004) {
     // ---- behind the glass
-    bool shop = type == 2 || type == 3; vec2 z = max(c1 - c0, vec2(0.05)); float F = (old > 0.5 ? 0.075 : 0.11) + 0.90 * pow(1.0 - ndv, 5.0), Rw = max(vO.y * 0.01, 1.0); vec3 rl = vec3(dot(-vv, T), -vv.y, ndv), ro = vec3(gp.x + vO.x * 0.01 - Rw * 0.5, gp.y + vO.z * 0.01, 0.0), in0, day = daylight(); float evening = max(uGrey * 0.42, uHaze * 0.24), lamp = shop ? 1.0 : step(h0 * 0.93 + 0.03, evening);
+    bool shop = type == 2 || type == 3; vec2 z = max(c1 - c0, vec2(0.05)); float F = (shop ? 0.09 : old > 0.5 ? 0.13 : 0.17) + 0.86 * pow(1.0 - ndv, 5.0), Rw = max(vO.y * 0.01, 1.0); vec3 rl = vec3(dot(-vv, T), -vv.y, ndv), ro = vec3(gp.x + vO.x * 0.01 - Rw * 0.5, gp.y + vO.z * 0.01, 0.0), in0, day = daylight(); float evening = max(uGrey * 0.42, uHaze * 0.24), lamp = shop ? 1.0 : step(h0 * 0.93 + 0.03, evening);
     if (type == 1) in0 = day * vec3(0.085, 0.09, 0.085) + vec3(0.9, 0.62, 0.32) * 0.35 * lamp;   // rippled glass: only light comes through
     else {
       int layer = shop ? ROOM_OF[st & 15] : int(floor(h1 * 9.99)); vec3 rs = vec3(Rw, shop ? 3.0 : 2.45, shop ? 5.2 : 3.6 + 1.6 * h2), rc = vec3(0.16);
-      if (uInterior > 0.5 && dist < 150.0) { if (uRoomOn > 0.5) { if (h3 < 0.5 && !shop) { ro.x = -ro.x; rl.x = -rl.x; } rc = roomPic(shop, layer, ro, rl, rs, fw.x, dist); } else { float t = rs.z / rl.z; rc = vec3(0.30, 0.27, 0.22) * (0.5 + 0.5 * step(abs(ro.x + rl.x * t), Rw * 0.5)); } }
+      if ((uInterior > 0.5 && dist < 150.0) || (uRoomOn > 0.5 && dist < 60.0)) { if (uRoomOn > 0.5) { if (h3 < 0.5 && !shop) { ro.x = -ro.x; rl.x = -rl.x; } rc = roomPic(shop, layer, ro, rl, rs, fw.x, dist); } else { float t = rs.z / rl.z; rc = vec3(0.30, 0.27, 0.22) * (0.5 + 0.5 * step(abs(ro.x + rl.x * t), Rw * 0.5)); } }
       in0 = shop ? rc * vec3(1.05, 0.97, 0.86) * mix(0.46, 1.0, max(uGrey, uHaze * 0.75)) : rc * (day * 0.16 + vec3(1.25, 0.86, 0.50) * 0.95 * lamp) + rc * uSunColor * max(sn, 0.0) * 0.010;
       if (!shop) {
         // curtains, nets and blinds hang a hand's breadth behind the glass and take the light from outside; now and then a plant or a vase on the sill
@@ -142,7 +142,7 @@ void glassSurface(vec3 w, vec3 N) {
       }
     }
     // the street in the glass: every pane lies a little differently, old glass is wavy
-    vec3 rip = texture2D(uNoise, gp * (old > 0.5 ? 0.30 : 0.05) + tilt * 7.0).rgb - 0.5; vec3 Ng = normalize(N + T * ((tilt - 0.5) * 0.022 + rip.x * (old > 0.5 ? 0.030 : 0.010)) + vec3(0.0, (h1 - 0.5) * 0.018 + rip.y * (old > 0.5 ? 0.024 : 0.008), 0.0)); vec3 mir = mirrorStreet(reflect(-vv, Ng), seed * 0.13 + tilt); mir = mix(mir, vec3(dot(mir, vec3(0.3, 0.6, 0.1))), 0.42);
+    vec3 rip = texture2D(uNoise, gp * (old > 0.5 ? 0.30 : 0.05) + tilt * 7.0).rgb - 0.5; vec3 Ng = normalize(N + T * ((tilt - 0.5) * 0.022 + rip.x * (old > 0.5 ? 0.030 : 0.010)) + vec3(0.0, (h1 - 0.5) * 0.018 + rip.y * (old > 0.5 ? 0.024 : 0.008), 0.0)); vec3 mir = mirrorStreet(reflect(-vv, Ng), N, seed * 0.13 + tilt); mir = mix(mir, vec3(dot(mir, vec3(0.3, 0.6, 0.1))), 0.42);
     float film = 0.035 + 0.05 * smoothstep(0.4, 0.8, texture2D(uNoise, p * vec2(0.45, 0.2) + seed * 0.7).b);   // dust and dried rain
     bEmis += (in0 * (1.0 - F) + mir * F + day * 0.10 * film) * pane; col = mix(col, vec3(0.012), pane); bRough = mix(bRough, shop ? 0.06 : 0.09, pane); bMetal *= 1.0 - pane; nn *= 1.0 - pane; bAO *= 1.0 - pane;
   }

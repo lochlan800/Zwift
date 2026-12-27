@@ -6,6 +6,7 @@ import { GHOST_GLSL } from './ghostsigns.js';
 
 // small tools of the house paint, and what a pane of glass mirrors: also used for the real windows along the ride (glass.js)
 export const SEEN_GLSL = /* glsl */`
+uniform float uSunI;
 vec3 lin3(vec3 c) { return pow(c, vec3(2.2)); }
 float hb(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float boxAA(vec2 p, vec2 lo, vec2 hi, vec2 fw) {
@@ -16,13 +17,16 @@ float lineAA(float d, float r, float fw) { return (1.0 - smoothstep(r - fw, r + 
 
 // daylight without the blue of the sky overhead: what falls on a wall in the shade is mostly light from clouds, street and houses
 vec3 daylight() { vec3 s = skyLUT(vec3(0.0, 1.0, 0.0)); return dot(s, vec3(0.25, 0.65, 0.10)) * vec3(1.03, 1.0, 0.95); }
-// what a pane of glass sees: the sky above the roofs and trees of the other side of the street
-vec3 mirrorStreet(vec3 R, float sd) {
-  float el = R.y / max(length(R.xz), 1e-3), az = atan(R.x, R.z) * 1.9 + sd, hs = floor(az * 1.7);
-  float roof = 0.13 + 0.12 * hb(hs + 3.0) - 0.12 * abs(fract(az * 1.7) - 0.5) * step(0.4, hb(hs)), tree = 0.08 + 0.55 * (texture2D(uNoise, vec2(az * 0.21, 0.37)).g - 0.35), top = max(roof, tree);
-  vec3 up = daylight(), sk = skyLUT(vec3(R.x, max(R.y, 0.1), R.z));
+// what a pane of glass sees: the sky above the roofs and trees of the other side of the street, its houses in the sun or in the shade, and the road.
+// Looking along the street the glass shows houses that stand further off, so they reach less high and more of the sky is seen
+vec3 mirrorStreet(vec3 R, vec3 N, float sd) {
+  float len = max(length(R.xz), 1e-3), over = clamp(dot(R.xz / len, normalize(N.xz + 1e-5)), 0.18, 1.0), el = R.y / len / over, az = atan(R.x, R.z) * 1.9 / max(over, 0.45) + sd, hs = floor(az * 1.7), hx = fract(az * 1.7);
+  float roof = 0.17 + 0.13 * hb(hs + 3.0) - 0.12 * abs(hx - 0.5) * step(0.4, hb(hs)), tree = 0.08 + 0.55 * (texture2D(uNoise, vec2(az * 0.21, 0.37)).g - 0.35), top = max(roof, tree);
+  vec3 up = daylight(), sk = skyLUT(vec3(R.x, max(R.y, 0.1), R.z)), sun = uSunColor * uSunI * 0.3183 * (1.0 - uGrey);
   sk = mix(sk, vec3(dot(sk, vec3(0.3333))) * 1.5, smoothstep(0.46, 0.64, texture2D(uNoise, R.xz / (abs(R.y) + 0.25) * 0.15 + 0.3).r) * (1.0 - uGrey) * 0.8);
-  vec3 low = up * (tree > roof ? vec3(0.10, 0.14, 0.065) : vec3(0.21, 0.16, 0.13)) * (0.75 + 0.5 * hb(hs * 1.7));
+  float face = max(-dot(R.xz / len, uSunDir.xz), 0.0), wx = abs(fract(hx * 2.0) - 0.5), wy = el / roof, win = (1.0 - smoothstep(0.15, 0.19, wx)) * max(smoothstep(0.06, 0.09, wy) * (1.0 - smoothstep(0.30, 0.33, wy)), smoothstep(0.48, 0.51, wy) * (1.0 - smoothstep(0.66, 0.69, wy)));
+  vec3 low = tree > roof ? vec3(0.10, 0.14, 0.065) * (0.75 + 0.5 * hb(hs * 1.7)) : mix(vec3(0.24, 0.17, 0.125), vec3(0.33, 0.31, 0.27), step(0.6, hb(hs * 1.3))) * (0.75 + 0.5 * hb(hs * 1.7)) * mix(1.0, 0.22, win); low *= up * 0.85 + sun * face * 0.75;
+  low = mix(vec3(0.085) * (up * 0.9 + sun * uSunDir.y * 0.7), low, smoothstep(-0.03, 0.01, el));
   return mix(low, sk, smoothstep(top - 0.014, top + 0.014, el));
 }
 `;
@@ -162,7 +166,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
     sc = mix(sc, vec3(0.012), gl); sc = mix(sc, uh2 < 0.35 ? vec3(0.011, 0.011, 0.013) : uh2 < 0.62 ? fasc * 1.2 : vec3(0.50, 0.49, 0.45), fr * (shut ? 0.0 : 1.0)); sc = mix(sc, fcol, fas); sc = mix(sc, pil * 0.9, boxAA(q, vec2(0.0, 3.45), vec2(uw, 3.55), fw));
     shade = max(shade, under(q, vec2(0.0, 2.95), vec2(uw, 3.55), 0.14, sun2, fw)); shade = max(shade, under(q, vec2(0.0, 3.45), vec2(uw, 3.55), 0.10, sun2, fw));
     float ao = 1.0 - 0.45 * smoothstep(2.4, 2.95, hgt) * step(hgt, 2.95);
-    bEmis += (room * 0.30 * (1.0 - F) + mirrorStreet(reflect(-vv, normalize(Nw + 0.004 * (n3.rgb - 0.5))), seed) * F) * gl;
+    bEmis += (room * 0.30 * (1.0 - F) + mirrorStreet(reflect(-vv, normalize(Nw + 0.004 * (n3.rgb - 0.5))), Nw, seed) * F) * gl;
     col = sc * ao; nn = mix(nn, vec2(0.0), 1.0 - (shut ? win : 0.0)); bRough = mix(0.55, 0.10, gl); bMetal = 0.0; bAO = mix(ao, 0.0, gl);
   }
 
@@ -211,9 +215,9 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
       col = mix(col, inCol, seen); shade = max(shade, seen * (1.0 - lit)); bAO *= mix(1.0, 0.75, seen); pane *= seen;
       if (pane > 0.003) {
         // ---- behind the glass: a room of its own for every window
-        float F = 0.085 + 0.915 * pow(1.0 - ndv, 5.0), lamp = uGrey * step(hb(seed * 1.91 + bay * 3.37 + fl * 1.3), industrial ? 0.6 : 0.36), wy = (lp2.y - lo.y) / max(hi.y - lo.y, 0.1),   // on a dark wet day some have the light on
+        float F = 0.15 + 0.85 * pow(1.0 - ndv, 5.0), lamp = uGrey * step(hb(seed * 1.91 + bay * 3.37 + fl * 1.3), industrial ? 0.6 : 0.36), wy = (lp2.y - lo.y) / max(hi.y - lo.y, 0.1),   // on a dark wet day some have the light on
           wxr = (lp2.x - lo.x) / max(hi.x - lo.x, 0.1); vec3 roomE = vec3(0.012, 0.012, 0.013);
-        if (uInterior > 0.5 && !door && dist < 140.0) {
+        if (!door && dist < (uInterior > 0.5 ? 140.0 : 45.0)) {
           vec3 rl = vec3(dot(-vv, T), -vv.y, max(ndv, 0.05)); float Wr = max(3.2, (hi.x - lo.x) * 2.2), Hr = max(2.6, hi.y - lo.y + 1.2), Dr = 3.0 + 2.0 * hb(seed + bay * 1.3 + fl), floorY = lo.y - 0.9;   // (a tall church window needs a tall room: from above its ceiling the sums below run away)
            vec3 ro = vec3(lp2.x - (lo.x + hi.x) * 0.5, lp2.y - floorY, 0.0);
           float tx = ((rl.x > 0.0 ? Wr * 0.5 : -Wr * 0.5) - ro.x) / (abs(rl.x) < 1e-4 ? (rl.x > 0.0 ? 1e-4 : -1e-4) : rl.x), ty = ((rl.y > 0.0 ? Hr : 0.0) - ro.y) / (abs(rl.y) < 1e-4 ? (rl.y > 0.0 ? 1e-4 : -1e-4) : rl.y), tz = Dr / rl.z, tm = min(tx, min(ty, tz)); vec3 hp = ro + rl * max(tm, 0.0); float rh = hb(seed * 3.3 + bay * 7.1 + fl * 1.9);
@@ -233,7 +237,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
           roomE = mix(roomE, cc * day * 0.42 + cc * vec3(0.62, 0.40, 0.20) * lamp, cov);
         } else if (hb(seed + bay) < 0.7) roomE = daylight() * vec3(0.10, 0.105, 0.10);   // frosted
         vec3 R = reflect(-vv, normalize(Nw + (modern ? 0.012 : 0.028) * (texture2D(uNoise, lp2 * (modern ? 0.05 : 0.22) + wj).rgb - 0.5) + 0.010 * vec3(wj - 0.5, wh - 0.5, wj - 0.5)));
-        bEmis += (roomE * (1.0 - F) + mirrorStreet(R, seed * 0.13) * F) * pane; col = mix(col, vec3(0.010), pane); bRough = mix(bRough, 0.10, pane); bMetal *= 1.0 - pane; bAO *= 1.0 - pane;
+        bEmis += (roomE * (1.0 - F) + mirrorStreet(R, Nw, seed * 0.13) * F) * pane; col = mix(col, vec3(0.010), pane); bRough = mix(bRough, 0.10, pane); bMetal *= 1.0 - pane; bAO *= 1.0 - pane;
       }
       // ---- sill, lintel, step
       if (!industrial && !bayW) {
@@ -307,11 +311,11 @@ void roofSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int look, float see
   bAO = mix(0.6, 1.0, cav); bRough = l == ${MAS.slate} ? 0.76 : 0.88; bRough = mix(bRough, 0.95, moss); vec2 nn = sl * 1.1;
   // roof-lights, and here and there solar panels on the sunny side
   { float ca = floor(p.x / 6.5), hs = hb(ca * 3.1 + seed * 0.37); vec2 q = vec2(p.x - ca * 6.5 - 3.25, up); float a = boxAA(q, vec2(-0.32, 0.98), vec2(0.32, 1.92), fw) * step(hs, 0.16), b = boxAA(q, vec2(-0.27, 1.03), vec2(0.27, 1.87), fw) * step(hs, 0.16);
-    float F = 0.06 + 0.94 * pow(1.0 - clamp(dot(normalize(cameraPosition - w), Nw), 0.0, 1.0), 5.0); col = mix(col, vec3(0.045), a); col = mix(col, vec3(0.012), b); bEmis += mirrorStreet(reflect(normalize(w - cameraPosition), Nw), seed) * F * b; bRough = mix(bRough, 0.12, b); nn *= 1.0 - a; bAO *= 1.0 - b; }
+    float F = 0.06 + 0.94 * pow(1.0 - clamp(dot(normalize(cameraPosition - w), Nw), 0.0, 1.0), 5.0); col = mix(col, vec3(0.045), a); col = mix(col, vec3(0.012), b); bEmis += mirrorStreet(reflect(normalize(w - cameraPosition), Nw), Nw, seed) * F * b; bRough = mix(bRough, 0.12, b); nn *= 1.0 - a; bAO *= 1.0 - b; }
   if (!old && !st && kind <= 2 && Nw.z > 0.25 && hb(seed * 1.37 + 0.4) < 0.13) {
     vec2 q = vec2(vW.x, up - 0.7) / vec2(1.02, 1.68), id = floor(q), f = fract(q); float on = step(abs(vW.x), 2.04) * step(0.0, q.y) * step(q.y, 2.0) * step(up, 4.2);
     if (on > 0.5) { vec2 fq = fw / vec2(1.02, 1.68); float fr = 1.0 - boxAA(f, vec2(0.02, 0.015), vec2(0.98, 0.985), fq); vec2 cq = abs(fract(f * vec2(6.0, 10.0)) - 0.5); float cl = smoothstep(0.46, 0.49, max(cq.x, cq.y)) * (1.0 - smoothstep(0.02, 0.06, fq.x)); vec3 vv = normalize(cameraPosition - w); float F = 0.05 + 0.95 * pow(1.0 - clamp(dot(vv, Nw), 0.0, 1.0), 5.0);
-      col = mix(mix(vec3(0.006, 0.010, 0.026), vec3(0.05, 0.055, 0.06), cl), vec3(0.20, 0.205, 0.21), fr); bEmis += mirrorStreet(reflect(-vv, Nw), seed) * F * (1.0 - fr); bRough = 0.16; nn = vec2(0.0); bAO = fr; }
+      col = mix(mix(vec3(0.006, 0.010, 0.026), vec3(0.05, 0.055, 0.06), cl), vec3(0.20, 0.205, 0.21), fr); bEmis += mirrorStreet(reflect(-vv, Nw), Nw, seed) * F * (1.0 - fr); bRough = 0.16; nn = vec2(0.0); bAO = fr; }
   }
   bAlb = col; bN = normalize(Nw * sqrt(max(0.06, 1.0 - dot(nn, nn))) + Tr * nn.x + Up * nn.y);
 }
