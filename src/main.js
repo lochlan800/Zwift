@@ -65,6 +65,8 @@ import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } f
 import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
+import { makePrograms, makeRest, sendShapes } from './render/warmup.js';
+import { note, safe, lost, light, lastStep, fullAgain } from './render/safestart.js';
 import { slim, allPacked, leanShadow } from './render/diet.js';
 import { dismiss } from './render/bc.js';
 import { airMap } from './render/air.js';
@@ -115,14 +117,18 @@ const ui = {
 };
 
 function fatal(title, msg) {
-  $('glErrTitle').textContent = title; $('glErrText').textContent = msg;
+  $('glErrTitle').textContent = title; $('glErrText').textContent = msg; const m = performance.memory;
+  $('glErrInfo').textContent = [cfg.gpu || 'graphics chip unknown', cfg.light ? 'light graphics' : cfg.tier, lastStep(), m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : ''].filter(Boolean).join(' · ');
   ui.glerr.classList.remove('hidden');
 }
-$('reloadBtn').onclick = () => location.reload();
+$('reloadBtn').onclick = () => again();
+// loads the page afresh, with the same ride
+function again() { try { if (COURSE) sessionStorage.setItem('hb.go', COURSE); } catch (e) { /* the ride has to be picked again */ } location.reload(); }
+if (light) { $('lightNote').classList.remove('hidden'); $('lightOff').onclick = () => { fullAgain(); again(); }; }
 
 function progress(f, label) {
   ui.fill.style.width = `${Math.round(Math.min(1, f) * 100)}%`;
-  if (label) ui.text.textContent = label;
+  if (label) { ui.text.textContent = label; note(label.replace(/ \d+%$/, '')); }
 }
 
 // ---------------------------------------------------------------- renderer
@@ -131,7 +137,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true, alpha: false });
 } catch (e) {
-  fatal('WebGL unavailable', 'Your browser could not create a WebGL 2 context. Try a recent Chrome, Safari or Firefox.');
+  fatal('3D is switched off in this browser', 'Close the browser completely (all of its windows), open it again and come back here. If it still says this, try Chrome or Edge in its newest version.');
   throw e;
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -694,16 +700,18 @@ async function build() {
   // out differently, every one of them had to be made a second time), side by side where the browser can do that
   await allPacked(); dismiss();   // (every picture is on the chip now)
   console.info('shapes the page lets go of once they are sent', Math.round(slim(scene) / 1048576), 'MB');
-  progress(0.97, 'Preparing the graphics');
-  await nextFrame();
-  try {
-    const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.composer.inputBuffer); let made; try { made = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(was); }
-    await Promise.race([made, new Promise((r) => setTimeout(r, 30000))]);
-  } catch (e) { /* they are made when they are first needed */ }
+  progress(0.95, 'Preparing the graphics'); await nextFrame(); const gone = () => contextLost;
+  await makePrograms(renderer, scene, camera, post.composer.inputBuffer, (k) => progress(0.95 + 0.03 * k, `Preparing the graphics ${Math.round(k * 100)}%`), gone);
+  if (gone()) return;
+  try { await makeRest(renderer, scene, () => { lastT = performance.now(); state.mode = 'title'; try { frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } finally { state.mode = 'loading'; } }, gone); } catch (e) { console.error(e); }
+  if (gone()) return;
+  await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone);
+  if (gone()) return;
   // the first picture (it sends everything to the graphics card) while the loading screen is still up, so that nothing stands still once you can ride
   progress(0.99, 'Almost ready'); await nextFrame();
   state.mode = 'title'; try { lastT = performance.now(); frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } catch (e) { console.error(e); }
-  progress(1, 'Ready');
+  if (gone()) return;
+  progress(1, 'Ready'); setTimeout(() => { if (!contextLost) safe(); }, 20000);   // (the first pictures of the ride still belong to the start)
   ui.ride.disabled = false;
   ui.ride.classList.add('ready');
   ui.loader.style.transition = 'opacity .5s'; ui.loader.style.opacity = '0'; setTimeout(() => ui.loader.classList.add('hidden'), 520);
@@ -1079,11 +1087,8 @@ function frame(now, manual) {
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault(); contextLost = true;
   if (state.mode === 'ride') state.mode = 'paused';
-  fatal('Graphics paused', 'The GPU context was lost (often due to memory pressure or a backgrounded tab). Waiting for it to come back…');
-}, false);
-canvas.addEventListener('webglcontextrestored', () => {
-  // three.js re-uploads resources lazily; rebuilding is the most reliable path
-  $('glErrText').textContent = 'Graphics restored. Reload to continue the ride.';
+  if (lost()) { fatal('One moment', 'The graphics were too much for this device. Starting again with lighter ones…'); setTimeout(again, 2500); return; }
+  fatal('Graphics paused', light && lastStep() ? 'Close the browser completely (all of its windows), open it again and come back here.' : 'The browser paused the graphics. Your ride so far is safe. Press Reload to start again.');
 }, false);
 
 // testing hooks
@@ -1097,6 +1102,6 @@ requestAnimationFrame(frame);
 let building = false;
 function startBuild() {
   if (building) return; building = true;
-  build().catch((e) => { console.error(e); fatal('Could not build the world', String(e && e.message || e)); });
+  build().catch((e) => { console.error(e); if (contextLost) return; fatal('Could not build the world', String(e && e.message || e)); });
 }
 if (COURSE) startBuild();

@@ -483,3 +483,11 @@ body.cine .bt-btn { opacity: .4; }
   .home:not(.nopick) .home-hero .desc, .home-hero .kicker { display: none; }
   .rc-profile { height: 26px; }
 }
+
+/* the loading bar goes with the Ride button; the light graphics note; the error box covers what is behind it */
+.home-actions .loader { flex: 1 1 100%; margin: 0; width: auto; max-width: 420px; }
+.light-note { margin: 0 0 12px; font-size: 13px; color: var(--muted); } .light-note button { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.light-note.hidden { display: none; }
+#glerror { background: #0c121a; z-index: 100; } .gl-info { margin: 14px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+@media (min-width: 901px) { .home:not(.nopick) .home-actions { background: rgba(12, 18, 26, .86); border-radius: 16px; padding: 10px; margin: 0 -10px; } }
+@media (min-width: 901px) and (max-height: 620px) { .rc-map { height: 64px; } .rc-profile { display: none; } .home:not(.nopick) .home-hero h1 { font-size: 34px; margin: 0 0 4px; } .home-actions .ride-btn, .home-actions .stats-btn { height: 48px; } }

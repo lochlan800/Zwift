@@ -9,6 +9,8 @@
 // one picture effect after the other. A very slow device goes down several steps at once. After a calm while it tries one step up,
 // and tries that same step ever more seldom when it turns out too much. What a device can do is remembered for its next ride.
 
+import { light } from './safestart.js';
+
 // Old versions stored a Graphics choice; the game is fully automatic now, so drop it and never read it.
 try { localStorage.removeItem('hb.gfx'); } catch (e) { /* storage blocked */ }
 
@@ -41,8 +43,8 @@ export function detectTier() {
       && !/\bArc\b|GeForce|NVIDIA|Radeon RX|Radeon Pro|RTX|GTX/i.test(gpu);
     if (soft) tier = 'low'; else if (igpu) tier = 'medium';
   }
-  let fixed = false;
-  if (q === 'low' || q === 'medium' || q === 'high') { tier = q; fixed = true; }
+  let fixed = false; if (light) tier = 'low';
+  if (!light && (q === 'low' || q === 'medium' || q === 'high')) { tier = q; fixed = true; }
   const T = {
     low: { tier: 'low', mobile, dprCap: 1.0, shadowMap: 1536, shadowFar: 130, treeNear: 130, grass: 0.45, lod: 0.7, smaa: false, fxaa: true, bloom: false, ao: 0, godrays: false, msaa: 0, grassRadius: 18, propRadius: 200 },
     medium: { tier: 'medium', mobile, dprCap: 1.5, shadowMap: 2048, shadowFar: 180, treeNear: 200, grass: 0.7, lod: 0.9, smaa: true, fxaa: false, bloom: true, ao: 6, godrays: false, msaa: 0, grassRadius: 26, propRadius: 300 },
@@ -52,7 +54,7 @@ export function detectTier() {
   cfg.lens = params.get('lens') === '0' || tier === 'low' ? 0 : tier === 'high' ? 26 : mobile ? 10 : 16;   // samples of the lens blur (render/lens.js)
   cfg.wet = tier === 'low' ? 0 : tier === 'high' ? 18 : 13;   // steps of the mirrored ray on wet roads (render/wet.js)
   cfg.air = tier === 'low' ? null : tier === 'high' ? { steps: 24, div: 2 } : { steps: 13, div: 3 };   // mist and sunbeams (render/air.js)
-  cfg.gpu = gpu;
+  cfg.gpu = gpu; cfg.light = light;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = false;
   cfg.sharpen = false;

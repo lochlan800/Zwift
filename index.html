@@ -310,11 +310,12 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <svg class="rc-profile" id="rcProfile" aria-label="Elevation profile"></svg>
         </div>
 
+        <div class="light-note hidden" id="lightNote">Lighter graphics are on, because the full ones stopped on this device. <button type="button" id="lightOff">Try the full ones</button></div>
+        <div class="home-actions">
         <div class="loader hidden" id="loader">
           <div class="bar"><div class="fill" id="loadFill"></div></div>
           <div class="loadtext" id="loadText">Loading…</div>
         </div>
-        <div class="home-actions">
           <button id="rideBtn" class="ride-btn" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
             <span>Choose a ride</span>
@@ -468,7 +469,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
 
   <section id="glerror" class="screen hidden">
     <div class="title-card small"><h2 id="glErrTitle">Graphics paused</h2><p class="desc" id="glErrText"></p>
-      <button id="reloadBtn" class="ride-btn"><span>Reload</span></button></div>
+      <button id="reloadBtn" class="ride-btn"><span>Reload</span></button><p class="gl-info" id="glErrInfo"></p></div>
   </section>
 
   <script type="module" src="/src/main.js"></script>
