@@ -23,7 +23,7 @@ const swap = (from, to) => { if (!text.includes(from)) { ok = false; return; } t
 		#ifndef HB_TAPS
 		#define HB_TAPS 8
 		#endif
-		#define HB_SPREAD ${(+(new URLSearchParams(location.search).get('spread') ?? 0.3)).toFixed(3)}
+		#define HB_SPREAD 0.3
 		vec2 hbSlope = vec2(0.0); float hbDeep = 0.0;   // how the height of the surface changes across the shadow picture; 1.6 m in its units
 		float interleavedGradientNoise(`);
   // where several frames are put together (uNz moves on) the ring of readings turns by the golden angle from frame to frame, nearly the same for all pixels: no grain, and together one soft edge

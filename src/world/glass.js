@@ -47,7 +47,7 @@ export async function roomPictures(renderer, small) {
 const GLASS = /* glsl */`
 precision highp sampler2DArray;
 ${GRID_GLSL}
-varying vec4 vG; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;
+varying vec2 vG; flat varying vec2 vGs; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;   // (the size flat: questions like 'under 85 cm?' must have the same answer all over a window)
 uniform sampler2D uNoise; uniform float uInterior; uniform float uWet; uniform sampler2DArray uRooms; uniform sampler2DArray uShops; uniform float uRoomOn;
 const int ROOM_OF[16] = int[16](2, 1, 0, 5, 2, 3, 3, 1, 0, 1, 4, 2, 1, 0, 4, 1);   // which of the shops goes with which name (shops.js)
 vec3 bAlb, bEmis, bN; float bRough, bMetal, bAO, hbSun;
@@ -63,7 +63,7 @@ vec3 roomPic(bool shop, int layer, vec3 o, vec3 r, vec3 s, float px, float far) 
 }
 
 void glassSurface(vec3 w, vec3 N) {
-  vec2 p = vG.xy, s = vG.zw, fw = max((abs(dFdx(p)) + abs(dFdy(p))) * 0.7, vec2(1e-4)), nn = vec2(0.0); int type = int(vH.x + 0.5), st = int(vH.y + 0.5); float seed = vH.z, dist = distance(w, cameraPosition), dep = vO.w * 0.01, old = mod(vC.w, 2.0);
+  vec2 p = vG, s = vGs, fw = max((abs(dFdx(p)) + abs(dFdy(p))) * 0.7, vec2(1e-4)), nn = vec2(0.0); int type = int(vH.x + 0.5), st = int(vH.y + 0.5); float seed = vH.z, dist = distance(w, cameraPosition), dep = vO.w * 0.01, old = mod(vC.w, 2.0);
   vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N)), vv = normalize(cameraPosition - w); float ndv = clamp(dot(vv, N), 0.02, 1.0); vec2 vt = vec2(dot(vv, T), vv.y) / max(ndv, 0.18);   // things t metres behind are seen shifted by vt * t
   float sn = dot(uSunDir, N); vec2 sun2 = sn > 0.04 ? clamp(vec2(dot(uSunDir, T), uSunDir.y) / sn, -6.0, 6.0) : vec2(0.0); vec3 col = vC.rgb * vC.rgb / 65025.0;
   hbSun = bakedSun(w); bRough = 0.4; bMetal = 0.0; bAO = 1.0; bEmis = vec3(0.0); bN = N; float lit = type == 5 ? 1.0 : boxAA(p + sun2 * dep, vec2(0.0), s, fw + 0.006);   // the wall's own shadow into the opening
@@ -159,7 +159,7 @@ export function glassMaterial(interior) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, envMapIntensity: 1 }), sun = THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   return patchMaterial(mat, {
     key: 'house-glass', uniforms: { uInterior: interior, uSigns: { value: shopSigns() }, ...ROOMS },
-    vertexPars: 'attribute vec4 aG; attribute vec4 aH; attribute vec4 aC; attribute vec4 aO; varying vec4 vG; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;', vertex: { begin_vertex: '$\n vG = aG; vH = aH; vC = aC; vO = aO;' }, fragmentPars: GLASS,
+    vertexPars: 'attribute vec4 aG; attribute vec4 aH; attribute vec4 aC; attribute vec4 aO; varying vec2 vG; flat varying vec2 vGs; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;', vertex: { begin_vertex: '$\n vG = aG.xy; vGs = aG.zw; vH = aH; vC = aC; vO = aO;' }, fragmentPars: GLASS,
     fragment: {
       map_fragment: 'vec3 gNw = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz); glassSurface(vAerialWorld, gNw); diffuseColor.rgb = bAlb;', roughnessmap_fragment: 'float roughnessFactor = bRough;', metalnessmap_fragment: 'float metalnessFactor = bMetal;',
       normal_fragment_begin: '$\n normal = normalize((viewMatrix * vec4(bN, 0.0)).xyz);', lights_fragment_begin: sun, aomap_fragment: 'reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO;', emissivemap_fragment: '$\n totalEmissiveRadiance += bEmis;',
