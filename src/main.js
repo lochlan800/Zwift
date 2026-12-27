@@ -45,6 +45,7 @@ import carsB64 from './cars/cars.bin?gz64';
 import { loadFigure } from './ride/figure.js';
 import riderB64 from './ride/rider.bin?gz64';
 import { createBirds } from './world/birds.js';
+import { createAnimals, openFields } from './world/animals.js';
 import { createFarLand } from './world/farland.js'; // the real hills beyond the edge of the map, with their towns and landmarks
 import { createSpray } from './world/spray.js';
 import { createSigns } from './world/signs.js';
@@ -474,6 +475,7 @@ async function build() {
   world.hf = hf; world.roadIdx = roadIdx; world.bIdx = bIdx; world.features = features;
   const hedgerows = generateHedgerows(features, hf, data.landcover, roadIdx, bIdx);
   for (const w of hedgerows.walls) features.walls.push(w);
+  features.walls = openFields(features.walls, C.id, route);
   for (const t of hedgerows.trees) features.trees.push(t);
   console.info('ages', JSON.stringify(classifyAges(features, bIdx, horbury ? undefined : null)));
   if (horbury) {
@@ -629,6 +631,7 @@ async function build() {
   const ground = (x, z, y) => { const c = roads.pave.corner(x, z); if (c != null && Math.abs(c - y) < 1.5) return c; const q = roadIdx.query(x, z, 0, (s) => Math.abs((s.ay + s.by) * 0.5 - y) < 1.5, pq); return q ? q.y + lift(q.seg.ref) : hf.sample(x, z) + 0.02; };
   try { world.people = createPeople(scene, world.traffic.graph, features, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift, pave: roads.pave }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
+  try { world.animals = createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course: C.id }); if (world.animals) console.info('animals', world.animals.list.length); } catch (e) { console.error('animals failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);
   world.rider = rider;
@@ -1016,7 +1019,8 @@ function frame(now, manual) {
     if (world.people) world.people.update(dt, camera.position, rp, state.heading, state.speed, ps, world.peopleClock);
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
-    if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera); }
+    if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera);
+    if (world.animals) world.animals.update(ps ? 0 : dt, camera, rp, state.speed, state.s); }
   world.terrain.update(camera); if (world.far) world.far.update(camera, renderer.domElement.height);
   world.trees.update(camera.position, camera);
   world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
