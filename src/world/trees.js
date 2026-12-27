@@ -93,7 +93,7 @@ export function createTrees(features, hf, opts) {
     for (const r of features.roads || []) {
       if (!r.br || r.tu || r.p.length < 2 || r.k === 'footway' || r.k === 'path' || r.k === 'stone' || r.k === 'steps') continue;
       const hw = (r.w || 6) / 2 + 2.5;
-      for (let k = 0; k + 1 < r.p.length; k++) decks.push(r.p[k], r.p[k + 1], hw);
+      for (let k = 0; k + 1 < r.p.length; k++) { const a = r.p[k], b = r.p[k + 1]; decks.push({ a, b, hw, x0: Math.min(a[0], b[0]) - hw, x1: Math.max(a[0], b[0]) + hw, z0: Math.min(a[2], b[2]) - hw, z1: Math.max(a[2], b[2]) + hw }); }
     }
     if (decks.length) {
       const keep = [];
@@ -101,13 +101,14 @@ export function createTrees(features, hf, opts) {
         const [x, y, z, h, r] = t;
         const crown = Math.min(h * 0.75, Math.max(1.3, r * 1.12 + 0.45)) + 1.0;
         let hit = false;
-        for (let q = 0; q < decks.length && !hit; q += 3) {
-          const a = decks[q], b = decks[q + 1];
+        for (const q of decks) {
+          if (x < q.x0 - crown || x > q.x1 + crown || z < q.z0 - crown || z > q.z1 + crown) continue;
+          const a = q.a, b = q.b;
           const dx = b[0] - a[0], dz = b[2] - a[2], L2 = dx * dx + dz * dz;
           let u = L2 > 0 ? ((x - a[0]) * dx + (z - a[2]) * dz) / L2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
-          if (Math.hypot(a[0] + dx * u - x, a[2] + dz * u - z) > decks[q + 2] + crown) continue;
+          if (Math.hypot(a[0] + dx * u - x, a[2] + dz * u - z) > q.hw + crown) continue;
           const deckY = a[1] + (b[1] - a[1]) * u;
-          if (y + h > deckY - 0.5) hit = true;
+          if (y + h > deckY - 0.5) { hit = true; break; }
         }
         if (!hit) keep.push(t);
       }

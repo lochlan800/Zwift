@@ -687,10 +687,17 @@ async function build() {
   resize();
   placeRider(0, 0);
 
-  // warm up shaders
-  progress(0.97, 'Compiling shaders');
+  // get the drawing programs ready, for the picture the scene is really drawn into (compiled for the screen, whose colours are worked
+  // out differently, every one of them had to be made a second time), side by side where the browser can do that
+  progress(0.97, 'Preparing the graphics');
   await nextFrame();
-  try { renderer.compile(scene, camera); } catch (e) { /* ignore */ }
+  try {
+    const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.composer.inputBuffer); let made; try { made = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(was); }
+    await Promise.race([made, new Promise((r) => setTimeout(r, 30000))]);
+  } catch (e) { /* they are made when they are first needed */ }
+  // the first picture (it sends everything to the graphics card) while the loading screen is still up, so that nothing stands still once you can ride
+  progress(0.99, 'Almost ready'); await nextFrame();
+  state.mode = 'title'; try { lastT = performance.now(); frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } catch (e) { console.error(e); }
   progress(1, 'Ready');
   ui.ride.disabled = false;
   ui.ride.classList.add('ready');
