@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isDriveway } from './gardens.js';
 import { SegmentIndex, splitByCell } from './heightfield.js';
-import { patchMaterial, GRID_GLSL, WET_GLSL } from './shared.js';
+import { patchMaterial, GRID_GLSL, WET_GLSL, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
 import { tiltAt } from './crossings.js';
 
@@ -552,7 +552,7 @@ void roadSurface(vec3 w) {
 }
 `;
 
-export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null) {
+export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null, heightTex = null) {
   const giveWays = [];
   const B = new RibbonBuilder();
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
@@ -700,11 +700,11 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     vertexPars: 'attribute vec4 aRoad; attribute vec4 aMark; varying vec4 vRoad; varying float vMark; varying vec3 vGw;',
     vertex: { begin_vertex: '$\n vRoad = aRoad; vMark = aMark.x; vGw = aMark.yzw;' },
     // shadow hook (sky/lighting): long-range baked sun shadow (terrain + buildings + trees) beyond the realtime cascades
-    fragmentPars: GRID_GLSL + '\nfloat hbSun;\nvec3 hbNw;\n' + ROAD_FRAG + WET_GLSL, // WEATHER: wet GLSL appended
+    fragmentPars: 'uniform highp sampler2D uHeight;\n' + GRID_GLSL + SKYLINE_GLSL + '\nfloat hbSun;\nvec3 hbNw;\n' + ROAD_FRAG + WET_GLSL, // WEATHER: wet GLSL appended
     fragment: {
       lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;').replace(/(getSunShadow\([^;]*;\s*#endif)/, '$1\n hbSunC += directLight.color;'),
       // WEATHER: wetness (darker, glossy, puddles in gutters/dips).
-      map_fragment: 'hbSun = bakedSun(vAerialWorld); roadSurface(vAerialWorld); hbApplyWet(vAerialWorld, rAlb, rRough, rBump, smoothstep(0.55, 1.0, abs(vRoad.y) / max(vRoad.z, 0.5)), 1.0, 1.0); diffuseColor.rgb = rAlb;',
+      map_fragment: 'hbSun = bakedSun(vAerialWorld); roadSurface(vAerialWorld); hbApplyWet(vAerialWorld, rAlb, rRough, rBump, smoothstep(0.55, 1.0, abs(vRoad.y) / max(vRoad.z, 0.5)), 1.0, 1.0); hbWetAmt *= 1.0 - rVeg; hbPud *= 1.0 - 0.7 * rVeg; if (vRoad.w > 16.5) { hbWetAmt *= 0.15; hbPud = 0.0; } diffuseColor.rgb = rAlb;',
       roughnessmap_fragment: 'float roughnessFactor = rRough;',
       normal_fragment_begin: `$
         {
@@ -732,10 +732,11 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         if (rVeg > 0.0) reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, hbSunC * RECIPROCAL_PI * grassFar(rAlb, hbNw, normalize(vAerialWorld - cameraPosition), uSunDir), rVeg);   // grass, as beside the trail (terrain.js)
         reflectedLight.indirectDiffuse *= mix(vec3(1.24, 1.19, 1.08), vec3(1.45), rVeg);
         reflectedLight.indirectSpecular *= mix(1.0, 0.2, hbPud) * mix(1.0, 0.4, hbWetAmt); // WEATHER: replace sunny-sky IBL with graded sky reflection
-        { float matt = max(rVeg, min(rOwn, 1.0) * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.90 * matt) * (1.0 - 0.78 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
+        { float matt = max(rVeg, min(rOwn, 1.0) * smoothstep(0.80, 0.92, rRough)); reflectedLight.directSpecular *= (1.0 - 0.85 * uGrey) * (1.0 - 0.90 * matt) * (1.0 - 0.78 * rMud); reflectedLight.indirectSpecular *= (1.0 - 0.7 * matt) * (1.0 - rPud) * (1.0 - 0.72 * rMud); }`,
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, hbNw); if (rPud > 0.0) totalEmissiveRadiance += puddle(vAerialWorld, hbNw) * rPud; // WEATHER: sky reflection in wet road / puddles',
+      dithering_fragment: '$\n if (hbFilm > 0.0) gl_FragColor.a = 1.0 - 0.45 * hbFilm;',   // (render/wet.js)
     },
-    uniforms: { ...ASPHALT, ...GROUND },
+    uniforms: { ...ASPHALT, ...GROUND, uHeight: { value: heightTex } },
   });
   const mesh = new THREE.Group();
   mesh.name = 'roads';

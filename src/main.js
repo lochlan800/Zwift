@@ -531,7 +531,7 @@ async function build() {
   progress(0.55, 'Laying roads');
   await nextFrame();
   loadAsphalt(renderer, cfg.tier !== 'low');
-  const roads = await createRoads(features, hf, data.landcover, roadIdx, slicer, bIdx);
+  const roads = await createRoads(features, hf, data.landcover, roadIdx, slicer, bIdx, heightTex);
   scene.add(roads.mesh);
 
 
@@ -611,13 +611,13 @@ async function build() {
   } catch (e) { console.error('route preview', e); }
   homeRefresh();
 
-  post = createPost(renderer, scene, camera, cfg);
+  post = createPost(renderer, scene, camera, cfg, heightTex);
   // automatic quality: eased effect fades, gradual range changes, location-aware biases (see render/quality.js, placetune.js)
   world.place = buildPlaceProfile(route, features, hf, data.landcover);
   dynres = new AdaptiveQuality(renderer, resize, cfg, {
     setActive(w) { if (post && post.setActive) post.setActive(w); },
     setSharpen(on) { if (post && post.setSharpen) post.setSharpen(on); },
-    rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
+    rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg, heightTex); post.composer.setSize(window.innerWidth, window.innerHeight); if (m) post.setMul(m[0], m[1], m[2]); },
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
     setRanges(shadowFar, treeNear, lod) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; applyRanges(!!(world.chase && world.chase.high)); },
   });
@@ -989,7 +989,7 @@ function frame(now, manual) {
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;
   }
-  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1);
+  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1);
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();

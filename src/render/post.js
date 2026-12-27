@@ -4,6 +4,7 @@ import {
   BloomEffect, SMAAEffect, SMAAPreset, FXAAEffect, GodRaysEffect, KernelSize,
 } from 'postprocessing';
 import { sunDirection } from '../world/sky.js';
+import { WetPass } from './wet.js';
 import { LensPass } from './lens.js';
 import { createLensDrops } from '../world/weatherfx.js'; // WEATHER: rain-on-lens effect
 
@@ -155,10 +156,11 @@ class CASEffect extends Effect {
   }
 }
 
-export function createPost(renderer, scene, camera, cfg) {
+export function createPost(renderer, scene, camera, cfg, heightTex = null) {
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: cfg.msaa || 0 });
   composer.addPass(new RenderPass(scene, camera));
-  let lensPass = null;
+  let lensPass = null, wetPass = null;
+  if (cfg.wet && heightTex) { wetPass = new WetPass(camera, cfg.wet, heightTex); composer.addPass(wetPass); }
   if (cfg.lens) { lensPass = new LensPass(camera, cfg.lens); composer.addPass(lensPass); }
 
   const effects = [];
@@ -230,6 +232,6 @@ export function createPost(renderer, scene, camera, cfg) {
     if (godrays) { godrays.hbOn = !!w.godrays; if (!w.godrays) godrays.blendMode.opacity.value = 0; }
   };
   const setSharpen = (on) => { cas.uniforms.get('uOn').value = on ? 1 : 0; };
-  const trackLens = (dt, rider, lean, sun, shot, k) => { if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
-  return { composer, bloom, tone, ao, godrays, lens: lensPass, trackLens, setMul, setActive, setSharpen };
+  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1) => { if (wetPass) wetPass.track(wet); if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
+  return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, trackLens, setMul, setActive, setSharpen };
 }

@@ -19,14 +19,15 @@ uniform vec2 uRes;       // picture size in pixels (all spreads are in full size
 const SPREAD = /* glsl */`
 uniform sampler2D tDepth; uniform mat4 uInv, uPrev, uPrevR, uRid; uniform vec3 uSunR; uniform vec2 uNF; uniform vec4 uLens; uniform vec3 uShut;
 // uLens: circle (px) at infinity, focus distance, largest circle in front, how much is let off as sharp; uShut: shutter / frame time, longest streak (px), lean
-// how much of a box (half size h, its middle at height m) lies between a place and the sun
-float through(vec3 q, vec3 inv, vec3 h, float m) { q.y -= m; vec3 a = (-h - q) * inv, b = (h - q) * inv, lo = min(a, b), hi = max(a, b); return min(hi.x, min(hi.y, hi.z)) - max(max(lo.x, max(lo.y, lo.z)), 0.0); }
+// how close the way from a place to the sun comes to a round part of the rider or the bike (middle c, half size r; under 1: right through it)
+float past(vec3 q, vec3 c, vec3 r) { c.x += c.y * uShut.z; vec3 a = (q - c) / r, s = uSunR / r; a += s * max(-dot(a, s) / dot(s, s), 0.0); return dot(a, a); }
 void spread(vec2 uv, float d, out vec2 mv, out float coc, out float z) {
   vec4 p = uInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); p /= p.w; z = -p.z;
   vec3 q = (uRid * p).xyz;   // rider's frame: x left, y up, z ahead, from the ground between the wheels
   float body = smoothstep(0.015, 0.06, q.y) * step(q.y, 2.05) * step(abs(q.z), 1.12) * step(abs(q.x - q.y * uShut.z), 0.46);
-  vec3 inv = 1.0 / (uSunR + vec3(1e-4));   // in the shadow of the bike (thin) or of the rider on it
-  float shade = body > 0.0 ? 1.0 : 0.9 * max(smoothstep(0.0, 0.06, through(q, inv, vec3(0.04, 0.38, 0.90), 0.38)), smoothstep(0.0, 0.2, through(q, inv, vec3(0.26, 0.55, 0.60), 1.25)));
+  // in the shadow of the wheels, the legs or the back; its edge is wide and gentle, so that no line shows where the streaks begin
+  float shade = 1.0;
+  if (body < 1.0) { shade = smoothstep(0.7, 3.6, min(min(past(q, vec3(0.0, 0.34, -0.49), vec3(0.10, 0.37, 0.37)), past(q, vec3(0.0, 0.34, 0.50), vec3(0.10, 0.37, 0.37))), min(past(q, vec3(0.0, 0.64, -0.02), vec3(0.18, 0.44, 0.44)), past(q, vec3(0.0, 1.28, 0.16), vec3(0.24, 0.46, 0.50))))); shade = max(body, 1.0 - shade * shade * shade); }
   mv = vec2(0.0);
   if (uShut.x > 0.0) {
     vec4 w0 = uPrev * p, w1 = uPrevR * p;

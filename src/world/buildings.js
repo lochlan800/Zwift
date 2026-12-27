@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patchMaterial } from './shared.js';
+import { shopSigns } from './shops.js';
 import { MASON } from './masonry.js';
 import { HOUSE_GLSL } from './housepaint.js';
 import { mulberry32 } from './heightfield.js';
@@ -550,7 +551,7 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   patchMaterial(mat, {
-    key: 'buildings', uniforms: { uInterior: BLD.uInterior, ...MASON },
+    key: 'buildings', uniforms: { uInterior: BLD.uInterior, uSigns: { value: shopSigns() }, ...MASON },
     vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;',
     vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = aN4.w;' },
     fragmentPars: HOUSE_GLSL,

@@ -128,7 +128,7 @@ uniform sampler2D uNormalTex;
 uniform sampler2D uSplatA; // atlas: left half = weights A, right half = weights B
 uniform sampler2D uNoise;
 ${GROUND_GLSL}
-vec3 tAlb; float tRough; vec3 tNw; float tAO; float hbSun; float tVeg; vec3 hbSunC = vec3(0.0);
+vec3 tAlb; float tRough, tHard = 0.0; vec3 tNw; float tAO; float hbSun; float tVeg; vec3 hbSunC = vec3(0.0);
 vec3 lin(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
 float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 h22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
@@ -213,7 +213,7 @@ void terrainSurface(vec3 w) {
   float rgh = mix(0.92, 0.80, sa.a * (1.0 - green));
   // trodden edge along paths and roads: soil shows between thinner grass
   { float e = hk * (1.0 - smoothstep(0.01, 0.20, here.x + (n4.r - 0.5) * 0.34)) * step(-0.9, here.x) * veg; alb = mix(alb, earth * 1.05, e * 0.65); veg *= 1.0 - 0.65 * e; }
-  { float tar = tarHere(here, hk); if (tar > 0.003) { vec2 s; float r; vec3 c = hardHere(here, w.xz, n4, n3, ph, gx, gy, s, r); alb = mix(alb, c, tar); veg *= 1.0 - tar; rgh = mix(rgh, r, tar); slope = mix(slope, s, tar); } }
+  { float tar = tarHere(here, hk); if (tar > 0.003) { vec2 s; float r; vec3 c = hardHere(here, w.xz, n4, n3, ph, gx, gy, s, r); alb = mix(alb, c, tar); tHard = tar; veg *= 1.0 - tar; rgh = mix(rgh, r, tar); slope = mix(slope, s, tar); } }
   float steep = smoothstep(0.86, 0.70, N.y); alb = mix(alb, earth * 0.85, steep * 0.5); veg *= 1.0 - 0.5 * steep;   // banks: mostly grown over, earth only in patches
 
   tNw = normalize(N + vec3(slope.x, 0.0, slope.y) * (1.0 - blades));
@@ -252,8 +252,9 @@ export function createTerrain(hf, textures) {
     },
     fragment: {
       // WEATHER: wet ground (darker, sheen); puddles only on hard/paved ground (low base roughness)
-      map_fragment: 'terrainSurface(vAerialWorld); float hbDummy = 0.0; hbApplyWet(vAerialWorld, tAlb, tRough, hbDummy, 0.0, 0.65, smoothstep(0.90, 0.82, tRough)); diffuseColor.rgb = tAlb;',
+      map_fragment: 'terrainSurface(vAerialWorld); float hbDummy = 0.0; hbApplyWet(vAerialWorld, tAlb, tRough, hbDummy, 0.0, 0.65, max(tHard, 0.12 * smoothstep(0.90, 0.82, tRough))); hbWetAmt *= tHard; diffuseColor.rgb = tAlb;',
       emissivemap_fragment: '$\n totalEmissiveRadiance += hbWetRefl(vAerialWorld, tNw);',
+      dithering_fragment: '$\n if (hbFilm > 0.0) gl_FragColor.a = 1.0 - 0.45 * hbFilm;',   // (render/wet.js)
       roughnessmap_fragment: 'float roughnessFactor = tRough;',
       normal_fragment_begin: `$
         normal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz); nonPerturbedNormal = normal;`,

@@ -1,5 +1,6 @@
 import { GRID_GLSL } from './shared.js';
 import { MASON_GLSL, MAS } from './masonry.js';
+import { SHOP_GLSL } from './shops.js';
 
 // How the houses are painted. The shapes are plain walls and roofs (buildings.js); everything on them is drawn here for each
 // pixel: photographed brick, stone, render, slates and tiles (masonry.js), weather and soot, windows set back into the wall with
@@ -21,6 +22,7 @@ float boxAA(vec2 p, vec2 lo, vec2 hi, vec2 fw) {
 // a bar of half width r at distance d; bars thinner than a pixel fade instead of flickering
 float lineAA(float d, float r, float fw) { return (1.0 - smoothstep(r - fw, r + fw, abs(d))) * clamp(r / max(fw, 1e-4), 0.0, 1.0); }
 
+${SHOP_GLSL}
 vec3 paintFrame(float s) { float h = hb(s * 3.17 + 1.0); return h < 0.66 ? vec3(0.62, 0.62, 0.60) : h < 0.84 ? vec3(0.56, 0.52, 0.42) : h < 0.93 ? vec3(0.030, 0.033, 0.036) : vec3(0.10, 0.055, 0.03); }
 vec3 paintDoor(float s) { float h = hb(s * 5.31 + 2.0);
   return h < 0.16 ? vec3(0.018, 0.028, 0.055) : h < 0.32 ? vec3(0.020, 0.052, 0.030) : h < 0.46 ? vec3(0.115, 0.018, 0.016) : h < 0.60 ? vec3(0.014, 0.014, 0.015) : h < 0.72 ? vec3(0.13, 0.065, 0.030) : h < 0.80 ? vec3(0.10, 0.16, 0.17) : vec3(0.58, 0.58, 0.56); }
@@ -124,19 +126,20 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
     vec3 letter = uh < 0.86 ? vec3(0.66, 0.60, 0.46) : vec3(0.010, 0.012, 0.015), pil = dress || stone ? dst : rend ? vec3(0.33, 0.32, 0.29) : vec3(0.036, 0.036, 0.038); if (dress || stone) pil = fineStone(p, dst, gx, gy);
     float pw = 0.32; vec2 q = vec2(lu, hgt); vec3 sc = pil;
     float fas = boxAA(q, vec2(pw, 2.95), vec2(uw - pw, 3.45), fw), pin = clamp(boxAA(q, vec2(pw + 0.08, 3.0), vec2(uw - pw - 0.08, 3.4), fw) - boxAA(q, vec2(pw + 0.11, 3.03), vec2(uw - pw - 0.11, 3.37), fw), 0.0, 1.0), plq = boxAA(q, vec2(uw * 0.3, 3.08), vec2(uw * 0.7, 3.32), fw);
-    vec3 fcol = mix(fasc, letter, (uh2 < 0.45 ? plq * 0.85 : pin) * (1.0 - smoothstep(80.0, 200.0, dist)));
+    // the name of the shop: on a plate, or straight on the board
+    float nameNo = floor(hb(unit * 3.77 + seed * 2.13 + L) * 16.0), tw = uh2 < 0.45 ? min(uw * 0.38, 1.9) : min(3.0, uw - 2.0 * pw - 0.45), named = signText(nameNo, vec2((lu - uw * 0.5) * sg / tw, (hgt - 3.2) / (tw * 0.125)), vec2(gx.x / tw, gx.y / (tw * 0.125)), vec2(gy.x / tw, gy.y / (tw * 0.125))); int trade = tradeOf(nameNo);
+    vec3 fcol = mix(fasc, letter, (uh2 < 0.45 ? plq * 0.85 : pin) * (1.0 - smoothstep(80.0, 200.0, dist))); fcol = mix(fcol, uh2 < 0.45 ? fasc * 0.8 : letter, named);
     bool left = uh2 < 0.5, shut = uh2 > 0.86; float dx0 = left ? pw + 0.15 : uw - pw - 1.15, dx1 = dx0 + 1.0, wx0 = left ? dx1 + 0.12 : pw + 0.12, wx1 = left ? uw - pw - 0.12 : dx0 - 0.12;
     float doorM = boxAA(q, vec2(dx0, 0.0), vec2(dx1, 2.35), fw), win = boxAA(q, vec2(wx0, 0.6), vec2(wx1, 2.8), fw), riser = boxAA(q, vec2(wx0, 0.0), vec2(wx1, 0.6), fw), nm = max(1.0, floor((wx1 - wx0) / 1.7 + 0.5)), mw = (wx1 - wx0) / nm;
     float fr = max(lineAA((fract((lu - wx0) / mw + 0.5) - 0.5) * mw, 0.028, fw.x), lineAA(hgt - 2.35, 0.028, fw.y)) * win; fr = max(fr, clamp(win - boxAA(q, vec2(wx0 + 0.05, 0.65), vec2(wx1 - 0.05, 2.75), fw), 0.0, 1.0));
-    // behind the glass: a floor of goods, a back wall and strip lights, the deeper the smaller
-    vec3 rl = vec3(dot(-vv, T), -vv.y, ndv); float dz = 1.1, sx = lu + rl.x / rl.z * dz, sy = hgt + rl.y / rl.z * dz, gd = hb(floor(sx / 0.42) + unit * 3.0), gh = 0.75 + 0.75 * hb(gd * 9.1);
-    vec3 room = vec3(0.16, 0.14, 0.115) * (0.6 + 0.4 * smoothstep(0.5, 2.6, sy)); room = mix(room, mix(vec3(0.42, 0.10, 0.07), mix(vec3(0.10, 0.22, 0.30), vec3(0.45, 0.38, 0.24), step(0.6, gd)), step(0.3, gd)) * (0.6 + 0.5 * hb(floor(sy / 0.2) + gd * 7.0)), step(sy, gh) * step(0.18, gd) * 0.8);
-    float F = 0.09 + 0.91 * pow(1.0 - ndv, 5.0), gl = max(win, boxAA(q, vec2(dx0 + 0.15, 0.9), vec2(dx1 - 0.15, 2.1), fw)) * (1.0 - fr) * (shut ? 0.0 : 1.0);
+    // behind the glass (shops.js)
+    vec3 rl = vec3(dot(-vv, T), -vv.y, ndv); vec3 room = vec3(0.26, 0.23, 0.19);
+    float F = 0.09 + 0.91 * pow(1.0 - ndv, 5.0), gl = max(win, boxAA(q, vec2(dx0 + 0.15, 0.9), vec2(dx1 - 0.15, 2.1), fw)) * (1.0 - fr) * (shut ? 0.0 : 1.0); if (gl > 0.01 && dist < 160.0) room = mix(shopRoom(vec2(sg > 0.0 ? lu : uw - lu, hgt), vec3(rl.x * sg, rl.yz), uw, trade, unit * 3.7 + seed, fw.x), room, smoothstep(90.0, 160.0, dist));
     sc = mix(sc, fasc * 1.1, riser); sc = mix(sc, fasc * 0.8, doorM); if (shut) { float r = fract(hgt / 0.08); sc = mix(sc, vec3(0.16, 0.165, 0.17) * (0.8 + 0.25 * smoothstep(0.0, 0.6, r)), win); nn.y = mix(nn.y, (r - 0.5) * 0.7, win); }
-    sc = mix(sc, vec3(0.012), gl); sc = mix(sc, vec3(0.011, 0.011, 0.013), fr * (shut ? 0.0 : 1.0)); sc = mix(sc, fcol, fas); sc = mix(sc, pil * 0.9, boxAA(q, vec2(0.0, 3.45), vec2(uw, 3.55), fw));
+    sc = mix(sc, vec3(0.012), gl); sc = mix(sc, uh2 < 0.35 ? vec3(0.011, 0.011, 0.013) : uh2 < 0.62 ? fasc * 1.2 : vec3(0.50, 0.49, 0.45), fr * (shut ? 0.0 : 1.0)); sc = mix(sc, fcol, fas); sc = mix(sc, pil * 0.9, boxAA(q, vec2(0.0, 3.45), vec2(uw, 3.55), fw));
     shade = max(shade, under(q, vec2(0.0, 2.95), vec2(uw, 3.55), 0.14, sun2, fw)); shade = max(shade, under(q, vec2(0.0, 3.45), vec2(uw, 3.55), 0.10, sun2, fw));
     float ao = 1.0 - 0.45 * smoothstep(2.4, 2.95, hgt) * step(hgt, 2.95);
-    bEmis += (room * 0.20 * (1.0 - F) * mix(1.0, 0.35, shade) + mirrorStreet(reflect(-vv, normalize(Nw + 0.004 * (n3.rgb - 0.5))), seed) * F) * gl;
+    bEmis += (room * 0.30 * (1.0 - F) + mirrorStreet(reflect(-vv, normalize(Nw + 0.004 * (n3.rgb - 0.5))), seed) * F) * gl;
     col = sc * ao; nn = mix(nn, vec2(0.0), 1.0 - (shut ? win : 0.0)); bRough = mix(0.55, 0.10, gl); bMetal = 0.0; bAO = mix(ao, 0.0, gl);
   }
 
@@ -185,7 +188,8 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
       col = mix(col, inCol, seen); shade = max(shade, seen * (1.0 - lit)); bAO *= mix(1.0, 0.75, seen); pane *= seen;
       if (pane > 0.003) {
         // ---- behind the glass: a room of its own for every window
-        float F = 0.085 + 0.915 * pow(1.0 - ndv, 5.0), wy = (lp2.y - lo.y) / max(hi.y - lo.y, 0.1), wxr = (lp2.x - lo.x) / max(hi.x - lo.x, 0.1); vec3 roomE = vec3(0.012, 0.012, 0.013);
+        float F = 0.085 + 0.915 * pow(1.0 - ndv, 5.0), lamp = uGrey * step(hb(seed * 1.91 + bay * 3.37 + fl * 1.3), industrial ? 0.6 : 0.36), wy = (lp2.y - lo.y) / max(hi.y - lo.y, 0.1),   // on a dark wet day some have the light on
+          wxr = (lp2.x - lo.x) / max(hi.x - lo.x, 0.1); vec3 roomE = vec3(0.012, 0.012, 0.013);
         if (uInterior > 0.5 && !door && dist < 140.0) {
           vec3 rl = vec3(dot(-vv, T), -vv.y, max(ndv, 0.05)); float Wr = max(3.2, (hi.x - lo.x) * 2.2), Hr = 2.6, Dr = 3.0 + 2.0 * hb(seed + bay * 1.3 + fl), floorY = lo.y - 0.9; vec3 ro = vec3(lp2.x - (lo.x + hi.x) * 0.5, lp2.y - floorY, 0.0);
           float tx = ((rl.x > 0.0 ? Wr * 0.5 : -Wr * 0.5) - ro.x) / (abs(rl.x) < 1e-4 ? 1e-4 : rl.x), ty = ((rl.y > 0.0 ? Hr : 0.0) - ro.y) / (abs(rl.y) < 1e-4 ? 1e-4 : rl.y), tz = Dr / rl.z, tm = min(tx, min(ty, tz)); vec3 hp = ro + rl * tm; float rh = hb(seed * 3.3 + bay * 7.1 + fl * 1.9);
@@ -194,6 +198,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
           else if (tm == tz) { rc = wallC; float fx = hb(rh * 13.0); if (fx < 0.55 && hp.y < 0.85 && abs(hp.x - (fx - 0.27) * Wr) < 0.9) rc = vec3(0.024, 0.014, 0.010) * (1.0 + 3.0 * fx); if (fx > 0.6 && abs(hp.x) < 0.45 && hp.y < 2.05) rc = vec3(0.15, 0.095, 0.05); if (abs(hp.x + 0.6 * (fx - 0.5)) < 0.3 && abs(hp.y - 1.6) < 0.22) rc = vec3(0.05, 0.07, 0.13) * (0.6 + fx); }
           else rc = wallC * 0.72;
           roomE = rc * (rh < 0.5 ? vec3(1.08, 0.98, 0.86) : vec3(0.95, 1.0, 1.06)) * exp(-1.5 * hp.z / Dr) * (0.55 + 0.6 * hb(rh * 5.0)) * 0.13;
+          roomE = mix(roomE, rc * vec3(1.15, 0.80, 0.46) * (0.75 - 0.35 * hp.z / Dr), lamp);
         }
         if (!door) {
           // net curtains, blinds and curtains hang right behind the glass and take the daylight
@@ -201,7 +206,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
           if (wh < 0.30) { cov = (1.0 - smoothstep(0.52, 0.56, wy)) * 0.72; cc = vec3(0.60, 0.60, 0.57) * fold; }
           else if (wh < 0.52) { float bl = 0.25 + 0.55 * hb(wh * 9.0); cov = smoothstep(1.0 - bl - 0.01, 1.0 - bl + 0.01, wy); cc = (hb(wh * 5.0) < 0.5 ? vec3(0.50, 0.44, 0.32) : vec3(0.42, 0.42, 0.40)) * (0.85 + 0.15 * smoothstep(0.0, 0.5, fract(lp2.y / 0.05))); }
           if (wh > 0.36) { float dr = smoothstep(0.30 + 0.08 * hb(wh * 7.0), 0.34 + 0.08 * hb(wh * 7.0), abs(wxr - 0.5)); cov = max(cov, dr * 0.96); float tn = hb(wh * 13.0); cc = mix(cc, (tn < 0.3 ? vec3(0.34, 0.27, 0.18) : tn < 0.55 ? vec3(0.16, 0.18, 0.21) : tn < 0.8 ? vec3(0.30, 0.13, 0.10) : vec3(0.42, 0.41, 0.38)) * fold, dr); }
-          roomE = mix(roomE, cc * day * 0.42, cov);
+          roomE = mix(roomE, cc * day * 0.42 + cc * vec3(0.62, 0.40, 0.20) * lamp, cov);
         } else if (hb(seed + bay) < 0.7) roomE = daylight() * vec3(0.10, 0.105, 0.10);   // frosted
         vec3 R = reflect(-vv, normalize(Nw + (modern ? 0.012 : 0.028) * (texture2D(uNoise, lp2 * (modern ? 0.05 : 0.22) + wj).rgb - 0.5) + 0.010 * vec3(wj - 0.5, wh - 0.5, wj - 0.5)));
         bEmis += (roomE * (1.0 - F) + mirrorStreet(R, seed * 0.13) * F) * pane; col = mix(col, vec3(0.010), pane); bRough = mix(bRough, 0.10, pane); bMetal *= 1.0 - pane; bAO *= 1.0 - pane;

@@ -24,6 +24,7 @@ export const U = {
   uWxTime: { value: 0 },                              // weather clock (frozen while paused)
   uWet: { value: 0 },                                 // 0..1 surface wetness (puddles grow with it)
   uRain: { value: 0 },                                // 0..1 rain intensity (drives ripples)
+  uMirror: { value: 0 },                              // 1: the finishing pass lays the mirror picture over wet roads (render/wet.js), 0: the materials do it
   uStorm: { value: 0 },                               // 0..1 storminess
   uCloudCover: { value: 0.3 },                        // 0..1 cumulus cover (informational; sky reads its own)
   uLightning: { value: 0 },                           // 0..1 flash envelope (with flicker)
@@ -109,6 +110,18 @@ float bakedSun(vec3 wpos) {
   float d = distance(wpos, cameraPosition);
   float far = smoothstep(uBakeFade.x, uBakeFade.y, d);
   return s.r * mix(1.0, s.g, far);
+}
+`;
+
+// how high things stand: the land from the height picture, trees and houses on top of it from the baked shade picture
+export const SKYLINE_GLSL = /* glsl */`
+#define HB_SKYLINE
+float topAt(vec2 p) { return texelFetch(uHeight, ivec2(clamp((p - uGridOrigin) / uGridRes + 0.5, vec2(0.0), uGridSize - 1.0)), 0).r + texture2D(uShadowBake, gridUV(p)).b * 51.0; }
+// how much open sky a mirrored ray finds
+float openSky(vec3 w, vec3 R) {
+  float open = 1.0, t = 1.5;
+  for (int i = 0; i < 10; i++) { vec3 p = w + R * t; float s = 0.25 + t * 0.045; open = min(open, smoothstep(-s, s, p.y - topAt(p.xz))); if (open < 0.02) break; t *= 1.55; }
+  return open;
 }
 `;
 
@@ -215,6 +228,8 @@ export const WET_GLSL = /* glsl */`
 uniform float uWet;
 uniform float uRain;
 uniform float uWxTime;
+uniform float uMirror;
+float hbFilm = 0.0;   // how much of the surface is a film of water; the picture's alpha carries it to render/wet.js
 float hbPud = 0.0; float hbWetAmt = 0.0; vec2 hbRip = vec2(0.0);
 float hbHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hbRingLayer(vec2 p, float cs, float seed) {
@@ -256,12 +271,18 @@ void hbApplyWet(vec3 w, inout vec3 alb, inout float rough, inout float bump, flo
   }
 }
 vec3 hbWetNormal(vec3 Nw) { return normalize(Nw + vec3(hbRip.x, 0.0, hbRip.y) + vec3(0.0, 0.0, 0.0)); }
+// what stands in the way of the sky: a house front or a crown of leaves in the shade
+vec3 hbBlocked(vec3 w, vec3 R) { return skyLUT(vec3(0.0, 1.0, 0.0)) * vec3(0.115, 0.105, 0.090) * (0.6 + 0.8 * texture2D(uNoise, vec2(atan(R.z, R.x) * 0.9, R.y * 0.7) + w.xz / 140.0).g); }
 vec3 hbWetRefl(vec3 w, vec3 Nw) {
   if (uWet < 0.005) return vec3(0.0);
-  vec3 rd = normalize(w - cameraPosition);
-  float c = clamp(dot(-rd, Nw), 0.0, 1.0);
-  float f = pow(1.0 - c, 4.0);
-  vec3 sky = skyLUT(reflect(rd, Nw));
-  return sky * (hbPud * (0.03 + 0.28 * f) + hbWetAmt * 0.10 * f);
+  // tarmac holds a film between its stones, more in some places than in others
+  hbFilm = clamp(hbPud + hbWetAmt * (0.42 + 0.50 * smoothstep(0.35, 0.65, texture2D(uNoise, w.xz / 5.3).r)), 0.0, 1.0);
+  if (uMirror > 0.99) return vec3(0.0);
+  vec3 rd = normalize(w - cameraPosition), N = normalize(mix(Nw, vec3(0.0, 1.0, 0.0), 0.7)), R = reflect(rd, N); R.y = max(R.y, 0.01);
+  float c = clamp(dot(-rd, N), 0.0, 1.0), open = 1.0;
+  #ifdef HB_SKYLINE
+  open = openSky(w, normalize(R));
+  #endif
+  return mix(hbBlocked(w, R), skyLUT(R), open) * (0.02 + 0.98 * pow(1.0 - c, 5.0)) * hbFilm * (1.0 - uMirror);
 }
 `;

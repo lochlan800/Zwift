@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, GRID_GLSL, WET_GLSL, patchMaterial } from './shared.js';
+import { U, GRID_GLSL, WET_GLSL, patchMaterial, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
 import { pointInPoly, SegmentIndex, splitByCell } from './heightfield.js';
 import { RT } from './roads.js';
@@ -94,20 +94,13 @@ const WATER_FRAG = /* glsl */`
 varying vec4 vB; varying vec3 vFl;   // place in the stream (metres downstream, metres left of the middle), half its width, how deep (< 0: a river, no beck); which way it runs, how quick
 uniform sampler2D uNoise; uniform highp sampler2D uHeight; uniform float uTime, uSunI; uniform vec3 uSkyAmb;
 ${GRID_GLSL}
+${SKYLINE_GLSL}
 ${GROUND_GLSL}
 ${WET_GLSL}
 float hbSun; vec3 hbSunC = vec3(0.0);
 float landY(vec2 p) {
   vec2 g = clamp((p - uGridOrigin) / uGridRes, vec2(0.0), uGridSize - 1.001); ivec2 i = ivec2(g); vec2 f = g - vec2(i);
   return mix(mix(texelFetch(uHeight, i, 0).r, texelFetch(uHeight, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(uHeight, i + ivec2(0, 1), 0).r, texelFetch(uHeight, i + ivec2(1, 1), 0).r, f.x), f.y);
-}
-// the top of whatever stands at a place: land, tree or house
-float topAt(vec2 p) { return texelFetch(uHeight, ivec2(clamp((p - uGridOrigin) / uGridRes + 0.5, vec2(0.0), uGridSize - 1.0)), 0).r + texture2D(uShadowBake, gridUV(p)).b * 51.0; }
-// how much open sky a mirrored ray finds
-float openSky(vec3 w, vec3 R) {
-  float open = 1.0, t = 1.5;
-  for (int i = 0; i < 10; i++) { vec3 p = w + R * t; float s = 0.25 + t * 0.045; open = min(open, smoothstep(-s, s, p.y - topAt(p.xz))); if (open < 0.02) break; t *= 1.55; }
-  return open;
 }
 // how the surface leans: the slopes of two sizes of ripple at once
 vec4 lean(vec2 uv) { const float e = 1.6 / 256.0; vec2 c = texture2D(uNoise, uv).ba, x = texture2D(uNoise, uv + vec2(e, 0.0)).ba, y = texture2D(uNoise, uv + vec2(0.0, e)).ba; return vec4(x.x - c.x, y.x - c.x, x.y - c.y, y.y - c.y); }
