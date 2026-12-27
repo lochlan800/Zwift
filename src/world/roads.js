@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { isDriveway } from './gardens.js';
-import { SegmentIndex, splitByCell } from './heightfield.js';
+import { layPavements } from './pavements.js';
+import { SegmentIndex, pointInPoly, splitByCell } from './heightfield.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
 import { tiltAt } from './crossings.js';
 
 // type codes used by the road shader
-export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16, BANK: 17 };
+export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16, BANK: 17, TACT: 18 };
 
 const KIND = {
   primary: { t: RT.MAJOR, w: 7.3, lift: 0.07, pave: true },
@@ -65,6 +65,10 @@ function lcAt(hf, lc, x, z) {
 // Decide pavements per road (urban + suitable kind)
 export function annotateRoads(features, hf, lc) {
   for (const r of features.roads) {
+    if (!r.tu || !KIND[r.k] || KIND[r.k].t > RT.SERVICE || r.p.length < 2) continue; let len = 0; for (let i = 0; i + 1 < r.p.length && len < 45; i++) len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][2] - r.p[i][2]);
+    if (len < 45) { const a = r.p[0], b = r.p[r.p.length - 1], x = (a[0] + b[0]) / 2, z = (a[2] + b[2]) / 2; if (!features.buildings.some((h) => Math.abs(h.p[0][0] - x) < 60 && Math.abs(h.p[0][1] - z) < 60 && pointInPoly(x, z, h.p)) && !features.roads.some((q) => q !== r && !q.tu && KIND[q.k] && q.p.some((c) => Math.hypot(c[0] - x, c[2] - z) < 6 && Math.hypot(c[0] - a[0], c[2] - a[2]) > 0.6 && Math.hypot(c[0] - b[0], c[2] - b[2]) > 0.6)) && !(features.rail || []).some((q) => q.p.some((c) => Math.hypot(c[0] - x, c[2] - z) < 12))) r.tu = 0; }   // a passage through a house that is not on the map: an ordinary bit of street
+  }
+  for (const r of features.roads) {
     const K = KIND[r.k];
     r._w = roadWidth(r);
     r._pave = 0;
@@ -74,6 +78,13 @@ export function annotateRoads(features, hf, lc) {
       for (let i = 0; i < r.p.length; i += 3) if (URBAN.has(lcAt(hf, lc, r.p[i][0], r.p[i][2]))) urban++;
       if (urban / Math.ceil(r.p.length / 3) > 0.4) r._pave = r.k === 'residential' ? 1.8 : 2.0;
     }
+  }
+  // a short piece of a street between two others that have pavements has them too
+  const at = new Map(), k = (p) => Math.round(p[0] * 2) * 1000003 + Math.round(p[2] * 2);
+  for (const r of features.roads) if (r._pave) for (const p of [r.p[0], r.p[r.p.length - 1]]) { const l = at.get(k(p)); if (l) l.push(r); else at.set(k(p), [r]); }
+  for (const r of features.roads) {
+    const K = KIND[r.k]; if (!K || !K.pave || r._pave || r.tu || r.p.length < 2) continue; let len = 0; for (let i = 0; i + 1 < r.p.length && len < 80; i++) len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][2] - r.p[i][2]);
+    const a = at.get(k(r.p[0])), b = at.get(k(r.p[r.p.length - 1])), same = (l) => l && l.some((q) => q.k === r.k && (q.n || '') === (r.n || '')); if (len < 80 && same(a) && same(b)) r._pave = r.k === 'residential' ? 1.8 : 2.0;
   }
 }
 
@@ -581,6 +592,12 @@ void roadSurface(vec3 w) {
     float jt; vec4 k1 = texture2D(uNoise, vec2(u / 1.9, v * 1.3)), k2 = texture2D(uNoise, vec2(u / 0.45, v * 3.0)); rAlb = kerbstone(u, side, k1, jt); float up = clamp(v / 0.12, 0.0, 1.0);
     rAlb *= mix(0.42, 1.0, smoothstep(0.0, 0.55, up + (k1.g - 0.5) * 0.5)); rAlb *= 1.0 + 0.25 * smoothstep(0.80, 1.0, up + (k2.r - 0.5) * 0.3); rAlb *= 1.0 - 0.45 * smoothstep(0.60, 0.80, texture2D(uNoise, vec2(u / 2.3, v * 0.9 + 0.3)).r) * smoothstep(0.2, 0.6, up);
     rAlb = mix(rAlb, vec3(0.040, 0.052, 0.018), smoothstep(0.52, 0.74, k1.b * 0.5 + texture2D(uNoise, vec2(u / 11.0, 0.7)).g * 0.5) * smoothstep(0.75, 0.0, up) * 0.7); rRough = 0.9; rBump = k1.a * 0.4 - jt * 0.5; rDry = 0.35;
+  } else if (t == ${RT.TACT}) {
+    // buff slabs of 40 cm with rows of small domes, where people cross (u, v: metres from the corner of the patch)
+    vec2 sl = vec2(u, v - 0.13) / 0.4, sc = floor(sl), sf = fract(sl), fs = fwidth(sl) + 1e-4, b = (fract(vec2(u, v - 0.13) / 0.0667) - 0.5) * 0.0667; float h = h1(sc.x + sc.y * 7.0 + floor(w.x * 0.2)), jo = 1.0 - min(smoothstep(0.004, 0.010 + fs.x, min(sf.x, 1.0 - sf.x)), smoothstep(0.004, 0.010 + fs.y, min(sf.y, 1.0 - sf.y)));
+    float r = length(b) / 0.0135, vis = clamp(1.6 - (fs.x + fs.y) * 40.0, 0.0, 1.0), dome = smoothstep(1.0, 0.72, r) * vis; vec4 n4 = texture2D(uNoise, w.xz / 1.9), n5 = texture2D(uNoise, w.xz / 0.37);
+    rAlb = vec3(0.335, 0.240, 0.130) * (0.72 + 0.36 * h) * (0.82 + 0.36 * n4.g) * (0.90 + 0.2 * n5.a); rAlb *= 1.0 - 0.18 * smoothstep(0.9, 1.4, r) * vis; rAlb *= 1.0 + 0.16 * dome; rAlb *= 1.0 - 0.6 * jo; rRough = 0.85; rBump = n5.a * 0.4;
+    float rim = smoothstep(0.60, 0.80, r) * smoothstep(1.05, 0.85, r) * vis; rNrm = normalize(vec3(acr * (b.y / 0.0135) * side + alo * (b.x / 0.0135), 1.35) * vec3(rim, rim, 1.0)); rDry = 0.35;
   } else if (t == ${RT.BALLAST}) {
     float sl = step(0.62, fract(u / 0.65)) * step(abs(v), 1.3);
     rAlb = mix(lin3(vec3(0.40, 0.37, 0.34)) * (0.6 + 0.6 * n4.a), lin3(vec3(0.26, 0.22, 0.18)), sl * (1.0 - smoothstep(30.0, 80.0, dist)));
@@ -596,7 +613,7 @@ void roadSurface(vec3 w) {
 }
 `;
 
-export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null, heightTex = null) {
+export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null, heightTex = null, near = null) {
   const giveWays = [];
   const B = new RibbonBuilder();
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
@@ -659,55 +676,10 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
       const ring = [];
       for (let k = 0; k <= seg; k++) {
         const a = (k / seg) * Math.PI * 2;
-        ring.push(B.vert(c[0] + Math.cos(a) * hw, y + (r._meet ? tiltAt(r, e, Math.cos(a) * hw, Math.sin(a) * hw, true) : 0), c[2] + Math.sin(a) * hw, 0, 1, 0, F.L[e], hw, hw, K.t, 0.5));
+        const ox = Math.cos(a) * hw, oz = Math.sin(a) * hw; ring.push(B.vert(c[0] + ox, y + (r._meet ? tiltAt(r, e, ox, oz, true) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, 0.5));   // (measured along and across the road, as beside it)
       }
       // cos/sin in (x,z): increasing angle is clockwise seen from above -> (ci, k+1, k) faces up
       for (let k = 0; k < seg; k++) B.idx.push(ci, ring[k + 1], ring[k]);
-    }
-    if (r._pave) {
-      const pw = r._pave, vg = r._verge || 0;
-      for (const side of [-1, 1]) {
-        if (r._paveSide && side !== r._paveSide) continue;
-        const keep = (i) => {
-          const x = p[i][0] + F.nx[i] * side * (hw + vg + pw * 0.5), z = p[i][2] + F.nz[i] * side * (hw + vg + pw * 0.5);
-          const q = roadIdx.query(x, z, -pw - 0.2, (s) => s.ref !== r, tmp);
-          return q === null && !(bIdx && bIdx.find(x, z));
-        };
-        // which points have a pavement on this side (walkers step down where it stops, people.js)
-        const kept = Uint8Array.from(p, (_, i) => (keep(i) ? 1 : 0)), paved = (i) => kept[i] === 1; (r._kept || (r._kept = {}))[side] = kept;
-        const o0 = side > 0 ? hw + vg : -hw - vg - pw, o1 = side > 0 ? hw + vg + pw : -hw - vg;
-        const mid = p[p.length >> 1], dCore = Math.hypot(mid[0] + 100, mid[2] - 150);
-        const paveT = r._paveTarmac ? RT.FOOT : (r._tc || dCore < 750 || r._qh) ? RT.PAVE : RT.FOOT;
-        // dropped kerbs at driveways (same deterministic cells as the garden-wall gaps in streetlife.js)
-        const drive = (i) => !vg && !r._tc && r.k === 'residential' && isDriveway(F.L[i], side, r._w / 2);
-        const pdy = (i, o) => lift + (vg ? 0.1 : 0.12) - (drive(i) && Math.abs(Math.abs(o) - hw) < 0.05 ? 0.08 : 0);
-        strip(B, p, F, o0, o1, laid(pdy), paveT, hw + vg, () => 1 + pw, paved);   // (1 + its width: the shader dresses the edge at the wall)
-        wall(B, p, F, side * hw, lift - 0.02, lift + 0.12, -side, RT.KERB, hw, (i) => paved(i) && !drive(i), lie);
-        if (vg) wall(B, p, F, side * (hw + vg), lift - 0.22, lift + 0.1, -side, RT.KERB, hw, paved, lie);   // the concrete edging between a verge and its pavement
-        wall(B, p, F, side * hw, lift - 0.02, lift + 0.04, -side, RT.KERB, hw, (i) => paved(i) && drive(i), lie);
-
-        // town centre: pave forecourts right up to the building line
-        if (r._tc && bIdx) {
-          let prev = null;
-          for (let i = 0; i < p.length; i++) {
-            let d = -1;
-            for (let s = 0.3; s <= 7.5; s += 0.4) {
-              const x = p[i][0] + F.nx[i] * side * (hw + pw + s), z = p[i][2] + F.nz[i] * side * (hw + pw + s);
-              if (bIdx.find(x, z)) { d = s + 0.25; break; }
-              if (roadIdx.query(x, z, 0, (q) => q.ref !== r, tmp)) break;
-            }
-            if (d < 0 || !paved(i)) { prev = null; continue; }
-            const y0 = p[i][1] + lift + 0.12 + (lie ? lie(i, side * (hw + pw)) : 0);
-            const ox = p[i][0] + F.nx[i] * side * (hw + pw + d), oz = p[i][2] + F.nz[i] * side * (hw + pw + d);
-            const y1 = Math.max(y0, hf.sample(ox, oz) + 0.06);
-            const inner = B.vert(p[i][0] + F.nx[i] * side * (hw + pw), y0, p[i][2] + F.nz[i] * side * (hw + pw), 0, 1, 0, F.L[i], side * (hw + pw), hw, RT.BLOCK, 1);
-            const outer = B.vert(ox, y1, oz, 0, 1, 0, F.L[i], side * (hw + pw + d), hw, RT.BLOCK, 1);
-            const a = side > 0 ? inner : outer, b = side > 0 ? outer : inner;
-            if (prev) B.idx.push(prev[0], a, prev[1], prev[1], a, b);
-            prev = [a, b];
-          }
-        }
-      }
     }
     B.cross = null;
     if (r.br) {
@@ -721,6 +693,35 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
         const a = Bu.vert(x - F2.nx[i] * ow, y, z - F2.nz[i] * ow, 0, -1, 0, F2.L[i], 0, hw, RT.PARAPET, 1);
         const b = Bu.vert(x + F2.nx[i] * ow, y, z + F2.nz[i] * ow, 0, -1, 0, F2.L[i], 1, hw, RT.PARAPET, 1);
         if (prev) Bu.idx.push(prev[0], prev[1], a, prev[1], b, a);
+        prev = [a, b];
+      }
+    }
+    await slicer.tick();
+  }
+  // the pavements beside the streets, with their kerbs and corners
+  const typeOf = (r) => { const mid = r.p[r.p.length >> 1], dCore = Math.hypot(mid[0] + 100, mid[2] - 150); return r._paveTarmac ? RT.FOOT : (r._tc || dCore < 750 || r._qh) ? RT.PAVE : RT.FOOT; };
+  const pave = await layPavements({ B, roads: features.roads, KIND, RT, roadIdx, bIdx, near, frames, typeOf, slicer });
+  // town centre: pave forecourts right up to the building line
+  if (bIdx) for (const r of features.roads) {
+    if (!r._tc || !r._pave || r.tu || r.p.length < 2 || !KIND[r.k]) continue;
+    const p = r.p, F = frames(p), hw = r._w / 2, pw = r._pave, lift = KIND[r.k].lift, lie = r._meet ? (i, o) => tiltAt(r, i, F.nx[i] * o, F.nz[i] * o) : null;
+    for (const side of [-1, 1]) {
+      const kept = r._kept[side]; if (!kept) continue; let prev = null;
+      for (let i = 0; i < p.length; i++) {
+        let d = -1;
+        for (let s = 0.3; s <= 7.5; s += 0.4) {
+          const x = p[i][0] + F.nx[i] * side * (hw + pw + s), z = p[i][2] + F.nz[i] * side * (hw + pw + s);
+          if (bIdx.find(x, z)) { d = s + 0.25; break; }
+          if (roadIdx.query(x, z, 0, (q) => q.ref !== r, tmp)) break;
+        }
+        if (d < 0 || !kept[i]) { prev = null; continue; }
+        const y0 = p[i][1] + lift + 0.12 + (lie ? lie(i, side * (hw + pw)) : 0);
+        const ox = p[i][0] + F.nx[i] * side * (hw + pw + d), oz = p[i][2] + F.nz[i] * side * (hw + pw + d);
+        const y1 = Math.max(y0, hf.sample(ox, oz) + 0.06);
+        const inner = B.vert(p[i][0] + F.nx[i] * side * (hw + pw), y0, p[i][2] + F.nz[i] * side * (hw + pw), 0, 1, 0, F.L[i], side * (hw + pw), hw, RT.BLOCK, 1);
+        const outer = B.vert(ox, y1, oz, 0, 1, 0, F.L[i], side * (hw + pw + d), hw, RT.BLOCK, 1);
+        const a = side > 0 ? inner : outer, b = side > 0 ? outer : inner;
+        if (prev) B.idx.push(prev[0], a, prev[1], prev[1], a, b);
         prev = [a, b];
       }
     }
@@ -790,5 +791,5 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     mesh.add(m);
   }
   geo.dispose();
-  return { mesh, geometry: geo, giveWays, material: mat };
+  return { mesh, geometry: geo, giveWays, material: mat, pave };
 }

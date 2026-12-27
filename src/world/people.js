@@ -47,7 +47,7 @@ export function createPeople(scene, graph, features, cfg, ctx = {}) {
   const out = { x: 0, y: 0, z: 0, tx: 0, tz: 1, sl: 0, cap: 99, i: 0 };
   // height of what is under foot, measured from the middle of the road: pavement where there is one, the side road's surface where it stops
   const lift = ctx.lift || (() => 0.06), ground = ctx.ground || ((x, z, y) => y + 0.06), STEP = 0.7;
-  function footing(e, side, i, x, y, z) { const k = e.road._kept && e.road._kept[side], q = e.first + i; return k && k[q] && k[q + 1] ? lift(e.road) + 0.12 : ground(x, z, y) - y; }
+  function footing(e, side, i, x, y, z) { const up = ctx.pave ? ctx.pave.up(e.road, side, e.first + i, x, z) : null; return up != null ? up : ground(x, z, y) - y; }
   const settle = (up, want, dt) => (up == null || !(dt > 0) ? want : up + Math.max(-STEP * dt, Math.min(STEP * dt, want - up)));
 
   // where spectators stand: walkers turn back before they get there
