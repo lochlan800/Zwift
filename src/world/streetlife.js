@@ -5,7 +5,8 @@ import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 import { hash2, mulberry32 } from './heightfield.js';
 import { isDriveway } from './gardens.js';
-import { scrubGeometry, clippedHedgeGeometry, gardenShrubGeometry, leafMaterial } from './vegbush.js';
+import { scrubGeometry, clippedHedgeGeometry, gardenShrubGeometry, plainShape, leafMaterial } from './vegbush.js';
+import { shades, Watch, Sides } from '../render/shades.js';
 import { MASON, MASON_GLSL } from './masonry.js';
 import { blossomMound } from './flowers.js';
 import { pavementBoard, bracketSign, longBoard, boardMaterial } from './boards.js';
@@ -125,62 +126,50 @@ export function generateHedgerows(features, hf, lc, roadIdx, bIdx) {
   return { walls, trees };
 }
 
-// ------------------------------------------------------------------ instanced props near the camera
+// ------------------------------------------------------------------ many small things near the camera
+// Each kind has up to three lists: what can be seen, and what throws a shadow into the near and the far half of the shadow picture.
+// They are made anew once the camera has moved or turned a little (render/shades.js).
+const PLAIN = new THREE.MeshBasicMaterial();
 export class NearSet {
   // tilt: how much the ground rises per metre along each piece (its z axis), for walls and hedges that follow a slope
-  constructor(geo, mat, items, max, radius, hf, shadow = true, tilt = null) {
-    this.tilt = tilt;
-    this.items = items; // Float32Array stride 10: x y z yaw sx sy sz r g b
-    this.n = items.length / 10;
-    this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, Math.min(max, this.n)));
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.mesh.count * 3), 3);
-    this.max = this.mesh.count; this.mesh.count = 0;
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = shadow; this.mesh.receiveShadow = true;
-    this.radius = radius;
-    this.last = new THREE.Vector3(1e9, 0, 0);
-    // grid
+  // plain: a simpler shape for the shadows further off; lean: (matrix, offset) => changes a piece's matrix
+  constructor(geo, mat, items, max, radius, hf, shadow = true, tilt = null, { plain = null, lean = null } = {}) {
+    this.tilt = tilt; this.items = items; this.n = items.length / 10; this.radius = radius; this.lean = lean;   // items: stride 10: x y z yaw sx sy sz r g b
+    const cap = this.max = Math.max(1, Math.min(max, this.n)), make = (g, tinted) => { const m = new THREE.InstancedMesh(g, g === plain ? PLAIN : mat, cap); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (tinted) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); } m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = !tinted; m.receiveShadow = true; return m; };
+    this.mesh = make(geo, true); this.cast = shadow ? [make(geo, false), make(plain || geo, false)] : null; if (shadow) { shades.near.add(this.cast[0]); shades.far.add(this.cast[1]); }
+    if (!geo.boundingBox) geo.computeBoundingBox(); const bb = geo.boundingBox, w = Math.max(Math.hypot(bb.min.x, bb.min.z), Math.hypot(bb.max.x, bb.max.z), Math.hypot(bb.min.x, bb.max.z), Math.hypot(bb.max.x, bb.min.z)); this.ym = (bb.min.y + bb.max.y) / 2; this.yt = bb.max.y; this.w = w; this.h = (bb.max.y - bb.min.y) / 2;
+    this.fall = new Float32Array(this.n); this.watch = new Watch(0.72 + 0.28 * ((this.n * 0.618) % 1)); this.sides = new Sides();   // (each kind at its own pace, so that they do not all come at once)
+    // squares of 96 m
     const C = this.C = 96;
     this.gx = Math.ceil(hf.width / C) + 2; this.gz = Math.ceil(hf.depth / C) + 2; this.x0 = hf.x0 - C; this.z0 = hf.z0 - C;
-    const cnt = new Int32Array(this.gx * this.gz + 1), cell = new Int32Array(this.n);
+    const N = this.gx * this.gz, cnt = new Int32Array(N + 1), cell = new Int32Array(this.n), size = this.size = new Float32Array(N * 3); for (let c = 0; c < N; c++) { size[c * 3] = 1e9; size[c * 3 + 1] = -1e9; }   // (lowest, highest, widest of what stands there)
     for (let i = 0; i < this.n; i++) {
-      const cx = Math.max(0, Math.min(this.gx - 1, Math.floor((items[i * 10] - this.x0) / C)));
-      const cz = Math.max(0, Math.min(this.gz - 1, Math.floor((items[i * 10 + 2] - this.z0) / C)));
-      cell[i] = cz * this.gx + cx; cnt[cell[i] + 1]++;
+      const o = i * 10, cx = Math.max(0, Math.min(this.gx - 1, Math.floor((items[o] - this.x0) / C))), cz = Math.max(0, Math.min(this.gz - 1, Math.floor((items[o + 2] - this.z0) / C))), c = cz * this.gx + cx, y = items[o + 1];
+      cell[i] = c; cnt[c + 1]++; size[c * 3] = Math.min(size[c * 3], y + bb.min.y * items[o + 5]); size[c * 3 + 1] = Math.max(size[c * 3 + 1], y + bb.max.y * items[o + 5]); size[c * 3 + 2] = Math.max(size[c * 3 + 2], w * Math.max(items[o + 4], items[o + 6]));
     }
-    for (let c = 0; c < this.gx * this.gz; c++) cnt[c + 1] += cnt[c];
-    this.start = cnt; this.order = new Int32Array(this.n);
-    const fill = cnt.slice(0, this.gx * this.gz);
-    for (let i = 0; i < this.n; i++) this.order[fill[cell[i]]++] = i;
+    for (let c = 0; c < N; c++) cnt[c + 1] += cnt[c];
+    this.start = cnt; this.order = new Int32Array(this.n); const fill = cnt.slice(0, N); for (let i = 0; i < this.n; i++) this.order[fill[cell[i]]++] = i;
   }
-  update(cam, force) {
-    const dx = cam.x - this.last.x, dz = cam.z - this.last.z;
-    if (!force && dx * dx + dz * dz < 100) return;
-    this.last.copy(cam);
-    const R = this.radius, C = this.C, it = this.items;
-    const e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor.array;
-    let n = 0;
-    const cx0 = Math.max(0, Math.floor((cam.x - R - this.x0) / C)), cx1 = Math.min(this.gx - 1, Math.floor((cam.x + R - this.x0) / C));
-    const cz0 = Math.max(0, Math.floor((cam.z - R - this.z0) / C)), cz1 = Math.min(this.gz - 1, Math.floor((cam.z + R - this.z0) / C));
-    for (let cz = cz0; cz <= cz1 && n < this.max; cz++) for (let cx = cx0; cx <= cx1 && n < this.max; cx++) {
-      const c = cz * this.gx + cx;
-      for (let k = this.start[c]; k < this.start[c + 1] && n < this.max; k++) {
-        const i = this.order[k] * 10;
-        const ddx = it[i] - cam.x, ddz = it[i + 2] - cam.z;
-        if (ddx * ddx + ddz * ddz > R * R) continue;
-        const cs = Math.cos(it[i + 3]), sn = Math.sin(it[i + 3]), o = n * 16;
-        e[o] = cs * it[i + 4]; e[o + 1] = 0; e[o + 2] = -sn * it[i + 4]; e[o + 3] = 0;
-        e[o + 4] = 0; e[o + 5] = it[i + 5]; e[o + 6] = 0; e[o + 7] = 0;
-        e[o + 8] = sn * it[i + 6]; e[o + 9] = this.tilt ? this.tilt[i / 10] * it[i + 6] : 0; e[o + 10] = cs * it[i + 6]; e[o + 11] = 0;
-        e[o + 12] = it[i]; e[o + 13] = it[i + 1]; e[o + 14] = it[i + 2]; e[o + 15] = 1;
-        col[n * 3] = it[i + 7]; col[n * 3 + 1] = it[i + 8]; col[n * 3 + 2] = it[i + 9];
-        n++;
+  reset() { this.watch.reset(); }
+  put(m, i) {
+    if (m.count >= this.max) return; const it = this.items, k = m.count++, e = m.instanceMatrix.array, o = k * 16, cs = Math.cos(it[i + 3]), sn = Math.sin(it[i + 3]);
+    e[o] = cs * it[i + 4]; e[o + 1] = 0; e[o + 2] = -sn * it[i + 4]; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = it[i + 5]; e[o + 6] = 0; e[o + 7] = 0;
+    e[o + 8] = sn * it[i + 6]; e[o + 9] = this.tilt ? this.tilt[i / 10] * it[i + 6] : 0; e[o + 10] = cs * it[i + 6]; e[o + 11] = 0; e[o + 12] = it[i]; e[o + 13] = it[i + 1]; e[o + 14] = it[i + 2]; e[o + 15] = 1; if (this.lean) this.lean(e, o);
+    if (m.instanceColor) { const col = m.instanceColor.array; col[k * 3] = it[i + 7]; col[k * 3 + 1] = it[i + 8]; col[k * 3 + 2] = it[i + 9]; }
+  }
+  update(camera) {
+    if (!this.n || !this.watch.stale(camera)) return; const v = this.sides.set(camera), R = this.radius, C = this.C, it = this.items, size = this.size, pic = this.mesh, cast = this.cast, a = cast && cast[0], b = cast && cast[1], more = shades.more, all = cast ? [pic, a, b] : [pic]; for (const m of all) m.count = 0;
+    const cx0 = Math.max(0, Math.floor((v.x - R - this.x0) / C)), cx1 = Math.min(this.gx - 1, Math.floor((v.x + R - this.x0) / C)), cz0 = Math.max(0, Math.floor((v.z - R - this.z0) / C)), cz1 = Math.min(this.gz - 1, Math.floor((v.z + R - this.z0) / C));
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      const c = cz * this.gx + cx; if (this.start[c] === this.start[c + 1]) continue; const mx = this.x0 + (cx + 0.5) * C, mz = this.z0 + (cz + 0.5) * C, lo = size[c * 3], hi = size[c * 3 + 1], my = (lo + hi) / 2, cr = Math.hypot(C * 0.7072 + size[c * 3 + 2], (hi - lo) / 2), cd = Math.max(0, Math.hypot(mx - v.x, my - v.y, mz - v.z)), long = (hi - lo) * 2.3 + 60;
+      const see = v.sees(mx, my, mz, cr, cd), na = cast && shades.ball(0, mx, my, mz, cr, long, more[0]), nb = cast && shades.ball(1, mx, my, mz, cr, long, more[1]); if (!see && !na && !nb) continue;
+      for (let k = this.start[c]; k < this.start[c + 1]; k++) {
+        const q = this.order[k], i = q * 10, x = it[i], z = it[i + 2], dx = x - v.x, dz = z - v.z; if (dx * dx + dz * dz > R * R) continue; const sy = it[i + 5], y = it[i + 1] + this.ym * sy, r = Math.hypot(this.w * Math.max(it[i + 4], it[i + 6]), this.h * sy) + 0.1;
+        if (see && v.sees(x, y, z, r, Math.hypot(dx, y - v.y, dz))) this.put(pic, i);
+        if (na || nb) { const L = this.fall[q] || (this.fall[q] = shades.fall(x, z, it[i + 1] + this.yt * sy)); if (na && shades.ball(0, x, y, z, r, L, more[0])) this.put(a, i); if (nb && shades.ball(1, x, y, z, r, L, more[1])) this.put(b, i); }
       }
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.clearUpdateRanges(); this.mesh.instanceMatrix.addUpdateRange(0, n * 16); this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceColor.clearUpdateRanges(); this.mesh.instanceColor.addUpdateRange(0, n * 3); this.mesh.instanceColor.needsUpdate = true;
+    for (const m of all) { m.visible = m.count > 0; if (!m.count) continue; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, m.count * 3); m.instanceColor.needsUpdate = true; } }
   }
 }
 
@@ -653,18 +642,18 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
       lights_fragment_end: '$\n reflectedLight.indirectDiffuse *= gwO; reflectedLight.indirectSpecular *= gwO;',
     },
   });
-  const mk = (geo, mat, arr, max, rad, shadow, tilt = null) => {
+  const mk = (geo, mat, arr, max, rad, shadow, tilt = null, plain = null) => {
     if (!arr.length) return;
-    const s = new NearSet(geo, mat, new Float32Array(arr), max, rad, hf, shadow, tilt && new Float32Array(tilt));
+    const s = new NearSet(geo, mat, new Float32Array(arr), max, rad, hf, shadow, tilt && new Float32Array(tilt), { plain });
     sets.push(s); group.add(s.mesh);
   };
   const lowF = cfg.tier === 'low' ? 0.5 : 1;
   const leafMat = leafMaterial('gleafH');
   mk(gardenWallGeometry(), boundaryMat, walls, 3000 * lowF, R * 0.7, true, wallTilt);
   mk(gardenPierGeometry(), boundaryMat, piers, 600 * lowF, R * 0.6, true);
-  mk(clippedHedgeGeometry(cfg.tier), leafMat, hedges, 2000 * lowF, R * 0.7, true, hedgeTilt);
-  mk(gardenShrubGeometry(cfg.tier, false), leafMat, shrubs, 500 * lowF, R * 0.5, true);
-  mk(gardenShrubGeometry(cfg.tier, true), leafMat, shrubsF, 500 * lowF, R * 0.5, true);
+  mk(clippedHedgeGeometry(cfg.tier), leafMat, hedges, 2000 * lowF, R * 0.7, true, hedgeTilt, plainShape('hedge'));
+  mk(gardenShrubGeometry(cfg.tier, false), leafMat, shrubs, 500 * lowF, R * 0.5, true, null, plainShape('shrub'));
+  mk(gardenShrubGeometry(cfg.tier, true), leafMat, shrubsF, 500 * lowF, R * 0.5, true, null, plainShape('shrub'));
   mk(lampGeometry(), propMat, lamps, 600 * lowF, R, true);
   if (tc) {
     mk(basketGeometry(), propMat, baskets, 100, R * 0.6, false);
@@ -685,7 +674,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
     mk(planterGeometry(), propMat, planters, 20, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
   }
   mk(tallLampGeometry(), propMat, lampsTall, 400 * lowF, R * 1.1, true);
-  mk(scrubGeometry(cfg.tier), leafMaterial('gleafS'), scrub, 1600 * lowF, R * 0.8, true);
+  mk(scrubGeometry(cfg.tier), leafMaterial('gleafS'), scrub, 1600 * lowF, R * 0.8, true, null, plainShape('scrub'));
   mk(pylonGeometry(), propMat, pylons, 12, 2500, true);
   if (pylonWire.length) {
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pylonWire, 3));
@@ -731,7 +720,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
     group, counts, shopUnits, lamps: [lamps, lampsTall], hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
     // what stands beside the roads, for the side camera (sidetrack.js): [instances, half length, half width, height], and single posts
     edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9], [scrub, 0.3, 0.9, 0.8]], dots: [lamps, lampsTall, poles, bollards, rails, aboards, planters] },
-    setRadiusScale(k) { if (k !== scale) { for (const s of sets) s.radius = s.radius / scale * k; scale = k; for (const s of sets) s.last.set(1e9, 0, 0); } },
-    update(cam) { for (const s of sets) s.update(cam); },
+    setRadiusScale(k) { if (k !== scale) { for (const s of sets) s.radius = s.radius / scale * k; scale = k; for (const s of sets) s.reset(); } },
+    update(camera) { for (const s of sets) s.update(camera); },
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { hash2 } from './heightfield.js';
 import { VAR_OF, KIND_BASE, buildKinds, treeMaterials, bakeFar, farMaterial, leafAtlas } from './treemesh.js';
+import { shades, Watch, Sides, SLACK } from '../render/shades.js';
 
 // =====================================================================================
 // Where the trees stand, what kind they are, and which version of each one is drawn in this frame.
@@ -115,7 +116,7 @@ export async function createTrees(features, hf, opts) {
       trees.length = 0; trees.push(...keep);
     }
   }
-  const N = trees.length, base = new Float32Array(N * 16), tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N), th = new Float32Array(N), tr = new Float32Array(N), tv = new Uint8Array(N);
+  const N = trees.length, rough = new Float32Array(N * 16), rx = new Float32Array(N), ry_ = new Float32Array(N), rz = new Float32Array(N), rh = new Float32Array(N), rr = new Float32Array(N), rv = new Uint8Array(N);
   // how crowded: number of grown trees around each place
   const DC = 11, dens = new Map(); for (const t of trees) if (t[3] > 7) { const k = Math.floor(t[0] / DC) * 100003 + Math.floor(t[2] / DC); dens.set(k, (dens.get(k) || 0) + 1); }
   const crowd = (x, z) => { let n = 0; const cx = Math.floor(x / DC), cz = Math.floor(z / DC); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += dens.get((cx + i) * 100003 + cz + j) || 0; return n; };
@@ -148,60 +149,64 @@ export async function createTrees(features, hf, opts) {
     const ta = hash2(x * 0.37, z * 0.71), tb = hash2(x * 1.3 + 9, z * 0.2), tc = hash2(z * 0.9, x * 1.1 + 5); const dk = 0.80 + 0.36 * hash2(x * 0.51, z * 1.7); let cr = (0.90 + 0.15 * tb) * dk, cg = (0.94 + 0.12 * tc) * dk, cb = (0.88 + 0.24 * ta) * dk;
     if (kind !== 'conifer') { const au = kind === 'birch' ? 0.92 : 0.975; if (ta > au) { const k = 0.22 + 0.30 * tb; cr += (1.75 - cr) * k; cg += (1.02 - cg) * k; cb += (0.60 - cb) * k; } }
     const q = Math.floor(hs * 3.999), yaw = q * Math.PI / 2 + (hash2(x * 0.77, z * 1.9) - 0.5) * 0.9, sr = r / K.R, sh = h / K.H;
-    base.set([x, y - 0.12, z, yaw, sr, sh, Math.min(1.7, Math.max(0.42, Math.cbrt(sr * sr * sh))), lift, cr, cg, cb, q, shade, hash2(x * 2.9, z * 0.31), v, 0], i * 16);
-    tx[i] = x; ty[i] = y; tz[i] = z; th[i] = h; tr[i] = r; tv[i] = v;
+    rough.set([x, y - 0.12, z, yaw, sr, sh, Math.min(1.7, Math.max(0.42, Math.cbrt(sr * sr * sh))), lift, cr, cg, cb, q, shade, hash2(x * 2.9, z * 0.31), v, 0], i * 16);
+    rx[i] = x; ry_[i] = y; rz[i] = z; rh[i] = h; rr[i] = r; rv[i] = v;
   }
   // spatial grid
   const CELLW = 64, gx = Math.ceil(hf.width / CELLW) + 1, gz = Math.ceil(hf.depth / CELLW) + 1, cellStart = new Int32Array(gx * gz + 1), cellOf = new Int32Array(N);
-  for (let i = 0; i < N; i++) { const cx = Math.min(gx - 1, Math.max(0, Math.floor((tx[i] - hf.x0) / CELLW))), cz = Math.min(gz - 1, Math.max(0, Math.floor((tz[i] - hf.z0) / CELLW))); cellOf[i] = cz * gx + cx; cellStart[cellOf[i] + 1]++; }
+  for (let i = 0; i < N; i++) { const cx = Math.min(gx - 1, Math.max(0, Math.floor((rx[i] - hf.x0) / CELLW))), cz = Math.min(gz - 1, Math.max(0, Math.floor((rz[i] - hf.z0) / CELLW))); cellOf[i] = cz * gx + cx; cellStart[cellOf[i] + 1]++; }
   for (let c = 0; c < gx * gz; c++) cellStart[c + 1] += cellStart[c];
-  const order = new Int32Array(N), fill = cellStart.slice(0, gx * gz); for (let i = 0; i < N; i++) order[fill[cellOf[i]]++] = i;
+  // the trees in the order of the squares they stand in; all that is known of them goes to the graphics chip as one picture, four points a tree
+  const WIDE = 1024, base = new Float32Array(WIDE * 4 * Math.ceil(N * 4 / WIDE)), tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N), th = new Float32Array(N), tr = new Float32Array(N), tv = new Uint8Array(N), tl = new Float32Array(N);   // (tl: how long the shadow is, 0 = not asked yet)
+  { const fill = cellStart.slice(0, gx * gz); for (let i = 0; i < N; i++) { const k = fill[cellOf[i]]++; base.set(rough.subarray(i * 16, i * 16 + 16), k * 16); tx[k] = rx[i]; ty[k] = ry_[i]; tz[k] = rz[i]; th[k] = rh[i]; tr[k] = rr[i]; tv[k] = rv[i]; } }
+  const facts = new THREE.DataTexture(base, WIDE, base.length / WIDE / 4, THREE.RGBAFormat, THREE.FloatType); facts.needsUpdate = true;
+  const squares = []; for (let cz = 0; cz < gz; cz++) for (let cx = 0; cx < gx; cx++) { const c = cz * gx + cx, a = cellStart[c], b = cellStart[c + 1]; if (a === b) continue; let lo = 1e9, hi = -1e9, w = 0; for (let k = a; k < b; k++) { lo = Math.min(lo, ty[k]); hi = Math.max(hi, ty[k] + th[k]); w = Math.max(w, Math.max(tr[k], th[k] * 0.6)); } squares.push({ a, b, x: hf.x0 + (cx + 0.5) * CELLW, y: (lo + hi) / 2, z: hf.z0 + (cz + 0.5) * CELLW, r: Math.hypot(CELLW * 0.7072 + w, (hi - lo) / 2 + 1), d: 0 }); }
 
   // ---- the drawings
-  const group = new THREE.Group(); group.name = 'trees'; const shadows = new THREE.Group(); shadows.name = 'tree shadows'; shadows.visible = false; group.add(shadows);
+  const group = new THREE.Group(); group.name = 'trees';
   const atlas = await leafAtlas(renderer), kinds = buildKinds(sunDir.toArray(), low), far = await bakeFar(renderer, kinds, atlas, opts.bark, low || opts.mobile ? 128 : 192), lod = { uLod: { value: new THREE.Vector4(19, 48, 120, 0) }, uEye: { value: new THREE.Vector3(0, 1e5, 0) } };
   const STR = 16, names = ['iA', 'iB', 'iC', 'iD'];
   const wire = (geos, cap) => { const b = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STR), STR); b.setUsage(THREE.DynamicDrawUsage); for (const g of geos) names.forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); return b; };
   // one list of trees and the leaf and wood drawings that use it
-  const sets = [], mkSet = (v, leaf, wood, mats, cast) => {
-    const K = kinds[v], geos = [K.leaf[leaf], K.wood[wood]], S = { geos, cap: 48, n: 0, buf: null, on: true }; S.buf = wire(geos, S.cap); S.mesh = geos.map((g, i) => { const m = new THREE.Mesh(g, cast ? HID : i ? mats.wood : mats.leaf); m.frustumCulled = false; g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); (cast ? shadows : group).add(m); return m; });
+  const sets = [], mkSet = (v, leaf, wood, mats, cast) => {   // cast: 1 shadows close to the camera, 2 those further off
+    const K = kinds[v], geos = [K.leaf[leaf], K.wood[wood]], S = { geos, cap: 48, n: 0, buf: null, on: true }; S.buf = wire(geos, S.cap); S.mesh = geos.map((g, i) => { const m = new THREE.Mesh(g, cast ? HID : i ? mats.wood : mats.leaf); m.frustumCulled = false; g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); (cast === 1 ? shades.near : cast ? shades.far : group).add(m); return m; });
     if (cast) S.mesh.forEach((m, i) => { m.castShadow = true; m.customDepthMaterial = i ? mats.shadeWood : mats.shadeLeaf[cast - 1]; }); sets.push(S); return S;
   };
   const HID = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const all = kinds.map((K, v) => { const m = treeMaterials(K, atlas, opts.bark, lod, !low); return { l0: mkSet(v, 0, 0, m, 0), l1: mkSet(v, 1, 1, m, 0), s0: mkSet(v, 2, 2, m, 1), s1: mkSet(v, 3, 3, m, 2) }; });
-  // shadow-only drawings are switched on just while the shadows are drawn: they cost nothing in the picture itself
-  { const sm = renderer.shadowMap, draw = sm.render.bind(sm); sm.render = (...a) => { shadows.visible = true; draw(...a); shadows.visible = false; }; }
   const put = (S, i) => { if (S.n >= S.cap) { const old = S.buf.array; S.cap *= 2; S.buf = wire(S.geos, S.cap); S.buf.array.set(old); } S.buf.array.set(base.subarray(i * STR, i * STR + STR), S.n++ * STR); };
 
   const farGeo = new THREE.InstancedBufferGeometry(); farGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0], 3)); farGeo.setAttribute('aRow', new THREE.Float32BufferAttribute([0, 0, 1, 1, 2, 2], 1)); farGeo.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]);
-  { const b = new THREE.InstancedInterleavedBuffer(base, STR); names.forEach((n, i) => farGeo.setAttribute(n, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); farGeo.instanceCount = N; farGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); }
-  const farMat = farMaterial(kinds, far, lod), farMesh = new THREE.Mesh(farGeo, farMat); farMesh.frustumCulled = false; group.add(farMesh);
+  // of the far trees only those in view are drawn: a list of their numbers, nearest squares first (what stands behind them is then soon left out)
+  const seenFar = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); seenFar.setUsage(THREE.DynamicDrawUsage); farGeo.setAttribute('aTree', seenFar); farGeo.instanceCount = 0; farGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
+  const farMat = farMaterial(kinds, far, lod), farMesh = new THREE.Mesh(farGeo, farMat); farMat.uniforms.uTrees = { value: facts }; farMat.defines.PICKED = WIDE; farMesh.frustumCulled = false; group.add(farMesh);
 
-  // ---- which trees are drawn how, every frame
-  const last = new THREE.Vector3(1e9, 0, 0), cand = []; let D1 = 120, D0 = 48, shadowFar = 260;
-  const M = new THREE.Matrix4(), F = new THREE.Frustum(), pl = new Float32Array(24);
+  // ---- which trees are drawn how: decided anew whenever the camera has moved a few metres or turned a little (render/shades.js)
+  const watch = new Watch(), sides = new Sides(), shown = [], cand = []; let D1 = 120, D0 = 48, shadowFar = 260;
   function gather(cam) {
-    cand.length = 0; const R = Math.max(D1 * 1.7 + 14, shadowFar + 25), cx0 = Math.max(0, Math.floor((cam.x - R - hf.x0) / CELLW)), cx1 = Math.min(gx - 1, Math.floor((cam.x + R - hf.x0) / CELLW)), cz0 = Math.max(0, Math.floor((cam.z - R - hf.z0) / CELLW)), cz1 = Math.min(gz - 1, Math.floor((cam.z + R - hf.z0) / CELLW));
-    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) for (let c = cz * gx + cx, k = cellStart[c]; k < cellStart[c + 1]; k++) { const i = order[k], dx = tx[i] - cam.x, dz = tz[i] - cam.z; if (dx * dx + dz * dz < R * R) cand.push(i); }
+    cand.length = 0; const R = Math.max(D1 * 1.7 + 16, shadowFar + 25), cx0 = Math.max(0, Math.floor((cam.x - R - hf.x0) / CELLW)), cx1 = Math.min(gx - 1, Math.floor((cam.x + R - hf.x0) / CELLW)), cz0 = Math.max(0, Math.floor((cam.z - R - hf.z0) / CELLW)), cz1 = Math.min(gz - 1, Math.floor((cam.z + R - hf.z0) / CELLW));
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) for (let c = cz * gx + cx, i = cellStart[c]; i < cellStart[c + 1]; i++) { const dx = tx[i] - cam.x, dz = tz[i] - cam.z; if (dx * dx + dz * dz < R * R) cand.push(i); }
   }
   function update(cam, camera) {
-    lod.uEye.value.copy(cam); const mx = cam.x - last.x, mz = cam.z - last.z; if (mx * mx + mz * mz > 36) { gather(cam); last.copy(cam); }
-    if (camera) { camera.updateMatrixWorld(); M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); F.setFromProjectionMatrix(M); F.planes.forEach((p, i) => { pl[i * 4] = p.normal.x; pl[i * 4 + 1] = p.normal.y; pl[i * 4 + 2] = p.normal.z; pl[i * 4 + 3] = p.constant; }); }
-    for (const S of sets) S.n = 0;
-    const cs = shadowFar + 10, nearCast = 70;
+    lod.uEye.value.copy(cam); if (!watch.stale(camera)) return; gather(cam); sides.set(camera); for (const S of sets) S.n = 0;
+    const cs = shadowFar + 10, slip = SLACK.move, more = shades.more;
     for (let q = 0; q < cand.length; q++) {
-      const i = cand[q], h = th[i], r = Math.max(tr[i], h * 0.5) * 1.12 + 0.8, x = tx[i], y = ty[i] + h * 0.5, z = tz[i], dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz), size = h / 12 < 0.55 ? 0.55 : h / 12 > 1.7 ? 1.7 : h / 12, d = dist / size;
-      const L = h / sunDir.y; let seen = true, casts = dist < cs + r;
-      if (camera) for (let p = 0; p < 20; p += 4) { const e = pl[p] * x + pl[p + 1] * y + pl[p + 2] * z + pl[p + 3]; if (e < -r) { seen = false; if (!casts || e - (pl[p] * sunDir.x + pl[p + 1] * sunDir.y + pl[p + 2] * sunDir.z) * L < -r) { casts = false; break; } } }
-      const A = all[tv[i]]; if (seen && d < D1 + 7) put(d < D0 ? A.l0 : A.l1, i); if (casts) put(dist < nearCast ? A.s0 : A.s1, i);
+      const i = cand[q], h = th[i], r = Math.max(tr[i], h * 0.5) * 1.12 + 0.8, x = tx[i], y = ty[i] + h * 0.5, z = tz[i], dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz), size = h / 12 < 0.55 ? 0.55 : h / 12 > 1.7 ? 1.7 : h / 12, A = all[tv[i]];
+      if (dist - slip < (D1 + 7) * size && sides.sees(x, y, z, r, dist)) put(dist - slip < D0 * size ? A.l0 : A.l1, i);   // (the finer one a little early: at that distance both look the same)
+      if (dist < cs + r) { const L = tl[i] || (tl[i] = shades.fall(x, z, y + h * 0.5)); if (shades.ball(0, x, y, z, r, L, more[0])) put(A.s0, i); if (shades.ball(1, x, y, z, r, L, more[1])) put(A.s1, i); }
     }
     for (const S of sets) { for (const m of S.mesh) { m.visible = S.n > 0; m.geometry.instanceCount = S.n; } if (S.n) { S.buf.clearUpdateRanges(); S.buf.addUpdateRange(0, S.n * STR); S.buf.needsUpdate = true; } }
+    // the pictures of trees further off
+    shown.length = 0; for (const c of squares) { const dx = c.x - cam.x, dy = c.y - cam.y, dz = c.z - cam.z; c.d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (sides.sees(c.x, c.y, c.z, c.r, c.d)) shown.push(c); } shown.sort((a, b) => a.d - b.d);
+    const F = seenFar.array, mixed = (D1 + 7) * 1.7 + 60; let n = 0;
+    for (const c of shown) { if (c.d > mixed) for (let i = c.a; i < c.b; i++) F[n++] = i; else for (let i = c.a; i < c.b; i++) { const h = th[i], size = h / 12 < 0.55 ? 0.55 : h / 12 > 1.7 ? 1.7 : h / 12, dx = tx[i] - cam.x, dy = ty[i] + h * 0.5 - cam.y, dz = tz[i] - cam.z; if (Math.sqrt(dx * dx + dy * dy + dz * dz) + slip > (D1 - 15) * size) F[n++] = i; } }
+    farGeo.instanceCount = n; farMesh.visible = n > 0; seenFar.clearUpdateRanges(); seenFar.addUpdateRange(0, n); seenFar.needsUpdate = true;
   }
-  const setNearRadius = (r, sf) => { D1 = Math.min(150, Math.max(46, r * 0.40)); D0 = D1 * 0.40; lod.uLod.value.set(D1 * 0.16, D0, D1, 0); if (sf) shadowFar = sf; last.set(1e9, 0, 0); };
+  const setNearRadius = (r, sf) => { D1 = Math.min(150, Math.max(46, r * 0.40)); D0 = D1 * 0.40; lod.uLod.value.set(D1 * 0.16, D0, D1, 0); if (sf) shadowFar = sf; watch.reset(); };
   setNearRadius(opts.nearRadius || 200, opts.shadowFar || 180);
-  const stats = () => ({ trees: N, near: all.reduce((s, a) => s + a.l0.n, 0), mid: all.reduce((s, a) => s + a.l1.n, 0), cast: all.reduce((s, a) => s + a.s0.n + a.s1.n, 0) });
+  const stats = () => ({ trees: N, near: all.reduce((s, a) => s + a.l0.n, 0), mid: all.reduce((s, a) => s + a.l1.n, 0), cast: all.reduce((s, a) => s + a.s0.n + a.s1.n, 0), far: farGeo.instanceCount });
   return {
-    each(x0, z0, x1, z1, cb) { const c0 = Math.max(0, Math.floor((x0 - hf.x0) / CELLW)), c1 = Math.min(gx - 1, Math.floor((x1 - hf.x0) / CELLW)), d0 = Math.max(0, Math.floor((z0 - hf.z0) / CELLW)), d1 = Math.min(gz - 1, Math.floor((z1 - hf.z0) / CELLW)); for (let cz = d0; cz <= d1; cz++) for (let cx = c0; cx <= c1; cx++) for (let c = cz * gx + cx, k = cellStart[c]; k < cellStart[c + 1]; k++) { const i = order[k]; if (tx[i] >= x0 && tx[i] <= x1 && tz[i] >= z0 && tz[i] <= z1) cb(tx[i], tz[i], th[i], tr[i], KIND_BASE[tv[i]].foot * base[i * 16 + 6], KIND_BASE[tv[i]].bark); } },   // (…, how wide its foot is, which bark)
+    each(x0, z0, x1, z1, cb) { const c0 = Math.max(0, Math.floor((x0 - hf.x0) / CELLW)), c1 = Math.min(gx - 1, Math.floor((x1 - hf.x0) / CELLW)), d0 = Math.max(0, Math.floor((z0 - hf.z0) / CELLW)), d1 = Math.min(gz - 1, Math.floor((z1 - hf.z0) / CELLW)); for (let cz = d0; cz <= d1; cz++) for (let cx = c0; cx <= c1; cx++) for (let c = cz * gx + cx, i = cellStart[c]; i < cellStart[c + 1]; i++) { if (tx[i] >= x0 && tx[i] <= x1 && tz[i] >= z0 && tz[i] <= z1) cb(tx[i], tz[i], th[i], tr[i], KIND_BASE[tv[i]].foot * base[i * 16 + 6], KIND_BASE[tv[i]].bark); } },   // (…, how wide its foot is, which bark)
     group, count: N, farMaterial: farMat, stats, update, setNearRadius,   // big trees stay solid further out than small ones (see treeSize in the shaders)
   };
 }

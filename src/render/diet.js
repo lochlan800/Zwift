@@ -74,6 +74,7 @@ const dropPoints = function () {
   this.array = null; this.getX = at(0); this.getY = at(1); this.getZ = at(2);
 };
 export function slim(o) {
+  if (/[?&]whole\b/.test(location.search)) return 0;   // (tests that look at the shapes themselves)
   let n = 0; const seen = new Set();
   o.traverse((m) => {
     const g = m.geometry; if (!g || m.isSkinnedMesh || seen.has(g)) return; seen.add(g);   // (a body on bones is measured again as it moves)

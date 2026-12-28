@@ -120,6 +120,7 @@ uniform vec2 uGridOrigin;
 uniform vec2 uGridSize;
 uniform float uGridRes;
 uniform float uSkirt;
+attribute vec2 aAt;   // where this piece of land lies
 float tH; vec3 tN; vec2 tLocal;
 `;
 
@@ -247,12 +248,11 @@ export function createTerrain(hf, textures) {
     vertexPars: TERRAIN_VERT_PARS, fragmentPars: TERRAIN_FRAG_PARS + WET_GLSL, // WEATHER: wet GLSL appended
     vertex: {
       beginnormal_vertex: /* glsl */`
-        vec4 tw0 = modelMatrix * vec4(position.x, 0.0, position.z, 1.0);
-        vec2 tg = clamp((tw0.xz - uGridOrigin) / uGridRes, vec2(0.0), uGridSize - 1.0);
+        vec2 tg = clamp((position.xz + aAt - uGridOrigin) / uGridRes, vec2(0.0), uGridSize - 1.0);
         ivec2 tgi = ivec2(tg + 0.5);
         tH = texelFetch(uHeight, tgi, 0).r;
         tN = normalize(texelFetch(uNormalTex, tgi, 0).xyz * 2.0 - 1.0);
-        tLocal = vec2(tgi) * uGridRes + uGridOrigin - modelMatrix[3].xz;
+        tLocal = vec2(tgi) * uGridRes + uGridOrigin;
         vec3 objectNormal = tN;`,
       begin_vertex: /* glsl */`vec3 transformed = vec3(tLocal.x, tH + position.y * uSkirt, tLocal.y);`,
     },
@@ -276,7 +276,6 @@ export function createTerrain(hf, textures) {
   });
 
   const lodSteps = [1, 2, 4, 8, 16];
-  const geos = lodSteps.map(chunkGeometry);
   const group = new THREE.Group();
   group.name = 'terrain';
   const nx = Math.ceil((hf.cols - 1) / CHUNK), nz = Math.ceil((hf.rows - 1) / CHUNK);
@@ -287,17 +286,15 @@ export function createTerrain(hf, textures) {
     for (let j = j0; j <= Math.min(j0 + CHUNK, hf.rows - 1); j++) for (let i = i0; i <= Math.min(i0 + CHUNK, hf.cols - 1); i++) {
       const h = hf.h[j * hf.cols + i]; if (h < mn) mn = h; if (h > mx) mx = h;
     }
-    const m = new THREE.Mesh(geos[3], mat);
-    m.position.set(hf.x0 + i0 * hf.res, 0, hf.z0 + j0 * hf.res);
-    m.frustumCulled = false;
-    m.receiveShadow = true;
-    m.castShadow = false;
-    m.matrixAutoUpdate = false; m.updateMatrix();
-    const box = new THREE.Box3(new THREE.Vector3(m.position.x, mn - 6, m.position.z),
-      new THREE.Vector3(Math.min(m.position.x + CHUNK * hf.res, hf.x0 + hf.width), mx, Math.min(m.position.z + CHUNK * hf.res, hf.z0 + hf.depth)));
-    chunks.push({ mesh: m, box });
-    group.add(m);
+    const x = hf.x0 + i0 * hf.res, z = hf.z0 + j0 * hf.res;
+    chunks.push({ x, z, d: 0, box: new THREE.Box3(new THREE.Vector3(x, mn - 6, z), new THREE.Vector3(Math.min(x + CHUNK * hf.res, hf.x0 + hf.width), mx, Math.min(z + CHUNK * hf.res, hf.z0 + hf.depth))) });
   }
+  // all pieces of the same fineness are drawn with one call: aAt says where each of them lies
+  const levels = lodSteps.map((step) => {
+    const plain = chunkGeometry(step), g = new THREE.InstancedBufferGeometry(); g.index = plain.index; g.setAttribute('position', plain.attributes.position); g.boundingSphere = plain.boundingSphere;
+    const at = new THREE.InstancedBufferAttribute(new Float32Array(chunks.length * 2), 2).setUsage(THREE.DynamicDrawUsage); g.setAttribute('aAt', at); g.instanceCount = 0;
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; group.add(m); return { m, g, at, list: [] };
+  });
 
   const frustum = new THREE.Frustum();
   const pm = new THREE.Matrix4();
@@ -308,15 +305,15 @@ export function createTerrain(hf, textures) {
     update(camera) {
       pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(pm);
-      const p = camera.position;
+      const p = camera.position; for (const L of levels) L.list.length = 0;
       for (const c of chunks) {
-        const vis = frustum.intersectsBox(c.box);
-        c.mesh.visible = vis;
-        if (!vis) continue;
-        const d = c.box.distanceToPoint(p);
-        let l = 0;
-        while (l < 4 && d > lodDist[l]) l++;
-        c.mesh.geometry = geos[l];
+        if (!frustum.intersectsBox(c.box)) continue;
+        c.d = c.box.distanceToPoint(p); let l = 0; while (l < 4 && c.d > lodDist[l]) l++; levels[l].list.push(c);
+      }
+      for (const { m, g, at, list } of levels) {
+        const n = list.length; m.visible = n > 0; if (!n) continue; if (n > 1) list.sort((a, b) => a.d - b.d);   // (what is close by first: it hides the rest)
+        const A = at.array; let same = g.instanceCount === n; for (let i = 0; i < n; i++) { const c = list[i]; if (A[i * 2] !== c.x || A[i * 2 + 1] !== c.z) { same = false; A[i * 2] = c.x; A[i * 2 + 1] = c.z; } }
+        if (!same) { g.instanceCount = n; at.clearUpdateRanges(); at.addUpdateRange(0, n * 2); at.needsUpdate = true; }
       }
     },
   };

@@ -215,10 +215,17 @@ void main() {
 const FAR_VERT = /* glsl */`
 attribute float aRow; uniform vec4 uBox[${VARIANTS.length}]; uniform vec4 uLod; uniform vec3 uEye;
 varying vec2 vUv; varying vec3 vW; varying vec3 vR; varying vec3 vUp; varying vec3 vB; varying vec3 vTint; varying vec3 vK; varying vec4 vYaw; varying float vFade;
+#ifdef PICKED   // (a tree is given by its number in the picture of all trees, trees.js)
+uniform highp sampler2D uTrees; attribute float aTree; vec4 iA, iB, iC, iD;
+#else
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec4 iD;
+#endif
 uniform float uTime; uniform vec2 uWind; uniform sampler2D uNoise;
 ${GRID_GLSL}
 void main() {
+  #ifdef PICKED
+  { int k = int(aTree + 0.5) * 4; ivec2 t = ivec2(k % PICKED, k / PICKED); iA = texelFetch(uTrees, t, 0); iB = texelFetch(uTrees, t + ivec2(1, 0), 0); iC = texelFetch(uTrees, t + ivec2(2, 0), 0); iD = texelFetch(uTrees, t + ivec2(3, 0), 0); }
+  #endif
   vec4 K = uBox[int(iD.z + 0.5)]; float H = K.w, h = iB.y * H; vec3 mid = iA.xyz + vec3(0.0, h * 0.5, 0.0);
   float d = distance(mid, uEye) / clamp(h / 12.0, 0.55, 1.7); vFade = smoothstep(uLod.z - 9.0, uLod.z, d + (iD.y - 0.5) * 12.0);
   vec3 dir = normalize(cameraPosition - mid), hd = normalize(vec3(dir.x, 0.0, dir.z) + 1e-5), right = vec3(hd.z, 0.0, -hd.x);

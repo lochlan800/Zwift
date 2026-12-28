@@ -1,3 +1,4 @@
+import { inParts } from '../render/parts.js';
 import * as THREE from 'three';
 import { layPavements } from './pavements.js';
 import { SegmentIndex, pointInPoly, splitByCell } from './heightfield.js';
@@ -873,6 +874,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
   for (const g of splitByCell(geo, 1500) /* perf: fewer, larger road meshes (draw calls) */) {
     const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false;
+    { const R = g.attributes.aRoad.array; inParts(m, { cell: 150, kinds: (t, c) => (R[c * 4 + 3] === RT.KERB || R[c * 4 + 3] === RT.RAIL ? 1 : 0) }); }   // (kerbs and rails are thinner than a point of the picture from 300 m on)
     mesh.add(m);
   }
   geo.dispose();

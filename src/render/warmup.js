@@ -6,8 +6,8 @@ const signature = (o, m) => [m.uuid, o.isInstancedMesh ? 1 : 0, o.instanceColor 
 
 // the drawing programs, two at a time; tell(share)
 export async function makePrograms(renderer, scene, camera, target, tell, gone) {
-  const jobs = [], seen = new Set(); scene.updateMatrixWorld();
-  scene.traverse((o) => { if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return; for (const m of [].concat(o.material)) { const k = signature(o, m); if (!seen.has(k)) { seen.add(k); jobs.push([o, camera, scene]); break; } } });
+  const jobs = [], seen = new Set(), shade = new Set(); scene.updateMatrixWorld(); scene.getObjectByName('shades')?.traverse((o) => shade.add(o));   // (those are never drawn themselves)
+  scene.traverse((o) => { if (shade.has(o) || !(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return; for (const m of [].concat(o.material)) { const k = signature(o, m); if (!seen.has(k)) { seen.add(k); jobs.push([o, camera, scene]); break; } } });
   let done = 0;
   const one = async () => {
     while (jobs.length && !gone()) {
@@ -27,7 +27,7 @@ async function finished(renderer) {
 
 // the shapes: one part of the world after the other is drawn for the first time, into a corner of a few pixels
 export async function sendShapes(renderer, scene, camera, tell, gone) {
-  const parts = scene.children.filter((c) => { let lit = !c.visible; c.traverse((o) => { if (o.isLight || o.isCamera) lit = true; }); return !lit; }), rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }), was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
+  const parts = scene.children.filter((c) => { let lit = !c.visible || c.name === 'shades'; c.traverse((o) => { if (o.isLight || o.isCamera) lit = true; }); return !lit; }), rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }), was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
   for (const p of parts) p.visible = false; renderer.shadowMap.autoUpdate = false;
   try {
     for (let i = 0; i < parts.length && !gone(); i++) {

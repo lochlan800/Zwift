@@ -4,11 +4,14 @@
 // Medium, discrete / Apple silicon on High, software renderers on Low). A saved Graphics setting
 // (Auto / Low / Medium / High) and the ?q= URL parameter override the detection.
 //
-// Adaptive quality (AdaptiveQuality): when frames are slow it goes down a ladder of small steps (STEPS below), each taking away what is
+// Adaptive quality (AdaptiveQuality): when frames are slow, or when every now and then one comes too late (houses close by then go past in jerks,
+// although the average is fine), it goes down a ladder of small steps (STEPS below), each taking away what is
 // missed least for the time it saves: first the scene is drawn with fewer pixels (the picture on the screen keeps all of them: render/temporal.js puts them
 // together from several frames) and the fine things far off go, then one picture effect after the other. A very slow device goes down several steps at once.
-// After a calm while it tries one step up, and tries that same step ever more seldom when it turns out too much. What a device can do is remembered for its
-// next ride.
+// There are two places on the ladder: one for how the picture is made (pixels and effects), one for the distances (how much there is to draw). They go down
+// together. When several steps have not made the pictures come any sooner, the pixels are not what holds this device up and the picture gets them back; when
+// shorter distances do not help either, it is something else and everything comes back. After a calm while one step up is tried, first for the picture, then
+// for the distances, and that same step ever more seldom when it turns out too much. What a device can do is remembered for its next ride.
 
 import { light } from './safestart.js';
 
@@ -94,20 +97,21 @@ const JOINED = [
 ];
 export const MAX_QUALITY_LEVEL = STEPS.length - 1;
 // (what was found out with the steps as they used to be counts as well: OLD says which of these is as much work. Nothing known: small graphics chips start a little lower)
-const KEEP = 'hb.steps', OLD = [0, 1, 2, 3, 4, 4, 5, 5], stored = (key, tier) => { try { const v = JSON.parse(localStorage.getItem(key)); return v && v.t === tier && v.l >= 0 && v.l <= MAX_QUALITY_LEVEL ? v.l | 0 : -1; } catch (e) { return -1; } };
-function recall(cfg) { const l = stored(cfg.taa ? KEEP : 'hb.speed', cfg.tier); if (l >= 0 || !cfg.taa) return Math.max(0, l); const o = stored('hb.speed', cfg.tier); return o >= 0 ? OLD[o] : cfg.tier === 'medium' && !cfg.mobile ? 2 : 0; }
+const KEEP = 'hb.steps', OLD = [0, 1, 2, 3, 4, 4, 5, 5], good = (l) => l >= 0 && l <= MAX_QUALITY_LEVEL, stored = (key, tier) => { try { const v = JSON.parse(localStorage.getItem(key)); return v && v.t === tier && good(v.l) ? [v.l | 0, good(v.d) ? v.d | 0 : v.l | 0] : null; } catch (e) { return null; } };
+function recall(cfg) { const l = stored(cfg.taa ? KEEP : 'hb.speed', cfg.tier); if (l || !cfg.taa) return l || [0, 0]; const o = stored('hb.speed', cfg.tier), k = o ? OLD[o[0]] : cfg.tier === 'medium' && !cfg.mobile ? 2 : 0; return [k, k]; }   // [picture, distances]
 const approach = (cur, tgt, step) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
 
 export class AdaptiveQuality {
   constructor(renderer, resize, cfg, hooks) {
     this.r = renderer; this.resize = resize; this.cfg = cfg; this.hooks = hooks;
     this.base = { godrays: !!cfg.godrays, ao: cfg.ao || 0, bloom: !!cfg.bloom, shadowFar: cfg.shadowFar, treeNear: cfg.treeNear, lod: cfg.lod };
-    this.steps = cfg.taa ? JOINED : STEPS; this.auto = !!cfg.autoQuality; this.level = this.auto ? recall(cfg) : 0; this.kept = this.level; this._res = this.resOf(this.level);
-    this.ft = 16.7; this.dev = 0; this.cool = 3000; this.bad = 0; this.calm = 0; this.settled = 0; this.capped = 0;
+    this.steps = cfg.taa ? JOINED : STEPS; this.auto = !!cfg.autoQuality; [this.look, this.level] = this.auto ? recall(cfg) : [0, 0]; this.kept = this.look * 10 + this.level; this._res = this.resOf(this.look);   // look: the step of the picture, level: of the distances
+    this.ft = 16.7; this.avg = 16.7; this.seen = 0; this.dev = 0; this.late = 0; this.often = 0;   // ms a picture takes: about the last third of a second, about the last two seconds; how uneven; the share that came too late: the last second or two, the last eight
+    this.cool = 3000; this.bad = 0; this.calm = 0; this.settled = 0; this.quick = 0; this.other = 0; this.deaf = 0; this.sleep = 120000;
     this.target = 1000 / 58;                                              // what every frame should take at most, ms
-    this.wait = new Array(MAX_QUALITY_LEVEL + 1).fill(20000); this.trial = -1;   // how long it has to be calm before a step is tried again
-    const S = this.steps[this.level];
-    this.cur = { g: S.god, ao: S.ao, bl: S.bloom, ln: S.lens, wt: S.wet, ar: S.air, sh: S.shadow, dt: S.detail, gr: S.grass, pr: S.props, gd: S.ground };   // live eased values
+    const w = () => new Array(MAX_QUALITY_LEVEL + 1).fill(20000); this.wait = { look: w(), level: w() }; this.trial = null; this.row = null;   // how long it has to be calm before a step is tried again · the step being tried · how it was before a row of steps down
+    const S = this.steps[this.look], R = this.steps[this.level];
+    this.cur = { g: S.god, ao: S.ao, bl: S.bloom, ln: S.lens, wt: S.wet, ar: S.air, sh: R.shadow, dt: R.detail, gr: R.grass, pr: R.props, gd: R.ground };   // live eased values
     this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
     this.pc = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };     // eased location bias
     this.viewK = 1; this.haze = 1;
@@ -136,18 +140,18 @@ export class AdaptiveQuality {
   // called every frame with the frame delta (seconds): eases everything toward the current targets
   update(dt) {
     dt = Math.min(dt, 0.1);
-    const S = this.steps[this.level], B = this.base, c = this.cur;
+    const R = this.steps[this.level], S = this.steps[this.look], B = this.base, c = this.cur;
     c.g = approach(c.g, B.godrays ? S.god : 0, dt * 1.0);
     c.ao = approach(c.ao, B.ao ? S.ao : 0, dt * 1.0);
     c.bl = approach(c.bl, B.bloom ? S.bloom : 0, dt * 1.0);
     c.ln = approach(c.ln, S.lens, dt * 0.7);
     c.wt = approach(c.wt, S.wet, dt * 0.7);
     c.ar = approach(c.ar, S.air, dt * 0.7);
-    c.sh = approach(c.sh, S.shadow, dt * 0.15);
-    c.dt = approach(c.dt, S.detail, dt * 0.15);
-    c.gr = approach(c.gr, S.grass, dt * 0.15);
-    c.pr = approach(c.pr, S.props, dt * 0.15);
-    c.gd = approach(c.gd, S.ground, dt * 0.15);
+    c.sh = approach(c.sh, R.shadow, dt * 0.15);
+    c.dt = approach(c.dt, R.detail, dt * 0.15);
+    c.gr = approach(c.gr, R.grass, dt * 0.15);
+    c.pr = approach(c.pr, R.props, dt * 0.15);
+    c.gd = approach(c.gd, R.ground, dt * 0.15);
     // location bias eases too (the route profile is already smoothed over ~150 m); gains above 1 need ladder headroom
     const cap = this.level >= 2 ? 1 : 10;
     for (const k of ['shadow', 'ao', 'tree', 'view', 'haze']) {
@@ -167,26 +171,45 @@ export class AdaptiveQuality {
     this.viewK = this.pc.view * (0.5 + 0.5 * c.dt);
     this.haze = this.pc.haze;
   }
-  _go(level) { this.level = level; this.bad = 0; this.calm = 0; this.settled = 0; const r = this.resOf(level); if (Math.abs(r - this._res) > 1e-3) { this._res = r; this._pendingSync = true; } }
+  _go(look, level) {
+    this.look = Math.min(MAX_QUALITY_LEVEL, look); this.level = Math.min(MAX_QUALITY_LEVEL, level); this.bad = 0; this.calm = 0; this.settled = 0; this.late = this.often = 0; this.cool = 2500;
+    const r = this.resOf(this.look); if (Math.abs(r - this._res) > 1e-3) { this._res = r; this._pendingSync = true; }
+  }
   // called every frame with how long the last one took (ms)
   frame(dtMs) {
     if (dtMs > 250) return;                      // tab switch, loading hitch
-    this.ft += (dtMs - this.ft) * 0.05; this.dev += (Math.abs(dtMs - this.ft) - this.dev) * 0.05;
+    const tardy = dtMs > this.target * 1.42; this.ft += (dtMs - this.ft) * 0.05; this.avg += (dtMs - this.avg) * Math.max(dtMs / 2000, 1 / ++this.seen); this.dev += (Math.abs(dtMs - this.ft) - this.dev) * 0.05; this.late += ((tardy ? 1 : 0) - this.late) * 0.012; this.often += ((tardy ? 1 : 0) - this.often) * 0.002;
     this.cool -= dtMs; if (!this.auto) return;
-    const slow = this.ft > this.target * 1.2, calm = this.ft < this.target * 1.07;
-    this.bad = slow ? this.bad + dtMs : 0;
-    this.calm = calm ? this.calm + dtMs : 0;
-    // some screens and phones on low battery are held at 30 pictures a second whatever is drawn: then that is the aim, and the looks come back
-    this.capped = this.level === MAX_QUALITY_LEVEL && this.ft > 31.5 && this.ft < 35.5 && this.dev < 2.5 ? this.capped + dtMs : 0;
-    if (this.capped > 8000 && this.target < 30) { this.target = 1000 / 29; this.wait.fill(4000); this.calm = 0; this.capped = 0; this.cool = 1000; return; }
+    const under = this.ft > this.target * 1.2, slow = under || this.late > (this.cfg.mobile ? 0.08 : 0.05) || this.often > (this.cfg.mobile ? 0.05 : 0.033);
+    this.bad = slow ? this.bad + (under ? dtMs : dtMs * 0.6) : 0; this.settled += dtMs;
+    this.calm = this.ft < this.target * 1.07 && this.late < 0.02 ? this.calm + dtMs : 0;
+    // a screen that shows 48 or 50 pictures a second would never be quick enough
+    if (dtMs < 17.3) this.quick++; this.other = this.quick < 10 && this.dev < 0.35 && (Math.abs(this.ft - 20) < 0.25 || Math.abs(this.ft - 20.83) < 0.25) ? this.other + dtMs : 0;
+    if (this.other > 1000 && this.target < 18) { this.target = this.ft * 1.03; this.bad = 0; this.late = 0; this.row = null; }
     // remember what works
-    this.settled += dtMs; if (this.settled > 15000 && this.level !== this.kept) { this.kept = this.level; try { localStorage.setItem(this.cfg.taa ? KEEP : 'hb.speed', JSON.stringify({ t: this.cfg.tier, l: this.level })); } catch (e) { /* storage blocked */ } }
+    if (this.settled > 15000 && this.look * 10 + this.level !== this.kept) { this.kept = this.look * 10 + this.level; try { localStorage.setItem(this.cfg.taa ? KEEP : 'hb.speed', JSON.stringify({ t: this.cfg.tier, l: this.look, d: this.level })); } catch (e) { /* storage blocked */ } }
+    if (this.calm > 12000 || this.settled > 240000) this.row = null;
+    if (this.deaf > 0) { this.deaf -= dtMs; this.bad = 0; }
+    // a step up is only tried: when the pictures start to come late it is taken back at once
+    const T = this.trial; if (T) {
+      T.t += dtMs; T.n++; if (tardy && T.t > 300) T.late++;
+      if (T.late > 4 && T.late > T.n * 0.05) { this.trial = null; const w = this.wait[T.what]; w[T.step] = Math.min(600000, w[T.step] * 3); this._go(...T.back); this.cool = 1500; return; }
+      if (T.t > 12000) this.trial = null;                                                                   // it holds
+    }
     if (this.cool > 0) return;
-    if (this.bad > 1200 && this.level < MAX_QUALITY_LEVEL) {
-      if (this.trial === this.level) this.wait[this.level] = Math.min(600000, this.wait[this.level] * 3);   // (the step that was just tried is too much here)
-      this.trial = -1; const r = this.ft / this.target;
-      this._go(Math.min(MAX_QUALITY_LEVEL, this.level + (r > 2.3 ? 3 : r > 1.6 ? 2 : 1))); this.cool = 2500;
-    } else if (this.level > 0 && this.calm > this.wait[this.level - 1]) { this.trial = this.level - 1; this._go(this.level - 1); this.cool = 2500; }
-    else if (this.trial === this.level && this.calm > 12000) this.trial = -1;                              // it holds
+    if (this.bad > 1200) {
+      const M = MAX_QUALITY_LEVEL, q = this.row ||= { look: this.look, level: this.level, avg: this.avg, n: 0, far: false }; this.trial = null;
+      if (q.n >= 3 && this.avg > q.avg * (1 - 0.02 * q.n)) {                                                // several steps and next to nothing gained
+        if (!q.far) { q.far = true; q.n = 0; q.avg = this.avg; this._go(q.look, this.level); return; }        // so it is not the pixels
+        // nor the distances. When the pace is even it is the screen or the system that holds it (30 pictures a second on low battery): then that is the aim; or else something in between: leave it for a while
+        if (this.dev < (this.ft > 30 ? 2.5 : 0.8)) { this.target = Math.max(this.target, this.ft * 1.03); this.wait.look.fill(4000); this.wait.level.fill(4000); } else { this.deaf = this.sleep; this.sleep = Math.min(1200000, this.sleep * 3); }
+        this._go(q.look, q.level); this.row = null; return;
+      }
+      if (this.level >= M && (q.far || this.look >= M)) { if (q.far && q.n < 3) q.n = 3; return; }
+      const r = this.ft / this.target, n = r > 2.3 ? 3 : r > 1.6 ? 2 : 1; q.n += n; this._go(q.far ? this.look : this.look + n, this.level + n);
+    } else for (const what of ['look', 'level']) {
+      const k = this[what]; if (!(k > 0 && this.calm > this.wait[what][k - 1])) continue;
+      this.trial = { what, step: k - 1, back: [this.look, this.level], t: 0, n: 0, late: 0 }; if (what === 'look') this._go(k - 1, this.level); else this._go(this.look, k - 1); return;
+    }
   }
 }

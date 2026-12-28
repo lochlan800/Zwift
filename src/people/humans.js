@@ -7,6 +7,7 @@ import { createProps, signAtlas } from './props.js';
 import { sent, openStack } from '../render/diet.js';
 import { packWhole } from '../render/bc.js';
 import { MOVERS, movedMaterial } from '../render/temporal.js';
+import { shades } from '../render/shades.js';
 
 // =============================================================================================
 // PEOPLE: photo-textured bodies with recorded movement (spectators, people on the pavements).
@@ -152,13 +153,13 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
   const pal = new Float32Array(cap * ROW), palTex = new THREE.DataTexture(pal, TEXELS, cap, THREE.RGBAFormat, THREE.FloatType);
   palTex.minFilter = palTex.magFilter = THREE.NearestFilter; palTex.generateMipmaps = false; palTex.needsUpdate = true;
   const uPal = { value: palTex }, uGeo = { value: geoTex }, uniforms = { uPal, uTile, uNor, uGeo }; let first = true;
-  function upload(rows) {
+  function upload(rows, tex = palTex, from = pal) {
     if (first) { renderer.initTexture(palTex); first = false; }
-    const gl = renderer.getContext(), h = renderer.properties.get(palTex).__webglTexture, st = renderer.state; if (!h) { palTex.needsUpdate = true; return; }
+    const gl = renderer.getContext(), h = renderer.properties.get(tex).__webglTexture, st = renderer.state; if (!h) { tex.needsUpdate = true; return; }
     if (!rows) return;
     st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, h);
     for (const [p, v] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, 0], [gl.UNPACK_SKIP_ROWS, 0], [gl.UNPACK_SKIP_PIXELS, 0]]) st.pixelStorei(p, v);
-    st.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXELS, rows, gl.RGBA, gl.FLOAT, pal, 0);
+    st.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXELS, rows, gl.RGBA, gl.FLOAT, from, 0);
   }
 
   // ---- materials
@@ -202,7 +203,7 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
   const list = (geo, lod, tris, name) => {
     const rows = rowsAttr(); geo.setAttribute('aRow', rows); geo.instanceCount = 0;
     const mesh = new THREE.Mesh(geo, mats[lod]); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = lod <= T.shadowLod; if (shad[lod]) mesh.customDepthMaterial = shad[lod]; mesh.visible = false; mesh.name = name; mesh.matrixAutoUpdate = false; group.add(mesh);
-    return { mesh, geo, rows, n: 0, tris };
+    const l = { mesh, geo, rows, n: 0, tris, half: 0 }; if (mesh.castShadow) shades.only(mesh, (half) => l.half >> half & 1); return l;
   };
   const near = chars.map((c, i) => {
     const g = bodies[i], at = {
@@ -251,7 +252,7 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
       vec3 stand() { hbLoad(); vec4 p = vec4(hP + hN * 0.012, 1.0); return vec3(dot(hs0, p), dot(hs1, p), dot(hs2, p)); }
       void main() { vec4 v = viewMatrix * vec4(stand(), 1.0); then_ = true; vB = uThen * vec4(stand(), 1.0); vA = uNow * v; vZ = -v.z; gl_Position = projectionMatrix * v; }`, { uPal, uGeo, uWas: { value: wasTex } }, { side: THREE.DoubleSide });
     m.defines = { ...defs, ...farDefs(2) }; const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.name = 'humans-moved';
-    const o = { was, geo, rows, n: 0, mesh, before() { if (o.n) wasTex.needsUpdate = true; return o.n > 0; }, after() { if (nRow) was.set(pal.subarray(0, nRow * ROW)); } }; MOVERS.push(o); return o;
+    const o = { was, geo, rows, n: 0, mesh, before() { if (o.n) upload(nRow, wasTex, was); return o.n > 0; }, after() { if (nRow) was.set(pal.subarray(0, nRow * ROW)); } }; MOVERS.push(o); return o;
   })();
 
   // ---- actors
@@ -292,13 +293,14 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
     const n = order.length; let h = 0;
     for (const a of order) { if (a.row >= 0 && a.row < n) continue; while (byRow[h]) h++; if (a.row >= 0) { pal.copyWithin(h * ROW, a.row * ROW, a.row * ROW + ROW); if (moved) moved.was.copyWithin(h * ROW, a.row * ROW, a.row * ROW + ROW); byRow[a.row] = null; } a.row = h; byRow[h] = a; }
     nRow = n;
-    for (const l of lists) l.n = 0; for (const p in props) props[p].n = 0; blob.n = 0; if (moved) moved.n = 0; stats.shown = n; stats.tris = 0; stats.draws = 0;
+    for (const l of lists) l.n = l.half = 0; for (const p in props) props[p].n = props[p].half = 0; blob.n = 0; if (moved) moved.n = 0; stats.shown = n; stats.tris = 0; stats.draws = 0;
     for (const a of order) {
       const px = a.px = pxK * a.scale / Math.max(a.d, 0.5), th = (i) => T.px[i] * (a.lodNow <= i ? 0.93 : 1.04);
       const lod = a.lodNow = a.lod !== undefined ? a.lod : px > th(0) ? 0 : px > th(1) ? 1 : px > th(2) ? 2 : 3, l = listOf(a.ch, lod);
       a.rate = Math.min(a.maxRate, px > T.rate[0] ? 1 : px > T.rate[1] ? 2 : px > T.rate[2] ? 4 : 8);
+      const reach = a.half = (shades.ball(0, a.x, a.y + 1, a.z, 1.2, 9, 1.5) ? 1 : 0) | (shades.ball(1, a.x, a.y + 1, a.z, 1.2, 9, 1.5) ? 2 : 0); l.half |= reach;   // (which halves of the shadow picture this person reaches)
       l.rows.array[l.n++] = a.row; if (moved && px > 34) moved.rows.array[moved.n++] = a.row; if (a.d < 48) blob.rows.array[blob.n++] = a.row;
-      if (a.prop) { const p = props[a.prop.kind]; if (a.d < p.far) p.rows.array[p.n++] = a.row; }
+      if (a.prop) { const p = props[a.prop.kind]; if (a.d < p.far) { p.rows.array[p.n++] = a.row; p.half |= reach; } }
     }
     const send = (l) => { l.geo.instanceCount = l.n; l.mesh.visible = l.n > 0; if (l.n) { l.rows.clearUpdateRanges(); l.rows.addUpdateRange(0, l.n); l.rows.needsUpdate = true; stats.tris += l.n * l.tris; stats.draws++; } };
     lists.forEach(send); for (const p in props) send(props[p]); send(blob); if (moved) { moved.geo.instanceCount = moved.n; moved.rows.needsUpdate = moved.n > 0; }

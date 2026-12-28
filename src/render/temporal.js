@@ -148,7 +148,7 @@ export class TemporalPass extends Pass {
     const rt = this.mv, col = renderer.getClearColor(this.col ||= new THREE.Color()), al = renderer.getClearAlpha(), clear = renderer.autoClear; renderer.setRenderTarget(rt); renderer.setClearColor(0, 0); renderer.clear(true, true, false); renderer.setClearColor(col, al);
     if (!this.rider) return; const cam = this.cam; this.r.copy(this.roll.matrixWorld).invert().premultiply(this.rOld).premultiply(this.old);   // from the world of now, along with the leaning bike, to the picture of then
     for (const p of this.parts) { const { o, twin, uniforms: u } = p; twin.visible = this.rider.visible && o.visible && o.parent.visible; twin.matrixWorld.copy(o.matrixWorld); u.uNow.value.copy(this.proj); if (p.bends) u.uThen.value.multiplyMatrices(this.old, this.rOld); else u.uThen.value.multiplyMatrices(this.r, o.matrixWorld); }
-    for (const m of MOVERS) { if (m.mesh.parent !== this.stage) this.stage.add(m.mesh); m.mesh.visible = this.all || (!this.u.uFresh.value && m.before(renderer)); if (m.mesh.visible) m.mesh.traverse((o) => { if (o.material) { o.material.uniforms.uNow.value.copy(this.proj); o.material.uniforms.uThen.value.copy(this.old); } }); }
+    for (const m of MOVERS) { if (m.mesh.parent !== this.stage) this.stage.add(m.mesh); m.mesh.visible = this.all || (!this.u.uFresh.value && m.before(renderer)); if (m.mesh.visible) m.mesh.traverse((o) => { if (this.all) o.visible = true; if (o.material) { o.material.uniforms.uNow.value.copy(this.proj); o.material.uniforms.uThen.value.copy(this.old); } }); }
     renderer.autoClear = false; renderer.setRenderTarget(rt); renderer.render(this.stage, cam); renderer.autoClear = clear;
   }
   begin() {

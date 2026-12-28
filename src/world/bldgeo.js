@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { turned } from '../render/corner.js';
+import { Kinds } from '../render/parts.js';
 
 // Shared tools of buildings.js (houses further off) and houses.js (houses along the ride).
 export const S_WALL = 0, S_ROOF = 1, S_FLAT = 2, S_CHIM = 3, S_SHOP = 5, S_POT = 6, S_BAY = 7, S_FASCIA = 8, S_RIDGE = 9, S_DARK = 10, S_CAP = 11, S_METAL = 12, S_PLAN = 13, S_REVEAL = 14;
@@ -7,7 +9,9 @@ export const KINDS = ['house', 'terrace', 'residential', 'commercial', 'retail',
 // --- growable vertex buffers -------------------------------------------------------------
 export class GeoBuf {
   // near: every corner also knows the window or door in its piece of wall (o: left, bottom, right, top in cm; s: head, sill, paint, what it is)
-  constructor(near = false) { this.near = near; this.cap = 4096; this.n = 0; this.O = [0, 0, 0, 0]; this.S = [0, 0, 0, 0]; this._alloc(); this.idx = []; }
+  constructor(near = false) { this.near = near; this.cap = 4096; this.n = 0; this.O = [0, 0, 0, 0]; this.S = [0, 0, 0, 0]; this._alloc(); this.idx = []; this.kinds = new Kinds(); }
+  /** what the triangles that follow are for: 0 always there, 1 only from close by, 2 only from afar */
+  only(kind) { this.kinds.set(kind, this.idx.length); }
   _alloc(old) {
     const p = new Float32Array(this.cap * 3), nr = new Int8Array(this.cap * 4), w = new Float32Array(this.cap * 4), b = new Uint8Array(this.cap * 4);
     if (this.near) { const o = new Int16Array(this.cap * 4), s = new Uint8Array(this.cap * 4); if (old) { o.set(old.o); s.set(old.s); } this.o = o; this.s = s; }
@@ -34,7 +38,7 @@ export class GeoBuf {
     g.setAttribute('aW', new THREE.BufferAttribute(this.w.slice(0, this.n * 4), 4));
     g.setAttribute('aB', new THREE.BufferAttribute(this.b.slice(0, this.n * 4), 4, false));
     if (this.near) { g.setAttribute('aO', new THREE.BufferAttribute(this.o.slice(0, this.n * 4), 4)); g.setAttribute('aS', new THREE.BufferAttribute(this.s.slice(0, this.n * 4), 4)); }
-    g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    turned(this.idx); g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }

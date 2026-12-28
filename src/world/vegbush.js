@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './heightfield.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
 import { foliageTexture } from './leaves.js';
@@ -153,6 +153,14 @@ export function gardenShrubGeometry(tier = 'high', loose = false) {
     for (let i = 0; i <= 5; i++) { const b = i / 5 * 6.283, x = Math.cos(b) * r, y = Math.sin(b) * r; q.push(B.at([c[0] + ax[0] * x + ay[0] * y, c[1] + ax[1] * x + ay[1] * y, c[2] + ax[2] * x + ay[2] * y], n, [0, 0], 2, [sh, sh, sh])); if (i) B.idx.push(m, q[i - 1], q[i]); }
   }
   return B.geometry();
+}
+
+// what throws their shadow from more than some 45 m away: a clipped hedge is a block, a bush a few round lumps
+export function plainShape(kind) {
+  const bare = (g) => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return mergeVertices(g); };
+  if (kind === 'hedge') { const g = new THREE.BoxGeometry(0.97, 0.99, 1); g.translate(0, 0.495, 0); return bare(g); }
+  const L = kind === 'shrub' ? [[0, 0.46, 0, 0.47, 0.46]] : [[0, 0.40, 0, 0.47, 0.38], [0.46, 0.33, 0.2, 0.35, 0.29], [-0.4, 0.35, -0.22, 0.37, 0.33], [0.02, 0.29, 0, 0.28, 0.25], [0.2, 0.93, -0.1, 0.27, 0.30]];
+  return bare(mergeGeometries(L.map(([x, y, z, r, h], i) => { const g = new THREE.IcosahedronGeometry(1, 0); g.rotateY(i * 1.7); g.scale(i === 3 ? 0.20 : r, h, i === 3 ? 0.80 : r); g.translate(x, y, z); return g; }), false));
 }
 
 // what bodies and cards of hedges and bushes share with the hedges in the fields (walls.js): the hedge picture, light through the leaves

@@ -68,9 +68,8 @@ export function createPosts({ route, hf, lc, roadIdx, bIdx, features, trees, str
   const side = (u) => { u = route.wrapS(u); for (const r of runs) if (u >= r[0] && u <= r[1]) return r[2]; return 0; };
   if (!list.length) return { list, runs, side, mesh: null, update() {}, feet: null };
   const it = new Float32Array(list.length * 10); list.forEach((p, i) => { const a = hash2(p.x, p.z), b = hash2(p.z, p.x * 1.3), c = hash2(p.x * 2.1, p.z * 0.7); it.set([p.x, p.y, p.z, p.yaw + (a - 0.5) * 0.30, 0.90 + 0.42 * b * b, 0.80 + 0.36 * a, 0.92 + 0.30 * c, b, a, c], i * 10); });
-  const set = new Near(postGeometry(), material(), it, list.length, cfg.tier === 'low' ? 90 : 170, hf, cfg.tier !== 'low', null); set.mesh.name = 'stoneposts';
-  // every post leans a little: the straight ones look new
-  const place = set.update.bind(set), M = set.mesh; set.update = (cam) => { const l = set.last.x, m = set.last.z; place(cam); if (set.last.x === l && set.last.z === m) return; const e = M.instanceMatrix.array; for (let i = 0; i < M.count; i++) { const o = i * 16, a = hash2(e[o + 12], e[o + 14]) - 0.5, b = hash2(e[o + 14], e[o + 12]) - 0.5; e[o + 4] = a * 0.15; e[o + 6] = b * 0.15; } M.instanceMatrix.needsUpdate = true; };
+  const set = new Near(postGeometry(), material(), it, list.length, cfg.tier === 'low' ? 90 : 170, hf, cfg.tier !== 'low', null,
+    { lean: (e, o) => { e[o + 4] = (hash2(e[o + 12], e[o + 14]) - 0.5) * 0.15; e[o + 6] = (hash2(e[o + 14], e[o + 12]) - 0.5) * 0.15; } }); set.mesh.name = 'stoneposts';   // every post leans a little: the straight ones look new
   const feet = new SegmentIndex(16); for (const p of list) feet.add(p.x, 0, p.z, p.x, 0, p.z, 0.75, p);
-  return { list, runs, side, mesh: M, update: set.update, feet };
+  return { list, runs, side, mesh: set.mesh, update: (camera) => set.update(camera), feet };
 }

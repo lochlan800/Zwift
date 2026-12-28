@@ -1,3 +1,4 @@
+import { inParts } from '../render/parts.js';
 import * as THREE from 'three';
 import { patchMaterial } from './shared.js';
 import { ghostPicture } from './ghostsigns.js';
@@ -5,7 +6,7 @@ import { shopSigns } from './shops.js';
 import { MASON } from './masonry.js';
 import { HOUSE_GLSL, NEAR_GLSL } from './housepaint.js';
 import { Houses } from './houses.js';
-import { glassMaterial } from './glass.js';
+import { glassMaterial, HOLES } from './glass.js';
 import { trimMaterial } from './trim.js';
 import { mulberry32 } from './heightfield.js';
 import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, triOriented, hash2b, polyArea, triangulate } from './bldgeo.js';
@@ -438,15 +439,14 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = true; m.receiveShadow = true;
     m.matrixAutoUpdate = false;
-    group.add(m);
+    group.add(inParts(m, { cell: 120 })); await slicer.tick();
   }
-  // three meshes for every stretch of street: walls and roofs, glass and doors, all that stands out of the wall (only from close by)
-  const wall = paint(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 1 }), 'house-near', true), glass = glassMaterial(BLD.uInterior), trim = trimMaterial(), fineParts = []; let nv = 0;
-  for (const c of near.cells.values()) for (const [B, m, shadow] of [[c.G, wall, true], [c.W, glass, false], [c.J, trim, true]]) {
-    nv += B.n; const g = B.build(); if (!g) continue; const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; o.matrixAutoUpdate = false; o.name = m === wall ? 'houses' : m === glass ? 'house-glass' : 'house-trim'; group.add(o); if (m === trim) fineParts.push(o);
+  // for every stretch of street: walls and roofs, glass and doors, and all that stands out of the wall (only from close by)
+  const wall = paint(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 1 }), 'house-near', true), glass = glassMaterial(BLD.uInterior), trim = trimMaterial(), fine = BLD.level === 0 ? 260 : BLD.level === 1 ? 200 : 120; let nv = 0;
+  for (const [B, m] of [...near.cells.values()].flatMap((c) => [[c.G, wall], [c.W, glass]]).concat([...near.trims.values()].map((J) => [J, trim]))) {
+    nv += B.n; const g = B.build(); if (!g) continue; const o = new THREE.Mesh(g, m); o.castShadow = m !== glass; o.receiveShadow = true; o.matrixAutoUpdate = false; o.name = m === wall ? 'houses' : m === glass ? 'house-glass' : 'house-trim'; 
+    group.add(inParts(o, m === wall ? { cell: 80, kinds: B.kinds, far: HOLES } : m === glass ? { cell: 80 } : { cell: 40, kinds: B.kinds, gone: fine, soft: true })); await slicer.tick();
   }
-  const far = BLD.level === 0 ? 190 : BLD.level === 1 ? 130 : 85;
-  const update = (cam) => { for (const o of fineParts) { const s = o.geometry.boundingSphere; if (Math.hypot(cam.x - s.center.x, cam.y - s.center.y, cam.z - s.center.z) - s.radius > far) o.visible = false; } };   // after distanceCull
   console.info('houses along the ride', near.count, 'corners', nv, 'stretches', near.cells.size);
-  return { group, material: mat, update, near: { count: near.count, corners: nv, ghosts: near.ghosts } };
+  return { group, material: mat, near: { count: near.count, corners: nv, ghosts: near.ghosts } };
 }

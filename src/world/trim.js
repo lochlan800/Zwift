@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL } from './shared.js';
 import { MASON, MASON_GLSL, MAS } from './masonry.js';
+import { Kinds } from '../render/parts.js';
 
 // Everything that sticks out of a house: sills, lintels with drops, door hoods, steps, gutters and pipes, chimney pots, shop
 // fronts. Small shapes with their own colour, gathered into one mesh for each stretch of street and only drawn from close by.
@@ -8,7 +9,7 @@ import { MASON, MASON_GLSL, MAS } from './masonry.js';
 export const M_WOOD = 0, M_STONE = 1, M_IRON = 2, M_CLAY = 3, M_LEAD = 4, M_BRASS = 5, M_TILE = 6;
 
 export class TrimBuf {
-  constructor() { this.cap = 2048; this.n = 0; this.p = new Float32Array(this.cap * 3); this.q = new Int8Array(this.cap * 4); this.c = new Uint8Array(this.cap * 4); this.idx = []; }
+  constructor() { this.cap = 2048; this.n = 0; this.p = new Float32Array(this.cap * 3); this.q = new Int8Array(this.cap * 4); this.c = new Uint8Array(this.cap * 4); this.idx = []; this.kinds = new Kinds(1); this.far = false; }   // far: what is being built now is big enough for a shadow that one sees from 50 m off
   v(x, y, z, nx, ny, nz, c, m, ao = 1) {
     if (this.n >= this.cap) { this.cap *= 2; for (const k of ['p', 'q', 'c']) { const o = this[k], a = new o.constructor(this.cap * (k === 'p' ? 3 : 4)); a.set(o); this[k] = a; } }
     const i = this.n++; this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z; this.q[i * 4] = nx * 127; this.q[i * 4 + 1] = ny * 127; this.q[i * 4 + 2] = nz * 127; this.q[i * 4 + 3] = ao * 127;
@@ -21,12 +22,12 @@ export class TrimBuf {
   face(i, n) {
     const P = this.p, a = i[0] * 3, b = i[1] * 3, c = i[2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
     const up = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] >= 0;
-    for (let k = 1; k + 1 < i.length; k++) if (up) this.idx.push(i[0], i[k], i[k + 1]); else this.idx.push(i[0], i[k + 1], i[k]);
+    for (let k = 1; k + 1 < i.length; k++) { if (k === 1) this.kinds.set(this.far ? 0 : 1, this.idx.length); if (up) this.idx.push(i[0], i[k], i[k + 1]); else this.idx.push(i[0], i[k + 1], i[k]); }
   }
   // a moulding: the outline pts (metres out of the wall, metres up) drawn along the line from A to B. o: which way is out.
   // ref: a point inside the outline (its middle when left away); ends: close the two ends; soft: round, not edged
   run(A, B, o, pts, c, m, { ref = null, ends = true, soft = false, open = false, ao = 1 } = {}) {
-    const n = pts.length; let rx = 0, ry = 0; if (ref) [rx, ry] = ref; else for (const q of pts) { rx += q[0] / n; ry += q[1] / n; }
+    const n = pts.length, was = this.far; if (Math.hypot(B[0] - A[0], B[2] - A[2]) > 0.5 && pts.some((q) => q[0] > 0.2)) this.far = true; let rx = 0, ry = 0; if (ref) [rx, ry] = ref; else for (const q of pts) { rx += q[0] / n; ry += q[1] / n; }
     const nor = (a, b) => { let x = b[1] - a[1], y = a[0] - b[0]; const l = Math.hypot(x, y) || 1; x /= l; y /= l; return ((a[0] + b[0]) / 2 - rx) * x + ((a[1] + b[1]) / 2 - ry) * y < 0 ? [-x, -y] : [x, y]; };
     const at = (E, q) => [E[0] + o[0] * q[0], E[1] + q[1], E[2] + o[1] * q[0]], N = n - (open ? 1 : 0), fn = []; for (let i = 0; i < N; i++) fn.push(nor(pts[i], pts[(i + 1) % n]));
     for (let i = 0; i < N; i++) {
@@ -36,10 +37,11 @@ export class TrimBuf {
       this.face(q.map(([E, r, k]) => { const s = at(E, r); return this.v(s[0], s[1], s[2], k[0], k[1], k[2], c, m, ao); }), w);
     }
     if (ends && !open) { const l = Math.hypot(B[0] - A[0], B[2] - A[2]) || 1, d = [(B[0] - A[0]) / l, 0, (B[2] - A[2]) / l]; for (const [E, s] of [[A, -1], [B, 1]]) { const k = [d[0] * s, 0, d[2] * s]; this.face(pts.map((q) => { const r = at(E, q); return this.v(r[0], r[1], r[2], k[0], k[1], k[2], c, m, ao); }), k); } }
+    this.far = was;
   }
   // round things that stand upright: pots, pipes. pts: [radius, height]
   turn(x, y, z, pts, sides, c, m, { top = false, ao = 1 } = {}) {
-    let last = null;
+    let last = null; this.kinds.set(1, this.idx.length);
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[1] - a[1], a[0] - b[0]) || 1, nr = (b[1] - a[1]) / l, ny = (a[0] - b[0]) / l, ring = [];
       for (let k = 0; k <= sides; k++) { const t = k / sides * Math.PI * 2, s = Math.sin(t), q = Math.cos(t); ring.push(this.v(x + s * pts[i][0], y + pts[i][1], z + q * pts[i][0], s * nr, ny, q * nr, c, m, ao)); }
@@ -63,8 +65,9 @@ export class Wall {
   // a block. skip: faces to leave out (b: bottom, t: top, l, r: ends)
   box(J, u0, u1, y0, y1, o0, o1, c, m, skip = '', ao = 1) {
     const A = this.at(u0, y0, o1), B = this.at(u1, y0, o1), C = this.at(u1, y1, o1), D = this.at(u0, y1, o1), a = this.at(u0, y0, o0), b = this.at(u1, y0, o0), e = this.at(u1, y1, o0), d = this.at(u0, y1, o0);
+    const was = J.far; if (o1 > 0.2 && u1 - u0 > 0.5) J.far = true;
     J.quad(A, B, C, D, [this.nx, 0, this.nz], c, m, ao); if (!skip.includes('t')) J.quad(D, C, e, d, [0, 1, 0], c, m, ao); if (!skip.includes('b')) J.quad(a, b, B, A, [0, -1, 0], c, m, ao * 0.7);
-    if (!skip.includes('l')) J.quad(a, A, D, d, [-this.tx, 0, -this.tz], c, m, ao); if (!skip.includes('r')) J.quad(B, b, e, C, [this.tx, 0, this.tz], c, m, ao);
+    if (!skip.includes('l')) J.quad(a, A, D, d, [-this.tx, 0, -this.tz], c, m, ao); if (!skip.includes('r')) J.quad(B, b, e, C, [this.tx, 0, this.tz], c, m, ao); J.far = was;
   }
   // a flat shape on the wall: outline [u, y] (any shape without holes that a fan from its first corner fills), from o0 to o1
   plate(J, pts, o0, o1, c, m, ao = 1) {

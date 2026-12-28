@@ -10,7 +10,7 @@ import { SIGN_ASPECT, SIGNS } from './ghostsigns.js';
 // houses share, slates down to a gutter on little stone brackets; in the town centre shop fronts of wood and glass with
 // pilasters, a cornice and a door set back between the windows. rows.js says which way of building belongs to which street.
 // Metres; every wall is measured from its left end as one sees it from outside.
-const FRONT = 0, BACK = 1, SIDE = 2, PARTY = 3, CELL = 160, SAME = 0.003;
+const FRONT = 0, BACK = 1, SIDE = 2, PARTY = 3, CELL = 160, WIDE = 2, SAME = 0.003;   // (walls and windows: one shape for two by two stretches)
 const WHITE = [0.62, 0.62, 0.60], IRON = [0.013, 0.013, 0.015], LEAD = [0.105, 0.112, 0.122], CLAY = [0.235, 0.098, 0.052], BUFF = [0.36, 0.26, 0.15];
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const named = (s) => s.ref._w > 2.5 && !s.ref.tu && s.ref.k !== 'service' && s.ref.k !== 'track' && s.ref.k !== 'xc';
@@ -27,8 +27,11 @@ function pushOut(poly, d, sg) {
 
 export class Houses {
   // shops, pubs: lists that streetlife.js hangs awnings, signs and baskets on
-  constructor({ roadIdx, tcIdx, bIdx, hf, level, shops, pubs }) { Object.assign(this, { roadIdx, tcIdx, bIdx, hf, level, shops, pubs }); this.cells = new Map(); this.q = { seg: null, d: 0, t: 0, y: 0 }; this.count = 0; this.ghosts = []; }
-  cell(x, z) { const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, c = { G: new GeoBuf(true), W: new PaneBuf(), J: new TrimBuf() }); return c; }
+  constructor({ roadIdx, tcIdx, bIdx, hf, level, shops, pubs }) { Object.assign(this, { roadIdx, tcIdx, bIdx, hf, level, shops, pubs }); this.cells = new Map(); this.trims = new Map(); this.q = { seg: null, d: 0, t: 0, y: 0 }; this.count = 0; this.ghosts = []; }
+  cell(x, z) {
+    const at = (m, w, make) => { const k = Math.floor(x / w) + ',' + Math.floor(z / w); let c = m.get(k); if (!c) m.set(k, c = make()); return c; };
+    const c = at(this.cells, CELL * WIDE, () => ({ G: new GeoBuf(true), W: new PaneBuf() })); return { G: c.G, W: c.W, J: at(this.trims, CELL, () => new TrimBuf()) };
+  }
 
   // false: not a house for this place (sheds, mills, churches keep their painted walls)
   build(b) {
@@ -119,8 +122,9 @@ export class Houses {
     if (!hs.length) { G.O = I.sign ? I.sign.O : [0, 0, 0, 0]; G.S = I.sign ? I.sign.S : [0, 0, 0, 0]; const q = [pt(u0, lo), pt(u1, lo), pt(u1, hi), pt(u0, hi)]; G.idx.push(q[0], q[1], q[2], q[0], q[2], q[3]); return; }
     hs.forEach((h, i) => {
       const a = i ? (hs[i - 1].u1 + h.u0) / 2 - SAME : u0, b = i + 1 < hs.length ? (h.u1 + hs[i + 1].u0) / 2 + SAME : u1, us = [a, Math.max(a, h.u0), Math.min(b, h.u1), b], ys = [lo, Math.max(lo, h.y0), Math.min(hi, h.y1), hi];
-      G.O = [h.u0, h.y0, h.u1, h.y1].map((v) => Math.round(v * 100)); G.S = [h.head || 0, h.sill || 0, h.paint || 0, 0]; const id = ys.map((y) => us.map((u) => pt(u, y)));
+      G.O = [h.u0, h.y0, h.u1, h.y1].map((v) => Math.round(v * 100)); G.S = [h.head || 0, h.sill || 0, h.paint || 0, 0]; const id = ys.map((y) => us.map((u) => pt(u, y))); G.only(1);
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { if ((r === 1 && c === 1) || us[c + 1] - us[c] < 1e-4 || ys[r + 1] - ys[r] < 1e-4) continue; G.idx.push(id[r][c], id[r][c + 1], id[r + 1][c + 1], id[r][c], id[r + 1][c + 1], id[r + 1][c]); }
+      G.only(2); G.idx.push(id[0][0], id[0][3], id[3][3], id[0][0], id[3][3], id[3][0]); G.only(0);   // from afar the wall goes on behind the window, which then stands on it (glass.js)
     });
   }
 
@@ -222,20 +226,20 @@ export class Houses {
       const c = (h.u0 + h.u1) / 2, y = h.y1;
       if (old && h.head !== 4 && R(31) < 0.6) for (const [p, q] of [[h.u0 - 0.15, h.u0], [h.u1, h.u1 + 0.15]]) W.box(J, p, q, h.y0 - 0.1, y, 0, 0.022, stone, mat, 'b');
       if (h.hood === 1) { W.run(J, c - 0.82, c + 0.82, [[0, y + 0.24], [0.33, y + 0.24], [0.36, y + 0.28], [0.40, y + 0.30], [0.40, y + 0.35], [0, y + 0.40]], stone, mat); for (const u of [c - 0.70, c + 0.70]) W.run(J, u - 0.055, u + 0.055, [[0, y - 0.08], [0.07, y - 0.04], [0.11, y + 0.08], [0.24, y + 0.19], [0.27, y + 0.24], [0, y + 0.24]], stone, mat); }
-      else if (h.hood === 2) { const z = 0.78, p = c - 0.86, q = c + 0.86, k = 0.45, tile = way.roof === 0 ? [0.095, 0.10, 0.11] : [0.15, 0.085, 0.06]; const n = Math.hypot(z, k); J.quad(W.at(p, y + 0.22, z), W.at(q, y + 0.22, z), W.at(q, y + 0.22 + k, 0), W.at(p, y + 0.22 + k, 0), [W.nx * k / n, z / n, W.nz * k / n], tile, M_TILE); W.box(J, p, q, y + 0.08, y + 0.22, z - 0.03, z, WHITE, M_WOOD, 't'); J.quad(W.at(p, y + 0.09, 0), W.at(q, y + 0.09, 0), W.at(q, y + 0.09, z), W.at(p, y + 0.09, z), [0, -1, 0], WHITE, M_WOOD, 0.6); for (const u of [p, q]) { J.face([W.at(u, y + 0.09, 0), W.at(u, y + 0.09, z), W.at(u, y + 0.22, z), W.at(u, y + 0.22 + k, 0)].map((g) => J.v(g[0], g[1], g[2], W.tx * (u < c ? -1 : 1), 0, W.tz * (u < c ? -1 : 1), WHITE, M_WOOD)), [W.tx * (u < c ? -1 : 1), 0, W.tz * (u < c ? -1 : 1)]); } for (const u of [p + 0.1, q - 0.1]) { W.box(J, u - 0.035, u + 0.035, y - 0.55, y + 0.09, 0, 0.07, WHITE, M_WOOD); const a = W.at(u, y - 0.5, 0.05), b = W.at(u, y + 0.07, z - 0.12), t = 0.035; J.face([[a, -t], [a, t], [b, t], [b, -t]].map(([g, o]) => J.v(g[0] + W.tx * o, g[1], g[2] + W.tz * o, W.nx * 0.6, -0.8, W.nz * 0.6, WHITE, M_WOOD, 0.8)), [W.nx * 0.6, -0.8, W.nz * 0.6]); } }
+      else if (h.hood === 2) { const z = 0.78, p = c - 0.86, q = c + 0.86, k = 0.45, tile = way.roof === 0 ? [0.095, 0.10, 0.11] : [0.15, 0.085, 0.06]; const n = Math.hypot(z, k); J.far = true; J.quad(W.at(p, y + 0.22, z), W.at(q, y + 0.22, z), W.at(q, y + 0.22 + k, 0), W.at(p, y + 0.22 + k, 0), [W.nx * k / n, z / n, W.nz * k / n], tile, M_TILE); J.far = false; W.box(J, p, q, y + 0.08, y + 0.22, z - 0.03, z, WHITE, M_WOOD, 't'); J.quad(W.at(p, y + 0.09, 0), W.at(q, y + 0.09, 0), W.at(q, y + 0.09, z), W.at(p, y + 0.09, z), [0, -1, 0], WHITE, M_WOOD, 0.6); for (const u of [p, q]) { J.face([W.at(u, y + 0.09, 0), W.at(u, y + 0.09, z), W.at(u, y + 0.22, z), W.at(u, y + 0.22 + k, 0)].map((g) => J.v(g[0], g[1], g[2], W.tx * (u < c ? -1 : 1), 0, W.tz * (u < c ? -1 : 1), WHITE, M_WOOD)), [W.tx * (u < c ? -1 : 1), 0, W.tz * (u < c ? -1 : 1)]); } for (const u of [p + 0.1, q - 0.1]) { W.box(J, u - 0.035, u + 0.035, y - 0.55, y + 0.09, 0, 0.07, WHITE, M_WOOD); const a = W.at(u, y - 0.5, 0.05), b = W.at(u, y + 0.07, z - 0.12), t = 0.035; J.face([[a, -t], [a, t], [b, t], [b, -t]].map(([g, o]) => J.v(g[0] + W.tx * o, g[1], g[2] + W.tz * o, W.nx * 0.6, -0.8, W.nz * 0.6, WHITE, M_WOOD, 0.8)), [W.nx * 0.6, -0.8, W.nz * 0.6]); } }
       else if (h.hood === 3) { W.box(J, c - 0.85, c + 0.85, y + 0.12, y + 0.27, 0, 0.72, WHITE, M_WOOD); W.box(J, c - 0.89, c + 0.89, y + 0.27, y + 0.30, 0, 0.76, LEAD, M_LEAD); }
       if (R(33) < 0.45) { const u = h.u1 + 0.24, y2 = h.y0 + 1.85; W.box(J, u - 0.045, u + 0.045, y2, y2 + 0.17, 0.02, 0.12, IRON, M_IRON); W.box(J, u - 0.03, u + 0.03, y2 + 0.03, y2 + 0.14, 0.03, 0.125, [0.55, 0.47, 0.30], M_WOOD, 'tb'); }
     }
   }
   // the thickness of the wall round an opening
   reveal(G, W, I, h, noSill) {
-    const d = h.d, o = I.off || 0; G.O = [h.u0, h.y0, h.u1, h.y1].map((v) => Math.round(v * 100));
+    G.only(1); const d = h.d, o = I.off || 0; G.O = [h.u0, h.y0, h.u1, h.y1].map((v) => Math.round(v * 100));
     const v = (u, y, t, w, nx, ny, nz) => { G.S = [h.head || 0, h.sill || 0, h.paint || 0, Math.round(t * 100)]; G.ao = 1 - 0.45 * Math.min(1, t / Math.max(d, 0.05)); const p = W.at(u, y, o - t); return G.v(p[0], p[1], p[2], nx, ny, nz, w, I.L, I.base, I.eave, I.c, I.kind, S_REVEAL, I.seed); };
     const q = (a) => G.idx.push(a[0], a[1], a[2], a[0], a[2], a[3]), T = [W.tx, 0, W.tz], N = [-W.tx, 0, -W.tz];
     q([v(h.u0, h.y0, d, h.u0 - d, ...T), v(h.u0, h.y0, 0, h.u0, ...T), v(h.u0, h.y1, 0, h.u0, ...T), v(h.u0, h.y1, d, h.u0 - d, ...T)].reverse());
     q([v(h.u1, h.y0, 0, h.u1, ...N), v(h.u1, h.y0, d, h.u1 + d, ...N), v(h.u1, h.y1, d, h.u1 + d, ...N), v(h.u1, h.y1, 0, h.u1, ...N)].reverse());
     q([v(h.u0, h.y1, 0, h.u0, 0, -1, 0), v(h.u1, h.y1, 0, h.u1, 0, -1, 0), v(h.u1, h.y1, d, h.u1, 0, -1, 0), v(h.u0, h.y1, d, h.u0, 0, -1, 0)].reverse());
-    if (!noSill) q([v(h.u0, h.y0, 0, h.u0, 0, 1, 0), v(h.u0, h.y0, d, h.u0, 0, 1, 0), v(h.u1, h.y0, d, h.u1, 0, 1, 0), v(h.u1, h.y0, 0, h.u1, 0, 1, 0)].reverse());
+    if (!noSill) q([v(h.u0, h.y0, 0, h.u0, 0, 1, 0), v(h.u0, h.y0, d, h.u0, 0, 1, 0), v(h.u1, h.y0, d, h.u1, 0, 1, 0), v(h.u1, h.y0, 0, h.u1, 0, 1, 0)].reverse()); G.only(0);
   }
 
   // three-sided bay window, one storey or two
@@ -251,7 +255,7 @@ export class Houses {
     }
     // its roof: leans back against the wall
     const q = [[c - w / 2 - 0.08, 0], [c - f / 2 - 0.05, z + 0.09], [c + f / 2 + 0.05, z + 0.09], [c + w / 2 + 0.08, 0]], up = two ? 0.75 : 0.46, T = [[c - f / 2 + 0.12, 0], [c + f / 2 - 0.12, 0]], lead = way.roof === 0 && old, col = lead ? LEAD : way.roof === 0 ? [0.095, 0.10, 0.11] : [0.15, 0.085, 0.06], mt = lead ? M_LEAD : M_TILE, P = (r, y) => W.at(r[0], y, r[1]), yb = yT + 0.03, yt = yT + up;
-    const nf = Math.hypot(z, up); J.quad(P(q[1], yb), P(q[2], yb), P(T[1], yt), P(T[0], yt), [W.nx * up / nf, z / nf, W.nz * up / nf], col, mt); for (const s of [0, 1]) { const g = s ? [q[3], q[2], T[1]] : [q[0], q[1], T[0]], k = s ? 1 : -1; const n = [W.tx * k * 0.5 + W.nx * 0.35, 0.79, W.tz * k * 0.5 + W.nz * 0.35]; J.face([P(g[0], yb), P(g[1], yb), P(g[2], yt)].map((r) => J.v(r[0], r[1], r[2], n[0], n[1], n[2], col, mt)), n); }
+    J.far = true; const nf = Math.hypot(z, up); J.quad(P(q[1], yb), P(q[2], yb), P(T[1], yt), P(T[0], yt), [W.nx * up / nf, z / nf, W.nz * up / nf], col, mt); for (const s of [0, 1]) { const g = s ? [q[3], q[2], T[1]] : [q[0], q[1], T[0]], k = s ? 1 : -1; const n = [W.tx * k * 0.5 + W.nx * 0.35, 0.79, W.tz * k * 0.5 + W.nz * 0.35]; J.face([P(g[0], yb), P(g[1], yb), P(g[2], yt)].map((r) => J.v(r[0], r[1], r[2], n[0], n[1], n[2], col, mt)), n); } J.far = false;
   }
 
   // one shop: a front of painted wood between two pilasters, and windows over it
@@ -320,7 +324,7 @@ export class Houses {
       }
     }
     // ridge
-    { const ru = roof === 'gabled' ? O.hl + ver * 0.8 : Math.max(0, O.hl - O.hw); if (ru > 0.3 && this.level < 2) { const y = base + H, lap = base + top(0, 0.13) - 0.03, A = xz(-ru, 0), B = xz(ru, 0); for (const g of [-1, 1]) { const a = [A[0] + O.vx * g * 0.13, A[1] + O.vz * g * 0.13], bb = [B[0] + O.vx * g * 0.13, B[1] + O.vz * g * 0.13], nx = O.vx * g * 0.7, nz = O.vz * g * 0.7, v = (p, yy, u, w) => G.v(p[0], yy, p[1], nx, 0.7, nz, u, w, base, eave, c, kind, S_RIDGE, seed), id = [v(A, y + 0.075, -ru, 0), v(B, y + 0.075, ru, 0), v(bb, lap, ru, 1), v(a, lap, -ru, 1)]; if (g > 0) G.idx.push(id[0], id[2], id[1], id[0], id[3], id[2]); else G.idx.push(id[0], id[1], id[2], id[0], id[2], id[3]); } } }
+    { const ru = roof === 'gabled' ? O.hl + ver * 0.8 : Math.max(0, O.hl - O.hw); if (ru > 0.3 && this.level < 2) { G.only(1); const y = base + H, lap = base + top(0, 0.13) - 0.03, A = xz(-ru, 0), B = xz(ru, 0); for (const g of [-1, 1]) { const a = [A[0] + O.vx * g * 0.13, A[1] + O.vz * g * 0.13], bb = [B[0] + O.vx * g * 0.13, B[1] + O.vz * g * 0.13], nx = O.vx * g * 0.7, nz = O.vz * g * 0.7, v = (p, yy, u, w) => G.v(p[0], yy, p[1], nx, 0.7, nz, u, w, base, eave, c, kind, S_RIDGE, seed), id = [v(A, y + 0.075, -ru, 0), v(B, y + 0.075, ru, 0), v(bb, lap, ru, 1), v(a, lap, -ru, 1)]; if (g > 0) G.idx.push(id[0], id[2], id[1], id[0], id[3], id[2]); else G.idx.push(id[0], id[1], id[2], id[0], id[2], id[3]); } G.only(0); } }
     // chimneys: on every wall that two houses share, and on the end walls
     if (kind <= 2 || b._tc || b.k === 'pub') {
       const at = []; if (roof === 'gabled' && lengthways && old) { for (let i = 1; i < n; i++) at.push([-O.hl + 2 * O.hl * i / n, 1]); if (!(cut && cut[0])) at.push([-O.hl + 0.34, R(15) < 0.6 ? 1 : 0]); else at.push([-O.hl, 1]); if (!(cut && cut[1])) at.push([O.hl - 0.34, R(16) < 0.6 ? 1 : 0]); }
@@ -344,7 +348,8 @@ export class Houses {
   stack(x, u, both) {
     const { way, G, J, R, base, H, O, top, xz, seed, kind, s } = x, r = (j) => hash2(O.cx * 0.9 + u * 3.1 + j * 7.7, O.cz * 1.1 - u + j), old = way.old, hu = old ? 0.26 : 0.29, hv = old ? (both ? 0.52 + 0.12 * r(1) : 0.42) : 0.36, tp = H + (old ? 1.0 + 0.45 * r(2) : 0.75), y0 = top(clampU(u, O.hl), hv) - 0.5 - s * 0.1, brick = way.side === 10 || way.side === 11 ? way.side : way.stone && r(3) < 0.35 ? way.c : 8, c = brick + (old ? 16 : 0) + 32 * way.look, I = (L) => ({ c, kind, seed, eave: base + tp + 1, base: base + y0, L, surf: S_CHIM });
     const side = (yb, yt, p, q, surf) => { for (const [n0, n1, half, wide] of [[O.ux, O.uz, p, q], [-O.ux, -O.uz, p, q], [O.vx, O.vz, q, p], [-O.vx, -O.vz, q, p]]) { const cc = xz(u, 0), tx = n1, tz = -n0, S = new Wall(cc[0] + n0 * half - tx * wide, cc[1] + n1 * half - tz * wide, tx, tz, wide * 2, base); this.band(G, S, { ...I(wide * 2), surf }, 0, wide * 2, yb, yt, []); } const cs = [[-p, -q], [p, -q], [p, q], [-p, q]].map(([a, b]) => xz(u + a, b)); if (surf === S_CAP || yt >= tp) { G.O = [0, 0, 0, 0]; G.S = [0, 0, 0, 0]; const id = cs.map((g) => G.v(g[0], base + yt, g[1], 0, 1, 0, 0, 0, base, base + tp, c, kind, S_CAP, seed)); const nY = (cs[1][1] - cs[0][1]) * (cs[2][0] - cs[0][0]) - (cs[1][0] - cs[0][0]) * (cs[2][1] - cs[0][1]); if (nY > 0) G.idx.push(id[0], id[1], id[2], id[0], id[2], id[3]); else G.idx.push(id[0], id[2], id[1], id[0], id[3], id[2]); } };
-    side(y0, tp - 0.22, hu, hv, S_CHIM); side(tp - 0.24, tp - 0.15, hu + 0.035, hv + 0.035, S_CHIM); side(tp - 0.15, tp - 0.07, hu + 0.065, hv + 0.065, S_CHIM); side(tp - 0.07, tp, hu + 0.03, hv + 0.03, S_CAP);
+    G.only(1); side(y0, tp - 0.22, hu, hv, S_CHIM); side(tp - 0.24, tp - 0.15, hu + 0.035, hv + 0.035, S_CHIM); side(tp - 0.15, tp - 0.07, hu + 0.065, hv + 0.065, S_CHIM); side(tp - 0.07, tp, hu + 0.03, hv + 0.03, S_CAP);
+    G.only(2); side(y0, tp, hu + 0.02, hv + 0.02, S_CHIM); G.only(0);   // (from afar a plain block)
     if (this.level > 1) return; const N = old ? (both ? 3 + (r(4) < 0.4 ? 1 : 0) : 2) : 2, col = r(5) < 0.62 ? CLAY : BUFF, tall = way.pots === 0 ? 0.36 : way.pots === 1 ? 0.62 : 0.85;
     for (let i = 0; i < N; i++) { const p = xz(u, (i - (N - 1) / 2) * (hv * 2 - 0.22) / Math.max(1, N - 1)), h = tall * (0.85 + 0.3 * r(6 + i)), a = 0.105; J.turn(p[0], base + tp - 0.02, p[1], way.pots === 2 ? [[a * 1.15, 0], [a * 1.1, h * 0.12], [a * 0.82, h * 0.2], [a * 0.78, h * 0.74], [a * 1.12, h * 0.80], [a * 1.12, h * 0.9], [a * 0.86, h]] : [[a * 1.05, 0], [a * 0.88, h * 0.86], [a * 1.06, h * 0.88], [a * 1.06, h]], 9, mul(col, 0.8 + 0.4 * r(9 + i)), M_CLAY, { top: true }); }
     if (r(12) < 0.28) { const p = xz(u + hu + 0.05, hv * 0.6), y = base + tp - 0.7; J.turn(p[0], y, p[1], [[0.016, 0], [0.016, 2.1]], 5, [0.32, 0.33, 0.34], M_IRON); const a = Math.PI * 0.62, dx = Math.sin(a), dz = Math.cos(a), bar = (yy, len, t) => { const A = [p[0] - dx * len * 0.3, yy, p[1] - dz * len * 0.3], B = [p[0] + dx * len * 0.7, yy, p[1] + dz * len * 0.7]; J.run(A, B, [dz, -dx], [[-t, -t], [t, -t], [t, t], [-t, t]], [0.32, 0.33, 0.34], M_IRON); }; bar(y + 1.95, 1.25, 0.010); for (let i = 0; i < 6; i++) { const f = -0.32 + 0.21 * i, q = [p[0] + dx * f, y + 1.95, p[1] + dz * f], w = 0.24 - 0.018 * i; J.run([q[0] - dz * w, q[1], q[2] + dx * w], [q[0] + dz * w, q[1], q[2] - dx * w], [dx, dz], [[-0.006, -0.006], [0.006, -0.006], [0.006, 0.006], [-0.006, 0.006]], [0.32, 0.33, 0.34], M_IRON); } }

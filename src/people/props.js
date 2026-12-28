@@ -3,6 +3,7 @@ import { sent } from '../render/diet.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, U } from '../world/shared.js';
 import { T_MIS, PROP } from './pose.js';
+import { shades } from '../render/shades.js';
 
 // Things people hold. Each kind is one instanced draw; its place comes from the same pose picture as the bodies (matrix 28 of the row).
 // Held in one hand: x = along the fingers, y = towards the thumb (a stick goes through the fist along y), z = out of the palm.
@@ -106,7 +107,7 @@ vec3 objectNormal = normalize(vec3(dot(hbPal(${PROP * 3}).xyz, normal), dot(hbPa
     const src = MAKE[k](), geo = new THREE.InstancedBufferGeometry(); for (const a in src.attributes) geo.setAttribute(a, src.attributes[a]);
     const rows = new THREE.InstancedBufferAttribute(new Uint16Array(cap), 1); rows.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aRow', rows); geo.instanceCount = 0;
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = shadows; mesh.customDepthMaterial = depth; mesh.visible = false; mesh.matrixAutoUpdate = false; mesh.name = 'prop-' + k; group.add(mesh);
-    out[k] = { mesh, geo, rows, n: 0, tris: src.attributes.position.count / 3, far: k === 'phone' || k === 'cup' || k === 'bell' ? 45 : k === 'bag' ? 90 : 400 };
+    const l = out[k] = { mesh, geo, rows, n: 0, half: 0, tris: src.attributes.position.count / 3, far: k === 'phone' || k === 'cup' || k === 'bell' ? 45 : k === 'bag' ? 90 : 400 }; if (shadows) shades.only(mesh, (half) => l.half >> half & 1);
   }
   return out;
 }

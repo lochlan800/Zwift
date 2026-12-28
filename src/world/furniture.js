@@ -102,5 +102,5 @@ export function createFurniture({ route, roadIdx, bIdx, hf, pave, trees, edges, 
   }
   const k = COUNTS[cfg.tier] ?? 0.8, sets = [], add = (key, make, near) => { if (!L[key].length) return; const s = new Stand(make(), mat, L[key], { near: near * k, name: key, shadow: true }); sets.push(s); group.add(s.mesh); };
   add('bench', () => bench(true), 150); add('post', postBox, 220); add('litter', litterBin, 140); add('bin0', () => wheelie(0), 110); add('bin1', () => wheelie(1), 110); add('grit', gritBin, 170); add('cabinet', cabinet, 170); scene.add(group);
-  return { group, dots, tall, list: L, count: () => Object.fromEntries(Object.entries(L).map(([a, b]) => [a, b.length])), update(cam, q = 1) { for (const s of sets) s.update(cam, q); } };
+  return { group, dots, tall, list: L, count: () => Object.fromEntries(Object.entries(L).map(([a, b]) => [a, b.length])), update(camera, q = 1) { for (const s of sets) s.update(camera, q); } };
 }

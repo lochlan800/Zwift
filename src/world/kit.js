@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patchMaterial, OCC_GLSL, GRID_GLSL } from './shared.js';
+import { shades, Watch, Sides } from '../render/shades.js';
 
 // =====================================================================================
 // A small building kit for things made by people that stand about in a street: tables, chairs, sunshades, benches, bins, post boxes.
@@ -83,16 +84,24 @@ export function kitMaterial(picture = null, key = 'kit') {
   });
 }
 
-// ---- where to put things that are not many: each kind is one instanced mesh, shown while the camera is near
+// ---- where to put things that are not many: each kind is one instanced mesh, shown while the camera is near; shadows have lists of their own (render/shades.js)
 export class Stand {
   /** items: [{ x, y, z, yaw, tilt?, s?, c: [r, g, b] }] */
   constructor(geo, mat, items, { near = 160, shadow = true, name = '' } = {}) {
-    this.items = items; this.near = near; const n = Math.max(1, items.length), m = this.mesh = new THREE.InstancedMesh(geo, mat, n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.name = name; m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; m.count = 0; m.visible = false; this.last = new THREE.Vector3(1e9, 0, 0);
+    this.items = items; this.near = near; this.k = 0; this.watch = new Watch(0.8); this.sides = new Sides(); const n = this.n = Math.max(1, items.length), o = Stand.o, F = this.m = new Float32Array(n * 16), c = this.c = new Float32Array(n * 3).fill(1), b = this.b = new Float32Array(n * 5);
+    if (!geo.boundingSphere) geo.computeBoundingSphere(); if (!geo.boundingBox) geo.computeBoundingBox(); const bs = geo.boundingSphere, top = geo.boundingBox.max.y;
+    items.forEach((q, i) => { o.position.set(q.x, q.y, q.z); o.rotation.set(q.tilt || 0, q.yaw || 0, q.roll || 0, 'YXZ'); o.scale.setScalar(q.s || 1); o.updateMatrix(); o.matrix.toArray(F, i * 16); if (q.c) c.set(q.c, i * 3); Stand.v.copy(bs.center).applyMatrix4(o.matrix); b.set([Stand.v.x, Stand.v.y, Stand.v.z, bs.radius * (q.s || 1), shades.fall(q.x, q.z, q.y + top * (q.s || 1))], i * 5); });
+    const make = (tinted) => { const m = new THREE.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (tinted) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); } m.name = name; m.frustumCulled = false; m.castShadow = !tinted; m.receiveShadow = true; m.count = 0; m.visible = false; return m; };
+    this.mesh = make(true); this.cast = shadow ? [make(false), make(false)] : []; if (shadow) { shades.near.add(this.cast[0]); shades.far.add(this.cast[1]); }
   }
-  update(cam, k = 1) {
-    if (this.last.distanceToSquared(cam) < 64) return; this.last.copy(cam); const m = this.mesh, R = (this.near * k) ** 2; let n = 0; const o = Stand.o, c = m.instanceColor.array;
-    for (const q of this.items) { if ((q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 > R) continue; o.position.set(q.x, q.y, q.z); o.rotation.set(q.tilt || 0, q.yaw || 0, q.roll || 0, 'YXZ'); o.scale.setScalar(q.s || 1); o.updateMatrix(); o.matrix.toArray(m.instanceMatrix.array, n * 16); const l = q.c || Stand.w; c[n * 3] = l[0]; c[n * 3 + 1] = l[1]; c[n * 3 + 2] = l[2]; n++; }
-    m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+  update(camera, k = 1) {
+    if (k !== this.k) { this.k = k; this.watch.reset(); } if (!this.watch.stale(camera)) return; const v = this.sides.set(camera), R = (this.near * k) ** 2, b = this.b, [a0, a1] = this.cast, m = this.mesh; for (const q of [m, a0, a1]) if (q) q.count = 0;
+    const put = (q, i) => { const j = q.count++; q.instanceMatrix.array.set(this.m.subarray(i * 16, i * 16 + 16), j * 16); if (q.instanceColor) q.instanceColor.array.set(this.c.subarray(i * 3, i * 3 + 3), j * 3); };
+    for (let i = 0, n = this.items.length; i < n; i++) {
+      const o = i * 5, x = b[o], y = b[o + 1], z = b[o + 2], r = b[o + 3], d2 = (x - v.x) ** 2 + (z - v.z) ** 2; if (d2 > R) continue; if (v.sees(x, y, z, r, Math.hypot(Math.sqrt(d2), y - v.y))) put(m, i);
+      if (a0) { if (shades.ball(0, x, y, z, r, b[o + 4], shades.more[0])) put(a0, i); if (shades.ball(1, x, y, z, r, b[o + 4], shades.more[1])) put(a1, i); }
+    }
+    for (const q of [m, a0, a1]) if (q) { q.visible = q.count > 0; if (!q.count) continue; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, q.count * 16); q.instanceMatrix.needsUpdate = true; if (q.instanceColor) { q.instanceColor.clearUpdateRanges(); q.instanceColor.addUpdateRange(0, q.count * 3); q.instanceColor.needsUpdate = true; } }
   }
 }
-Stand.o = new THREE.Object3D(); Stand.w = [1, 1, 1];
+Stand.o = new THREE.Object3D(); Stand.v = new THREE.Vector3();

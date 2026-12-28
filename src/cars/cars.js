@@ -7,6 +7,8 @@ import { MOVERS, movedMaterial } from '../render/temporal.js';
 import { mulberry32 } from '../world/heightfield.js';
 import { readCars } from './read.js';
 import streetUrl from './street.webp';
+import { shades } from '../render/shades.js';
+import { turned } from '../render/corner.js';
 
 // Every vehicle in the game, parked or moving. The shapes come from cars.bin (read.js); each has three versions: near (full bodywork, seats, see-through
 // glass), middle and far. One draw per shape and version. Traffic hands over its vehicles every frame (put), parked ones are left once (park).
@@ -176,12 +178,12 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
   const sets = types.map((t) => t.geo.map((g, level) => {
     const cap = CAP[level], rows = {}; for (const k of ['aI', 'aCol', 'aCol2', 'aW']) { rows[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); rows[k].setUsage(THREE.DynamicDrawUsage); }
     const make = (list, mat, name, order) => {
-      const geo = new THREE.BufferGeometry(); for (const k in g.attrs) geo.setAttribute(k, g.attrs[k]); for (const k in rows) geo.setAttribute(k, rows[k]); geo.setIndex(new THREE.BufferAttribute(g.n > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
+      const geo = new THREE.BufferGeometry(); for (const k in g.attrs) geo.setAttribute(k, g.attrs[k]); for (const k in rows) geo.setAttribute(k, rows[k]); geo.setIndex(new THREE.BufferAttribute(turned(g.n > 65535 ? new Uint32Array(list) : new Uint16Array(list)), 1));
       const m = new THREE.InstancedMesh(geo, mat, cap); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.matrixAutoUpdate = false; m.count = 0; m.visible = false; m.receiveShadow = true; m.renderOrder = order; m.name = `fleet-${t.name}-${level}${name}`; group.add(m); return m;
     };
     const solid = make(level ? g.solid : D.seat ? g.solid.concat(g.inside) : g.solid.concat(g.glass), matS, '', 0), glass = level || !D.seat ? null : make(g.glass.concat(g.cover), matG, '-glass', 5); if (glass) glass.instanceMatrix = solid.instanceMatrix;
-    const S = { solid, glass, rows, cap, n: 0, own: 0, list: [] };
-    if (level >= CASTER) { solid.castShadow = true; solid.customDepthMaterial = depth; }
+    const S = { solid, glass, rows, cap, n: 0, own: 0, half: 0, list: [] };
+    if (level >= CASTER) { solid.castShadow = true; solid.customDepthMaterial = depth; shades.only(solid, (half) => S.half >> half & 1); }
     // the shadow of a near car is drawn with its lighter version: those cars are added at the end of that list and only counted while shadows are drawn
     if (level === CASTER) { solid.onBeforeShadow = () => { solid.count = S.n; }; solid.onBeforeRender = () => { solid.count = S.own; }; }
     return S;
@@ -198,7 +200,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
         vB = uThen * vec4(p - aWas.xyz - aWas.w * vec3(r.z, 0.0, -r.x), 1.0); vA = uNow * v; vZ = -v.z; gl_Position = projectionMatrix * v; }`, {}, { hollow: true, side: THREE.DoubleSide });
     const mesh = new THREE.Group(); mesh.name = 'fleet-moved'; void was;
     const lists = types.map((t) => { const g = t.geo[2], rows = {}, geo = new THREE.BufferGeometry(); for (const k in g.attrs) geo.setAttribute(k, g.attrs[k]); for (const k of ['aI', 'aCol', 'aCol2', 'aW', 'aWas']) { rows[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); rows[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, rows[k]); }
-      const list = g.solid.concat(g.glass); geo.setIndex(new THREE.BufferAttribute(g.n > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1)); const solid = new THREE.InstancedMesh(geo, m, cap); solid.instanceMatrix.setUsage(THREE.DynamicDrawUsage); solid.frustumCulled = false; solid.matrixAutoUpdate = false; solid.count = 0; mesh.add(solid); return { solid, rows, cap, n: 0 }; });
+      const list = turned(g.solid.concat(g.glass)); geo.setIndex(new THREE.BufferAttribute(g.n > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1)); const solid = new THREE.InstancedMesh(geo, m, cap); solid.instanceMatrix.setUsage(THREE.DynamicDrawUsage); solid.frustumCulled = false; solid.matrixAutoUpdate = false; solid.count = 0; mesh.add(solid); return { solid, rows, cap, n: 0 }; });
     const o = { mesh, any: 0,
       put(v) { if (v.d > 90) return; const S = lists[v.type]; if (S.n >= cap) return; const k = S.n++, w = v.was; write(S, k, v); const a = S.rows.aWas.array, q = k * 4; a[q] = v.x - w[0]; a[q + 1] = v.y - w[1]; a[q + 2] = v.z - w[2]; a[q + 3] = Math.atan2(Math.sin(v.yaw - w[3]), Math.cos(v.yaw - w[3])); if (Math.hypot(a[q], a[q + 2]) > 3) a.fill(0, q, q + 4); },
       done() { o.any = 0; for (const S of lists) { S.solid.count = S.n; S.solid.visible = S.n > 0; o.any += S.n; if (S.n) { send(S.solid.instanceMatrix, S.n); for (const a in S.rows) send(S.rows[a], S.n); } S.n = 0; } },
@@ -265,6 +267,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
     for (let t = 0; t < sets.length; t++) for (let l = 2; l >= 0; l--) {
       const S = sets[t][l], L = S.list; if (l === 0) L.reverse(); let k = 0; for (const v of L) { if (k >= S.cap) break; write(S, k++, v); }                       // near ones back to front, so that glass lies over glass
       S.own = k; if (l === CASTER) for (let q = 0; q < l; q++) for (const v of sets[t][q].list) { if (k >= S.cap) break; write(S, k++, v); }
+      if (l >= CASTER) { S.half = 0; for (let q = 0; q < k && S.half < 3; q++) { const o = q * 16, a = S.solid.instanceMatrix.array, h = types[t].H; for (let i = 0; i < 2; i++) if (!(S.half >> i & 1) && shades.ball(i, a[o + 12], a[o + 13] + h / 2, a[o + 14], types[t].L / 2 + 0.2, h * 4 + 2)) S.half |= 1 << i; } }
       S.n = k; S.solid.count = S.own; S.solid.visible = k > 0; if (S.glass) { S.glass.count = k; S.glass.visible = k > 0; } if (!k) continue; send(S.solid.instanceMatrix, k); for (const a in S.rows) send(S.rows[a], k);
     }
     glare.done(); pads.mesh.count = pc; pads.mesh.visible = pc > 0; if (pc) { send(pads.mesh.instanceMatrix, pc); send(pads.at, pc); send(pads.wh, pc); }

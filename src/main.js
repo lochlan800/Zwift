@@ -68,8 +68,13 @@ import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
 import { makePrograms, makeRest, sendShapes } from './render/warmup.js';
+import { createAhead, sendPictures } from './render/ahead.js';
+import { MOVERS } from './render/temporal.js';
+import { partsFor, partsFrom } from './render/parts.js';
 import { note, safe, lost, light, lastStep, fullAgain } from './render/safestart.js';
 import { slim, allPacked, leanShadow } from './render/diet.js';
+import { createShades } from './render/shades.js';
+import { firstCorner } from './render/corner.js';
 import { dismiss } from './render/bc.js';
 import { airMap } from './render/air.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
@@ -152,6 +157,7 @@ try {
   fatal('3D is switched off in this browser', 'Close the browser completely (all of its windows), open it again and come back here. If it still says this, try Chrome or Edge in its newest version.');
   throw e;
 }
+firstCorner(renderer, cfg.mobile); partsFor(renderer);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.shadowMap.enabled = true;
@@ -562,7 +568,7 @@ async function build() {
     v.matrixWorld.copy(cam.matrixWorld); return lay(light, v);
   }; }
   scene.add(sun);
-  world.sun = sun;
+  world.sun = sun; world.shades = createShades({ sun, sunDir: sky.sunDir, hf, renderer, scene });
   U.uBakeFade.value.set(cfg.shadowFar * 0.55, cfg.shadowFar * 0.95);
 
   progress(0.16, 'Baking long shadows');
@@ -658,7 +664,7 @@ async function build() {
   try { world.animals = createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course: C.id }); if (world.animals) console.info('animals', world.animals.list.length); } catch (e) { console.error('animals failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);
-  world.rider = rider;
+  world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }
   try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root); } catch (e) { console.error('ghost failed', e); }
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
@@ -720,6 +726,7 @@ async function build() {
   if (gone()) return;
   await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone);
   if (gone()) return;
+  sendPictures(renderer, [scene, ...MOVERS.map((m) => m.mesh)]); world.ahead = createAhead({ renderer, scene, route });
   // the first picture (it sends everything to the graphics card) while the loading screen is still up, so that nothing stands still once you can ride
   progress(0.99, 'Almost ready'); await nextFrame();
   state.mode = 'title'; try { lastT = performance.now(); frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } catch (e) { console.error(e); }
@@ -1046,7 +1053,7 @@ function frame(now, manual) {
     updateGhost(dt, false);
     rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
-  camera.updateMatrixWorld();
+  camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
   if (world.crowd && state.mode !== 'paused') { const pdt = Math.min(dt, 0.1); world.peopleClock += pdt; world.crowd.rider(rider.root.position, pdt); }
   if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, route.wrapS(state.s), world.peopleClock); // CLIMBFEST
@@ -1060,21 +1067,21 @@ function frame(now, manual) {
     if (world.animals) world.animals.update(ps ? 0 : dt, camera, rp, state.speed, state.s); }
   world.terrain.update(camera); if (world.far) world.far.update(camera, U.uDrawn.value.y);
   world.trees.update(camera.position, camera);
-  world.street.update(camera.position); if (world.posts) world.posts.update(camera.position);
-  if (world.water) world.water.update(camera.position); if (world.trailside) world.trailside.update(camera.position, world.propK ?? 1);
+  world.street.update(camera); if (world.posts) world.posts.update(camera);
+  if (world.water) world.water.update(camera); if (world.trailside) world.trailside.update(camera, world.propK ?? 1);
   if (world.fleet) world.fleet.update(camera);
   if (world.signs) world.signs.update(camera.position);
-  if (world.cafes) world.cafes.update(camera.position, world.peopleClock, world.propK ?? 1);
+  if (world.cafes) world.cafes.update(camera, world.peopleClock, world.propK ?? 1);
   if (world.bunting) world.bunting.update(camera.position);
   if (world.startBanner) world.startBanner.update(camera.position);
-  if (world.furniture) world.furniture.update(camera.position, world.propK ?? 1);
+  if (world.furniture) world.furniture.update(camera, world.propK ?? 1);
   if (world.spray) world.spray.update(dt, camera, U.uDrawn.value.y, state.speed, state.hdg ?? state.heading, state.mode === 'ride');
   if (world.motes) world.motes.update(dt, camera, U.uDrawn.value.y);
   if ((frameNo++ & 7) === 0) {
     const k = world.chase && world.chase.high ? 1.6 : 1;
     const vk = dynres ? dynres.viewK : 1;
     distanceCull(world.roads.mesh, camera.position, 2600 * cfg.lod * k * vk);
-    distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k) * vk); world.buildings.update(camera.position);
+    distanceCull(world.buildings.group, camera.position, (cfg.tier === 'low' ? 850 : cfg.tier === 'medium' ? 2000 : 3500) * (cfg.tier === 'low' ? Math.min(k, 1.15) : k) * vk);
     if (world.walls) distanceCull(world.walls.mesh, camera.position, (cfg.tier === 'low' ? 700 : cfg.tier === 'medium' ? 1100 : 1700) * k * vk);
     if (world.walls && world.walls.update) world.walls.update(camera.position); // veg: distance-cull hedge leaf cards
   }
@@ -1089,6 +1096,7 @@ function frame(now, manual) {
     U.uPlaceHaze.value = dynres.haze;
   }
   if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1);
+  if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();

@@ -205,6 +205,6 @@ export function createCafes({ route, hf, bIdx, roadIdx, shopUnits = [], pubFront
     taken: (x, z, m = 0) => keep.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + m),
     // for the side camera: things as tall as the rider
     dots: (() => { const d = []; for (const l of [L.shadeA, L.shadeB, L.posts, L.trailers, L.stall0, L.stall1, L.stall2]) for (const q of l) d.push(q.x, q.y, q.z, 0, 1, 1, 1, 1, 1, 1); return d; })(),
-    update(cam, clock, k = 1) { for (const s of sets) s.update(cam, k); if (wires) { const s = wires.geometry.boundingSphere; wires.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) < s.radius + 170; } people(cam, clock); },
+    update(camera, clock, k = 1) { const cam = camera.position; for (const s of sets) s.update(camera, k); if (wires) { const s = wires.geometry.boundingSphere; wires.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) < s.radius + 170; } people(cam, clock); },
   };
 }

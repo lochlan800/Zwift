@@ -154,12 +154,14 @@ void glassSurface(vec3 w, vec3 N) {
 }
 `.replace(/void\(r\); /g, '');
 
+// houses further off than HOLES metres are drawn without holes in their walls (buildings.js): before that the windows have come forward and stand on the wall
+export const HOLES = 200;
 export function glassMaterial(interior) {
   if (!ROOMS.uRooms.value) ROOMS.uRooms.value = grey();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, envMapIntensity: 1 }), sun = THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   return patchMaterial(mat, {
     key: 'house-glass', uniforms: { uInterior: interior, uSigns: { value: shopSigns() }, ...ROOMS },
-    vertexPars: 'attribute vec4 aG; attribute vec4 aH; attribute vec4 aC; attribute vec4 aO; varying vec2 vG; flat varying vec2 vGs; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;', vertex: { begin_vertex: '$\n vG = aG.xy; vGs = aG.zw; vH = aH; vC = aC; vO = aO;' }, fragmentPars: GLASS,
+    vertexPars: 'attribute vec4 aG; attribute vec4 aH; attribute vec4 aC; attribute vec4 aO; varying vec2 vG; flat varying vec2 vGs; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;', vertex: { begin_vertex: `$\n vG = aG.xy; vGs = aG.zw; vH = aH; vC = aC; vO = aO; float gD = distance(position.xz, cameraPosition.xz); transformed += normal * smoothstep(${HOLES - 50}.0, ${HOLES - 5}.0, gD) * (aO.w * 0.01 + 0.03 + 4e-7 * gD * gD);` }, fragmentPars: GLASS,
     fragment: {
       map_fragment: 'vec3 gNw = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz); glassSurface(vAerialWorld, gNw); diffuseColor.rgb = bAlb;', roughnessmap_fragment: 'float roughnessFactor = bRough;', metalnessmap_fragment: 'float metalnessFactor = bMetal;',
       normal_fragment_begin: '$\n normal = normalize((viewMatrix * vec4(bN, 0.0)).xyz);', lights_fragment_begin: sun, aomap_fragment: 'reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO;', emissivemap_fragment: '$\n totalEmissiveRadiance += bEmis;',

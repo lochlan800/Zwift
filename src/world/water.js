@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { U, GRID_GLSL, WET_GLSL, patchMaterial, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
-import { pointInPoly, SegmentIndex, splitByCell } from './heightfield.js';
+import { pointInPoly, SegmentIndex } from './heightfield.js';
+import { inParts } from '../render/parts.js';
 import { RT } from './roads.js';
 
 // =====================================================================================
@@ -225,16 +226,16 @@ export function createWater(features, hf, { line = [], roadIdx = null, bankMat =
       aomap_fragment: 'reflectedLight.directDiffuse = reflectedLight.indirectDiffuse = reflectedLight.directSpecular = reflectedLight.indirectSpecular = vec3(0.0); totalEmissiveRadiance = waterCol(vAerialWorld);',
     },
   });
-  for (const c of splitByCell(g, 700)) { const m = new THREE.Mesh(c, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); } g.dispose();
+  { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(inParts(m, { cell: 350 })); }
   if (B.n) {
     const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); b.setAttribute('aRoad', new THREE.Float32BufferAttribute(B.road, 4)); b.setAttribute('aMark', new THREE.Float32BufferAttribute(B.mark, 4));
     b.setIndex(B.n > 65535 ? new THREE.Uint32BufferAttribute(B.idx, 1) : new THREE.Uint16BufferAttribute(B.idx, 1)); b.computeVertexNormals(); b.computeBoundingSphere(); b.computeBoundingBox();
-    for (const c of splitByCell(b, 250)) { const m = new THREE.Mesh(c, bankMat); m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; group.add(m); } b.dispose();
+    const m = new THREE.Mesh(b, bankMat); m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; group.add(inParts(m, { cell: 250 }));
   }
   let near = null;
   if (stones.length && Near) { near = new Near(stoneGeometry(tier === 'high' ? 2 : 1), stoneMaterial(), new Float32Array(stones), tier === 'high' ? 420 : tier === 'medium' ? 220 : 90, tier === 'low' ? 26 : 44, hf, false); group.add(near.mesh); }
   console.info('water', W.n, 'points, banks', B.n, 'points, stones', stones.length / 10);
-  return { mesh: group, idx, rise, update(cam) { if (near) near.update(cam); } };
+  return { mesh: group, idx, rise, update(camera) { if (near) near.update(camera); } };
 }
 
 // a stone worn round by water: a ball with a few flat sides

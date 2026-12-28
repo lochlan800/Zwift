@@ -1,3 +1,4 @@
+import { inParts } from '../render/parts.js';
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 import { splitByCell } from './heightfield.js';
@@ -271,7 +272,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
   for (const sg of splitByCell(g, 400)) {
     const m = new THREE.Mesh(sg, mat); m.customDepthMaterial = depth;
     m.castShadow = castShadow; m.receiveShadow = true; m.matrixAutoUpdate = false;
-    mesh.add(m);
+    mesh.add(inParts(m, { cell: 100 }));
   }
   g.dispose();
   // leaf-card chunks: set A (half the cards) out to ~150 m, set B (the other half) only inside ~60 m

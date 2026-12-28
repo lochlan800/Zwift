@@ -149,5 +149,5 @@ export function createTrailside({ route, hf, lc, cfg, each, trees, roadIdx, bIdx
   if (B.c) { const mat = woodMaterial(bark), geo = B.geometry(); for (const g of splitByCell(geo, 48)) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; group.add(m); } geo.dispose(); }
   const set = stones.length && Near ? new Near(stoneGeometry(cfg.tier === 'high' ? 2 : 1), stoneMaterial(), new Float32Array(stones), T.stones, T.sr, hf, false) : null; if (set) group.add(set.mesh);
   console.info('trailside: roots', nr, 'of', seen.size, 'trees, trunks', nl, 'stumps', nt, 'stones', ns, 'points', B.c);
-  return { group, list, set, update(cam, k = 1) { for (const m of group.children) { const s = m.geometry.boundingSphere; if (set && m === set.mesh) continue; m.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius < T.far * k; } if (set) set.update(cam); } };
+  return { group, list, set, update(camera, k = 1) { const cam = camera.position; for (const m of group.children) { const s = m.geometry.boundingSphere; if (set && m === set.mesh) continue; m.visible = Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius < T.far * k; } if (set) set.update(camera); } };
 }
