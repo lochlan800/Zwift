@@ -75,7 +75,7 @@ export function createCrowd(H) {
     const big = () => { const q = r(); return mv(q < 0.3 ? M.armsUp(sk, 0) : q < 0.5 ? M.armsUp(sk, 1) : q < 0.75 ? M.overClap(sk) : M.pump(sk)); };          // arms in the air
     switch (kind) {
       case 'clap': return { calm: [calm(), r() < 0.3 ? pk : calm()], up: [c(r() < 0.5 ? 'clap1' : 'clap2'), r() < 0.5 ? big() : cheer(), c('clap1')], shout: 0.6 };
-      case 'cheer': return { calm: [calm(), calm()], up: [big(), c('cheer' + (1 + Math.floor(r() * (n === 'f' ? 4 : 5)))), big()], shout: 1 };
+      case 'cheer': { const as = c('cheer' + (1 + Math.floor(r() * (n === 'f' ? 4 : 5)))), top = big(); return { calm: [calm(), calm()], up: r() < 0.6 ? [top, as, c('clap2'), big()] : [as, top, c('clap1')], shout: 1 }; }
       case 'wave': return { calm: [calm(), calm()], up: [c('wave1'), c('wave2'), cheer()], shout: 0.8 };
       case 'sign': return { calm: [mv(M.signDown(sk))], up: [mv(M.signUp(sk, 0)), mv(M.signUp(sk, 1))], shout: 0.8, prop: { kind: 'sign', hand: 'LR' } };
       case 'film': return { calm: [mv(M.text(sk), { R: true })], up: [mv(M.film(sk))], shout: 0.15, prop: { kind: 'phone', hand: 'R' } };
@@ -93,7 +93,7 @@ export function createCrowd(H) {
    */
   function spectator(a, p, t) {
     const r = mulberry32((p.i * 2654435761) >>> 0), q = r(), role = p.kid ? 'kid' : p.front && q < 0.022 ? 'marshal' : p.front && q < 0.03 ? 'medic' : 'adult', c = cast(a, p.i, r, role), sk = c.skel;
-    const crew = role === 'marshal' || role === 'medic', kind = crew ? 'watch' : pick(kinds[p.kid ? 2 : p.bar && p.front ? 1 : 0], r());
+    const crew = role === 'marshal' || role === 'medic', turn = r(), kind = crew ? 'watch' : pick(kinds[p.kid ? 2 : p.bar && p.front ? 1 : 0], (p.i * 0.618034 + turn * 0.10) % 1);   // (steps of the golden section: neighbours never do the same, and all kinds come round evenly)
     a.x = p.x; a.y = p.y; a.z = p.z; a.gx = p.gx; a.gz = p.gz; a.yaw = p.yaw;
     const rep = repertoire(kind, sk, r), mate = p.mate && !rep.prop && !crew && kind !== 'lean' ? p.mate : null;
     if (mate) rep.calm = [mv(mate.first ? M.talk(sk) : M.listen(sk))];

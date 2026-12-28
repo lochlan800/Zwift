@@ -689,7 +689,7 @@ export function createWeather(ctx) {
     if (post && post.godrays) post.godrays.blendMode.opacity.value = clamp01(cur.sunVis) * (1 - cur.grey);
     const gk = clamp01(cur.grey);
     U.uFogDensity.value = base.fog * cur.fogMul * U.uPlaceHaze.value * (LITE.on ? 1 + 1.6 * gk : 1);   // (the light way has no mist in its air: the haze stands in for it)
-    U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7);
+    U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7); if (LITE.on) U.uSkyAmb.value.multiplyScalar(1 + 0.42 * gk);   // (as render/lite.js does for everything else)
     // golden haze: the sun warmer and lower in feeling, its light also coming out of the air all round
     const hz = cur.haze * (1 - gk);
     U.uHaze.value = hz; U.uSunColor.value.copy(base.sunCol).lerp(GOLD, hz); sun.color.copy(U.uSunColor.value);

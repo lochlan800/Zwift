@@ -3,6 +3,7 @@ import { U } from './shared.js';
 import { GROUND, createTurfMap } from './ground.js';
 import { FIELD_GLSL, SIDE_CUT, TILE, places } from './field.js';
 import { createPlants } from './plants.js';
+import { LU } from '../render/lite.js';
 
 // =====================================================================================
 // Grass, blade by blade, and the flowers in it.
@@ -36,6 +37,12 @@ function flowerGeometry(P, total, count) {
 }
 
 const BLADE_VERT = FIELD_GLSL + SIDE_CUT + /* glsl */`
+#ifdef LITE
+uniform vec3 uL0, uLx, uLy, uLz;
+const bool FEW = true;
+#else
+const bool FEW = false;
+#endif
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0);
   vec4 r; vec2 rz = rootOf(r); vec4 m = turfAt(rz);
@@ -59,11 +66,11 @@ void main() {
 
   // colour: the ground's own rule, varied from blade to blade
   vec4 na = textureLod(uNoise, rz / 260.0, 0.0), nb = textureLod(uNoise, rz / 41.0, 0.0), nc = textureLod(uNoise, rz / 7.3, 0.0);
-  vec3 alb = grassTone(na, nb, nc, m.z) * (0.70 + 0.62 * r.z) * mix(vec3(0.94, 1.0, 0.98), vec3(1.20, 1.04, 0.78), r.x * r.x);
+  vec3 alb = grassTone(na, nb, nc, m.z) * mix(FEW ? 0.98 : 0.70, 1.32, r.z) * mix(vec3(0.94, 1.0, 0.98), vec3(1.20, 1.04, 0.78), r.x * r.x);
   float dry = step(1.0 - (0.035 + 0.17 * m.z + 0.16 * smoothstep(0.55, 0.85, nc.r)), r.y); alb = mix(alb, vec3(0.212, 0.184, 0.118) * (0.65 + 0.6 * r.x), max(dry * 0.85, stalk * smoothstep(0.35, 0.8, t)));
   alb = mix(alb, mix(alb * vec3(0.70, 0.98, 0.72), alb, smoothstep(0.05, 0.60, t)), long_);   // long grass is still green at the foot
-  alb *= mix(0.84, 1.14, clump * (1.0 - long_) + long_ * r.z);
-  alb *= mix(0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.22, 1.08, 0.84), t * t * 0.45); alb = mix(alb, vec3(0.128, 0.110, 0.048) * (0.7 + 0.6 * r.z), trail * 0.50);
+  alb *= mix(FEW ? 1.0 : 0.84, 1.14, clump * (1.0 - long_) + long_ * r.z);
+  alb *= mix(FEW ? 0.94 : 0.62, 1.12, smoothstep(0.0, 0.85, t)); alb = mix(alb, alb * vec3(1.22, 1.08, 0.84), t * t * 0.45); alb = mix(alb, vec3(0.128, 0.110, 0.048) * (0.7 + 0.6 * r.z), trail * 0.50);
 
   // light: sun on the side we see or shining through from behind, less of it deep down between the blades; sky from above
   vec3 V = normalize(cameraPosition - p); float sg = dot(N, V) < 0.0 ? -1.0 : 1.0, nl = dot(N, uSunDir) * sg, far = max(smoothstep(8.0, 34.0, dist), smoothstep(uBladeR * 0.35, uBladeR * 0.92, dist));   // (as the shade on the ground between them: bladeShade in ground.js)
@@ -71,9 +78,15 @@ void main() {
   float deep = mix(0.24, 1.0, smoothstep(0.0, 0.80, t)); deep = mix(deep, 0.82, far * 0.8);
   float straw = smoothstep(0.92, 1.12, alb.r / max(alb.g, 1e-4)); vec3 thru = mix(vec3(1.62, 1.38, 0.56), vec3(1.36, 1.28, 0.90), straw);   // light through a green blade is yellow, through a dry one pale
   vec3 lit = alb * (0.14 + 0.86 * max(nl, 0.0)) + alb * thru * max(-nl, 0.0) * 0.86; lit = mix(lit, grassFar(alb, normalize(gn + vec3(0.0, 0.6, 0.0)), -V, uSunDir) * 1.12, 0.30 + 0.62 * far);
+  #ifdef LITE
+  // few blades on a painted lawn: they take the light the lawn takes (GRASS_LIGHT in litepaint.js), or they would stand on it as dark specks
+  float into = dot(-normalize(V.xz + 1e-5), normalize(uSunDir.xz + 1e-5)); lit = alb * mix(vec3(1.0 + 0.10 * max(-into, 0.0)), vec3(1.50, 1.32, 0.70), smoothstep(-0.3, 1.0, into) * 0.62) * (0.24 + 0.66 * max(dot(gn, uSunDir), 0.0));
+  vec3 col = uSunColor * uSunI * RECIPROCAL_PI * sunAt(root + vec3(0.0, max(0.04, h * 0.6), 0.0), rz) * lit + alb * 1.45 * max(uL0 + uLx * gn.x + uLy * gn.y + uLz * gn.z, vec3(0.0));
+  #else
   float gloss = pow(max(dot(N * sg, normalize(uSunDir + V)), 0.0), 22.0) * 0.085 * t * (1.0 - 0.6 * far);
   vec3 col = uSunColor * uSunI * RECIPROCAL_PI * sunAt(root + vec3(0.0, max(0.04, h * 0.6), 0.0), rz) * deep * (lit + gloss);
   col += uSkyAmb * alb * mix(0.42, 1.0, mix(smoothstep(0.0, 0.8, t), 0.8, far * 0.8)) * (0.80 + 0.2 * N.y * sg);
+  #endif
   vCol = applyAerial(col, p); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
@@ -121,7 +134,7 @@ export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, rende
   const Q = SIZE[cfg.lite ? 'lite' : cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet, yard, corners }), group = new THREE.Group(); group.name = 'grass';
   const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
-  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map
+  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own, ...(cfg.lite ? LU : null) }, defines: cfg.lite ? { LITE: 1 } : {}, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map
   const P = places(n, 11), PF = places(Q.fl, 29), M1 = mat(BLADE_VERT), M2 = mat(FLOWER_VERT), sets = [];
   const add = (g, m, cap) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aT', a); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; group.add(mesh); const S = { g, a, cap, n: 0, mesh }; sets.push(S); return S; };
   const near = add(bladeGeometry(P, n, n, cfg.lite ? 2 : 4), M1, 260), mid = add(bladeGeometry(P, n, Math.ceil(n * MID), cfg.lite ? 1 : 2), M1, 900), far = add(bladeGeometry(P, n, Math.ceil(n * FAR), 1), M1, 3200), fl = add(flowerGeometry(PF, Q.fl, Q.fl), M2, 1200);

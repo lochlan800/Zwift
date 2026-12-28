@@ -317,18 +317,21 @@ export function liteSky(renderer, dome) {
   seen.userData.shown = true; dome.geometry.dispose(); dome.geometry = g; dome.material = seen;
   // two pictures of it: one is seen, the other is painted strip by strip out of sight and then fades in
   const STRIPS = 128; let at = 0, ready = false, k = 0, show = 0, fade = 0, slow = 1; const of = ['', ''], state = () => [U.uGrey, U.uHaze, U.uOver, U.uOverDark, U.uSunVis, U.uStorm, LU.uShowE].map((v) => v.value.toFixed(3)).join();   // of: the weather each of them was painted in
+  // all strips of a picture are painted in the weather it was begun in: with the one that is there by then, a straight edge would stand in the sky
+  const own = Object.values(flat.uniforms).filter((o) => o.value !== null && !o.value.isTexture), kept = [], keep = () => own.forEach((o, i) => { kept[i] = o.value.clone ? o.value.clone() : o.value; });
   const paint = (to, from, n) => {
+    if (from === 0) keep(); const here = own.map((o) => o.value); own.forEach((o, i) => { o.value = kept[i]; });
     const was = renderer.getRenderTarget(), auto = renderer.autoClear, sh = renderer.shadowMap.autoUpdate; renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
-    const x = Math.floor(from / STRIPS * to.width), w = Math.ceil((from + n) / STRIPS * to.width) - x; to.scissor.set(x, 0, w, to.height); to.scissorTest = true; renderer.setRenderTarget(to); const ok = drawn(renderer, sc, cam); renderer.setRenderTarget(was); renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh; return ok;
+    const x = Math.floor(from / STRIPS * to.width), w = Math.ceil((from + n) / STRIPS * to.width) - x; to.scissor.set(x, 0, w, to.height); to.scissorTest = true; renderer.setRenderTarget(to); const ok = drawn(renderer, sc, cam); own.forEach((o, i) => { o.value = here[i]; }); renderer.setRenderTarget(was); renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh; return ok;
   };
   return {
     /** all of it, before the ride can start: a piece at a time, so that no single job is a long one for the chip */
     async whole(rest) { of[0] = state(); for (let i = 0; i < STRIPS; i += 16) { paint(rt[0], i, 16); await rest(); } ready = true; },
-    /** a strip of the next picture with every fourth picture of the ride; two with every one as long as the sky that is seen is not the one of this weather */
+    /** a strip of the next picture with every fourth picture of the ride; four with every one as long as the sky that is seen is not the one of this weather */
     update() {
       if (!ready) return; const u = seen.uniforms;
       if (fade > 0) { fade = Math.min(1, fade + 0.04 / slow); u.uFade.value = fade; if (fade >= 1) { show = 1 - show; u.uSky.value = rt[show].texture; u.uFade.value = 0; fade = 0; } return; }
-      const now = state(), n = now !== of[show] ? 2 : 1;
+      const now = state(), n = now !== of[show] ? 4 : 1; if (n > 1 && at > 0 && of[0] === of[1]) at = 0;   // (a picture of the old weather is not finished first)
       if (n === 1 && ++k % 4) return; if (!rt[1]) rt[1] = make(); if (at === 0) of[1 - show] = now; if (!paint(rt[1 - show], at, n)) return; at += n; if (at >= STRIPS) { at = 0; fade = 0.001; slow = of[0] === of[1] ? 5 : 1; u.uSkyB.value = rt[1 - show].texture; }
     },
   };

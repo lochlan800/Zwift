@@ -50,7 +50,7 @@ ${OVER}float ltLand, ltThings, ltVeg;
     float layer = bk.a * 3.0 + (n.g - 0.5) * 0.9 > 1.9 ? 3.0 : ltVeg < 0.35 ? 7.0 : 4.0, k = vTd.z;
     if (vTd.x < 0.95) {   // what stands on it, near by: laid ground beside the streets, trodden edges, the shade among the blades
       vec4 here = textureLod(uTurf, w.xz / 128.0, 0.0); float x = here.x * 5.0 - 1.0, hk = clamp((0.95 - vTd.x) * 12.0, 0.0, 1.0), y = here.y * here.y, tar = hk * smoothstep(0.10, 0.32, here.z) * (1.0 - smoothstep(-0.08, 0.03, x));
-      alb *= 1.0 - hk * here.w * vTd.y * smoothstep(0.0, 0.10, x) * mix(0.42, 0.74, here.z);
+      alb *= 1.0 - hk * here.w * vTd.y * smoothstep(0.0, 0.10, x) * mix(0.14, 0.60, here.z);
       alb = mix(alb, vec3(0.070, 0.054, 0.036), hk * (1.0 - smoothstep(0.01, 0.22, x + (n.r - 0.5) * 0.34)) * step(-0.9, x) * ltVeg * 0.6);
       if (tar > 0.02) { vec3 hard = y < 0.15 ? vec3(0.0562, 0.0553, 0.0525) : y < 0.36 ? vec3(0.262, 0.250, 0.222) * 0.86 : y > 0.62 ? vec3(0.150, 0.136, 0.114) : vec3(0.300, 0.268, 0.215); if (tar > 0.5) layer = y < 0.36 ? 7.0 : y > 0.62 ? 6.0 : 1.0;
         float ed = ltLine(x + 0.045, 0.045, vTd.w); hard = mix(hard, vec3(0.205, 0.196, 0.172) * (0.72 + 0.5 * n.a), ed); alb = mix(alb, hard, tar); ltVeg *= 1.0 - tar; }
@@ -102,7 +102,7 @@ ${OVER}${AA}float ltLand, ltThings, ltVeg;
     float u = vRoad.x, v = vRoad.y, hw = vRoad.z, av = abs(v), f = fwidth(v) * 0.7 + 0.001; vec3 p1 = texture(uGCol, vRq).rgb * G_OVER[int(vRq.z + 0.5)], c; roughnessFactor = 0.90; metalnessFactor = 0.0;
     if (vRk.x < 0.5) {   // a road one drives on
       float lay = smoothstep(0.0, 0.8, vMark), in_ = hw - av; vec3 p2 = texture(uGCol, vec3(w.xz / 3.1, 7.0)).rgb * 8.787;
-      c = vRa * mix(1.0, clamp(p1.g, 0.45, 1.6), 0.85 * lay) * mix(vec3(1.0), p2, 0.55) * (0.84 + 0.32 * n2.g);
+      c = vRa * mix(1.0, clamp(p1.g, 0.45, 1.6), 0.85 * lay) * mix(vec3(1.0), p2, 0.38) * (0.88 + 0.24 * n2.g);
       c = mix(c, vec3(0.118, 0.096, 0.066) * (0.72 + 0.6 * n.a), smoothstep(0.55, 0.02, in_ - 0.9 * (n.g - 0.45)) * lay * 0.45);
       float g = vGw.z > 1.5 ? abs(vGw.x) : 99.0, paint = 0.0;
       if (vMark > 0.75) {
