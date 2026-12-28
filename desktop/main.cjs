@@ -4,16 +4,16 @@
 // connections to trainer and heart-rate strap. The radio's page stays while the game loads another ride, so the sensors stay connected.
 // Neither can reach the internet, and neither can touch the computer: they only talk to this file, in the few words listed here.
 'use strict';
-const { app, BrowserWindow, Menu, clipboard, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } = require('electron');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { createLog } = require('./log.cjs');
 
 const TEST = !app.isPackaged && process.env.HORBURY_TEST === '1';   // (the tests start it with made-up Bluetooth; an installed app can't be started this way)
 if (TEST && process.env.HORBURY_DATA) app.setPath('userData', process.env.HORBURY_DATA);
-const DATA = app.getPath('userData'), log = createLog(path.join(DATA, 'log.txt'), [os.homedir(), os.userInfo().username, os.hostname()]);
+const who = () => { try { return os.userInfo().username; } catch (e) { return ''; } };
+const DATA = app.getPath('userData'), log = createLog(path.join(DATA, 'log.txt'), [os.homedir(), who(), os.hostname()]);
 
 if (!app.requestSingleInstanceLock()) app.exit(0);   // it is running already: that window comes to the front (below)
-app.setAppUserModelId('uk.horbury-ride.app');
 app.commandLine.appendSwitch('force_high_performance_gpu');            // a laptop with two graphics chips: the good one
 app.disableDomainBlockingFor3DAPIs();                                  // after a hiccup of the graphics driver the game may start again
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -62,19 +62,26 @@ function openGame() {
   const show = () => { if (game.isVisible()) return; if (p.full) game.setFullScreen(true); else if (p.max) game.maximize(); game.show(); game.focus(); };
   game.once('ready-to-show', show); setTimeout(() => { if (game && !game.isDestroyed()) show(); }, 4000);
   let t = null; for (const k of ['resize', 'move', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) game.on(k, () => { clearTimeout(t); t = setTimeout(keepPlace, 600); });
-  game.on('page-title-updated', (e) => e.preventDefault());
+  game.on('minimize', rest); game.on('restore', rest); game.on('page-title-updated', (e) => e.preventDefault());
   game.on('close', (e) => { keepPlace(); if (!leaving) { e.preventDefault(); leave(); } });
   const wc = game.webContents;
   wc.on('before-input-event', (e, k) => { if (k.type !== 'keyDown' || k.isAutoRepeat) return; if (k.key === 'F11' || (k.key === 'Enter' && k.alt)) { e.preventDefault(); full(); } });
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') log('game', e.level + ':', String(e.message).slice(0, 400)); });
-  let crashes = 0; wc.on('render-process-gone', (e, d) => { log('the game stopped:', d.reason, d.exitCode); riding(false); if (!leaving && d.reason !== 'clean-exit' && ++crashes < 4) setTimeout(() => { if (!game.isDestroyed()) wc.loadURL('app://horbury/index.html'); }, 800); });
+  const again = () => { if (!game.isDestroyed()) wc.loadURL('app://horbury/index.html'); };
+  let crashes = 0; wc.on('render-process-gone', async (e, d) => {
+    log('the game stopped:', d.reason, d.exitCode); riding(false); if (leaving || d.reason === 'clean-exit') return; if (++crashes < 3) { setTimeout(again, 800); return; }
+    const { response } = await dialog.showMessageBox(game, { type: 'warning', title: 'Horbury Ride', message: 'The game stopped again.', detail: 'Close other programs, then start it again. If it keeps happening, copy the report and send it to whoever gave you the app.', buttons: ['Start again', 'Copy the report and start again', 'Close'], cancelId: 2, noLink: true });
+    if (response === 1) clipboard.writeText(await report()); if (response === 2) leave(); else again();
+  });
   wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) riding(false); });
   wc.setVisualZoomLevelLimits(1, 1).catch(() => {});
   wc.loadURL('app://horbury/index.html' + (TEST && process.env.HORBURY_QUERY ? '?' + process.env.HORBURY_QUERY : ''));
 }
 function full() { if (game) game.setFullScreen(!game.isFullScreen()); }
 // while somebody rides, the screen must not go dark: a rider touches neither mouse nor keys
-function riding(on) { if (on === !!awake) return; if (on) awake = powerSaveBlocker.start('prevent-display-sleep') + 1; else { powerSaveBlocker.stop(awake - 1); awake = 0; } }
+// (the game also goes on when another window covers it: many watch something else as they ride. Out of sight and not riding, it rests)
+const rest = () => { if (game && !game.isDestroyed()) game.webContents.setBackgroundThrottling(game.isMinimized() && !awake); };
+function riding(on) { if (on === !!awake) return; if (on) awake = powerSaveBlocker.start('prevent-display-sleep') + 1; else { powerSaveBlocker.stop(awake - 1); awake = 0; } rest(); }
 
 // ---------------------------------------------------------------- the radio's page, and the search it can't start itself
 let search = null;   // the one that is running: { n, answer, over }
@@ -137,9 +144,10 @@ app.whenReady().then(() => {
   log('start', app.getVersion(), 'electron', process.versions.electron, os.type(), os.release());
   nativeTheme.themeSource = 'dark'; Menu.setApplicationMenu(null);
   for (const h in ROOTS) { files[h] = new Map(); walk(h, ROOTS[h]); }
-  const s = session.defaultSession; s.protocol.handle('app', serve);
+  const s = session.defaultSession; s.setSpellCheckerEnabled(false); s.setSpellCheckerDictionaryDownloadURL('app://none/'); s.setSpellCheckerLanguages([]);   // (or it asks the internet for a dictionary)
+  s.protocol.handle('app', serve);
   s.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*'] }, (d, cb) => cb({ cancel: true }));   // nothing goes in or out
-  s.setPermissionRequestHandler((wc, what, cb) => cb(what === 'fullscreen')); s.setPermissionCheckHandler((wc, what) => what === 'fullscreen'); s.setSpellCheckerEnabled(false);
+  s.setPermissionRequestHandler((wc, what, cb) => cb(what === 'fullscreen')); s.setPermissionCheckHandler((wc, what) => what === 'fullscreen');
   // a strap or trainer that wants to be paired: yes to those that only want a nod; one that shows a number to type in is not for us
   if (process.platform !== 'darwin') s.setBluetoothPairingHandler((d, cb) => { log('pairing asked:', d.pairingKind); cb({ confirmed: d.pairingKind === 'confirm' || d.pairingKind === 'confirmPin' }); });
   s.on('will-download', (e) => e.preventDefault());

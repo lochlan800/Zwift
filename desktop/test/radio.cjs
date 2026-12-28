@@ -1,6 +1,6 @@
 // The app's Bluetooth, on the home page without a ride (about a minute): node desktop/test/radio.cjs <electron program> <staged app folder> [folder for pictures]
 'use strict';
-const path = require('node:path'), fs = require('node:fs'), { start, say, rest, until, check, score, text, press, folder, logOf } = require('./air.cjs');
+const path = require('node:path'), fs = require('node:fs'), { start, say, rest, until, check, score, text, press, folder, logOf, outside } = require('./air.cjs');
 const [, , electron, app, pics] = process.argv, data = folder(), TR = 'AA:BB:CC:00:11:22', HR = 'AA:BB:CC:00:33:44', OTHER = 'AA:BB:CC:00:55:66';
 const make = (air) => { air.trainer(TR, 'Test trainer'); air.strap(HR, 'Test strap'); };
 const state = (g, k) => text(g, `${k === 'hr' ? '#dvHrm' : '#dvTrainer'} [data-k="state"]`), is = (g, k, want, ms, what) => { const t = Date.now(); return until(async () => (want instanceof RegExp ? want : new RegExp('^' + want + '$')).test(await state(g, k)), ms, what).then(() => ((Date.now() - t) / 1000).toFixed(1) + ' s'); };
@@ -28,6 +28,7 @@ const shot = async (g, name) => { if (pics) await g.screenshot({ path: path.join
   if (a.errors.length) say('errors of the page:', a.errors.slice(0, 6)); check(!a.errors.length, 'no errors in the game'); const end = await a.close(); check(end.code !== 'hangs', `closed in ${end.s.toFixed(1)} s`);
 
   a = await start({ electron, folder: app, data, prepare: (air) => { make(air); air.trainer(OTHER, 'Other trainer'); } }); check(true, 'next day: strap back after ' + await is(a.game, 'hr', 'Connected', 30000, 'the strap') + ', trainer after another ' + await is(a.game, 'trainer', 'Connected', 30000, 'the trainer') + ', nothing pressed'); await a.close();
+  const asked = outside(data); check(!asked.length, 'nothing asked of the internet' + (asked.length ? ': ' + asked.join(', ') : ''));
   const log = logOf(data).join('\n'); check(!log.includes('AA:BB:CC') && !log.includes(process.env.HOME + '/'), 'the log has no whole addresses and no folders'); if (process.env.LOG) console.log(log);
   fs.rmSync(data, { recursive: true, force: true }); say(score.bad ? `${score.bad} BAD` : 'all well'); process.exit(score.bad ? 1 : 0);
 })().catch((e) => { say('FAILED', e.stack || e); console.log(logOf(data).slice(-40).join('\n')); process.exit(1); });

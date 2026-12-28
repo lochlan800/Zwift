@@ -13,6 +13,8 @@ OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\${NAME}"
 RequestExecutionLevel user
 ManifestDPIAware true
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 BrandingText "${NAME} ${VERSION}"
@@ -65,6 +67,24 @@ FunctionEnd
 !insertmacro CLOSED ""
 !insertmacro CLOSED "un."
 
+; only a folder that is ours is ever emptied (somebody may have moved the uninstaller to another place and start it there)
+!macro EMPTY un
+Function ${un}Empty
+  StrCpy $2 0
+  ${If} $INSTDIR == "$LOCALAPPDATA\Programs\${NAME}"
+    StrCpy $2 1
+  ${ElseIf} ${FileExists} "$INSTDIR\${NAME}.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\resources\app.asar"
+    StrCpy $2 1
+  ${EndIf}
+  ${If} $2 == 1
+    RMDir /r "$INSTDIR"
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro EMPTY ""
+!insertmacro EMPTY "un."
+
 Function .onInit
   ${IfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "Horbury Ride needs Windows 10 or 11."
@@ -81,7 +101,7 @@ Section "Install"
   StrCpy $1 0
   Call WaitClosed
   ; the last version goes first, so that nothing old is left lying about (the rides are elsewhere)
-  RMDir /r "$INSTDIR"
+  Call Empty
   SetOutPath "$INSTDIR"
   File /r "${APP}/*.*"
   WriteUninstaller "$INSTDIR\Uninstall ${NAME}.exe"
@@ -105,7 +125,7 @@ Section "Uninstall"
   Call un.WaitClosed
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"
-  RMDir /r "$INSTDIR"
+  Call un.Empty
   DeleteRegKey HKCU "${KEY}"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your saved rides and best times as well?" /SD IDNO IDNO keep
   RMDir /r "$APPDATA\${NAME}"

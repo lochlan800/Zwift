@@ -45,7 +45,7 @@ const STREAMS = `(() => { const P = BluetoothRemoteGATTCharacteristic.prototype,
 
 async function start({ electron, folder, data, query = '', prepare }) {
   const port = 9400 + Math.floor(Math.random() * 400), env = { ...process.env, HORBURY_TEST: '1', HORBURY_DATA: data, HORBURY_QUERY: query };
-  const p = spawn(electron, ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--enable-experimental-web-platform-features', '--enable-features=WebBluetooth', '--disable-component-update', '--disable-background-networking', `--remote-debugging-port=${port}`, folder], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(electron, ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--enable-experimental-web-platform-features', '--enable-features=WebBluetooth', `--log-net-log=${path.join(data, 'net.json')}`, `--remote-debugging-port=${port}`, folder], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; for (const k of ['stdout', 'stderr']) p[k].on('data', (d) => { out = (out + d).slice(-20000); }); process.on('exit', () => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } });
   const over = new Promise((r) => p.on('exit', (c) => r(c)));
   const b = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`), 20000, 'the app'), pages = () => b.contexts().flatMap((c) => c.pages());
@@ -57,5 +57,7 @@ async function start({ electron, folder, data, query = '', prepare }) {
 }
 const text = (g, sel) => g.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.trim() : null; }, sel);
 const press = (g, sel) => g.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error('no ' + s); e.click(); }, sel);
+// which addresses outside the app has asked for since it started (after it is closed): there must be none
+const outside = (data) => { const t = fs.readFileSync(path.join(data, 'net.json'), 'utf8'); if (t.length < 1000) throw new Error('no notes of the network'); return [...new Set([...t.matchAll(/"(?:url|original_url)":"((?:https?|wss?|ftp):[^"]{0,120})/g)].map((m) => m[1]).filter((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(u)))]; };
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'horbury-')), logOf = (data) => { try { return fs.readFileSync(path.join(data, 'log.txt'), 'utf8').split('\r\n'); } catch (e) { return []; } };
-module.exports = { Air, start, say, rest, until, check, score, text, press, folder, logOf };
+module.exports = { Air, start, say, rest, until, check, score, text, press, folder, logOf, outside };
