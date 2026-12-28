@@ -28,7 +28,7 @@ The price is size: about 345 MB on the disk, against about 40 MB. Memory in use 
 | `src/devices/sensor.js` | One connection: numbers, hills, and whether it is still there |
 | `src/devices/line.js` | Keeps one sensor connected |
 | `src/devices/keeper.js` | Finds, remembers, gets back (laptop and phone app) |
-| `src/devices/live.js`, `web.js`, `applink.js` | What the game sees, whichever way the sensors are reached |
+| `src/devices/live.js`, `browser.js`, `web.js`, `applink.js` | What the game sees, whichever way the sensors are reached |
 | `src/ui/devsheet.js` | The sheet "Pair devices" |
 
 Safety: both pages run in Chromium's sandbox without Node, load only the app's own files (`app://`), and can't reach the internet. The
@@ -50,11 +50,13 @@ The new version number is in `desktop/package.json`. Running a newer installer o
 - `npm test`: the Bluetooth parts with made-up sensors and a made-up clock (`tests/devices.test.js`).
 - `xvfb-run node desktop/test/radio.cjs <electron> <staged app>`: the app's Bluetooth, about a minute.
 - `xvfb-run node desktop/test/ride.cjs <electron> <staged app>`: first start, ride, drop, another ride, the next day.
+- `xvfb-run node desktop/test/rides.cjs <electron> <staged app> <rides>`: every ride once. `desktop/test/move.cjs`: full screen, copying and pasting rides.
 - A real trainer can only be tried on a real laptop.
 
 ## Not done
 
 - **Signing.** Windows shows "Windows protected your PC" (More info, then Run anyway) until the installer is signed. That costs money every year, so it waits until more people use it.
+- **Laptops with Smart App Control** (many newer Windows 11 laptops) block every program that isn't signed, with no way to let a single one through. There the game runs as a page in Edge instead: [page.md](page.md).
 - **Updates by themselves.** A new version is a new installer.
-- **Stats from the web page.** Rides ridden on the web stay there.
+- **Stats from the web page** don't come over by themselves: My stats has "Copy my rides" in one place and "Paste rides" in the other.
 - **Mac.** The same code would do; it needs Apple's paid signing.

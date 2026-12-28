@@ -3,12 +3,13 @@
 //   sensor.js  one connection: its numbers, its hills, and whether it is still there
 //   line.js    keeps one sensor connected
 //   live.js    the freshest numbers and what drives the rider (what the game talks to)
-//   web.js     in a browser: the browser's own list of devices
-//   keeper.js  in the laptop and phone app: finds, remembers and gets back by itself; applink.js is the game's end of the wire to it
+//   browser.js in a browser: the browser's own list of devices. web.js: the game holds the connections itself
+//   keeper.js  in the laptop and phone app: finds, remembers and gets back by itself
+//   applink.js the game's end of the wire when something around it holds the connections: the app, or the page of page/shell.js
 
-import { webDevices, bluetoothSupport, SUPPORT_TEXT } from './web.js';
+import { SUPPORT_TEXT } from './browser.js';
+import { webDevices } from './web.js';
 import { appDevices } from './applink.js';
 
-export { bluetoothSupport, SUPPORT_TEXT };
-export const inApp = () => typeof window !== 'undefined' && !!(window.horbury && window.horbury.radio);
-export const createDevices = () => (inApp() ? appDevices(window.horbury.radio) : webDevices());
+export { SUPPORT_TEXT };
+export const createDevices = () => (typeof window !== 'undefined' && window.horbury && window.horbury.radio ? appDevices(window.horbury.radio) : webDevices());

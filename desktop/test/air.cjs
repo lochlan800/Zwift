@@ -60,4 +60,4 @@ const press = (g, sel) => g.evaluate((s) => { const e = document.querySelector(s
 // which addresses outside the app has asked for since it started (after it is closed): there must be none
 const outside = (data) => { const t = fs.readFileSync(path.join(data, 'net.json'), 'utf8'); if (t.length < 1000) throw new Error('no notes of the network'); return [...new Set([...t.matchAll(/"(?:url|original_url)":"((?:https?|wss?|ftp):[^"]{0,120})/g)].map((m) => m[1]).filter((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(u)))]; };
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'horbury-')), logOf = (data) => { try { return fs.readFileSync(path.join(data, 'log.txt'), 'utf8').split('\r\n'); } catch (e) { return []; } };
-module.exports = { Air, start, say, rest, until, check, score, text, press, folder, logOf, outside };
+module.exports = { Air, STREAMS, start, say, rest, until, check, score, text, press, folder, logOf, outside };

@@ -322,11 +322,14 @@ function openStats() {
 function closeStats() { ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }
 $('statsBtn').addEventListener('click', openStats);
 $('profileChip').addEventListener('click', openStats);
-let inFull = false;   // the laptop app's window fills the screen
-if (window.horbury && window.horbury.full) {
-  const b = $('fullBtn'); b.classList.remove('hidden'); b.addEventListener('click', () => { window.horbury.full(); b.blur(); });
-  window.horbury.radio.on((what, on) => { if (what === 'full') { inFull = !!on; b.querySelector('span').textContent = on ? 'Leave full screen' : 'Full screen'; } });
-}
+// what the laptop app, or the page around the game in a browser (page/shell.js), can do for it: fill the screen; get an icon and a window of its own
+let inFull = false; const around = window.horbury;
+if (around && around.full) { const b = $('fullBtn'); b.classList.remove('hidden'); b.addEventListener('click', () => { around.full(); b.blur(); }); }
+if (around && around.install) { $('appPut').querySelector('span').textContent = cfg.mobile ? 'Put it on my home screen' : 'Put it on this computer'; $('appPut').addEventListener('click', () => around.install()); }
+if (around && around.radio) around.radio.on((what, on) => {
+  if (what === 'full') { inFull = !!on; const t = on ? 'Leave full screen' : 'Full screen'; $('fullBtn').querySelector('span').textContent = t; $('fullBtn').title = t; }
+  if (what === 'install') $('appCard').classList.toggle('hidden', !on);
+});
 window.addEventListener('pagehide', () => { if (rec && (state.mode === 'ride' || state.mode === 'paused')) saveRide(); });
 
 // ---------------------------------------------------------------- Bluetooth trainer / power meter / heart rate

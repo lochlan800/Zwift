@@ -1,5 +1,6 @@
 // The sheet "Pair devices", the devices card on the home page, the Bluetooth button of the ride, and what is said to a rider whose
 // trainer is waited for. In a browser the browser itself shows the list of devices; in the laptop and phone app (devices.radio) it is here.
+// Where a browser's page remembers what was used last (`known`), one press on the home page brings up the browser's list for it.
 
 import { SUPPORT_TEXT } from '../devices/ble.js';
 
@@ -30,7 +31,7 @@ export function deviceSheet({ devices, pause }) {
     q('sub').textContent = choosing ? ABOUT[kind] : st === 'error' ? sensor.error
       : st === 'connected' ? `${sensor.name} · ${sensor.profile}${sensor.battery != null ? ` · battery ${sensor.battery}%` : ''}${kind === 'trainer' && sensor.canControl ? ' · hills on' : ''}`
         : st === 'reconnecting' || st === 'looking' ? `${sensor.name || sensor.known}. ${WAKE[kind]}`
-          : sensor.known ? `${sensor.known}: press Connect to use it again` : ABOUT[kind];
+          : !sensor.known ? ABOUT[kind] : app ? `${sensor.known}: press Connect to use it again` : `Last time: ${sensor.known}. Press Connect and pick it in the list`;
     const b = q('btn'), on = choosing || holds(st);
     b.textContent = choosing || st === 'looking' || st === 'reconnecting' ? 'Stop' : st === 'connected' ? 'Disconnect' : st === 'connecting' ? 'Connecting…' : 'Connect'; b.disabled = st === 'connecting'; b.classList.toggle('sec', on);
   }
@@ -67,8 +68,10 @@ export function deviceSheet({ devices, pause }) {
     const pill = $('devPill'), names = [devices.connected && t.name, devices.hrConnected && h.name].filter(Boolean).join(' + ');
     pill.className = 'dev-pill' + (busy || (lost && !on) ? ' busy' : on ? ' on' : S.includes('error') ? ' err' : '');
     pill.textContent = busy ? 'Connecting…' : on ? names : lost ? 'Looking for your ' + (t.state === 'looking' ? 'trainer…' : 'strap…') : 'Not connected';
-    $('devLive').classList.toggle('hidden', !on); $('devHint').textContent = lost && !on ? WAKE[t.state === 'looking' ? 'trainer' : 'hr'] : HOME;
-    $('devOpen').querySelector('span').textContent = on || lost ? 'Manage devices' : 'Pair devices';
+    const known = !app && (t.state === 'idle' || t.state === 'error') && t.known;
+    $('devLive').classList.toggle('hidden', !on); $('devHint').textContent = lost && !on ? WAKE[t.state === 'looking' ? 'trainer' : 'hr'] : known ? (t.state === 'error' && t.error) || 'Pedal a few strokes to wake your trainer, press Connect and pick it in the list.' : HOME;
+    $('devQuick').classList.toggle('hidden', !known); if (known) $('devQuick').querySelector('span').textContent = 'Connect ' + known;
+    $('devOpen').classList.toggle('sec', !!known); $('devOpen').querySelector('span').textContent = on || lost ? 'Manage devices' : known ? 'All devices' : 'Pair devices';
     const bt = $('btBtn'); bt.classList.toggle('on', on && !busy); bt.classList.toggle('busy', busy || (lost && !on));
     how.textContent = devices.source === 'speed'
       ? 'Your speed sensor drives the rider: the bike on screen matches your wheel speed. Add a power meter or smart trainer for road physics on hills.'
@@ -84,7 +87,7 @@ export function deviceSheet({ devices, pause }) {
     $('ppText').textContent = here ? 'Your rider sets off as soon as the trainer sees you pedal' : off ? 'Switch it on, and your trainer connects by itself' : 'Pedal a few strokes to wake it up; it connects by itself';
     $('ppSolo').classList.toggle('hidden', here); prompt.classList.toggle('lost', !here);
   }
-  $('ppSolo').addEventListener('click', () => devices.rideWithout());
+  $('ppSolo').addEventListener('click', () => devices.rideWithout()); $('devQuick').addEventListener('click', () => devices.connect('trainer'));
 
   for (const r of rows) r.q('btn').addEventListener('click', () => {
     if (app && app.choosing === r.kind) devices.done(); else if (holds(r.sensor.state)) devices.disconnect(r.kind); else devices.connect(r.kind);   // (in a browser the list of devices needs this click)

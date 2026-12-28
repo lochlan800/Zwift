@@ -5,6 +5,7 @@ import { UUID } from '../src/devices/profiles.js';
 import { Sensor } from '../src/devices/sensor.js';
 import { Line } from '../src/devices/line.js';
 import { Keeper } from '../src/devices/keeper.js';
+import { browserRadio } from '../src/devices/browser.js';
 
 // ---------------------------------------------------------------- the clock: time passes only when run() says so
 class Clock {
@@ -162,4 +163,25 @@ test('app: the list closed, the laptop slept, the app closed', async () => {
   const r = rig({ trainer: { id: 'T1', name: 'KICKR' } }), t = new Device(r.clock, { id: 'T1', services: ftms(), there: false }); r.radio.about = [t]; r.keeper.choose('hr'); await r.clock.run(1000); r.keeper.done(); await r.clock.run(2000); assert.equal(r.radio.req, null);
   r.keeper.start(); await r.clock.run(3600000); const k = r.radio.asked.length; t.there = true; r.keeper.awake(); await r.clock.run(5000); assert.equal(r.state.trainer.state, 'connected', 'at once after the laptop slept'); assert.ok(k < 200, 'searches in an hour: ' + k);
   r.keeper.setGrade(0.07); await r.clock.run(500); r.keeper.close(); await r.clock.run(3000); assert.equal(t.wrote.at(-1)[3] | t.wrote.at(-1)[4] << 8, 0, 'the hill is taken off'); assert.equal(t.gatt.connected, false); await r.clock.run(60000); assert.equal(r.radio.req, null);
+});
+
+// ---------------------------------------------------------------- the browser's own list (page/shell.js, web.js)
+const browser = (clock, kept, bt) => { const r = { said: 0, kept: { v: kept || null, get() { return this.v; }, set(v) { this.v = JSON.parse(JSON.stringify(v)); } } }; r.b = browserRadio({ onData: (d) => { r.data = d; }, onChange: () => r.said++, store: r.kept, clock, bt, support: () => ({ ok: true }) }); return r; };
+test('browser: picked in its list, known by name the next time, let go of', async () => {
+  const clock = new Clock(), t = new Device(clock, { id: 'T1', name: 'KICKR', services: ftms() }), asked = []; let give = () => t; const bt = { requestDevice: async (o) => { asked.push(o); return give(); } }, r = browser(clock, null, bt), l = r.b.lines.trainer;
+  r.b.connect('trainer'); await clock.run(2000); assert.equal(l.state, 'connected'); assert.equal(asked[0].filters.length, 3); t.ride(180, 85); assert.equal(r.data.power, 180); assert.deepEqual(r.kept.v.trainer, { id: 'T1', name: 'KICKR' }); assert.equal(r.b.known('trainer'), 'KICKR');
+  t.drop(); await clock.run(3000); assert.equal(l.state, 'connected', 'back after a drop'); assert.equal(asked.length, 1, 'without the list');
+  r.b.disconnect('trainer'); assert.equal(l.state, 'idle'); assert.equal(r.b.known('trainer'), 'KICKR', 'its name stays');
+  give = () => { throw err('NotFoundError', 'User cancelled the requestDevice() chooser.'); }; r.b.connect('trainer'); await clock.run(100); assert.equal(l.state, 'idle', 'the list was closed: nothing to say');
+  give = () => { throw err('SecurityError', 'Access to the feature "bluetooth" is disallowed by permissions policy.'); }; r.b.connect('trainer'); await clock.run(100); assert.equal(l.state, 'error'); assert.match(l.error, /own browser tab/);
+  const next = browser(clock, r.kept.v, bt); await next.b.start(); await clock.run(60000); assert.equal(next.b.lines.trainer.state, 'idle', 'a browser that forgets: it has to be picked again'); assert.equal(next.b.known('trainer'), 'KICKR');
+});
+test('browser: one that remembers devices waits for them and connects by itself', async () => {
+  const clock = new Clock(), t = new Device(clock, { id: 'T1', name: 'KICKR', services: ftms(), there: false }); let ears = 0; t.watchAdvertisements = async ({ signal }) => { ears++; signal.addEventListener('abort', () => { ears--; }); };
+  const bt = { requestDevice: async () => t, getDevices: async () => [t] }, r = browser(clock, { trainer: { id: 'T1', name: 'KICKR' } }, bt), l = r.b.lines.trainer;
+  await r.b.start(); await clock.run(300000); assert.equal(l.state, 'looking'); assert.equal(ears, 1, 'one ear at a time'); assert.equal(t.connects, 0, 'no calls into the blue');
+  t.there = true; t.say('advertisementreceived', {}); await clock.run(3000); assert.equal(l.state, 'connected'); assert.equal(ears, 0);
+  r.b.disconnect('trainer'); await clock.run(1000); const next = browser(clock, r.kept.v, bt); await next.b.start(); await clock.run(30000); assert.equal(next.b.lines.trainer.state, 'idle', 'let go of on purpose: not looked for');
+  next.b.connect('trainer'); await clock.run(3000); assert.equal(next.b.lines.trainer.state, 'connected'); assert.ok(!next.kept.v.trainer.off, 'picked again: looked for again');
+  t.there = false; t.drop(); await clock.run(60000); assert.equal(next.b.lines.trainer.state, 'looking'); next.b.disconnect('trainer'); await clock.run(2000); assert.equal(ears, 0, 'nobody listens any more');
 });
