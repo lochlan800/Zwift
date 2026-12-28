@@ -184,8 +184,9 @@ export const GLASS_LITE = {
         vec2 c2 = p - par * 0.12, wh = c2 / s; bool shop = vGq.x > 1.5; vec3 day = uSkyAmb * 0.62; float cov = 0.0, h = vGp.w;
         vec3 room = vec3(0.016);
         if (uRoomOn > 0.5) {   // a photographed room, seen from the window
-          float D = shop ? 4.2 : 3.4; vec2 b = vec2(p.x - s.x * 0.5, p.y - (shop ? 1.0 : 0.55)) / D - par, a = b / (1.0 + 0.28 * b * b); float lod = clamp(log2(fw.x * (shop ? 150.0 : 75.0)) + 1.0, 0.0, 6.0); vec3 uvw = vec3(clamp(0.5 + a.x * 0.249, 0.01, 0.99), clamp(0.5 - a.y * 0.318, 0.02, 0.98), vGq.y);
-          room = shop ? textureLod(uShops, uvw, lod).rgb * vec3(1.05, 0.97, 0.86) * mix(0.46, 1.0, max(uGrey, uHaze * 0.75)) : textureLod(uRooms, uvw, lod).rgb * (day * 0.22 + vec3(1.2, 0.82, 0.48) * step(fract(vGq.w * 0.37), max(uGrey * 0.42, uHaze * 0.24)));
+          float D = shop ? 4.2 : 3.4; vec2 b = vec2(p.x - s.x * 0.5, p.y - (shop ? 1.0 : 0.55)) / D - par, a = b / (1.0 + 0.28 * b * b); float lod = clamp(log2(max(fw.x * 50.0, fw.y * 88.0) * (shop ? 1.0 : 0.55)), 0.0, 6.0);   // (as many dots of the picture as there are on the screen: 1 m of window is about 50 across and 60 up)
+          vec3 uvw = vec3(clamp(0.5 + a.x * 0.249, 0.01, 0.99), clamp(0.5 - a.y * 0.318, 0.02, 0.98), vGq.y);
+          room = shop ? textureLod(uShops, uvw, lod).rgb * vec3(1.05, 0.97, 0.86) * mix(0.46, 0.66, max(uGrey, uHaze * 0.75)) : textureLod(uRooms, uvw, lod).rgb * (day * 0.22 + vec3(1.2, 0.82, 0.48) * step(fract(vGq.w * 0.37), max(uGrey * 0.42, uHaze * 0.24)));
         }
         if (vGq.x > 0.5 && !shop) room = day * 0.14;
         else if (h > 9.0) cov = step(h - 10.0, 0.5 - abs(wh.x - 0.5)) < 0.5 ? 1.0 : 0.0; else if (h > 0.0) cov = wh.y < h ? 0.8 : 0.0; else if (h < 0.0) cov = wh.y > 1.0 + h ? 0.95 : 0.0;
