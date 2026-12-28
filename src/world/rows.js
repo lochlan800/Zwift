@@ -77,6 +77,11 @@ function wayOfBuilding(b, h, k, town) {
   return w;
 }
 
+// a long block on the map is a row of houses that were built one after the other: the next one along
+export function anotherWay(b, i) {
+  const h = hash2(b.p[0][0] * 0.71 + i * 13.3, b.p[0][1] * 0.37 - i * 5.9), k = hash2(b.p[0][0] * 0.13 - i * 3.7, b.p[0][1] * 0.83 + i * 7.1); return h < 0.4 || !b._way || b.c === 10 || b.c === 11 ? b._way : wayOfBuilding(b, k, hash2(k * 91.3 + i, h * 17.7), !!b._tc);
+}
+
 // rows of houses, the way their roofs run and what they are built of
 export function planRows(features, { roadIdx, bIdx, reach = 75 }) {
   const list = features.buildings.filter((b) => b.p && b.p.length >= 3 && b._dr < 600 && !b.landmarkModel), id = new Map(list.map((b, i) => [b, i])), up = list.map((_, i) => i), tq = { seg: null, d: 0, t: 0, y: 0 };
@@ -109,7 +114,7 @@ export function planRows(features, { roadIdx, bIdx, reach = 75 }) {
     // ---- what the row is built of: rows of the same street close by are alike
     const o = m.reduce((a, b) => (Math.abs(area2(b.p)) > Math.abs(area2(a.p)) ? b : a)), [ox, oz] = middle(o.p), town = m.some((b) => b._tc), key = `${Math.floor(ox / 52)},${Math.floor(oz / 52)},${o._old ? 1 : 0},${town ? o.c : ''}`;
     if (!seen.has(key) || town) seen.set(key, wayOfBuilding(o, hash2(Math.floor(ox / 52) * 1.31 + (town ? ox : 0), Math.floor(oz / 52) * 2.17), hash2(Math.floor(oz / 52) * 0.73 + (town ? oz : 0), Math.floor(ox / 52) * 3.11), town)); const way = seen.get(key);
-    const pitched = m.filter((b) => (b.r || 'flat') !== 'flat' && HOMES.has(b.k));
+    const pitched = m.filter((b) => !b.q && (b.r || 'flat') !== 'flat' && HOMES.has(b.k));
     for (const b of m) {
       const [cx, cz] = middle(b.p), h = hash2(cx * 1.7, cz * 2.3), one = m.length > 2 && !town && h < 0.14 || town && m.length > 1 && h < 0.45, own = b.k === 'pub' || b.k === 'coop' || b.k === 'church' || b.k === 'mill' || !TOWN.has(b.k);
       b._way = one || own ? { ...wayOfBuilding(b, one && !town ? 0.80 + 0.19 * hash2(cz, cx) : h, hash2(cz * 3.1, cx * 1.3), town), ...(one ? { eaves: way.eaves, roof: way.roof, pots: way.pots } : {}) } : way; plans++;
@@ -119,7 +124,7 @@ export function planRows(features, { roadIdx, bIdx, reach = 75 }) {
     // heights. The laser map gives the ridge; the eaves follow from how deep the house is and how steep its roof. Along a row the
     // eaves are one line, unless the heights say it really steps
     for (const b of m) {
-      if ((b.r || 'flat') === 'flat' || !TOWN.has(b.k)) continue; const O = spanOf(b), w = b._way, top = b.h, s = w.old ? 0.61 : w.era === 1 ? 0.78 : 0.55, rise = Math.min(O.hw * s, 4.4, top * 0.48);
+      if (b.q || (b.r || 'flat') === 'flat' || !TOWN.has(b.k)) continue; const O = spanOf(b), w = b._way, top = b.h, s = w.old ? 0.61 : w.era === 1 ? 0.78 : 0.55, rise = Math.min(O.hw * s, 4.4, top * 0.48);
       b._pitch = rise / Math.max(O.hw, 0.5); b.e = Math.max(2.35, top - rise); b.h = b.e + rise;
     }
     if (pitched.length > 1) { const s = pitched.slice().sort((a, b) => a.b + a.e - b.b - b.e); for (let i = 0; i < s.length;) { let j = i + 1; const y = s[i].b + s[i].e; while (j < s.length && s[j].b + s[j].e - y < 0.6) j++; const g = s.slice(i, j), e = g.reduce((a, b) => a + b.b + b.e, 0) / g.length; for (const b of g) { const r = b.h - b.e; b.e = e - b.b; b.h = b.e + r; } i = j; } }

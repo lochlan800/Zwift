@@ -5,7 +5,7 @@ import { ghostPicture } from './ghostsigns.js';
 import { shopSigns } from './shops.js';
 import { MASON } from './masonry.js';
 import { HOUSE_GLSL, NEAR_GLSL } from './housepaint.js';
-import { Houses } from './houses.js';
+import { Houses, partsOf } from './houses.js';
 import { glassMaterial, HOLES } from './glass.js';
 import { trimMaterial } from './trim.js';
 import { NEAR_LITE, FAR_LITE } from './litehouse.js';
@@ -25,6 +25,8 @@ function expandTerraces(list, hf, roadIdx, bIdx) {
   const out = [];
   const tq = { seg: null, d: 0, t: 0, y: 0 };
   for (const b of list) {
+    // the shape the laser survey saw, further off as well: the house, its wings and lean-tos with roofs of their own
+    if (b.q && !b._near && b.p && b.p.length >= 3 && !b.landmarkModel && !b._spire && !b._millChimney) { const T = partsOf(b, b.p); if (T) { for (const t of T) out.push({ ...b, q: undefined, p: t.p, e: t.e, h: t.h, r: t.r, _lean: t.lean, _axis: t.axis, _parent: b, _wing: !t.main }); continue; } }
     if (!b.p || b.p.length < 3 || !(b.k === 'terrace' || (b._old && b.k === 'house')) || (b.r || 'flat') === 'flat') { if (!b._near) out.push(b); continue; }
     const O = b._near && b._axis ? obbAxis(b.p, b._axis[0], b._axis[1]) : obb(b.p);
     if (b._near && (!O || O.hl < 3)) continue;
@@ -89,17 +91,18 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   let roof = b.r || 'flat';
   const O = b._axis ? obbAxis(poly, b._axis[0], b._axis[1]) : obb(poly);
   if (!O) return;
-  if (roof !== 'flat' && (H - E < 0.4 || O.hw < 1.2)) roof = 'flat';
+  if (roof === 'lean' ? H - E < 0.25 : roof !== 'flat' && (H - E < 0.4 || O.hw < 1.2)) roof = 'flat';
   // keep pitch plausible (<= 52 deg)
-  if (roof !== 'flat') { const maxRise = O.hw * 1.28; if (H - E > maxRise) H = E + maxRise; }
+  const low = roof === 'lean' ? Math.sign(b._lean[0] * O.vx + b._lean[1] * O.vz) || 1 : 0;   // a lean-to falls towards low * v
+  if (roof !== 'flat' && !low) { const maxRise = O.hw * 1.28; if (H - E > maxRise) H = E + maxRise; }
   const rise = H - E;
-  const s = roof === 'flat' ? 0 : rise / O.hw;
+  const s = roof === 'flat' ? 0 : rise / (low ? 2 * O.hw : O.hw);
   const k = O.hl - O.hw;
   const toUV = (x, z) => { const dx = x - O.cx, dz = z - O.cz; return [dx * O.ux + dz * O.uz, dx * O.vx + dz * O.vz]; };
   const toXZ = (u, v) => [O.cx + u * O.ux + v * O.vx, O.cz + u * O.uz + v * O.vz];
   const roofH = roof === 'gabled' ? (u, v) => E + s * (O.hw - Math.abs(v))
     : roof === 'hipped' ? (u, v) => E + s * Math.min(O.hw - Math.abs(v), O.hl - Math.abs(u))
-      : () => H;
+      : low ? (u, v) => E + s * (O.hw - low * v) : () => H;
   const c = Math.min(15, b.c | 0);
   // colour, old or not, and one of eight looks (kind of brick or slate, stone or painted sills) shared by the houses of a block
   const q0 = (b._parent || b).p[0], cA = c + (b._old ? 16 : 0) + 32 * Math.floor(hash2b(Math.floor(q0[0] / 45) * 1.7 + c, Math.floor(q0[1] / 45) * 2.3) * 7.999);
@@ -149,7 +152,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     }
     {
       // Victorian bay windows on road-facing long walls of terraces (and some houses)
-      const bayOk = !shopEdge && roadIdx && len > 4.2 && E > 4.2 && roof !== 'flat' && (c <= 5 || c === 8 || c === 9)
+      const bayOk = !b._wing && !shopEdge && roadIdx && len > 4.2 && E > 4.2 && roof !== 'flat' && (c <= 5 || c === 8 || c === 9)
         && (b.k === 'terrace' || (b.k === 'house' && hash2b(b.p[0][0], b.p[0][1]) < 0.45))
         && Math.abs((ex * O.ux + ez * O.uz) / len) > 0.85;
       if (bayOk && roadIdx.query((P[0] + Q[0]) / 2 + nx * 9, (P[1] + Q[1]) / 2 + nz * 9, 8, null, tq)) {
@@ -246,6 +249,8 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   const sun = roof === 'flat' ? 0 : panelRows(O.hw, s, O.hl, roof !== 'gabled');
   if (roof === 'flat') {
     addPlane(uvPoly, () => H, [0, 1, 0], S_FLAT);
+  } else if (low) {
+    addPlane(uvPoly, roofH, planeN(0, -s * low), S_ROOF, 9999);
   } else if (roof === 'gabled') {
     addPlane(clipHalf(uvPoly, 0, 1, 0), (u, v) => E + s * (O.hw - v), planeN(0, -s), S_ROOF, sun);
     addPlane(clipHalf(uvPoly, 0, -1, 0), (u, v) => E + s * (O.hw + v), planeN(0, s), S_ROOF, sun);
@@ -308,7 +313,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     }
     // ridge tiles
     const ru = roof === 'gabled' ? O.hl + OH * 0.8 : Math.max(0, O.hl - O.hw);
-    if (ru > 0.3 && BLD.level === 0 && fine) {
+    if (ru > 0.3 && !low && BLD.level === 0 && fine) {
       const yr = base + H, yLap = base + roofH(0, 0.12) - 0.03;   // ridge tiles lap down on to the slates: no daylight under them
       const L0 = toXZ(-ru, 0), L1 = toXZ(ru, 0);
       for (const sd of [-1, 1]) {
@@ -342,7 +347,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     const ny = (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]) - (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]);
     if (ny > 0) G.idx.push(tids[0], tids[1], tids[2], tids[0], tids[2], tids[3]); else G.idx.push(tids[0], tids[2], tids[1], tids[0], tids[3], tids[2]);
   };
-  if (roof !== 'flat' && !(b._dr > 900) && (kind <= 2 || b._tc) && O.hl > 2.5 && b.k !== 'shed' && b.k !== 'garage') {
+  if (roof !== 'flat' && !low && !b._wing && !(b._dr > 900) && (kind <= 2 || b._tc) && O.hl > 2.5 && b.k !== 'shed' && b.k !== 'garage') {
     const spots = [];
     if (kind === 1 || O.hl > 9) { const sp = b._old ? 5.2 : 6.5; for (let u = -O.hl + sp * 0.5; u < O.hl - 1.5; u += sp + rnd() * 0.6) spots.push(u); }
     else if (rnd() < (b._tc ? 1 : 0.85)) { spots.push((rnd() < 0.5 ? -1 : 1) * (O.hl - (roof === 'hipped' ? O.hw * 0.9 : 0.6))); if (rnd() < (b._tc ? 0.7 : 0.35)) spots.push(-spots[0]); }
