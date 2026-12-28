@@ -31,7 +31,7 @@ export function story({ R, T, laps = [], old = [], kcal, bars, where }) {
   if (R.bestLap) {
     const rec = here.filter((r) => r.layout === R.layout && r.bestLap).reduce((m, r) => Math.min(m, r.bestLap), Infinity), than = rec === Infinity ? '' : R.bestLap < rec - 0.05 ? ` That is your best lap here ever, ${gap(rec - R.bestLap)} quicker than before.` : ` Your best here is ${b(clock(rec))}.`;
     if (done.length > 1) { const q = done.reduce((m, l) => (l.time < m.time ? l : m)), s = done.reduce((m, l) => (l.time > m.time ? l : m)); put('laps', (s.time - q.time < 1 ? `Your laps were all the same: ${b(clock(q.time))}.` : `Lap ${q.no} was your fastest: ${b(clock(q.time))}, ${b(gap(s.time - q.time))} quicker than lap ${s.no}.`) + than); }
-    else put('laps', `${R.laps > 1 ? 'Your fastest lap took' : 'You finished a full lap in'} ${b(clock(R.bestLap))}.${than}`);
+    else put('laps', `${R.laps > 1 ? 'Your fastest lap took' : T && !T.closed ? 'From start to finish it took you' : 'You finished a full lap in'} ${b(clock(R.bestLap))}.${than}`);
   }
   if (real) { const m = best(T, 60) || best(T, 5), last = here.filter((r) => r.by === 1).slice(0, 5), u = last.length > 1 ? last.reduce((s, r) => s + r.avgW, 0) / last.length : 0, k = u ? R.avgW / u : 1;
     put('bolt', `You pushed ${b(`${n0(R.avgW)} watts`)} on average${u ? (k > 1.05 ? ', harder than you usually do here' : k < 0.95 ? ', easier than you usually do here' : ', about the same as usual here') : ''}.${m ? ` Your strongest ${m.secs === 60 ? 'minute' : '5 seconds'} was ${b(`${n0(m.w)} watts`)}${at(T, m.a + m.secs / 2)}.` : ''}`); }

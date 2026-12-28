@@ -4,9 +4,9 @@ import { mulberry32 } from './heightfield.js';
 import { beastShape, beastMaterial, Mover, TEXELS, T_TINT, T_LOOK, BEASTS } from './beasts.js';
 
 // ---------------------------------------------------------------------------------------------
-// Animals beside the rides: cows, sheep and horses in the fields around Horbury, swans on the Calder; roe deer and squirrels in the parks,
-// ducks and a heron on the becks. They graze, wander, look up when the rider comes by. Deer bound away, and at one place in every park
-// they leap across the trail well ahead of the rider. They never touch or slow the rider: a deer only crosses when it has plenty of time.
+// Animals beside the rides: cows, sheep and horses in the fields around Horbury, swans on the Calder; squirrels in the parks,
+// ducks and a heron on the becks. They graze, wander, look up when the rider comes by. They never touch or slow the rider.
+// (Roe deer that ran off when the rider came are gone: the player did not want them.)
 //   s: metres along the ride, o: metres to its left (+) or right (-), r: how far around that place they spread, n: how many
 // ---------------------------------------------------------------------------------------------
 const HERDS = {
@@ -15,17 +15,14 @@ const HERDS = {
     { k: 'sheep', s: 2388, o: 33, r: 19, n: 16 }, { k: 'horse', s: 4162, o: -18, r: 9, n: 4 }, { k: 'cow', s: 4408, o: -21, r: 11, n: 6, coat: 'red' }, { k: 'cow', s: 5376, o: -26, r: 14, n: 10, coat: 'pied' },
   ],
   thornes: [
-    { k: 'deer', s: 527, o: 12.5, r: 5, n: 4, stag: 1 }, { k: 'deer', s: 925, o: 17, r: 6, n: 4, stag: 1 }, { k: 'deer', s: 1475, o: -17, r: 5, n: 4, stag: 1, cross: 1488 }, { k: 'deer', s: 1862, o: 13, r: 5, n: 4 },
     { k: 'squirrel', s: 300 }, { k: 'squirrel', s: 610 }, { k: 'squirrel', s: 700 }, { k: 'squirrel', s: 955 }, { k: 'squirrel', s: 1180 }, { k: 'squirrel', s: 1735 },
   ],
   middleton: [
-    { k: 'deer', s: 455, o: -14, r: 5, n: 4, stag: 1 }, { k: 'deer', s: 850, o: -13, r: 5, n: 4 }, { k: 'deer', s: 1420, o: -19, r: 5, n: 4, stag: 1, cross: 1434 }, { k: 'deer', s: 2000, o: -13, r: 5, n: 4 },
     { k: 'squirrel', s: 400 }, { k: 'squirrel', s: 535 }, { k: 'squirrel', s: 690 }, { k: 'squirrel', s: 1040 }, { k: 'squirrel', s: 1470 }, { k: 'squirrel', s: 1835 }, { k: 'squirrel', s: 2405 },
     { k: 'duck', beck: [2520, 7, 13], n: 3 },
   ],
   rothwell: [
     { k: 'duck', beck: [131, 6, 15], n: 5 }, { k: 'heron', beck: [163, 10, 3], n: 1 }, { k: 'duck', beck: [184, 8, 8], n: 2 },
-    { k: 'deer', s: 290, o: -13, r: 5, n: 4, stag: 1 }, { k: 'deer', s: 812, o: 13, r: 5, n: 4 }, { k: 'deer', s: 1615, o: 17, r: 5, n: 4, stag: 1, cross: 1630 },
     { k: 'squirrel', s: 330 }, { k: 'squirrel', s: 420 }, { k: 'squirrel', s: 710 }, { k: 'squirrel', s: 1130 }, { k: 'squirrel', s: 1215 }, { k: 'squirrel', s: 1450 },
   ],
 };
@@ -43,7 +40,7 @@ export function openFields(walls, course, route) {
 }
 // how each kind behaves: room it needs, walking speed (m/s), at which distance it looks up, at which it leaves, how fast
 const WAYS = {
-  deer: { room: 1.4, walk: 0.55, look: 50, go: 17, run: 9, far: 30, step: 3 }, horse: { room: 3.4, walk: 0.75, look: 34, go: 0, run: 0, far: 0, step: 4 }, cow: { room: 3.0, walk: 0.55, look: 26, go: 0, run: 0, far: 0, step: 3 },
+  horse: { room: 3.4, walk: 0.75, look: 34, go: 0, run: 0, far: 0, step: 4 }, cow: { room: 3.0, walk: 0.55, look: 26, go: 0, run: 0, far: 0, step: 3 },
   sheep: { room: 1.5, walk: 0.5, look: 24, go: 13, run: 3.4, far: 9, step: 2.5 }, squirrel: { room: 0, walk: 0.5, look: 24, go: 14, run: 4.4, far: 0, step: 0 }, duck: { room: 0.8, swim: 0.22, look: 0 }, swan: { room: 1.6, swim: 0.2, look: 0 }, heron: { room: 0, swim: 0, look: 22 },
 };
 const COATS = {
@@ -66,7 +63,7 @@ export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, 
 
   // ---- who is where
   const list = [], groups = [];
-  const add = (G, k, x, z, coat, more) => { const K = BEASTS[k], g = { group: G, k, stag: false, K, W: WAYS[k], row: list.length, x, y: 0, z, yaw: rnd() * 6.28, slope: 0, scale: 0.94 + rnd() * 0.12, v: 0, k: 0, run: 0, ph: rnd(), stride: 0.1, down: 0, lookX: 0, lookY: 0, lookEar: 0, tip: 0, tuck: 0, hash: rnd(), shift: K.fore ? [0, 0, 0, 0].map(() => (rnd() - 0.5) * 0.11) : STILL, st: 'graze', t: rnd() * 8, tx: x, tz: z, d: 1e9, lod: 2, off: false, coat, wait: 0, ...more }; g.kind = k; g.k = 0; g.hx = g.x; g.hz = g.z; g.hyaw = g.yaw; g.y = g.level ?? hf.sample(g.x, g.z); list.push(g); G.all.push(g); return g; };
+  const add = (G, k, x, z, coat, more) => { const K = BEASTS[k], g = { group: G, k, K, W: WAYS[k], row: list.length, x, y: 0, z, yaw: rnd() * 6.28, slope: 0, scale: 0.94 + rnd() * 0.12, v: 0, k: 0, run: 0, ph: rnd(), stride: 0.1, down: 0, lookX: 0, lookY: 0, lookEar: 0, tip: 0, hash: rnd(), shift: K.fore ? [0, 0, 0, 0].map(() => (rnd() - 0.5) * 0.11) : STILL, st: 'graze', t: rnd() * 8, tx: x, tz: z, d: 1e9, lod: 2, off: false, coat, wait: 0, ...more }; g.kind = k; g.k = 0; g.hx = g.x; g.hz = g.z; g.hyaw = g.yaw; g.y = g.level ?? hf.sample(g.x, g.z); list.push(g); G.all.push(g); return g; };
   for (const P of plan) {
     const G = { ...P, all: [], x: 0, z: 0, on: true, gone: false }, W = WAYS[P.k]; groups.push(G);
     if (P.k === 'squirrel') {            // sits beside one tree, runs to another
@@ -82,19 +79,14 @@ export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, 
       const river = features.water.filter((w) => w.k === 'river'); for (const [x, z] of P.at) { let y = null, bd = 1e9; for (const w of river) { const p = w.p[0]; let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; if (c) { y = w.y; bd = 0; } } if (bd > 0 || y == null) continue; add(G, P.k, x, z, COATS.none[0], { st: 'swim', level: y + 0.01 }); G.x = x; G.z = z; } continue;
     }
     const c = beside(P.s, P.o), n = Math.max(1, Math.round(P.n * few)); G.x = c.x; G.z = c.z; G.c = c; const coats = COATS[P.coat || P.k] || COATS.none;
-    for (let i = 0, t = 0; i < n && t < 260; t++) { const a = rnd() * 6.283, r = P.r * Math.sqrt(rnd()) * (t > 130 ? 1.5 : 1), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r; if (G.all.some((g) => Math.hypot(g.x - x, g.z - z) < W.room) || !free(x, z, 1.7) || Math.abs(hf.sample(x + 2, z) - hf.sample(x - 2, z)) > 1.6) continue; const g = add(G, P.k, x, z, coats[(i + (P.s | 0)) % coats.length]); g.yaw = g.hyaw = c.h + (P.k === 'deer' ? (rnd() - 0.5) * 2.6 : rnd() * 6.28); if (P.stag && i === 0) { g.stag = true; g.scale = 1.07; } i++; }
-    if (P.k === 'deer') {                // where they run to: across the trail, or away from it
-      const L = P.cross ? beside(P.cross, 0) : null, side = Math.sign(P.o);
-      for (const g of G.all) { let ok = false; for (let t = 0; t < 40 && !ok; t++) { let x, z; if (L) { const o = -side * (13 + rnd() * 9), a = (rnd() - 0.2) * 12 + (t > 20 ? (rnd() - 0.5) * 16 : 0); x = L.x + L.lx * o + Math.sin(L.h) * a; z = L.z + L.lz * o + Math.cos(L.h) * a; } else { const o = P.o + side * (14 + rnd() * 16), a = 6 + rnd() * 26, b = beside(P.s, o); x = b.x + Math.sin(b.h) * a; z = b.z + Math.cos(b.h) * a; } if (free(x, z, 1.4) && clearWay(g.x, g.z, x, z)) { g.goal = [x, z]; ok = true; } } if (!ok && !L) g.goal = [g.x + c.lx * side * 14, g.z + c.lz * side * 14]; }
-      if (L) { G.over = L; G.line = P.cross; for (const g of G.all) if (g.goal) { const dx = g.goal[0] - g.x, dz = g.goal[1] - g.z, D = Math.hypot(dx, dz), a = (g.x - L.x) * L.lx + (g.z - L.z) * L.lz, b = (g.goal[0] - L.x) * L.lx + (g.goal[1] - L.z) * L.lz, t = a / (a - b); g.hop = t * D; g.len = D; g.wide = Math.min(8.4, 7.2 / Math.max(0.5, Math.abs(a - b) / D)); } }
-    }
+    for (let i = 0, t = 0; i < n && t < 260; t++) { const a = rnd() * 6.283, r = P.r * Math.sqrt(rnd()) * (t > 130 ? 1.5 : 1), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r; if (G.all.some((g) => Math.hypot(g.x - x, g.z - z) < W.room) || !free(x, z, 1.7) || Math.abs(hf.sample(x + 2, z) - hf.sample(x - 2, z)) > 1.6) continue; const g = add(G, P.k, x, z, coats[(i + (P.s | 0)) % coats.length]); g.yaw = g.hyaw = rnd() * 6.28; i++; }
   }
   if (!list.length) return null;
 
   // ---- how they are drawn: one row of numbers per animal (its bones, its colours, where it stands)
   const cap = list.length, pal = new Float32Array(cap * ROW * 4), tex = new THREE.DataTexture(pal, ROW, cap, THREE.RGBAFormat, THREE.FloatType), uPal = { value: tex }; tex.needsUpdate = true; const { mat, depth } = beastMaterial(uPal, low), group = new THREE.Group(); group.name = 'animals'; scene.add(group);
   const show = (geo, m, name) => { const rows = new THREE.InstancedBufferAttribute(new Uint16Array(cap), 1); rows.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aRow', rows); geo.instanceCount = 0; const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = false; mesh.name = name; group.add(mesh); return { mesh, geo, rows, n: 0 }; };
-  const looks = {}; for (const g of list) { const id = g.kind + (g.stag ? '+' : ''); g.id = id; if (!looks[id]) { const L = { lods: [], move: null }; for (const f of [0, 1, 2]) { if (low && f === 0) { L.lods.push(null); continue; } const S = beastShape(g.kind, f, g.stag), geo = new THREE.InstancedBufferGeometry(); for (const a in S.geo.attributes) geo.setAttribute(a, S.geo.attributes[a]); geo.setIndex(S.geo.index); const l = show(geo, mat, `animal-${id}-${f}`); l.mesh.customDepthMaterial = depth; l.mesh.receiveShadow = true; l.mesh.castShadow = !low && f < 2; L.lods.push(l); L.move = L.move || new Mover(S.J, S.K); } looks[id] = L; } g.look = looks[id]; const o = g.row * ROW * 4, c = g.coat; pal.set(c[0], o + T_TINT * 4); pal.set(c[1], o + T_LOOK * 4); }
+  const looks = {}; for (const g of list) { const id = g.kind; g.id = id; if (!looks[id]) { const L = { lods: [], move: null }; for (const f of [0, 1, 2]) { if (low && f === 0) { L.lods.push(null); continue; } const S = beastShape(g.kind, f), geo = new THREE.InstancedBufferGeometry(); for (const a in S.geo.attributes) geo.setAttribute(a, S.geo.attributes[a]); geo.setIndex(S.geo.index); const l = show(geo, mat, `animal-${id}-${f}`); l.mesh.customDepthMaterial = depth; l.mesh.receiveShadow = true; l.mesh.castShadow = !low && f < 2; L.lods.push(l); L.move = L.move || new Mover(S.J, S.K); } looks[id] = L; } g.look = looks[id]; const o = g.row * ROW * 4, c = g.coat; pal.set(c[0], o + T_TINT * 4); pal.set(c[1], o + T_LOOK * 4); }
   // soft shade on the ground under the body; rings and a wake on the water around a bird
   const mark = (() => {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); g.setIndex([0, 2, 1, 0, 3, 2]);
@@ -110,7 +102,7 @@ export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, 
   })();
 
   // ---- what they do
-  const R = { x: 0, z: 0, v: 0, s: 0 }, turnTo = (g, a, w) => { const d = wrap(a - g.yaw); g.yaw += clamp(d, -w, w); return d; }, home = (g) => { g.x = g.hx; g.z = g.hz; g.yaw = g.hyaw; g.v = g.k = g.run = g.tuck = 0; g.st = g.kind === 'squirrel' ? 'sit' : 'graze'; g.t = 2 + rnd() * 6; g.off = false; g.y = hf.sample(g.x, g.z); g.gone = 0; };
+  const R = { x: 0, z: 0, v: 0, s: 0 }, turnTo = (g, a, w) => { const d = wrap(a - g.yaw); g.yaw += clamp(d, -w, w); return d; }, home = (g) => { g.x = g.hx; g.z = g.hz; g.yaw = g.hyaw; g.v = g.k = g.run = 0; g.st = g.kind === 'squirrel' ? 'sit' : 'graze'; g.t = 2 + rnd() * 6; g.off = false; g.y = hf.sample(g.x, g.z); g.gone = 0; };
   const graze = (g, dt, near) => {
     const W = g.W; let want = 0, down = 1;
     if (g.st === 'graze') { if (g.t < 0) { const u = rnd(); if (u < 0.5) { for (let t = 0; t < 6; t++) { const a = g.yaw + (rnd() - 0.5) * 2.2, d = W.step * (0.5 + rnd()), x = g.x + Math.sin(a) * d, z = g.z + Math.cos(a) * d; if (Math.hypot(x - g.hx, z - g.hz) < 7 && !stems(x, z, 1.3) && lineAway(x, z) > 7 && !g.group.all.some((o) => o !== g && Math.hypot(o.x - x, o.z - z) < W.room)) { g.tx = x; g.tz = z; g.st = 'walk'; g.t = 9; break; } } if (g.st === 'graze') g.t = 3 + rnd() * 5; } else if (u < 0.75) { g.st = 'look'; g.t = 2 + rnd() * 4; g.glance = (rnd() - 0.5) * 1.6; } else g.t = 4 + rnd() * 9; } }
@@ -119,7 +111,7 @@ export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, 
     if (near && g.d < W.look * (0.7 + 0.5 * g.hash) && g.hash < 0.75 && g.st !== 'walk') { down = 0; g.watch = true; } else g.watch = false; return [want, down];
   };
   const run = (g, dt, x, z, W) => {   // bounding towards (x, z); slows down near it
-    const dx = x - g.x, dz = z - g.z, D = Math.hypot(dx, dz); if (g.tuck === 0 || g.air < 0) turnTo(g, Math.atan2(dx, dz), dt * 5); return D < 0.9 ? 0 : Math.min(W.run, 2.2 + D * 1.7); };
+    const dx = x - g.x, dz = z - g.z, D = Math.hypot(dx, dz); turnTo(g, Math.atan2(dx, dz), dt * 5); return D < 0.9 ? 0 : Math.min(W.run, 2.2 + D * 1.7); };
   function think(g, dt, clock) {
     const G = g.group, W = g.W, dx = R.x - g.x, dz = R.z - g.z; g.d = Math.hypot(dx, dz); g.t -= dt; let want = 0, down = 0, ly = 0, lx = 0, ear = 0, haste = 1.6;
     if (g.kind === 'duck' || g.kind === 'swan') {
@@ -134,21 +126,13 @@ export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, 
     } else if (g.st === 'watch') { ly = clamp(wrap(Math.atan2(dx, dz) - g.yaw), -1.45, 1.45); ear = 1; haste = 8; if (g.t < 0) { g.st = 'graze'; g.t = 3 + rnd() * 6; g.hx = g.x; g.hz = g.z; } }
     else {
       const r = graze(g, dt, g.d < W.look); want = r[0]; down = r[1]; if (g.watch || (g.st === 'look' && g.d < 60)) { ly = clamp(wrap(Math.atan2(dx, dz) - g.yaw), -1.3, 1.3); ear = 1; } else if (g.st === 'look') ly = g.glance || 0; if (g.k < 0.05) g.run = 0;
-      // leaving: deer across the trail or into the trees, sheep a few steps aside
-      if (W.go && R.v > 0.8) {
-        if (G.over && g.goal) { const ds = ((G.line - R.s) % route.length + route.length) % route.length, lead = ds / Math.max(2, R.v), need = 0.45 + g.wait0 + (g.hop + 4) / W.run + 1.1; if (ds < 90 && lead < need + 1.1 && lead > need) { g.st = 'flee'; g.wait = g.wait0; g.air = -1; g.from = [g.x, g.z]; } else if (ds < 120) { down = 0; ear = 1; ly = clamp(wrap(Math.atan2(dx, dz) - g.yaw), -1.3, 1.3); } }
-        else if (g.goal && G.near < W.go) { g.st = 'flee'; g.wait = g.wait0; g.air = -1; } else if (g.kind === 'sheep' && g.d < W.go) { const l = g.d || 1; g.goal = [g.x - dx / l * W.far, g.z - dz / l * W.far]; if (!clearWay(g.x, g.z, g.goal[0], g.goal[1])) g.goal = [g.x, g.z]; g.st = 'flee'; g.wait = g.hash * 0.4; g.air = -1; }
-      }
+      // sheep go a few steps aside
+      if (W.go && R.v > 0.8 && g.kind === 'sheep' && g.d < W.go) { const l = g.d || 1; g.goal = [g.x - dx / l * W.far, g.z - dz / l * W.far]; if (!clearWay(g.x, g.z, g.goal[0], g.goal[1])) g.goal = [g.x, g.z]; g.st = 'flee'; g.wait = g.hash * 0.4; }
     }
-    // one great leap over the trail
-    if (g.st === 'flee' && g.hop && g.wait < 0) {
-      const done = Math.hypot(g.x - g.from[0], g.z - g.from[1]), a = (done - (g.hop - g.wide / 2)) / g.wide; if (a < 0) { const left = -a * g.wide, f = (0.36 - g.ph + 1) % 1, m = Math.max(0, Math.round(left / 2.7 - f)); g.fit = left < 7 ? clamp(left / Math.max(0.2, m + f), 1.6, 4.4) : 0; g.y0 = g.y; }
-      if (a >= 0 && a <= 1) { want = Math.max(want, W.run * 0.95); g.air = a; const x1 = g.x + Math.sin(g.yaw) * (1 - a) * g.wide, z1 = g.z + Math.cos(g.yaw) * (1 - a) * g.wide; g.land = hf.sample(x1, z1); g.tuck = Math.sin(Math.PI * a); g.ph = 0.36 + 0.10 * a; } else { g.air = -1; g.tuck = 0; }
-    } else { g.tuck = 0; g.fit = 0; }
     g.v += clamp(want - g.v, -dt * (haste + 2), dt * haste); if (g.v < 0.01 && want === 0) g.v = 0; g.x += Math.sin(g.yaw) * g.v * dt; g.z += Math.cos(g.yaw) * g.v * dt;
     const K = g.K, gait = K.gait; if (gait) {
-      const run_ = g.kind === 'squirrel' ? g.st === 'dart' : g.run > 0.5; g.run = run_ ? 1 : 0; g.stride = g.fit || (run_ ? gait.run * g.scale * Math.sqrt(clamp(g.v / W.run, 0.12, 1.2)) : gait.walk * g.scale * Math.sqrt(clamp(g.v / 1.1, 0.10, 1.4))); if (g.tuck === 0 && g.v > 0) g.ph = (g.ph + g.v * dt / g.stride) % 1; g.k += (ss(0.02, run_ ? 1.2 : 0.35, g.v) - g.k) * Math.min(1, dt * (run_ ? 14 : 5));
-      const s = Math.sin(g.yaw) * 0.55 * K.tall, c = Math.cos(g.yaw) * 0.55 * K.tall, h1 = hf.sample(g.x + s, g.z + c), h0 = hf.sample(g.x - s, g.z - c); let sl = (h1 - h0) / (1.1 * K.tall); if (g.tuck > 0) { g.y = g.y0 + (g.land - g.y0) * g.air + 4 * 1.12 * g.air * (1 - g.air); sl = 0.42 * (1 - 2 * g.air); g.slope += (sl - g.slope) * Math.min(1, dt * 16); } else { g.y = hf.sample(g.x, g.z); g.slope += (sl - g.slope) * Math.min(1, dt * 8); }
+      const run_ = g.kind === 'squirrel' ? g.st === 'dart' : g.run > 0.5; g.run = run_ ? 1 : 0; g.stride = run_ ? gait.run * g.scale * Math.sqrt(clamp(g.v / W.run, 0.12, 1.2)) : gait.walk * g.scale * Math.sqrt(clamp(g.v / 1.1, 0.10, 1.4)); if (g.v > 0) g.ph = (g.ph + g.v * dt / g.stride) % 1; g.k += (ss(0.02, run_ ? 1.2 : 0.35, g.v) - g.k) * Math.min(1, dt * (run_ ? 14 : 5));
+      const s = Math.sin(g.yaw) * 0.55 * K.tall, c = Math.cos(g.yaw) * 0.55 * K.tall, h1 = hf.sample(g.x + s, g.z + c), h0 = hf.sample(g.x - s, g.z - c); const sl = (h1 - h0) / (1.1 * K.tall); g.y = hf.sample(g.x, g.z); g.slope += (sl - g.slope) * Math.min(1, dt * 8);
     } else g.k = g.v > 0.05 ? 1 : 0;
     const f = Math.min(1, dt * (g.st === 'graze' || g.st === 'walk' ? 1.5 : 4.5)); g.down += (down - g.down) * Math.min(1, dt * (down < g.down ? (W.look > 40 ? 5 : 2.4) : 1.6)); g.lookY += (ly * (1 - 0.7 * g.down) - g.lookY) * f; g.lookX += (lx - g.lookX) * f; g.lookEar += (ear - g.lookEar) * f;
   }

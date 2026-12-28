@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { patchMaterial, U } from './shared.js';
 
 // ---------------------------------------------------------------------------------------------
-// The bodies of farm and wild animals, and how they move: roe deer, horse, cow, sheep, squirrel; duck and swan.
+// The bodies of farm and wild animals, and how they move: horse, cow, sheep, squirrel; duck and swan.
 //   * each body is drawn from a few dozen measurements (how high, how deep, how wide at each place along the back, the neck, the
 //     head and the legs), as one would draw it from the side and then from the front; smooth curves are laid through them.
 //   * 25 bones. Walking is worked out as for the dogs (people/dogs.js): a hoof stands still on the ground while it carries weight, then
@@ -19,16 +19,6 @@ const hash = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Mat
 // trunk: from the tail root forward and up the neck. [z, y of the middle line, how far it reaches up, down, sideways, squareness (1 round, lower boxier), place on the chain rear body - fore body - lower neck - upper neck - head]
 // fore, hind: joints [z, y] shoulder, elbow, knee, fetlock, toe / hip, stifle, hock, fetlock, toe; x: how far out they stand. legF, legH: [place on the chain body - upper - lower - cannon - hoof, z, y, half fore and aft, half across]
 const KINDS = {
-  deer: {
-    tall: 0.74, x: [0.062, 0.070], fore: [[0.245, 0.505], [0.165, 0.425], [0.185, 0.245], [0.178, 0.082], [0.205, 0]], hind: [[-0.235, 0.560], [-0.150, 0.430], [-0.300, 0.290], [-0.268, 0.085], [-0.240, 0]],
-    trunk: [[-0.415, 0.635, 0.020, 0.022, 0.018, 1, 0], [-0.385, 0.620, 0.060, 0.080, 0.055, 1, 0], [-0.300, 0.602, 0.098, 0.128, 0.092, 1, 0], [-0.170, 0.585, 0.098, 0.128, 0.098, 1, 0.1], [-0.020, 0.565, 0.108, 0.150, 0.108, 1, 0.6], [0.110, 0.560, 0.120, 0.160, 0.104, 1, 1], [0.215, 0.575, 0.128, 0.150, 0.086, 1, 1], [0.295, 0.625, 0.100, 0.115, 0.062, 1, 1.35], [0.355, 0.715, 0.064, 0.072, 0.044, 1, 2], [0.400, 0.815, 0.048, 0.054, 0.036, 1, 2.75], [0.432, 0.890, 0.040, 0.044, 0.034, 1, 3.5], [0.455, 0.925, 0.012, 0.012, 0.012, 1, 4]],
-    neck: [[0.285, 0.640], [0.375, 0.770], [0.432, 0.892]], head: { ang: 0.62, len: 0.205, st: [[-0.10, 0.012, 0.012, 0.010], [0, 0.040, 0.044, 0.036], [0.22, 0.046, 0.056, 0.044], [0.45, 0.036, 0.046, 0.036], [0.70, 0.024, 0.031, 0.024], [0.92, 0.021, 0.024, 0.021], [1.0, 0.008, 0.010, 0.010]], eye: [0.33, 0.45, 0.0105] },
-    ear: { at: [0.02, 0.035, 0.020], len: 0.125, wide: 0.030, out: 0.75, back: 0.25 }, tail: { st: [[-0.420, 0.650, 0.016, 0.018], [-0.446, 0.628, 0.018, 0.020], [-0.452, 0.596, 0.006, 0.008]] }, headDown: 0.80, graze: 1.9,
-    legF: [[0.35, 0.190, 0.545, 0.060, 0.026], [0.9, 0.180, 0.470, 0.050, 0.030], [1.5, 0.170, 0.405, 0.032, 0.025], [2, 0.176, 0.330, 0.021, 0.019], [2.45, 0.184, 0.262, 0.018, 0.017], [2.7, 0.186, 0.235, 0.0165, 0.016], [3, 0.182, 0.165, 0.0105, 0.0095], [3.4, 0.179, 0.100, 0.0125, 0.0115], [3.75, 0.182, 0.070, 0.0125, 0.0115], [4, 0.190, 0.040, 0.0130, 0.0120], [4, 0.200, 0.004, 0.0200, 0.0145], [4, 0.202, 0, 0.004, 0.004]],
-    legH: [[0.2, -0.255, 0.600, 0.080, 0.028], [0.8, -0.232, 0.520, 0.088, 0.040], [1.35, -0.205, 0.440, 0.062, 0.034], [2, -0.232, 0.368, 0.036, 0.024], [2.4, -0.278, 0.312, 0.023, 0.018], [2.75, -0.298, 0.275, 0.020, 0.0165], [3, -0.288, 0.190, 0.0125, 0.0105], [3.4, -0.270, 0.105, 0.0135, 0.0120], [3.75, -0.262, 0.072, 0.0130, 0.0115], [4, -0.254, 0.040, 0.0130, 0.0120], [4, -0.244, 0.004, 0.0200, 0.0145], [4, -0.242, 0, 0.004, 0.004]],
-    gait: { walk: 0.95, run: 2.9, lift: 0.07, bob: 0.007, leap: 0.24, pitch: 0.17 },
-    paint: (b, u, up, p) => { const back = [0.104, 0.050, 0.023], belly = [0.215, 0.150, 0.092], dark = [0.026, 0.021, 0.018]; if (b === 'trunk') { let c = mix(belly, back, ss(-0.75, -0.25, up)); c = mix([0.62, 0.56, 0.46], c, ss(-0.375, -0.325, p[2] + (up > 0.5 ? -0.05 : 0))); return mix(c, [0.40, 0.33, 0.24], ss(0.33, 0.40, p[2]) * ss(0.2, -0.6, up) * 0.6); } if (b === 'head') return u > 0.90 ? dark : mix(mix([0.52, 0.46, 0.38], back, ss(-0.8, -0.2, up)), [0.075, 0.045, 0.026], ss(0.55, 0.85, u) * ss(-0.2, 0.4, up) * 0.7); if (b === 'ear') return mix(back, dark, ss(0.82, 1, u) * 0.8); if (b === 'tail') return [0.55, 0.48, 0.38]; return p[1] < 0.036 ? dark : mix(back, [0.200, 0.110, 0.055], ss(0.45, 0.2, p[1])); },
-  },
   horse: {
     tall: 1.52, x: [0.150, 0.155], fore: [[0.600, 1.020], [0.450, 0.870], [0.490, 0.480], [0.480, 0.175], [0.535, 0]], hind: [[-0.500, 1.140], [-0.330, 0.870], [-0.665, 0.560], [-0.610, 0.195], [-0.560, 0]],
     trunk: [[-0.835, 1.290, 0.030, 0.035, 0.030, 1, 0], [-0.790, 1.250, 0.110, 0.150, 0.110, 1, 0], [-0.660, 1.185, 0.215, 0.250, 0.215, 1, 0], [-0.470, 1.150, 0.265, 0.290, 0.262, 0.95, 0], [-0.200, 1.130, 0.262, 0.340, 0.262, 1, 0.1], [0.080, 1.105, 0.278, 0.385, 0.285, 1, 0.6], [0.320, 1.105, 0.332, 0.365, 0.255, 1, 1], [0.500, 1.130, 0.312, 0.330, 0.205, 1, 1], [0.640, 1.215, 0.300, 0.290, 0.150, 1, 1.35], [0.780, 1.370, 0.222, 0.225, 0.105, 1, 2], [0.905, 1.530, 0.160, 0.170, 0.082, 1, 2.6], [1.010, 1.675, 0.115, 0.125, 0.074, 1, 3.3], [1.065, 1.755, 0.050, 0.050, 0.045, 1, 4]],
@@ -121,8 +111,8 @@ function skeleton(K) {
   return J;
 }
 
-/** the skin of one kind of animal; fine: 0 close by, 1, 2 far off. buck: a stag's antlers */
-export function beastShape(name, fine, buck) {
+/** the skin of one kind of animal; fine: 0 close by, 1, 2 far off. */
+export function beastShape(name, fine) {
   const K = KINDS[name], B = new Body(), J = skeleton(K), H = K.head, D = [[34, 20, 16, 10], [18, 11, 9, 7], [10, 7, 6, 4]][fine], hy = K.neck[2][1], hz = K.neck[2][0], cs = Math.cos(H.ang), sn = Math.sin(H.ang), kind = K.wool ? WOOL : COAT;
   B.loft(K.trunk.map((t) => [0, t[1], t[0], t[2], t[3], t[4], t[5], t[6]]), D[0], D[1], [REAR, FORE, NECK1, NECK2, HEAD], (u, up, p) => K.paint('trunk', u, up, p), kind, fine < 2 ? K.wool || 0 : 0); const crest = B.line;
   // the head: its middle line starts at the top of the neck and points a little down
@@ -142,7 +132,6 @@ export function beastShape(name, fine, buck) {
     for (let k = 0; k < n; k++) for (let q = 0; q < 4; q++) { const p = first + k * 5 + q; B.i.push(p, p + 1, p + 5, p + 5, p + 1, p + 6); }
     const [fy, fz] = hp(0.02, 0.10), [gy, gz] = hp(0.36, 0.105); B.loft([[0, fy + 0.02, fz, 0.02, 0.02, 0.035, 1, 0], [0.01, (fy + gy) / 2, (fz + gz) / 2, 0.016, 0.012, 0.045, 1, 0], [0.015, gy, gz, 0.004, 0.004, 0.012, 1, 0]], 4, 6, [HEAD], () => [1, 1, 1], HAIR);
   }
-  if (buck) for (const s of [1, -1]) { const [y, z] = hp(0.03, 0.036), P = (a, b, r0, r1) => B.loft([[a[0], a[1], a[2], r0, r0, r0, 1, 0], [(a[0] + b[0]) / 2 + 0.004 * s, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - 0.008, (r0 + r1) / 2, (r0 + r1) / 2, (r0 + r1) / 2, 1, 0], [b[0], b[1], b[2], r1, r1, r1, 1, 0]], fine ? 2 : 5, fine ? 4 : 6, [HEAD], (u) => mix([0.070, 0.048, 0.032], [0.24, 0.20, 0.155], u), HORN), o = [0.020 * s, y, z], m = [0.044 * s, y + 0.105, z - 0.004], t = [0.052 * s, y + 0.190, z - 0.010]; P(o, m, 0.0105, 0.0080); P(m, t, 0.0080, 0.0022); P([0.038 * s, y + 0.080, z], [0.050 * s, y + 0.128, z + 0.050], 0.0062, 0.0020); P(m, [0.060 * s, y + 0.150, z - 0.052], 0.0062, 0.0020); }
   if (K.bird) for (const s of [1, -1]) {   // folded wings: a flat shell on each side, its tip crossing over the tail
     const T = K.trunk, q = T[3], k = q[4]; B.loft([[s * k * 0.55, T[4][1] + T[4][2] * 0.45, T[4][0] + 0.02 * K.tall, k * 0.10, k * 0.12, k * 0.10, 1, 0], [s * k * 0.86, q[1] + q[2] * 0.38, q[0] + 0.05 * K.tall, k * 0.52, k * 0.60, k * 0.24, 1, 0], [s * k * 0.74, T[2][1] + T[2][2] * 0.55, T[2][0], k * 0.40, k * 0.46, k * 0.20, 1, 0], [s * k * 0.34, T[1][1] + T[1][2] * 1.5, T[1][0], k * 0.14, k * 0.14, k * 0.10, 1, 0], [s * k * 0.08, T[0][1] + 0.05 * K.tall, T[0][0] + 0.02 * K.tall, 0.004, 0.004, 0.006, 1, 0]], fine ? 6 : 12, fine ? 6 : 10, [FORE], (u, up, p) => K.paint('wing', u, up, p), COAT);
   }

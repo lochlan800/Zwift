@@ -45,6 +45,7 @@ export const U = {
   uCut: { value: new THREE.Vector4(0, 5, 0, 0) },     // side camera: how much (0..1) of what stands between it and the rider is taken away, how far away the rider is, the ground there
   uCloudAt: { value: new THREE.Vector3(0, 0, 0) },    // how far they have drifted (m), how dark they are
   uAir: { value: new THREE.Vector4(0, 0, 4, 0) },     // the air near the rider (render/air.js), share of light lost per metre: everywhere, low mist, how high that reaches (m), in woods
+  uAirFlat: { value: new THREE.Vector4(0, 0.08, 0.35, 0) },   // the same air where it is not worked out place by place (simpler devices): share of light lost per metre near the ground, 1 / how high it reaches, how much of it there is far away, how high the camera is in it
   uBeam: { value: new THREE.Vector4(0, 0.6, 0.5, 0) },  // the sun's beams in it: how bright, how much of the light goes straight on; how much of the mist there is far away
   uMistCol: { value: new THREE.Color(0.5, 0.55, 0.6) },
 };
@@ -85,6 +86,7 @@ uniform float uGrey;      // WEATHER: overcast flattening of sky/fog colour
 uniform vec3 uGreyCol;
 uniform float uLightning;
 uniform float uHaze;
+uniform vec4 uAirFlat;
 ${HAZE_GLSL}
 ${SKY_LUT_GLSL}float aerialAmount(vec3 wpos, out vec3 rd, out float dist) {
   vec3 v = wpos - cameraPosition;
@@ -95,6 +97,7 @@ ${SKY_LUT_GLSL}float aerialAmount(vec3 wpos, out vec3 rd, out float dist) {
   ry = abs(ry) < 1e-4 ? 1e-4 : ry;
   float f = uFogDensity * exp(-(cameraPosition.y - uFogBase) * b) * (1.0 - exp(-dist * ry * b)) / (ry * b);
   if (uHaze > 0.0) { float m = max(dot(rd, uSunDir), 0.0); f *= 1.0 + uHaze * (0.5 * m + 1.6 * m * m * m * m); }   // looking into the sun the haze is thickest
+  if (uAirFlat.x > 0.0) { float n = min(dist, 130.0), x = clamp(rd.y * n * uAirFlat.y, -uAirFlat.w, 40.0); f += uAirFlat.x * exp(-uAirFlat.w) * ((abs(x) < 1e-3 ? 1.0 : (1.0 - exp(-x)) / x) * n + uAirFlat.z * max(dist - 130.0, 0.0) * exp(-max(x, 0.0))); }
   return 1.0 - exp(-max(f, 0.0));
 }
 vec3 applyAerial(vec3 col, vec3 wpos) {

@@ -87,7 +87,7 @@ import { slim, allPacked, leanShadow } from './render/diet.js';
 import { createShades } from './render/shades.js';
 import { firstCorner } from './render/corner.js';
 import { dismiss } from './render/bc.js';
-import { airMap } from './render/air.js';
+import { airMap, airAlong } from './render/air.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
@@ -700,7 +700,7 @@ async function build() {
   } catch (e) { console.error('route preview', e); }
   homeRefresh();
 
-  const air = cfg.air ? { sun: world.sun, map: airMap(hf, features.trees) } : null;
+  const airLand = airMap(hf, features.trees), air = cfg.air ? { sun: world.sun, map: airLand } : null; world.air = airAlong(airLand, hf, route);
   post = cfg.lite ? createLitePost(renderer, scene, camera, { sun: world.sun, sky: world.sky }) : createPost(renderer, scene, camera, cfg, heightTex, air);
   // automatic quality: eased effect fades, gradual range changes, location-aware biases (see render/quality.js, placetune.js)
   world.place = buildPlaceProfile(route, features, hf, data.landcover);
@@ -730,6 +730,7 @@ async function build() {
   if (!(C.dressing.xcCourse && C.dressing.tape === 'all')) { try { world.posts = createPosts({ route, hf, lc: data.landcover, roadIdx, bIdx, features, trees: world.trees, street: world.street, shore: world.water, crowd: (s) => world.chase._crowd(s), Near: NearSet, cfg, sunDir: sky.sunDir }); if (world.posts.mesh) scene.add(world.posts.mesh); console.info('stone posts', world.posts.list.length, 'in', world.posts.runs.length, 'runs'); } catch (e) { console.error('posts failed', e); } }
   try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
   try { world.signs = createSigns({ features, route, roadIdx, bIdx, hf, pave: roads.pave, giveWays: roads.giveWays, cfg, course: C.id, trees: eachTree, edges: street.edges, renderer, off: C.surface.cornerMu ? () => 3.05 : null }); scene.add(world.signs.group); street.edges.dots.push(world.signs.dots); console.info('signs', JSON.stringify(world.signs.count), 'triangles', world.signs.tris, 'picture used', world.signs.used); } catch (e) { console.error('signs failed', e); }
+  world.chase.cars = world.traffic ? () => world.traffic.vehicles : null;
   world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z] });
   resize();
   placeRider(0, 0);
@@ -906,7 +907,7 @@ function startRide() {
   world.physics.v = devices.driving ? 0 : 2.5;
   state.held = devices.driving;
   rideClockFrom = performance.now();
-  rec = newRide(); state.elev = world.route.smoothY(0); state.grade = world.route.gradient(0); newTape(rec); opened(pauseRide);
+  rec = newRide(); state.elev = world.route.smoothY(0); state.grade = world.route.gradient(0); newTape(rec); opened(resumeRide, pauseRide);   // (back pauses, back again rides on: pressed twice in a hurry it must not leave the game)
   setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
@@ -952,10 +953,11 @@ function pauseRide() {
   saveRide();
   world.audio?.pause(); // [audio hook]
 }
-$('resumeBtn').addEventListener('click', () => { opened(pauseRide); ui.pause.classList.add('hidden'); state.mode = 'ride'; rideClockFrom = performance.now(); world.audio?.resume(); }); // [audio hook]
+function resumeRide() { opened(resumeRide, pauseRide); ui.pause.classList.add('hidden'); state.mode = 'ride'; rideClockFrom = performance.now(); world.audio?.resume(); } // [audio hook]
+$('resumeBtn').addEventListener('click', resumeRide);
 // see: whether the page of the ride opens (it does when you end a ride, once it is longer than a few metres)
 function toTitle(see) {
-  closed(pauseRide);
+  closed(pauseRide, resumeRide, goHome);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
   saveRide(); const r = rec; rec = null; homeRefresh();
@@ -969,7 +971,7 @@ function finishRide() {
   if (state.mode !== 'ride' || !rec) return;
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
   world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec.kcal });
-  camMenu.close(); world.audio?.pause(); closed(pauseRide);
+  camMenu.close(); world.audio?.pause(); closed(pauseRide, resumeRide); opened(goHome);
   saveRide();
   const n = raceLaps(), best = statsStore.ghost();
   $('finKicker').textContent = rec._newBest ? `New best ${lapWord()}` : 'Finished';
@@ -982,7 +984,8 @@ function finishRide() {
   ui.finish.classList.remove('hidden');
   $('finAgain').focus({ preventScroll: true });
 }
-$('finHome').addEventListener('click', () => toTitle());
+const goHome = () => toTitle();
+$('finHome').addEventListener('click', goHome);
 $('finAgain').addEventListener('click', () => { toTitle(); startRide(); });
 document.addEventListener('keydown', (e) => {
   if (devSheet.isOpen) { if (e.key === 'Escape') devSheet.close(); return; }
@@ -1070,7 +1073,7 @@ function frame(now, manual) {
     const sent = devices.driving ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
     const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.driving && glide) ? 0 : easyCadence(v, state.grade);
     rider.update(vdt, v, lean, rpm, state.grade, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
-    chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.place = world.place; chase.climbs = world.crowdSpans;
+    chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.climbs = world.crowdSpans;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
     if (!world.droneMark) {
@@ -1089,7 +1092,7 @@ function frame(now, manual) {
     devices.updateGrade(0);
     titleT += dt;
     if (state.trial) {   // the device is being tried out (render/fit.js, render/measure.js): the picture has to be the one you ride with
-      const v = state.trial.v; if (v) state.s = route.advance(state.s, v * vdt); const lean = placeRider(vdt, v); chase.lean = state.lean; chase.rough = 0; chase.place = world.place; chase.climbs = world.crowdSpans;
+      const v = state.trial.v; if (v) state.s = route.advance(state.s, v * vdt); const lean = placeRider(vdt, v); chase.lean = state.lean; chase.rough = 0; chase.climbs = world.crowdSpans;
       chase.update(vdt, rider.root.position, state.s, 8); rider.update(vdt, 8, lean, 85, 0, 0);
     } else {
       center.copy(rider.root.position);
@@ -1104,6 +1107,7 @@ function frame(now, manual) {
   }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
+  if (world.air) world.air.step(dt, state.s, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly
   if (world.crowd && state.mode !== 'paused') { const pdt = Math.min(dt, 0.1); world.peopleClock += pdt; world.crowd.rider(rider.root.position, pdt); }
   if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, route.wrapS(state.s), world.peopleClock); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;

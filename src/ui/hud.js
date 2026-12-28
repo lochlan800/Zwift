@@ -191,8 +191,9 @@ class MiniMap {
   }
 }
 
+// (to the nearest second, as in My stats and on the ride's page: the same ride must not read 7:07 here and 7:08 there)
 export function fmtTime(t) {
-  t = Math.floor(t);
+  t = Math.round(t);
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 }

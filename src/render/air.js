@@ -34,6 +34,18 @@ export function airMap(hf, trees) {
   return t;
 }
 
+// Simpler devices, and those that have had to give the mist up for speed, get the same amount of it without its banks and beams: as haze that thickens
+// from the camera on (shared.js, uAirFlat), as much as there is of it where the rider is. land: how wooded and how low the ride runs, every 10 m
+export function airAlong(map, hf, route) {
+  const { data, width: w, height: h } = map.image, M = map.userData.at, from = THREE.DataUtils.fromHalfFloat, n = Math.max(2, Math.ceil(route.length / 10)), a = new Float32Array(n * 2), p = { x: 0, z: 0, set(x, y, z) { this.x = x; this.z = z; return this; } };
+  for (let i = 0; i < n; i++) { route.at(i * 10, p); const u = Math.max(0, Math.min(w - 1, Math.round((M.x + p.x * M.z) * w - 0.5))), v = Math.max(0, Math.min(h - 1, Math.round((M.y + p.z * M.w) * h - 0.5))), k = (v * w + u) * 4; a[i * 2] = from(data[k + 1]); a[i * 2 + 1] = from(data[k + 2]); }
+  let wood = -1, low = 0;
+  return { step(dt, s, share, above) {
+    const i = Math.min(n - 1, Math.max(0, Math.floor(route.wrapS(s + 25) / 10))) * 2, e = wood < 0 ? 1 : 1 - Math.exp(-dt / 3); wood = wood < 0 ? a[i] : wood + (a[i] - wood) * e; low += (a[i + 1] - low) * e; const A = U.uAir.value;
+    U.uAirFlat.value.set(share * (A.x + A.y * (0.22 + 1.2 * low + 0.7 * wood) * 0.8 + A.w * wood * 0.8), 1 / 13, 0.35, Math.min(6, Math.max(0, above) / 13));
+  } };
+}
+
 const RAW = (frag, uniforms, defines = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms, defines, depthTest: false, depthWrite: false,
   vertexShader: 'in vec3 position; void main() { gl_Position = vec4(position.xy, 1.0, 1.0); }', fragmentShader: `precision highp float; precision highp sampler2D; precision highp sampler2DShadow;\nlayout(location = 0) out vec4 o;\n${frag}` });
 

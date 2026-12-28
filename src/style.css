@@ -279,8 +279,8 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
 .pr-t span { font-size: 13px; color: var(--ink); } .pr-t b { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
 .pr-t small { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
 .pr.none b { color: var(--muted); font-weight: 600; }
-.sec-h { display: flex; justify-content: space-between; align-items: flex-start; }
-.tbl-btn { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--glass-b); background: transparent; color: var(--ink); font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1; cursor: pointer; }
+.sec-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 0 14px; } #stRides .sec-h { flex-wrap: wrap; } #stRides .ed { margin: 0 0 10px auto; }
+.tbl-btn { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--glass-b); background: transparent; color: var(--ink); font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap; }
 .tbl-btn:hover { background: rgba(255,255,255,.08); }
 .chart { position: relative; }
 .chart svg { width: 100%; height: auto; display: block; overflow: visible; }

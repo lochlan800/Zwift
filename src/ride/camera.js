@@ -1,24 +1,23 @@
 import * as THREE from 'three';
+import { Flight } from './flight.js';
 
 // Camera rig. The default close chase camera is spring-damped, looks ahead along the route and never clips into
-// terrain or buildings. Further shots (close-up, side dolly, front, first person, drone, trackside TV and an auto
-// director) share one eased transition: the previous view is frozen relative to the rider and blended into the new one.
+// terrain or buildings. Further shots (close-up, side dolly, front, first person, drone, trackside TV and the slow
+// cinematic flight, flight.js) share one eased transition: the previous view is frozen relative to the rider and blended into the new one.
 export const CAM_MODES = [   // menu order; ids are stable (0 chase, 1 drone are used by test scripts)
   { id: 0, name: 'Chase', icon: 'chase' }, { id: 2, name: 'Close-up', icon: 'close' }, { id: 3, name: 'Side', icon: 'side' },
   { id: 4, name: 'Front', icon: 'front' }, { id: 5, name: 'First person', icon: 'fpv' }, { id: 1, name: 'Drone', icon: 'drone' },
   { id: 6, name: 'Trackside', icon: 'track' }, { id: 7, name: 'Cinematic', icon: 'cine' },
 ];
-// shot ids (the cinematic director, mode 7, picks among the shots)
-const SH = { CHASE: 0, DRONE: 1, CLOSE: 2, SIDE: 3, FRONT: 4, FPV: 5, TRACK: 6, ORBIT: 8, LOW: 9, CRANE: 10, WIDE: 11 };
-const FOV_S = { 0: 1, 1: 1, 2: 0.95, 3: 0.72, 4: 0.66, 5: 1.22, 6: 0.6, 8: 0.95, 9: 1.05, 10: 0.9, 11: 1.12 };
-const GCLEAR = { 0: 1.1, 1: 1.1, 2: 0.55, 3: 0.7, 4: 0.55, 5: 0, 6: 1.1, 8: 0.9, 9: 0.3, 10: 0.9, 11: 1.1 };
+const SH = { CHASE: 0, DRONE: 1, CLOSE: 2, SIDE: 3, FRONT: 4, FPV: 5, TRACK: 6, FLY: 7 };   // shot ids
+const FOV_S = { 0: 1, 1: 1, 2: 0.95, 3: 0.72, 4: 0.66, 5: 1.22, 6: 0.6, 7: 0.9 };
+const GCLEAR = { 0: 1.1, 1: 1.1, 2: 0.55, 3: 0.7, 4: 0.55, 5: 0, 6: 1.1, 7: 0.4 };
 // the lens of each shot: blur far behind the rider and close in front (share of the picture's height), shutter (seconds). What you ride by is sharp from edge to edge; only the
 // shots of a film camera beside the road have a softer distance
-const LENS = { 0: [0, 0, 0], 1: [0, 0, 0], 2: [0.0030, 0, 0], 3: [0.0046, 0, 0.0016], 4: [0.0040, 0, 0.0014], 5: [0, 0, 0], 6: [0.0036, 0, 0.0016], 8: [0.0040, 0, 0.0014], 9: [0.0040, 0, 0.0014], 10: [0.0028, 0, 0.002], 11: [0, 0, 0] };
-const CARRY = { 2: 1, 3: 1, 4: 1, 8: 1, 9: 1, 10: 1, 11: 1 };   // shots that travel with the rider
+const LENS = { 0: [0, 0, 0], 1: [0, 0, 0], 2: [0.0030, 0, 0], 3: [0.0046, 0, 0.0016], 4: [0.0040, 0, 0.0014], 5: [0, 0, 0], 6: [0.0036, 0, 0.0016], 7: [0.0032, 0, 0.0012] };
+const CARRY = { 2: 1, 3: 1, 4: 1 };   // shots that travel with the rider
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
-const rnd = Math.random;
 
 export class ChaseCamera {
   constructor(camera, hf, buildingIndex, route) {
@@ -39,7 +38,7 @@ export class ChaseCamera {
     this.dDesired = new THREE.Vector3(); this.dTarget = new THREE.Vector3();
     this.droneHeight = 9; this.droneBack = 10;   // low enough to see the rider clearly, high enough to see the area
     // multi-shot rig
-    this.shot = 0; this.prevShot = 0; this.blendT = 1; this.blendDur = 1.3; this.lift = 0; this.fresh = true; this.shotT = 0; this.shotDur = 8;
+    this.shot = 0; this.prevShot = 0; this.blendT = 1; this.blendDur = 1.3; this.lift = 0; this.fresh = true; this.shotT = 0;
     this.sPos = new THREE.Vector3(); this.sVel = new THREE.Vector3(); this.sLook = new THREE.Vector3(); this.sLookVel = new THREE.Vector3();
     this.sDes = new THREE.Vector3(); this.sTar = new THREE.Vector3(); this.oLook = new THREE.Vector3();
     this.fOff = new THREE.Vector3(); this.fLookOff = new THREE.Vector3(); this.fFov = 1;
@@ -48,17 +47,16 @@ export class ChaseCamera {
     this.baseFov = camera.fov; this.fovLive = 1; this.fovT = 1; this.fovOut = 1; this.gc = 1.1; this.near = camera.near;
     this.sg = 1; this.sgT = 0; this.sd = 3.5; this.ang = 0; this.bobPh = 0; this.clk = 0;
     this.spot = new THREE.Vector3(); this.spotDir = new THREE.Vector3(); this.spotN = 0;
-    this.pending = -1; this.fade = 0; this.dirT = 0; this.dirLast = -1; this.noPick = false; this.dR = new THREE.Vector3(); this.cine = 0; this.lean = 0; this.place = null; this.climbs = null; this.track = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
+    this.pending = -1; this.fade = 0; this.noPick = false; this.dR = new THREE.Vector3(); this.lean = 0; this.climbs = null; this.track = null; this.cars = null; this.fly = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
   }
   get high() { return this.mode === 1; }
   setMode(m) {
     if (m === this.mode && this.initialized) return;
     const old = this.mode; this.mode = m;
-    if (!this.initialized) { this.shot = m === 7 ? SH.WIDE : m; this.fresh = true; this.dirT = 0; return; }
-    if (m === 7) { this.dirT = 0; this.dirLast = -1; this._direct(this.lastS || 0, 0, true); return; }
+    if (!this.initialized) { this.shot = m; this.fresh = true; return; }
     // spot-planted trackside shots are far from the rider: dip to black through the cut instead of flying there
     if (m === SH.TRACK || this.shot === SH.TRACK) { this.pending = m; this.fade = Math.max(this.fade, 0.001); return; }
-    this._begin(m, 1.3);
+    this._begin(m, m === SH.FLY ? 3.2 : 1.3);
   }
   _begin(shot, dur, lift) {
     if (!this.initialized) { this.shot = shot; this.prevShot = shot; this.fresh = true; this.blendT = 1; return; }
@@ -68,20 +66,6 @@ export class ChaseCamera {
     } else this.blendT = 1;
     this.lift = lift !== undefined ? lift : ((shot === SH.DRONE || this.shot === SH.DRONE) ? 25 : 0);
     this.prevShot = this.shot; this.shot = shot; this.fresh = true; this.shotT = 0;
-  }
-  // choose the next cinematic shot
-  _direct(s, speed, first) {
-    const grade = this.route.gradient(s), pl = this.place ? this.place.at(s) : null;
-    const scen = Math.min(1, Math.max(0, (grade - 0.025) / 0.04)) + (pl ? pl.u : 0);   // climbs and the town centre want wide, scenic framing
-    const w = [[SH.WIDE, 1 + 2.2 * scen], [SH.CRANE, 1 + 1.6 * scen], [SH.ORBIT, 1 + 0.4 * scen], [SH.TRACK, first ? 0 : 1.2], [SH.FRONT, 0.9], [SH.SIDE, 1], [SH.LOW, 1]];
-    let tot = 0;
-    for (let i = 0; i < w.length; i++) { if (w[i][0] === this.dirLast || (first && w[i][0] === SH.LOW)) w[i][1] = 0; tot += w[i][1]; }
-    let r = rnd() * tot, pick = SH.WIDE;
-    for (let i = 0; i < w.length; i++) { r -= w[i][1]; if (r <= 0) { pick = w[i][0]; break; } }
-    const dur = pick === SH.ORBIT ? 8 + rnd() * 3 : pick === SH.CRANE ? 8 + rnd() * 4 : pick === SH.LOW ? 6 + rnd() * 2.5 : pick === SH.TRACK ? 11 : 6 + rnd() * 6;
-    const cut = pick === SH.TRACK || this.shot === SH.TRACK;
-    this._begin(pick, cut ? 0 : 1.3, 0);
-    this.shotDur = dur; this.dirT = dur; this.dirLast = pick;
   }
   _spring(p, v, target, omega, dt) {
     // critically damped spring (semi-implicit)
@@ -105,13 +89,12 @@ export class ChaseCamera {
     const route = this.route;
     this.lastS = s; this.clk += dt;
     if (this.initialized) {
-      // fade-through-black cuts, then the auto director (both before this frame's rider delta so snapshots stay consistent)
+      // fade-through-black cuts (before this frame's rider delta so snapshots stay consistent)
       if (this.pending >= 0) {
         this.fade += dt / 0.2;
         if (this.fade >= 1) { this.fade = 1; const m = this.pending; this.pending = -1; this._begin(m, 0, 0); }
       } else if (this.fade > 0) this.fade = Math.max(0, this.fade - dt / 0.45);
       if (this.shot === SH.SIDE && this.pending < 0 && (this.track ? this.shotT > 2.5 && this.track.at(s + speed * 0.5).side !== this.sg : this._pickSide(riderPos, 4, false))) { if (this.track) this.sg = -this.sg; this.noPick = true; this._begin(SH.SIDE, 2.2, 3.5); }   // other side has room: glide over the rider
-      if (this.mode === 7) { this.dirT -= dt; if (this.dirT <= 0) this._direct(s, speed, false); }
     }
     // forward direction from route (smoothed over a few metres)
     route.at(s + 4, this.tmp); route.at(s - 4, this.tmp2);
@@ -153,7 +136,7 @@ export class ChaseCamera {
       this.pos.copy(this.desired); this.look.copy(this.target); this.vel.set(0, 0, 0); this.lookVel.set(0, 0, 0);
       this.dPos.copy(this.dDesired); this.dLook.copy(this.dTarget); this.dVel.set(0, 0, 0); this.dLookVel.set(0, 0, 0);
       this.initialized = true; this.fresh = true; this.blendT = 1; this.pending = -1; this.fade = 0;
-      this.shot = this.mode === 7 ? (this.shot === 0 ? SH.WIDE : this.shot) : this.mode; this.shotT = 0; this.dirT = this.shotDur;
+      this.shot = this.mode; this.shotT = 0;
       this.prevRider = this.prevRider || new THREE.Vector3(); this.prevRider.copy(riderPos); this.fovLive = FOV_S[this.shot]; this.fovOut = this.fovLive;
     }
     // carry the camera along with the rider first, so the spring only smooths turns and bumps and the
@@ -173,11 +156,14 @@ export class ChaseCamera {
     const sh = this.shot;
     let lp = this.pos, ll = this.look;
     if (sh === SH.DRONE) { lp = this.dPos; ll = this.dLook; }
-    else if (sh !== SH.CHASE) { this._shot(sh, dt, riderPos, s, speed); lp = this.sPos; ll = this.sLook; }
-    if (sh !== SH.TRACK && sh !== SH.SIDE) this.fovT = FOV_S[sh];
-    this.cut += ((sh === SH.SIDE ? 1 : 0) - this.cut) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 3.5));
+    else if (sh === SH.FLY) {
+      const F = this.fly || (this.fly = new Flight({ route, hf: this.hf, bi: this.bi, track: this.track, cars: this.cars, calm: this.calm })); if (this.fresh) F.on = false;
+      F.update(dt, riderPos, s, speed, this.cam.aspect); lp = F.pos; ll = F.look; this.fovT = F.fov / this.baseFov; if (F.tired && this.pending < 0) { this.pending = SH.FLY; this.fade = Math.max(this.fade, 0.001); }
+    } else if (sh !== SH.CHASE) { this._shot(sh, dt, riderPos, s, speed); lp = this.sPos; ll = this.sLook; }
+    if (sh !== SH.TRACK && sh !== SH.SIDE && sh !== SH.FLY) this.fovT = FOV_S[sh];
+    const cutT = sh === SH.SIDE ? 1 : sh === SH.FLY ? smoother(Math.min(1, Math.max(0, (this.fly.across - 0.6) / 0.25))) : 0; this.cut += (cutT - this.cut) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 3.5));
     if (this.fresh) this.fovLive = this.fovT;
-    this.fovLive += (this.fovT - this.fovLive) * (1 - Math.exp(-dt * (sh === SH.SIDE ? 9 : 3)));
+    this.fovLive += (this.fovT - this.fovLive) * (1 - Math.exp(-dt * (sh === SH.SIDE || sh === SH.FLY ? 9 : 3)));
     // speed: the faster, the wider the view (the camera behind the rider moves in as it widens, so the rider stays as big as ever); a slow
     // climb draws the view in a little
     const fast = Math.min(1, Math.max(0, (speed - 3) / 13)), fs = fast * fast * (3 - 2 * fast), wide = sh === SH.CHASE ? 0.97 + 0.18 * fs : sh === SH.FPV ? 0.98 + 0.10 * fs : 1;
@@ -193,17 +179,7 @@ export class ChaseCamera {
       cp.y += Math.sin(e * Math.PI) * this.lift;
       this.fovOut = this.fFov + (this.fovLive - this.fFov) * e;
     } else { cp.copy(lp); cl.copy(ll); this.fovOut = this.fovLive; }
-    // handheld sway for the cinematic mode
-    this.cine += ((this.mode === 7 ? 1 : 0) - this.cine) * (1 - Math.exp(-dt * 1.5));
     let roll = 0;
-    if (this.cine > 0.01) {
-      const t = this.clk, k = this.cine;
-      cp.x += (Math.sin(t * 1.3) * 0.6 + Math.sin(t * 2.7 + 1.0) * 0.4) * 0.04 * k;
-      cp.y += (Math.sin(t * 1.1 + 2.0) * 0.6 + Math.sin(t * 2.3 + 0.4) * 0.4) * 0.035 * k;
-      cp.z += (Math.sin(t * 1.5 + 4.0) * 0.6 + Math.sin(t * 3.1) * 0.4) * 0.04 * k;
-      cl.x += Math.sin(t * 1.9 + 0.7) * 0.12 * k; cl.y += Math.sin(t * 1.6 + 3.0) * 0.1 * k; cl.z += Math.sin(t * 2.1 + 5.0) * 0.12 * k;
-      roll += Math.sin(t * 0.9 + 1.0) * 0.006 * k;
-    }
     // rough ground shakes the camera that rides along, a centimetre at most (not for people who ask their device for less movement)
     { const want = this.calm || !(sh === SH.CHASE || sh === SH.FPV || sh === SH.CLOSE) ? 0 : this.rough * Math.min(1, Math.max(0, (speed - 2) / 10)); this.jolt += (want - this.jolt) * (1 - Math.exp(-dt * 4)); }
     if (this.jolt > 0.01) {
@@ -291,7 +267,7 @@ export class ChaseCamera {
     const route = this.route, fwd = this.fwd, rx = -fwd.z, rz = fwd.x, des = this.sDes, tar = this.sTar;
     const fr = this.fresh;
     let om = 4, lom = 6, rigid = false;
-    const turned = this.noPick; if (fr) { this.ang = 0.25; if (this.noPick) { this.noPick = false; this.sgT = 0; } else if (this.sgT = -9, sh === SH.SIDE || sh === SH.CLOSE || sh === SH.LOW || sh === SH.CRANE || sh === SH.ORBIT) this._pickSide(rp, sh === SH.SIDE ? 4 : 2.5, true); }
+    const turned = this.noPick; if (fr) { this.ang = 0.25; if (this.noPick) { this.noPick = false; this.sgT = 0; } else if (this.sgT = -9, sh === SH.SIDE || sh === SH.CLOSE) this._pickSide(rp, sh === SH.SIDE ? 4 : 2.5, true); }
     switch (sh) {
       case SH.SIDE: {
         // a long lens from a camera car: always about the same size of rider in the picture, however far away the car has to be, and a
@@ -346,45 +322,11 @@ export class ChaseCamera {
         if (!fr && (past > 28 + (this.spotN % 3) * 4 || dist > 110)) {    // rider has gone by: hard cut to a new spot ahead
           this._pickSpot(rp, s); this.sPos.copy(this.spot); this.sLook.set(rp.x, rp.y + 1.1, rp.z); this.sLookVel.set(0, 0, 0);
           this.blendT = 1; this.fovLive = this.fovT;
-          if (this.mode === 7) this.dirT = Math.min(this.dirT, 0);   // the director moves on after the pass
         }
         _a.subVectors(rp, this.sPos);
         this.fovT = Math.min(0.8, Math.max(0.18, 0.8 - (Math.hypot(_a.x, _a.z) - 6) * 0.0168));   // zoom in when far, ease out as it passes
         tar.set(rp.x + fwd.x * speed * 0.12, rp.y + 1.1, rp.z + fwd.z * speed * 0.12);
         des.copy(this.spot); om = 20; lom = 7; break;
-      }
-      case SH.ORBIT: {
-        this.ang += dt * 0.32;
-        const sa = Math.sin(this.ang) * this.sg, ca = Math.cos(this.ang);
-        _a.set(-fwd.x * ca + rx * sa, 0, -fwd.z * ca + rz * sa);
-        const d = this._clipDir(rp, _a.x, _a.z, 5.2, 1.5, 1.5, 2.4);
-        this.sd += (d - this.sd) * Math.min(1, dt * (d < this.sd ? 8 : 1.5)); if (fr) this.sd = d;
-        des.set(rp.x + _a.x * this.sd, rp.y + 1.4 + 0.5 * Math.sin(this.ang), rp.z + _a.z * this.sd);
-        tar.set(rp.x, rp.y + 1.05, rp.z);
-        om = 6; lom = 8; break;
-      }
-      case SH.LOW: {
-        const k = Math.min(1, this.shotT / this.shotDur), fo = 3.2 - 6 * smoother(k);
-        const c = this._clipDir(rp, rx * this.sg, rz * this.sg, 2.3, 0.4, 0.4, 1.4);
-        des.set(rp.x + fwd.x * fo + rx * this.sg * c, rp.y + 0.38, rp.z + fwd.z * fo + rz * this.sg * c);
-        tar.set(rp.x, rp.y + 0.6, rp.z);
-        om = 4.5; lom = 8; break;
-      }
-      case SH.CRANE: {
-        const k = smoother(Math.min(1, this.shotT / this.shotDur));
-        const back = 4.5 + 3.5 * k, side = this.sg * (3.2 - 1.2 * k);
-        const dd = this._clipDir(rp, -fwd.x, -fwd.z, back, 1.3, 1.3, 2.4);
-        des.set(rp.x - fwd.x * dd + rx * side, rp.y + 1.1 + 9 * k, rp.z - fwd.z * dd + rz * side);
-        tar.set(rp.x + fwd.x * (1 + 3 * k), rp.y + 1.0, rp.z + fwd.z * (1 + 3 * k));
-        om = 5; lom = 6; break;
-      }
-      case SH.WIDE: {
-        route.at(s - 9, _a); _a.sub(rp); _a.y = 0; const l = _a.length() || 1; _a.multiplyScalar(1 / l);
-        const d = this._clipDir(rp, _a.x, _a.z, 9, 3.4, 3.4, 3.6);
-        this.sd += (d - this.sd) * Math.min(1, dt * (d < this.sd ? 8 : 1.2)); if (fr) this.sd = d;
-        des.set(rp.x + _a.x * this.sd, rp.y + 3.4, rp.z + _a.z * this.sd);
-        route.at(s + 14, tar); tar.y = tar.y * 0.4 + (rp.y + 1.3) * 0.6;
-        om = 3; lom = 4; break;
       }
     }
     if (fr) { this.sPos.copy(des); this.sLook.copy(tar); this.sVel.set(0, 0, 0); this.sLookVel.set(0, 0, 0); }
