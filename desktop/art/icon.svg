@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#13213c"/><stop offset=".55" stop-color="#2d4f86"/><stop offset=".8" stop-color="#f0a04a"/></linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset="1" stop-color="#ff8a2a"/></linearGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f8f50"/><stop offset="1" stop-color="#2c6237"/></linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fa544"/><stop offset="1" stop-color="#2f6a2e"/></linearGradient>
+    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="54"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#sky)"/>
+    <circle cx="172" cy="86" r="46" fill="url(#sun)"/>
+    <path d="M0 146C44 106 92 104 136 126S218 146 256 112V256H0Z" fill="url(#far)"/>
+    <path d="M0 214C60 194 130 188 256 200V256H0Z" fill="url(#near)"/>
+    <g fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="72" cy="170" r="38"/><circle cx="184" cy="170" r="38"/>
+      <path d="M72 170L108 102H162L184 170M108 102L132 170L160 104M72 170H132M94 82H122M108 102L105 84M162 102L156 82H176"/>
+    </g>
+  </g>
+</svg>

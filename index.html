@@ -257,6 +257,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="12" cy="32" r="8.5"/><circle cx="36" cy="32" r="8.5"/><path d="M12 32l8-15h11l5 15M20 17l5.5 15M17 12h7"/></svg>
         <div class="brand-t"><b>Horbury</b><span>Ride</span></div>
       </div>
+      <button class="full-btn hidden" id="fullBtn" type="button" title="Full screen (F11)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg><span>Full screen</span></button>
       <button class="profile-chip" id="profileChip" aria-label="Open my stats">
         <div class="lvl-ring" id="pcRing"><span id="pcLevel">1</span></div>
         <div class="pc-t"><b>Rider</b><small id="pcSub">Level 1 · 0.0 km</small></div>
@@ -387,6 +388,8 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <div class="dv-metrics">
             <div><b data-k="power">–</b><span>W</span></div><div><b data-k="cad">–</b><span>rpm</span></div><div><b data-k="speed">–</b><span>km/h</span></div>
           </div>
+          <div class="dv-found hidden" data-k="found" aria-live="polite"></div>
+          <div class="dv-links hidden" data-k="links"></div>
         </div>
         <button class="dv-btn" data-k="btn">Connect</button>
       </div>
@@ -396,6 +399,8 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <div class="dv-name"><b>Heart rate</b><span class="dv-state" data-k="state">Not connected</span></div>
           <div class="dv-sub" data-k="sub">Any Bluetooth heart-rate strap or watch broadcasting heart rate</div>
           <div class="dv-metrics"><div><b data-k="hr">–</b><span>bpm</span></div></div>
+          <div class="dv-found hidden" data-k="found" aria-live="polite"></div>
+          <div class="dv-links hidden" data-k="links"></div>
         </div>
         <button class="dv-btn" data-k="btn">Connect</button>
       </div>
@@ -409,6 +414,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
         <p id="dvHow">Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: your weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.</p>
       </div>
       <p class="dv-tip">Tip: wake the trainer by pedalling, and close other apps (Zwift, TrainerRoad, the maker’s app) that may already be connected to it.</p>
+      <p class="dv-tip hidden" id="dvReport">Something not working? <button type="button" class="dv-link">Copy a report</button><span></span></p>
     </div>
   </section>
 
@@ -430,7 +436,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
     </button>
     <div class="pedal-prompt hidden" id="pedalPrompt" role="status">
       <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="5"/><path class="crank" d="M24 24l9-12M33 12h6M24 24l-9 12M15 36H9"/></svg>
-      <div><b>Start pedalling to ride</b><span>Your rider sets off as soon as the trainer sees you pedal</span></div>
+      <div><b id="ppTitle">Start pedalling to ride</b><span id="ppText">Your rider sets off as soon as the trainer sees you pedal</span><button type="button" class="pp-solo hidden" id="ppSolo">Ride without it</button></div>
     </div>
     <div class="hud-rider">
       <div class="ghost-chip hidden" id="ghostChip" role="status"><i aria-hidden="true"></i><span id="gcLabel">Best lap</span><b id="gcGap">ready</b></div>

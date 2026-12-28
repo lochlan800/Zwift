@@ -1,0 +1,165 @@
+// The Bluetooth parts, driven by made-up sensors, a made-up radio and a clock that runs as fast as the computer can.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { UUID } from '../src/devices/profiles.js';
+import { Sensor } from '../src/devices/sensor.js';
+import { Line } from '../src/devices/line.js';
+import { Keeper } from '../src/devices/keeper.js';
+
+// ---------------------------------------------------------------- the clock: time passes only when run() says so
+class Clock {
+  constructor() { this.t = 0; this.list = []; this.n = 0; }
+  now() { return this.t; }
+  wait(ms) { return new Promise((r) => { this.list.push({ t: this.t + ms, n: this.n++, r }); }); }
+  async run(ms) {
+    const end = this.t + ms;
+    for (;;) {
+      await settle(); let k = -1; for (let i = 0; i < this.list.length; i++) if (this.list[i].t <= end && (k < 0 || this.list[i].t < this.list[k].t || (this.list[i].t === this.list[k].t && this.list[i].n < this.list[k].n))) k = i;
+      if (k < 0) break; const e = this.list.splice(k, 1)[0]; this.t = Math.max(this.t, e.t); e.r();
+    }
+    this.t = end; await settle();
+  }
+}
+const settle = async () => { for (let i = 0; i < 60; i++) await null; };
+const err = (name, message) => Object.assign(new Error(message), { name });
+const u16 = (v) => [v & 255, v >> 8 & 255];
+
+// ---------------------------------------------------------------- a device as a browser shows it
+class Hub { constructor() { this.on = {}; } addEventListener(k, f) { (this.on[k] = this.on[k] || new Set()).add(f); } removeEventListener(k, f) { if (this.on[k]) this.on[k].delete(f); } say(k, e) { for (const f of [...(this.on[k] || [])]) f(e); } }
+class Char extends Hub {
+  constructor(dev, uuid, o) { super(); this.dev = dev; this.uuid = uuid; Object.assign(this, o); this.listening = false; }
+  _alive() { if (!this.dev.gatt.connected) throw err('NetworkError', 'GATT Server is disconnected.'); if (this.dev.mute) return new Promise(() => {}); }
+  async startNotifications() { await this._alive(); this.listening = true; return this; }
+  async readValue() { this.dev.reads++; await this._alive(); return new DataView(new Uint8Array(this.value || [77]).buffer); }
+  async writeValueWithResponse(b) { await this._alive(); if (this.dev.writing) throw err('NetworkError', 'GATT operation already in progress.'); this.dev.writing = true; const a = [...new Uint8Array(b.buffer || b)]; await this.dev.clock.wait(this.dev.slow || 20); this.dev.writing = false; if (!this.dev.gatt.connected) throw err('NetworkError', 'gone'); this.dev.wrote.push(a); const r = this.dev.answer(a); if (r != null) this.tell([0x80, a[0], r]); }
+  tell(bytes) { if (this.listening && this.dev.gatt.connected) this.say('characteristicvaluechanged', { target: { value: new DataView(new Uint8Array(bytes).buffer) } }); }
+}
+class Device extends Hub {
+  constructor(clock, { id = 'AA', name = 'KICKR', services = {}, there = true, takes = 300 } = {}) {
+    super(); this.clock = clock; this.id = id; this.name = name; this.there = there; this.takes = takes; this.wrote = []; this.reads = 0; this.connects = 0; this.mute = false; const d = this;
+    this.answer = () => 1; this.chars = {};
+    for (const s in services) { this.chars[s] = {}; for (const c in services[s]) this.chars[s][c] = new Char(this, +c, services[s][c]); }
+    this.gatt = { connected: false, disconnect() { if (this.connected) d.drop(); }, async connect() { d.connects++; await clock.wait(d.takes); if (!d.there) { await clock.wait(4000); throw err('NetworkError', 'Connection attempt failed.'); } this.connected = true; return { getPrimaryService: async (u) => { if (!d.gatt.connected) throw err('NetworkError', 'gone'); if (!d.chars[u]) throw err('NotFoundError', 'No Services matching UUID'); return { getCharacteristic: async (c) => { if (!d.chars[u][c]) throw err('NotFoundError', 'No Characteristics'); return d.chars[u][c]; } }; } }; } };
+  }
+  drop() { this.gatt.connected = false; for (const s in this.chars) for (const c in this.chars[s]) this.chars[s][c].listening = false; this.say('gattserverdisconnected', {}); }
+  ride(watts, rpm) { const c = this.chars[UUID.FTMS][UUID.BIKE_DATA]; c.tell([...u16(0x44), ...u16(3000), ...(rpm == null ? [] : u16(rpm * 2)), ...u16(watts)]); }
+}
+const ftms = () => ({ [UUID.FTMS]: { [UUID.BIKE_DATA]: {}, [UUID.FTMS_CP]: {}, [UUID.FTMS_FEATURE]: {}, [UUID.FTMS_STATUS]: {} } });
+const strap = () => ({ [UUID.HRS]: { [UUID.HR_MEAS]: {} }, [UUID.BATTERY]: { [UUID.BATTERY_LEVEL]: { value: [88] } } });
+
+// ---------------------------------------------------------------- a computer's radio: finds the devices that are about and not connected
+class Radio {
+  constructor(clock) { this.clock = clock; this.about = []; this.on = true; this.has = true; this.req = null; this.asked = []; this.sees = 700; }
+  request(opt) {
+    this.asked.push({ t: this.clock.now(), opt }); if (this.req) throw new Error('two searches at once');
+    return new Promise((ok, no) => {
+      if (!this.has) return no(err('NotFoundError', 'Bluetooth adapter not available.')); if (!this.on) return no(err('NotFoundError', 'User cancelled the requestDevice() chooser.'));
+      const r = this.req = { ok, no, opt, told: new Set() }; (async () => { while (this.req === r) { await this.clock.wait(this.sees); if (this.req === r) this.look(); } })();
+    });
+  }
+  look() { const r = this.req; const fits = (d) => r.opt.acceptAllDevices || r.opt.filters.some((f) => f.services.every((s) => d.chars[s])); let news = false; const L = this.about.filter((d) => d.there && !d.gatt.connected && fits(d)); for (const d of L) if (!r.told.has(d.id)) { r.told.add(d.id); news = true; } if (news) this.onList(L.map((d) => ({ id: d.id, name: d.name }))); }
+  pick(id) { const r = this.req, d = this.about.find((x) => x.id === id); this.req = null; if (d) r.ok(d); else r.no(err('NotFoundError', 'gone')); }
+  cancel() { const r = this.req; this.req = null; if (r) r.no(err('NotFoundError', 'User cancelled the requestDevice() chooser.')); }
+}
+function rig(mem = null) {
+  const clock = new Clock(), radio = new Radio(clock), log = [], data = [], kept = { v: mem }; let state = null;
+  const keeper = new Keeper({ radio, clock, log: (...a) => log.push(((clock.t / 1000).toFixed(1) + ' ' + a.join(' '))), store: { get: () => kept.v, set: (v) => { kept.v = JSON.parse(JSON.stringify(v)); } }, send: (what, a, b) => { if (what === 'state') state = a; else data.push([a, b]); } });
+  return { clock, radio, keeper, log, data, kept, get state() { return state; } };
+}
+
+// ================================================================ one sensor
+test('a smart trainer: watts and cadence arrive, hills are sent, each one after the answer to the last', async () => {
+  const clock = new Clock(), dev = new Device(clock, { services: ftms() }), got = []; let lost = 0;
+  const s = new Sensor('trainer', { onData: (d) => got.push(d), onLost: () => lost++, clock });
+  const p = s.open(dev); await clock.run(1500); await p; assert.equal(s.up, true); assert.equal(s.profile, 'Smart trainer (FTMS)'); assert.equal(s.canControl, true);
+  dev.ride(231, 90); assert.deepEqual(got.at(-1), { speed: 30 / 3.6, cadence: 90, power: 231 }.power ? { speed: 3000 / 100 / 3.6, cadence: 90, power: 231 } : null);
+  assert.deepEqual(dev.wrote.slice(0, 2), [[0], [7]], 'asks for the controls, then starts');
+  for (let i = 1; i <= 20; i++) s.setGrade(i / 100); await clock.run(3000);
+  const hills = dev.wrote.filter((w) => w[0] === 0x11).map((w) => (w[3] | w[4] << 8) / 100); assert.equal(hills.at(-1), 20, 'the newest hill gets there'); assert.ok(hills.length <= 3, 'and no queue of old ones: ' + hills);
+  s.close(); assert.equal(dev.gatt.connected, false); assert.equal(lost, 0, 'letting go is not a loss');
+});
+test('a trainer that hands the controls to somebody else is asked for them again', async () => {
+  const clock = new Clock(), dev = new Device(clock, { services: ftms() }); let refuse = 0; dev.answer = (a) => (a[0] === 0x11 && refuse-- > 0 ? 5 : 1);
+  const s = new Sensor('trainer', { onData() {}, onLost() {}, clock }); s.open(dev); await clock.run(1500); s.setGrade(0.03); await clock.run(500); const n = dev.wrote.length; refuse = 1; s.setGrade(0.05); await clock.run(2000);
+  assert.deepEqual(dev.wrote.slice(n).map((w) => w[0]), [0x11, 0, 7, 0x11]); s.close();
+});
+test('a trainer that never answers orders still gets its hills', async () => {
+  const clock = new Clock(), dev = new Device(clock, { services: ftms() }); dev.answer = () => null; const s = new Sensor('trainer', { onData() {}, onLost() {}, clock });
+  s.open(dev); await clock.run(6000); assert.equal(s.canControl, true); s.setGrade(0.08); await clock.run(3000); assert.equal((dev.wrote.at(-1)[3] | dev.wrote.at(-1)[4] << 8), 800); s.close();
+});
+test('what a trainer leaves out of its main stream is taken from the side', async () => {
+  const clock = new Clock(), dev = new Device(clock, { services: { ...ftms(), [UUID.CPS]: { [UUID.CP_MEAS]: {} } } }), got = {}; const s = new Sensor('trainer', { onData: (d) => Object.assign(got, d), onLost() {}, clock });
+  s.open(dev); await clock.run(1500); const main = dev.chars[UUID.FTMS][UUID.BIKE_DATA], side = dev.chars[UUID.CPS][UUID.CP_MEAS]; for (let i = 0; i < 8; i++) { main.tell([...u16(0x40), ...u16(2500), ...u16(180)]); await clock.run(1000); }
+  assert.equal(side.listening, true); side.tell([...u16(0x20), ...u16(999), ...u16(10), ...u16(1000)]); side.tell([...u16(0x20), ...u16(999), ...u16(11), ...u16(1000 + 700)]);
+  assert.equal(got.power, 180, 'the watts stay those of the main stream'); assert.ok(Math.abs(got.cadence - 60 / (700 / 1024)) < 0.01); s.close();
+});
+test('a line that died without a word is noticed; one that is only quiet is kept', async () => {
+  const clock = new Clock(), dev = new Device(clock, { services: ftms() }); let lost = 0; const s = new Sensor('trainer', { onData() {}, onLost: () => lost++, clock }); s.open(dev); await clock.run(3000);
+  await clock.run(120000); assert.equal(lost, 0, 'nobody pedals, but the trainer answers'); assert.ok(dev.reads > 0 && dev.reads < 20, 'asked now and then: ' + dev.reads);
+  dev.mute = true; await clock.run(150000); assert.equal(lost, 1);
+});
+test('the wrong thing says so at once, and nothing hangs for ever', async () => {
+  const clock = new Clock(), lamp = new Device(clock, { name: 'Lamp', services: { 0x1812: {} } }), s = new Sensor('trainer', { onData() {}, onLost() {}, clock });
+  let e = null; s.open(lamp).catch((x) => { e = x; }); await clock.run(2000); assert.equal(e.final, true); assert.equal(lamp.gatt.connected, false);
+  const deaf = new Device(clock, { services: ftms() }); deaf.takes = 1e9; e = null; s.open(deaf).catch((x) => { e = x; }); await clock.run(31000); assert.equal(e.name, 'TimeoutError');
+});
+
+// ================================================================ in a browser: keep one line
+test('browser: three tries, then a plain sentence; and a lost trainer is tried for as long as it takes', async () => {
+  const clock = new Clock(), dev = new Device(clock, { services: ftms(), there: false }), states = []; const line = new Line('trainer', { onData() {}, onChange: (l) => states.push(l.state), clock });
+  line.take(dev); await clock.run(30000); assert.equal(line.state, 'error'); assert.match(line.error, /pedalling/); assert.equal(dev.connects, 3);
+  dev.there = true; line.take(dev); await clock.run(3000); assert.equal(line.state, 'connected'); assert.equal(line.name, 'KICKR');
+  dev.there = false; dev.drop(); await clock.run(20 * 60000); assert.equal(line.state, 'reconnecting', 'still trying after twenty minutes'); dev.there = true; await clock.run(15000); assert.equal(line.state, 'connected'); assert.equal(line.drops, 1);
+  const n = dev.connects; line.stop(); assert.equal(line.state, 'idle'); await clock.run(60000); assert.equal(dev.connects, n, 'after Disconnect it is left alone');
+});
+test('browser: picking another trainer while the first is being looked for', async () => {
+  const clock = new Clock(), a = new Device(clock, { id: 'A', name: 'A', services: ftms() }), b = new Device(clock, { id: 'B', name: 'B', services: ftms() }), line = new Line('trainer', { onData() {}, clock });
+  line.take(a); await clock.run(2000); a.there = false; a.drop(); await clock.run(1500); line.take(b); await clock.run(3000); assert.equal(line.state, 'connected'); assert.equal(line.name, 'B'); a.there = true; await clock.run(60000); assert.equal(a.gatt.connected, false); assert.equal(b.gatt.connected, true); assert.equal(line.name, 'B');
+});
+
+// ================================================================ in the app
+test('app: choose from a list, ride, and next time it connects by itself', async () => {
+  const r = rig(), dev = new Device(r.clock, { id: 'T1', name: 'KICKR CORE', services: ftms() }), other = new Device(r.clock, { id: 'T2', name: 'NEO 2T', services: ftms() }), h = new Device(r.clock, { id: 'H1', name: 'HRM', services: strap() }); r.radio.about = [dev, other, h];
+  r.keeper.start(); await r.clock.run(5000); assert.equal(r.radio.asked.length, 0, 'nothing remembered: no search at all');
+  r.keeper.connect('trainer'); await r.clock.run(2000); assert.deepEqual(r.state.found.map((d) => d.name).sort(), ['KICKR CORE', 'NEO 2T'], 'trainers only'); assert.equal(r.state.bt, 'on');
+  r.keeper.pick('T1'); await r.clock.run(2000); assert.equal(r.state.trainer.state, 'connected'); assert.equal(r.state.choosing, null); assert.deepEqual(r.kept.v.trainer, { id: 'T1', name: 'KICKR CORE' });
+  dev.ride(200, 85); assert.equal(r.data.at(-1)[0], 'trainer'); assert.equal(r.data.at(-1)[1].power, 200);
+  const n = r.radio.asked.length; await r.clock.run(60000); assert.equal(r.radio.asked.length, n, 'connected: no more searching');
+  // the next day
+  const q = rig(r.kept.v), d2 = new Device(q.clock, { id: 'T1', name: 'KICKR CORE', services: ftms(), there: false }); q.radio.about = [other, d2].map((d) => (d === other ? new Device(q.clock, { id: 'T2', name: 'NEO 2T', services: ftms() }) : d)); q.keeper.start(); await q.clock.run(40000);
+  assert.equal(q.state.trainer.state, 'looking'); assert.equal(q.state.trainer.name, 'KICKR CORE'); d2.there = true; await q.clock.run(27000); assert.equal(q.state.trainer.state, 'connected'); assert.equal(q.radio.about[0].gatt.connected, false, 'the neighbour’s trainer is left alone');
+});
+test('app: trainer and strap come back together, one search at a time', async () => {
+  const mem = { trainer: { id: 'T1', name: 'KICKR' }, hr: { id: 'H1', name: 'HRM' } }, r = rig(mem), t = new Device(r.clock, { id: 'T1', services: ftms() }), h = new Device(r.clock, { id: 'H1', name: 'HRM', services: strap() }); r.radio.about = [t, h];
+  r.keeper.start(); await r.clock.run(12000); assert.equal(r.state.trainer.state, 'connected'); assert.equal(r.state.hr.state, 'connected'); assert.equal(r.state.hr.battery, 88);
+  // the trainer sleeps for ten minutes, then somebody pedals
+  t.there = false; t.drop(); await r.clock.run(600000); assert.equal(r.state.trainer.state, 'looking'); assert.equal(r.state.hr.state, 'connected'); t.there = true; await r.clock.run(40000); assert.equal(r.state.trainer.state, 'connected');
+  // while the strap is on, the radio is left alone most of the time
+  t.there = false; t.drop(); await r.clock.run(400000); const from = r.clock.t, k = r.radio.asked.length; await r.clock.run(320000); assert.ok(r.radio.asked.length - k <= 11, 'searches in ' + (r.clock.t - from) / 1000 + ' s: ' + (r.radio.asked.length - k));
+});
+test('app: a short drop is back within seconds', async () => {
+  const r = rig({ trainer: { id: 'T1', name: 'KICKR' } }), t = new Device(r.clock, { id: 'T1', services: ftms() }); r.radio.about = [t]; r.keeper.start(); await r.clock.run(8000); r.keeper.setGrade(0.04, 0.004); await r.clock.run(1000); t.wrote.length = 0;
+  t.drop(); await r.clock.run(2000); assert.equal(r.state.trainer.state, 'connected'); assert.deepEqual(t.wrote.map((w) => w[0]), [0, 7, 0x11], 'and gets its hill back'); assert.equal(t.wrote.at(-1)[3], 400 & 255);
+});
+test('app: Bluetooth switched off is noticed, and it goes on by itself once it is on', async () => {
+  const r = rig({ trainer: { id: 'T1', name: 'KICKR' } }), t = new Device(r.clock, { id: 'T1', services: ftms() }); r.radio.about = [t]; r.radio.on = false; r.keeper.start(); await r.clock.run(10000); assert.equal(r.state.bt, 'off'); assert.ok(r.radio.asked.length <= 5, 'asked ' + r.radio.asked.length);
+  r.radio.on = true; await r.clock.run(8000); assert.equal(r.state.bt, 'on'); assert.equal(r.state.trainer.state, 'connected');
+  const q = rig(); q.radio.has = false; q.keeper.connect('trainer'); await q.clock.run(4000); assert.equal(q.state.bt, 'none');
+});
+test('app: a device that changed its address is known by its name, unless two have it', async () => {
+  const r = rig({ hr: { id: 'OLD', name: 'Watch 7' } }), w = new Device(r.clock, { id: 'NEW', name: 'Watch 7', services: strap() }); r.radio.about = [w]; r.keeper.start(); await r.clock.run(12000); assert.equal(r.state.hr.state, 'connected'); assert.equal(r.kept.v.hr.id, 'NEW');
+  const q = rig({ trainer: { id: 'OLD', name: 'KICKR' } }), a = new Device(q.clock, { id: 'A', services: ftms() }), b = new Device(q.clock, { id: 'B', services: ftms() }); q.radio.about = [a, b]; q.keeper.start(); await q.clock.run(60000); assert.equal(q.state.trainer.state, 'looking'); assert.equal(a.connects + b.connects, 0);
+});
+test('app: choosing while it looks for another; a choice that fails; forget; all devices', async () => {
+  const r = rig({ trainer: { id: 'OLD', name: 'Old one' } }), t = new Device(r.clock, { id: 'T1', name: 'Tacx', services: ftms() }), odd = new Device(r.clock, { id: 'X', name: 'Odd', services: { 0x1812: {} } }); r.radio.about = [t, odd]; r.keeper.start(); await r.clock.run(5000); assert.equal(r.state.trainer.state, 'looking'); assert.equal(r.state.trainer.known, 'Old one');
+  r.keeper.choose('trainer'); await r.clock.run(2000); assert.deepEqual(r.state.found.map((d) => d.id), ['T1']); r.keeper.choose('trainer', true); await r.clock.run(2000); assert.deepEqual(r.state.found.map((d) => d.id).sort(), ['T1', 'X']);
+  r.keeper.pick('X'); await r.clock.run(3000); assert.equal(r.state.trainer.state, 'error'); assert.match(r.state.trainer.error, /not a trainer/); assert.equal(r.kept.v.trainer.id, 'OLD', 'what did not work is not remembered');
+  r.keeper.choose('trainer'); await r.clock.run(2000); r.keeper.pick('T1'); await r.clock.run(3000); assert.equal(r.state.trainer.state, 'connected'); assert.equal(r.kept.v.trainer.id, 'T1');
+  r.keeper.disconnect('trainer'); await r.clock.run(1000); assert.equal(r.state.trainer.state, 'idle'); assert.equal(r.state.trainer.known, 'Tacx'); assert.equal(t.gatt.connected, false); r.keeper.connect('trainer'); await r.clock.run(5000); assert.equal(r.state.trainer.state, 'connected', 'Connect takes the remembered one, without a list');
+  r.keeper.forget('trainer'); await r.clock.run(1000); assert.equal(r.kept.v.trainer, null); assert.equal(r.state.trainer.known, ''); await r.clock.run(60000); assert.equal(r.radio.req, null);
+});
+test('app: the list closed, the laptop slept, the app closed', async () => {
+  const r = rig({ trainer: { id: 'T1', name: 'KICKR' } }), t = new Device(r.clock, { id: 'T1', services: ftms(), there: false }); r.radio.about = [t]; r.keeper.choose('hr'); await r.clock.run(1000); r.keeper.done(); await r.clock.run(2000); assert.equal(r.radio.req, null);
+  r.keeper.start(); await r.clock.run(3600000); const k = r.radio.asked.length; t.there = true; r.keeper.awake(); await r.clock.run(5000); assert.equal(r.state.trainer.state, 'connected', 'at once after the laptop slept'); assert.ok(k < 200, 'searches in an hour: ' + k);
+  r.keeper.setGrade(0.07); await r.clock.run(500); r.keeper.close(); await r.clock.run(3000); assert.equal(t.wrote.at(-1)[3] | t.wrote.at(-1)[4] << 8, 0, 'the hill is taken off'); assert.equal(t.gatt.connected, false); await r.clock.run(60000); assert.equal(r.radio.req, null);
+});

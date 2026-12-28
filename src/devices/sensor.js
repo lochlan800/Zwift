@@ -18,6 +18,8 @@ const STEP_MS = 12000;      // one question or order over a connection that stan
 const REPLY_MS = 1500;      // a trainer confirms an order; some never do
 const QUIET_MS = 12000;     // no numbers for so long: ask whether anybody is still there
 
+// what a device calls itself. (One that has not said its name is listed by the browser as unknown, with its address)
+export const nameOf = (d) => { const n = String(d.name || '').trim(); return /^unknown or unsupported/i.test(n) ? '' : n.slice(0, 80); };
 const hex = (n) => '0x' + n.toString(16).padStart(2, '0');
 // a trainer that answered, whatever the answer, is a trainer that is there
 const isDead = (e) => !e || e.name === 'NetworkError' || e.name === 'InvalidStateError' || e.name === 'TimeoutError' || e.name === 'AbortError';
@@ -37,9 +39,10 @@ export class Sensor {
 
   // One try. Done as soon as the numbers flow; hills and battery follow. Throws if it can't be reached; the error is `final` when the
   // device answers but is nothing to ride with.
-  open(device) {
+  // `patience`: how long to wait for the connection itself.
+  open(device, patience = LINK_MS) {
     this.close();
-    const s = this.s = { device, up: false, undo: [], ops: Promise.resolve(), profile: '', cp: null, has: {}, lastT: 0, calc: { circ: 2.105 }, probe: null, reply: null };
+    const s = this.s = { device, patience, up: false, undo: [], ops: Promise.resolve(), profile: '', cp: null, has: {}, lastT: 0, calc: { circ: 2.105 }, probe: null, reply: null };
     return new Promise((ok, no) => {
       const gone = () => {
         if (this.s !== s) return;
@@ -78,7 +81,7 @@ export class Sensor {
     const { device } = s, t0 = this.clock.now(), link = device.gatt.connect();
     // an attempt we gave up on may still come through later: let go of it then, or the trainer stays taken by nobody
     link.then(() => { if (this.s !== s && !(this.s && this.s.device === device)) try { device.gatt.disconnect(); } catch (e) { /* ignore */ } }, () => {});
-    const server = await this._within(link, LINK_MS, 'Connecting');
+    const server = await this._within(link, s.patience, 'Connecting');
     const service = async (u) => {
       try { return await this._op(s, 'Looking for services', () => server.getPrimaryService(u)); } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; }
     };
@@ -127,7 +130,7 @@ export class Sensor {
       const u = { 'Smart trainer (FTMS)': UUID.FTMS_FEATURE, 'Power meter': UUID.CP_FEATURE, 'Speed / cadence sensor': UUID.CSC_FEATURE }[s.profile];
       try { s.probe = await this._op(s, 'Features', () => s.main.getCharacteristic(u)); } catch (e) { /* none */ }
     }
-    this._watch(s);
+    this._watch(s); if (this.kind === 'hr') return;
     await this.clock.wait(4000); if (this.s !== s) return;
     // some trainers leave cadence (or even watts) out of their main stream and send it on the side
     const { cps, csc } = s.more || {}, lacks = ['power', 'cadence'].filter((k) => !s.has[k]);

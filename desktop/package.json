@@ -1,0 +1,8 @@
+{
+  "name": "horbury-ride",
+  "productName": "Horbury Ride",
+  "version": "1.0.0",
+  "description": "Ride your trainer through Horbury, Thornes Park, Middleton Park and Springhead Park",
+  "main": "main.cjs",
+  "private": true
+}

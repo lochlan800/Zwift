@@ -1,0 +1,7 @@
+{
+  "version": "45.8.2",
+  "from": "https://github.com/electron/electron/releases/download/v45.8.2/",
+  "sha256": {
+    "electron-v45.8.2-win32-x64.zip": "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3"
+  }
+}
