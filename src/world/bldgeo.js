@@ -132,3 +132,23 @@ export function triangulate(poly2) {
 // along the eaves says whether they fit. hw: from the eaves to the ridge, seen from above; s: rise per metre; hl: half the length of the eaves;
 // hip: the ends slope as well. 0: two rows, 1000: one row, 9999: none
 export function panelRows(hw, s, hl, hip) { const c = 1 / Math.hypot(1, s), fits = (up) => hw / c > up + 0.25 && hl - (hip ? up * c : 0) > 2.3; return fits(4.06) ? 0 : fits(2.38) ? 1000 : 9999; }
+
+// a tiny inset for every building, so that walls that coincide with a neighbour's wall never flicker
+export function insetOf(poly) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const q of poly) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ext = Math.max(x1 - x0, z1 - z0) / 2, eps = 0.02 + 0.07 * hash2b(cx * 0.37, cz * 0.53), k = Math.max(0.9, 1 - eps / Math.max(ext, 1));
+  return poly.map((q) => [cx + (q[0] - cx) * k, cz + (q[1] - cz) * k]);
+}
+// the roof of a painted building: heights above its base. low: which way a lean-to falls (0: it is none)
+export function shapeOf(b, poly) {
+  let H = Math.max(2.2, b.h || 6), E = Math.min(H, Math.max(2.0, b.e || H));
+  if (b._old && (b.r || 'flat') !== 'flat' && b.k !== 'church') { const j = (hash2b(b.p[0][0] * 1.3, b.p[0][1] * 0.7) - 0.5) * 0.5; E += j; H += j + (hash2b(b.p[0][1], b.p[0][0]) - 0.5) * 0.3; }
+  let roof = b.r || 'flat'; const O = b._axis ? obbAxis(poly, b._axis[0], b._axis[1]) : obb(poly); if (!O) return null;
+  if (roof === 'lean' ? H - E < 0.25 : roof !== 'flat' && (H - E < 0.4 || O.hw < 1.2)) roof = 'flat';
+  const low = roof === 'lean' ? Math.sign(b._lean[0] * O.vx + b._lean[1] * O.vz) || 1 : 0;   // a lean-to falls towards low * v
+  if (roof !== 'flat' && !low) { const most = O.hw * 1.28; if (H - E > most) H = E + most; }   // no steeper than 52 degrees
+  const s = roof === 'flat' ? 0 : (H - E) / (low ? 2 * O.hw : O.hw);
+  const roofH = roof === 'gabled' ? (u, v) => E + s * (O.hw - Math.abs(v)) : roof === 'hipped' ? (u, v) => E + s * Math.min(O.hw - Math.abs(v), O.hl - Math.abs(u)) : low ? (u, v) => E + s * (O.hw - low * v) : () => H;
+  return { O, roof, low, H, E: roof === 'flat' ? H : E, s, k: O.hl - O.hw, roofH, toUV: (x, z) => { const dx = x - O.cx, dz = z - O.cz; return [dx * O.ux + dz * O.uz, dx * O.vx + dz * O.vz]; }, toXZ: (u, v) => [O.cx + u * O.ux + v * O.vx, O.cz + u * O.uz + v * O.vz] };
+}

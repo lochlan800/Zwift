@@ -71,8 +71,9 @@ export function drawRuns(mesh, size, pick) {
 }
 
 /** mesh: with an index, standing where it was built. cell: size of a square (metres). kinds: a list made by Kinds, or kind(triangle, corner).
- *  far: from how many metres on a square is drawn the light way; gone: from when on not at all; soft: the light way will do for shadows more than 45 m off */
-export function inParts(mesh, { cell = 140, kinds = null, far = 300, gone = Infinity, soft = false } = {}) {
+ *  far: from how many metres on a square is drawn the light way; gone: from when on not at all; soft: the light way will do for shadows more than 45 m off;
+ *  solid: shadows get both ways, so that no sun falls through a house by its windows */
+export function inParts(mesh, { cell = 140, kinds = null, far = 300, gone = Infinity, soft = false, solid = false } = {}) {
   if (mesh.geometry.index.count < 300 && !kinds) return mesh;
   let kind = kinds; if (kinds && kinds.list) { const l = kinds.list(mesh.geometry.index.count / 3); kind = (t) => l[t]; }
   const { n, at, box, size } = bySquare(mesh.geometry, cell, kind), fall = new Float32Array(n).fill(-1), far2 = kinds ? far * far : Infinity, gone2 = gone * gone; kinds = kind = null;   // (they hold on to big lists)
@@ -80,7 +81,7 @@ export function inParts(mesh, { cell = 140, kinds = null, far = 300, gone = Infi
     const h = f.half, p = f.planes; for (let i = 0, b = 0; i < n; i++, b += 6) {
       let light = soft && h === 1;
       if (h === undefined) { const d = away2(box, b); if (d > gone2 || (p && !sees(p, box, b))) continue; light = d > far2; } else { if (fall[i] < 0) fall[i] = shades.boxFall(box, b); if (!shades.box(h, box, b, fall[i])) continue; }
-      const a = i * 3 + (light ? 1 : 0); D.add(at[a], at[a + 2] - at[a]);
+      const a = i * 3 + (light ? 1 : 0); D.add(at[a], at[solid && h !== undefined ? i * 3 + 3 : a + 2] - at[a]);
     }
   });
 }

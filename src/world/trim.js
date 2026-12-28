@@ -6,8 +6,8 @@ import { TRIM_LITE } from './litehouse.js';
 
 // Everything that sticks out of a house: sills, lintels with drops, door hoods, steps, gutters and pipes, chimney pots, shop
 // fronts. Small shapes with their own colour, gathered into one mesh for each stretch of street and only drawn from close by.
-// m: what it is made of (trimSurface below paints it): 0 painted wood, 1 stone, 2 plastic or iron, 3 clay, 4 lead, 5 brass, 6 tiles or slates
-export const M_WOOD = 0, M_STONE = 1, M_IRON = 2, M_CLAY = 3, M_LEAD = 4, M_BRASS = 5, M_TILE = 6;
+// m: what it is made of (trimSurface below paints it): 0 painted wood, 1 stone, 2 plastic or iron, 3 clay, 4 lead, 5 brass, 6 tiles or slates, 7 smooth painted sheet (big pieces)
+export const M_WOOD = 0, M_STONE = 1, M_IRON = 2, M_CLAY = 3, M_LEAD = 4, M_BRASS = 5, M_TILE = 6, M_SHEET = 7;
 
 export class TrimBuf {
   constructor() { this.cap = 2048; this.n = 0; this.p = new Float32Array(this.cap * 3); this.q = new Int8Array(this.cap * 4); this.c = new Uint8Array(this.cap * 4); this.idx = []; this.kinds = new Kinds(1); this.far = false; }   // far: what is being built now is big enough for a shadow that one sees from 50 m off
@@ -91,6 +91,7 @@ void trimSurface(vec3 w, vec3 N) {
   else if (m == 3) { c *= (0.72 + 0.5 * n.r) * (1.0 - 0.35 * smoothstep(0.45, 0.8, b.b)); bRough = 0.82; }
   else if (m == 4) { c *= 0.80 + 0.40 * n.g; bRough = 0.46; bMetal = 0.25; }
   else if (m == 5) { bRough = 0.30; bMetal = 0.9; }
+  else if (m == 7) { c *= (0.90 + 0.12 * b.g) * (1.0 - 0.22 * smoothstep(0.5, 0.85, texture2D(uNoise, vec2((w.x + w.z) * 0.5, w.y * 0.05)).b)); bRough = 0.42; }
   else { vec4 d = mPhoto(c.r > c.b * 1.3 ? ${MAS.plain} : ${MAS.slate}, p, 5.0, gx, gy, sl); c *= d.rgb * (0.82 + 0.34 * b.g); bAO *= mix(0.6, 1.0, smoothstep(0.05, 0.5, d.a)); bRough = 0.78; }
   if (dot(sl, sl) > 1e-6) bN = normalize(N * sqrt(max(0.06, 1.0 - dot(sl, sl))) + r * sl.x + up * sl.y);
   if (uWet > 0.01) { float k = uWet * (0.3 + 0.7 * max(N.y, 0.0)); c *= 1.0 - (m == 1 || m == 3 || m == 6 ? 0.42 : 0.12) * k; bRough = mix(bRough, 0.2, k * 0.8); }

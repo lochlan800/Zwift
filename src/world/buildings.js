@@ -6,11 +6,12 @@ import { shopSigns } from './shops.js';
 import { MASON } from './masonry.js';
 import { HOUSE_GLSL, NEAR_GLSL } from './housepaint.js';
 import { Houses, partsOf } from './houses.js';
+import { dressBlocks } from './blocks.js';
 import { glassMaterial, HOLES } from './glass.js';
 import { trimMaterial } from './trim.js';
 import { NEAR_LITE, FAR_LITE } from './litehouse.js';
 import { mulberry32 } from './heightfield.js';
-import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, panelRows, triOriented, hash2b, polyArea, triangulate } from './bldgeo.js';
+import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, panelRows, triOriented, hash2b, polyArea, insetOf, shapeOf, triangulate } from './bldgeo.js';
 
 export const pubFronts = [];
 // shop units found while building facades (used to place awnings, A-boards, the clock)
@@ -74,35 +75,11 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   if (poly.length < 3) return;
   const A = polyArea(poly);
   if (Math.abs(A) < 4) return;
-  {
-    // tiny per-building inset so walls that coincide with a neighbour's wall never z-fight
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const q of poly) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ext = Math.max(x1 - x0, z1 - z0) / 2;
-    const eps = 0.02 + 0.07 * hash2b(cx * 0.37, cz * 0.53);
-    const k = Math.max(0.9, 1 - eps / Math.max(ext, 1));
-    poly = poly.map((q) => [cx + (q[0] - cx) * k, cz + (q[1] - cz) * k]);
-  }
+  poly = insetOf(poly);
   const outSign = A > 0 ? 1 : -1; // see notes: A>0 => clockwise from above => outward = (dz,-dx)
   const kind = Math.max(0, KINDS.indexOf(b.k));
-  const base = b.b;
-  let H = Math.max(2.2, b.h || 6), E = Math.min(H, Math.max(2.0, b.e || H));
-  if (b._old && (b.r || 'flat') !== 'flat' && b.k !== 'church') { const j = (hash2b(b.p[0][0] * 1.3, b.p[0][1] * 0.7) - 0.5) * 0.5; E += j; H += j + (hash2b(b.p[0][1], b.p[0][0]) - 0.5) * 0.3; }
-  let roof = b.r || 'flat';
-  const O = b._axis ? obbAxis(poly, b._axis[0], b._axis[1]) : obb(poly);
-  if (!O) return;
-  if (roof === 'lean' ? H - E < 0.25 : roof !== 'flat' && (H - E < 0.4 || O.hw < 1.2)) roof = 'flat';
-  // keep pitch plausible (<= 52 deg)
-  const low = roof === 'lean' ? Math.sign(b._lean[0] * O.vx + b._lean[1] * O.vz) || 1 : 0;   // a lean-to falls towards low * v
-  if (roof !== 'flat' && !low) { const maxRise = O.hw * 1.28; if (H - E > maxRise) H = E + maxRise; }
-  const rise = H - E;
-  const s = roof === 'flat' ? 0 : rise / (low ? 2 * O.hw : O.hw);
-  const k = O.hl - O.hw;
-  const toUV = (x, z) => { const dx = x - O.cx, dz = z - O.cz; return [dx * O.ux + dz * O.uz, dx * O.vx + dz * O.vz]; };
-  const toXZ = (u, v) => [O.cx + u * O.ux + v * O.vx, O.cz + u * O.uz + v * O.vz];
-  const roofH = roof === 'gabled' ? (u, v) => E + s * (O.hw - Math.abs(v))
-    : roof === 'hipped' ? (u, v) => E + s * Math.min(O.hw - Math.abs(v), O.hl - Math.abs(u))
-      : low ? (u, v) => E + s * (O.hw - low * v) : () => H;
+  const base = b.b, S = shapeOf(b, poly); if (!S) return;
+  const { O, roof, low, H, E, s, k, toUV, toXZ, roofH } = S;
   const c = Math.min(15, b.c | 0);
   // colour, old or not, and one of eight looks (kind of brick or slate, stone or painted sills) shared by the houses of a block
   const q0 = (b._parent || b).p[0], cA = c + (b._old ? 16 : 0) + 32 * Math.floor(hash2b(Math.floor(q0[0] / 45) * 1.7 + c, Math.floor(q0[1] / 45) * 2.3) * 7.999);
@@ -400,12 +377,15 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
 }
 
 // --- material: see housepaint.js -------------------------------------------------------------------
-export async function createBuildings(features, slicer, onProgress, tcIdx = null, roadIdx = null, bIdx = null, hf = null) {
+export async function createBuildings(features, slicer, onProgress, tcIdx = null, roadIdx = null, bIdx = null, hf = null, lc = null) {
   const cells = new Map();
   const rnd = mulberry32(1234);
   // ---- the houses along the ride: real openings, frames, sills, shop fronts (houses.js)
-  const near = new Houses({ roadIdx, tcIdx, bIdx, hf, level: BLD.level, shops: shopUnits, pubs: pubFronts }), reach = BLD.level === 0 ? 72 : BLD.level === 1 ? 56 : 38;
+  const near = new Houses({ roadIdx, tcIdx, bIdx, hf, lc, level: BLD.level, shops: shopUnits, pubs: pubFronts }), reach = BLD.level === 0 ? 72 : BLD.level === 1 ? 56 : 38;
+  // a big flat-roofed shop or depot outside the old centre is a shed, not a house
+  for (const b of features.buildings) if ((b.k === 'commercial' || b.k === 'retail') && !b._tc && (b.r || 'flat') === 'flat' && b._dr < reach + 12 && b.p && b.p.length > 2 && Math.abs(polyArea(b.p)) > 600) b.k = 'industrial';
   if (roadIdx && bIdx && hf) for (const [i, b] of features.buildings.entries()) { if (!b._way || !(b._dr < reach) || b.landmarkModel || b._spire || b._millChimney || !NEARBY.has(b.k)) continue; try { b._near = near.build(b); } catch (e) { b._near = false; console.warn('house', e && e.message); } if ((i & 63) === 0) await slicer.tick(); }
+  if (roadIdx && bIdx && hf) { near.blocks = dressBlocks(near, features.buildings, reach + 12); await slicer.tick(); }
   const list = expandTerraces(features.buildings, hf, roadIdx, bIdx);
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
@@ -452,8 +432,8 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
   const wall = paint(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 1 }), 'house-near', true), glass = glassMaterial(BLD.uInterior), trim = trimMaterial(), fine = BLD.level === 0 ? 260 : BLD.level === 1 ? 200 : 120; let nv = 0;
   for (const [B, m] of [...near.cells.values()].flatMap((c) => [[c.G, wall], [c.W, glass]]).concat([...near.trims.values()].map((J) => [J, trim]))) {
     nv += B.n; const g = B.build(); if (!g) continue; const o = new THREE.Mesh(g, m); o.castShadow = m !== glass; o.receiveShadow = true; o.matrixAutoUpdate = false; o.name = m === wall ? 'houses' : m === glass ? 'house-glass' : 'house-trim'; 
-    group.add(inParts(o, m === wall ? { cell: 80, kinds: B.kinds, far: HOLES } : m === glass ? { cell: 80 } : { cell: 40, kinds: B.kinds, gone: fine, soft: true })); await slicer.tick();
+    group.add(inParts(o, m === wall ? { cell: 80, kinds: B.kinds, far: HOLES, solid: true } : m === glass ? { cell: 80 } : { cell: 40, kinds: B.kinds, gone: fine, soft: true })); await slicer.tick();
   }
-  console.info('houses along the ride', near.count, 'corners', nv, 'stretches', near.cells.size);
+  console.info('houses along the ride', near.count, 'works and schools', near.blocks, 'corners', nv, 'stretches', near.cells.size);
   return { group, material: mat, near: { count: near.count, corners: nv, ghosts: near.ghosts } };
 }

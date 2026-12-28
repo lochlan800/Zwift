@@ -28,7 +28,7 @@ function lineOf(cb, kc, m) {
       l = mill || chim || (old && h1 < 0.42) ? MAS.sooty : old || (c === 0 && h1 < 0.5) || c === 8 ? MAS.brick : MAS.stock;
       t = c === 0 ? [0.225, 0.118, 0.080] : c === 1 ? [0.205, 0.116, 0.086] : c === 2 ? [0.130, 0.077, 0.060] : c === 3 ? [0.300, 0.190, 0.128] : c === 8 ? [0.262, 0.116, 0.076] : [0.21, 0.12, 0.085]; if (chim) t = c >= 4 && c <= 5 ? [0.20, 0.165, 0.12] : [0.17, 0.105, 0.078];
     }
-    if (ind && !chim) return { ...plain(c < 3 ? [0.145, 0.185, 0.18] : c < 6 ? [0.105, 0.14, 0.215] : [0.38, 0.35, 0.27], 0.12), trim: [0.19, 0.105, 0.078] };
+    if (ind && !chim) return { ...plain(h1 < 0.34 ? [0.300, 0.320, 0.320] : h1 < 0.50 ? [0.100, 0.140, 0.112] : h1 < 0.66 ? [0.080, 0.120, 0.195] : h1 < 0.86 ? [0.420, 0.405, 0.350] : [0.160, 0.172, 0.180], 0.05), l: MAS.stock, trim: [0.30, 0.31, 0.315] };   // coloured sheets (their photograph is for the bricks below them)
     t = mul(mul(t, 0.86 + 0.28 * h2), mix([1.05, 1.0, 0.93], [0.95, 1.0, 1.07], h3));
     const dress = (c === 8 || c === 9) && !chim; let d = stone ? mul(t, 1.18) : old ? (h2 < 0.55 ? [0.285, 0.240, 0.170] : h2 < 0.80 ? [0.54, 0.52, 0.46] : h2 < 0.90 ? [0.50, 0.44, 0.31] : [0.045, 0.045, 0.047]) : h2 < 0.6 ? [0.34, 0.325, 0.285] : [0.52, 0.51, 0.475]; if (old && !dress) d = mul(d, 0.82);
     // soot: evenly over the whole wall, and in blotches
@@ -63,7 +63,7 @@ export function houseTable() {
 const HV = (near) => `varying vec4 vHx, vHv; flat varying vec4 vHa, vHb, vHs; ${near ? 'flat varying vec4 vHo;' : 'flat varying vec4 vHw;'}\n`;
 const V_HOUSE = (near) => /* glsl */`
 {
-  int cb = int(aB.x + 0.5), kind = int(aB.y + 0.5), sf = int(aB.z + 0.5), kc = kind == 6 ? 1 : kind == 13 ? 2 : kind >= 3 && kind <= 5 ? 3 : 0;
+  int cb = int(aB.x + 0.5), kind = int(aB.y + 0.5), sf = int(aB.z + 0.5), kc = kind == 6 ? 1 : kind == 13 ? 2 : ${near ? '0' : 'kind >= 3 && kind <= 5 ? 3 : 0'};   // (shops and offices along the ride are built of brick and stone like the houses)
   int m = sf == 0 || sf == 5 || sf == 7 || sf >= 13 ? ${WALL} : sf == 1 ? ${near ? `(aS.x > 0.5 ? ${ROOFS - 1} + int(aS.x + 0.5) : ${ROOF})` : ROOF} : sf == 3 ? ${CHIM} : sf == 8 ? ${BOARD} : sf == 9 ? ${RIDGE} : sf == 11 ? ${CAP} : sf == 12 ? ${METAL} : sf == 6 ? ${POT} : sf == 4 || sf == 10 ? ${DARK} : ${FLAT};
   vHa = texelFetch(uHouse, ivec2(cb, (kc * ${KIND} + m) * 2), 0); vHb = texelFetch(uHouse, ivec2(cb, (kc * ${KIND} + m) * 2 + 1), 0); float so = floor(vHb.w * 0.5); vHb.w -= so * 2.0;
   vec3 w = vAerialWorld, N = ltNw, T = abs(N.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(N.z, 0.0, -N.x)), B = cross(N, T), e = cameraPosition - w; float sg = aN4.w < 0.0 ? -1.0 : 1.0; vec2 S = H_SCALE[int(vHa.w + 0.5)];
@@ -98,7 +98,11 @@ const F_WALL = /* glsl */`
     vec3 col = vHa.rgb * mix(${v3(DASH)}, ph.rgb, vHb.w) * (0.84 + 0.32 * big.g);
     col = mix(col, cls < -0.5 ? vec3(0.070, 0.082, 0.026) : vec3(0.0), smoothstep(0.35, 0.75, big.r) * vHs.z);   // moss on a roof, soot on a wall
     float ft = clamp(h * 0.77, 0.0, 1.0); ltAO = (0.62 + 0.38 * ft) * vHv.w * (1.0 - vHb.w * 0.42 * (1.0 - clamp(ph.a * 1.8, 0.0, 1.0))); col *= mix(vec3(0.70, 0.74, 0.64), vec3(1.0), ft);
-    vec2 fw = fwidth(vHx.xy) * 0.7 + 1e-4;`;
+    vec2 fw = fwidth(vHx.xy) * 0.7 + 1e-4;
+    if (cls > 3.5) {   // ribbed sheets, one above the other, on a base of bricks
+      col = h < 1.8 ? ${v3([0.19, 0.105, 0.078].map((v, k) => v / MEAN[MAS.stock][k]))} * ph.rgb * (0.80 + 0.40 * big.b) : vHa.rgb * ${v3(DASH)} * (0.90 + 0.12 * big.g) * (1.0 + 0.17 * sin(u * 25.13) * clamp(1.25 - fw.x * 11.0, 0.0, 1.0)) * (1.0 - 0.30 * clamp(1.0 - abs(mod(h - 1.8, 3.3) - 0.03) / (fw.y + 0.02), 0.0, 1.0) * clamp(0.05 / fw.y, 0.0, 1.0));
+      col *= mix(vec3(0.74, 0.76, 0.68), vec3(1.0), ft);
+    }`;
 export const NEAR_LITE = {
   kind: 'house', up: 'vAerialWorld.y - aW.z', matt: true, uniforms: { uHouse: { get value() { return houseTable(); } } },
   vpars: HV(true) + 'uniform highp sampler2D uHouse;\n' + SCALES + TRIMS, vend: V_HOUSE(true),
@@ -117,8 +121,7 @@ export const FAR_LITE = {
   pars: HV(false) + 'precision highp sampler2DArray; uniform sampler2DArray uMCol; uniform sampler2D uNoise;\nfloat ltH(float n) { return fract(sin(n * 127.1) * 43758.5453); }\n',
   paint: F_WALL + /* glsl */`
     { float g = (vHw.w - h) * 0.67; if (g > 0.0) ltAO *= 1.0 - 0.38 * clamp(1.0 - g, 0.0, 1.0); }
-    if (cls > 3.5 && h < 1.8) col = vHb.rgb * (0.7 + 0.6 * big.b);   // a brick base under the sheets
-    if (cls > 0.5 && h < vHw.w - 0.25) {
+        if (cls > 0.5 && h < vHw.w - 0.25) {
       // painted windows and doors, set back in the wall
       float bw = vHw.x, hw = vHw.y, fh = vHw.z, off = 0.0, b0 = 0.86, b1 = 2.22; vec2 k = vec2(1.0, 2.0); bool shop = cls > 1.5 && cls < 2.5;
       if (shop) { if (h > 3.6) off = 3.6; else { fh = 3.6; bw *= max(1.0, floor(3.4 / bw + 0.5)); hw = bw * 0.44; b0 = 0.55; b1 = 2.80; k = vec2(2.0, 1.0); } }
@@ -202,8 +205,8 @@ export const GLASS_LITE = {
 // ---------------------------------------------------------------- sills, lintels, gutters, pipes, chimney pots (trim.js)
 export const TRIM_LITE = {
   kind: 'house', up: '4.0',
-  vpars: 'varying vec4 vTc; varying vec2 vTg; flat varying vec2 vTr;\n',
-  vend: /* glsl */`{ int m = int(aC.a * 255.0 + 0.5); vTc = vec4(aC.rgb * aC.rgb, aN4.w); vTg = vec2(vAerialWorld.x + vAerialWorld.z * 0.7, vAerialWorld.y) / 1.1; vTr = m == 2 ? vec2(0.36, 0.0) : m == 4 ? vec2(0.48, 0.2) : m == 5 ? vec2(0.32, 0.8) : m == 0 ? vec2(0.46, 0.0) : vec2(0.88, 0.0); if (m == 1) vTc.rgb *= 0.92; }`,
-  pars: 'varying vec4 vTc; varying vec2 vTg; flat varying vec2 vTr; uniform sampler2D uNoise;\n',
-  paint: `vec4 n = texture2D(uNoise, vTg); diffuseColor.rgb = vTc.rgb * (0.78 + 0.36 * n.g) * (1.0 - 0.22 * smoothstep(0.45, 0.75, n.b)); ltAO = vTc.a; roughnessFactor = vTr.x; metalnessFactor = vTr.y;`,
+  vpars: 'varying vec4 vTc; varying vec2 vTg; flat varying vec3 vTr;\n',
+  vend: /* glsl */`{ int m = int(aC.a * 255.0 + 0.5); vTc = vec4(aC.rgb * aC.rgb, aN4.w); vTg = vec2(vAerialWorld.x + vAerialWorld.z * 0.7, vAerialWorld.y) / (m == 7 ? 14.0 : 1.1); vTr = m == 7 ? vec3(0.46, 0.0, 0.25) : m == 2 ? vec3(0.36, 0.0, 1.0) : m == 4 ? vec3(0.48, 0.2, 1.0) : m == 5 ? vec3(0.32, 0.8, 1.0) : m == 0 ? vec3(0.46, 0.0, 1.0) : vec3(0.88, 0.0, 1.0); if (m == 1) vTc.rgb *= 0.92; }`,
+  pars: 'varying vec4 vTc; varying vec2 vTg; flat varying vec3 vTr; uniform sampler2D uNoise;\n',
+  paint: `vec4 n = texture2D(uNoise, vTg); diffuseColor.rgb = vTc.rgb * mix(0.93, (0.78 + 0.36 * n.g) * (1.0 - 0.22 * smoothstep(0.45, 0.75, n.b)), vTr.z); ltAO = vTc.a; roughnessFactor = vTr.x; metalnessFactor = vTr.y;`,
 };

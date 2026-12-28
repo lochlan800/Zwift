@@ -68,7 +68,7 @@ function waveOf(b, O, old, R) {
 
 export class Houses {
   // shops, pubs: lists that streetlife.js hangs awnings, signs and baskets on
-  constructor({ roadIdx, tcIdx, bIdx, hf, level, shops, pubs }) { Object.assign(this, { roadIdx, tcIdx, bIdx, hf, level, shops, pubs }); this.cells = new Map(); this.trims = new Map(); this.q = { seg: null, d: 0, t: 0, y: 0 }; this.count = 0; this.ghosts = []; }
+  constructor({ roadIdx, tcIdx, bIdx, hf, lc = null, level, shops, pubs }) { Object.assign(this, { roadIdx, tcIdx, bIdx, hf, lc, level, shops, pubs }); this.cells = new Map(); this.trims = new Map(); this.q = { seg: null, d: 0, t: 0, y: 0 }; this.count = 0; this.ghosts = []; }
   cell(x, z) {
     const at = (m, w, make) => { const k = Math.floor(x / w) + ',' + Math.floor(z / w); let c = m.get(k); if (!c) m.set(k, c = make()); return c; };
     const c = at(this.cells, CELL * WIDE, () => ({ G: new GeoBuf(true), W: new PaneBuf() })); return { G: c.G, W: c.W, J: at(this.trims, CELL, () => new TrimBuf()) };

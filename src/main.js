@@ -616,7 +616,7 @@ async function build() {
   BLD.lite = cfg.tier === 'low';
   BLD.level = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 1 : 0;
   BLD.uInterior.value = cfg.tier === 'low' ? 0 : 1;
-  const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc && tc.tcIdx, roadIdx, bIdx, hf);
+  const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc && tc.tcIdx, roadIdx, bIdx, hf, data.landcover);
   scene.add(buildings.group); if (!(await wallPics)) keepTrying(() => masonryTextures(renderer, smallPics), 10); await roomPics;
   if (horbury) { const bb = createBankBar(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;

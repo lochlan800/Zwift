@@ -108,7 +108,7 @@ void wallSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int surf, int look,
 /*END*/
   if (industrial && surf == 0) {   // profiled sheet above a brick base
     if (hgt > 1.8) {
-      vec3 clad = c < 3 ? vec3(0.145, 0.185, 0.18) : c < 6 ? vec3(0.105, 0.14, 0.215) : vec3(0.38, 0.35, 0.27); float ph = u / 0.25 * 6.2832, far = clamp(fw.x / 0.12, 0.0, 1.0);
+      float ck = hb(float(look) * 3.1 + float(c) + 0.7); vec3 clad = ck < 0.34 ? vec3(0.300, 0.320, 0.320) : ck < 0.50 ? vec3(0.100, 0.140, 0.112) : ck < 0.66 ? vec3(0.080, 0.120, 0.195) : ck < 0.86 ? vec3(0.420, 0.405, 0.350) : vec3(0.160, 0.172, 0.180); float ph = u / 0.25 * 6.2832, far = clamp(fw.x / 0.12, 0.0, 1.0);
       col = clad * mix(0.86 + 0.14 * sin(ph), 0.86, far) * (0.9 + 0.2 * big.g); nn = vec2(-cos(ph) * 0.45 * (1.0 - far) * sg, 0.0); bMetal = 0.25; bRough = 0.48; bAO = 1.0;
       col *= 1.0 - 0.35 * smoothstep(0.6, 0.9, texture2D(uNoise, vec2(u * 0.6, hgt * 0.03) + seed).b) * (1.0 - smoothstep(1.8, 4.5, hgt));
     } else { vec4 b = mPhoto(${MAS.stock}, p, seed, gx, gy, nn); col = vec3(0.19, 0.105, 0.078) * b.rgb; }

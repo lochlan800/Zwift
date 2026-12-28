@@ -14,18 +14,24 @@ const SHOPS = [
   ['Village Pharmacy', 0, 'bold 42px Verdana, Arial, sans-serif'], ['Hair & Beauty', 3, '300 46px "Segoe UI", Helvetica, Arial, sans-serif'],
   ['DRY CLEANING', 5, 'bold 44px Arial, Helvetica, sans-serif'], ['Homes & Lettings', 6, '600 43px "Segoe UI", Helvetica, Arial, sans-serif'],
 ];
-const W = 512, H = 64;
-// all the names in one picture, white on black, two across and eight down
+// over the doors of works and workshops: what they do, no names of firms
+const WORKS = [
+  ['JOINERY WORKS', 'bold 46px Arial, Helvetica, sans-serif'], ['Motor Repairs', 'bold 46px "Trebuchet MS", Verdana, sans-serif'], ['TYRES & EXHAUSTS', 'bold 42px "Arial Narrow", Arial, sans-serif'], ['TIMBER YARD', 'bold 46px Georgia, "Times New Roman", serif'],
+  ['Plumbing Supplies', '600 42px Verdana, "Trebuchet MS", sans-serif'], ['ENGINEERING', 'bold 48px Arial, Helvetica, sans-serif'], ['BUILDERS MERCHANT', 'bold 40px Arial, Helvetica, sans-serif'], ['UNIT TO LET', 'bold 48px "Arial Narrow", Arial, sans-serif'],
+];
+export const TRADES = WORKS.length;
+const W = 512, H = 64, NAMES = [...SHOPS.map((s) => [s[0], s[2]]), ...WORKS], ROWS = NAMES.length / 2;
+// all the names in one picture, white on black, two across
 export function shopSigns() {
-  const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 8; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  SHOPS.forEach(([name, , font], i) => { g.save(); g.translate((i % 2 + 0.5) * W, (Math.floor(i / 2) + 0.5) * H + 2); g.font = font; const w = g.measureText(name).width, k = Math.min(1, (W - 26) / w); g.scale(k, Math.min(1, k * 1.15)); g.fillText(name, 0, 0); g.restore(); });
+  const c = document.createElement('canvas'); c.width = W * 2; c.height = H * ROWS; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  NAMES.forEach(([name, font], i) => { g.save(); g.translate((i % 2 + 0.5) * W, (Math.floor(i / 2) + 0.5) * H + 2); g.font = font; const w = g.measureText(name).width, k = Math.min(1, (W - 26) / w); g.scale(k, Math.min(1, k * 1.15)); g.fillText(name, 0, 0); g.restore(); });
   const t = new THREE.CanvasTexture(c); t.format = THREE.RedFormat; t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return sent(t);
 }
 const trade = SHOPS.map((s) => s[1]), pick = (i, n) => (n === 1 ? trade[i] : `(s < ${i + n / 2}.0 ? ${pick(i, n / 2)} : ${pick(i + n / 2, n / 2)})`);
 
 export const SIGN_GLSL = /* glsl */`
 uniform sampler2D uSigns;
-float signText(float s, vec2 q, vec2 gx, vec2 gy) { if (abs(q.x) > 0.5 || abs(q.y) > 0.5) return 0.0; vec2 k = vec2(0.5, 0.125); return textureGrad(uSigns, (vec2(mod(s, 2.0), floor(s * 0.5)) + vec2(q.x + 0.5, 0.5 - q.y)) * k, vec2(gx.x, -gx.y) * k, vec2(gy.x, -gy.y) * k).r; }
+float signText(float s, vec2 q, vec2 gx, vec2 gy) { if (abs(q.x) > 0.5 || abs(q.y) > 0.5) return 0.0; vec2 k = vec2(0.5, ${(1 / ROWS).toFixed(6)}); return textureGrad(uSigns, (vec2(mod(s, 2.0), floor(s * 0.5)) + vec2(q.x + 0.5, 0.5 - q.y)) * k, vec2(gx.x, -gx.y) * k, vec2(gy.x, -gy.y) * k).r; }
 `;
 export const SHOP_GLSL = /* glsl */`
 ${SIGN_GLSL}
