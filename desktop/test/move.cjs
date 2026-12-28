@@ -1,4 +1,4 @@
-// "Move my rides" inside the app: node desktop/test/move.cjs <electron program> <staged app folder> [folder for pictures]
+// "Move my rides" and the full screen inside the app: node desktop/test/move.cjs <electron program> <staged app folder> [folder for pictures]
 'use strict';
 const path = require('node:path'), fs = require('node:fs'), { start, say, until, check, score, text, press, folder } = require('./air.cjs');
 const [, , electron, app, pics] = process.argv, data = folder();
@@ -12,6 +12,9 @@ const [, , electron, app, pics] = process.argv, data = folder();
   if (pics) { await g.evaluate(() => document.querySelector('.st-move').scrollIntoView({ block: 'center' })); await g.screenshot({ path: path.join(pics, 'move.png') }); }
   await g.evaluate(() => navigator.clipboard.writeText('something private')); check((await g.evaluate(() => window.horbury.paste())) === '', 'nothing else on the clipboard is handed over'); await press(g, '#mvPaste'); check(true, await said(/not a copy/));
   check((await g.evaluate(() => navigator.clipboard.readText().then(() => 'read', () => 'refused'))) === 'refused', 'the page itself cannot read the clipboard'); check(!a.errors.length, 'no errors ' + a.errors.join(' | '));
+  // the whole screen and back, by the button and by the Escape key
+  const name = () => text(g, '#fullBtn span'), key = (k) => g.evaluate((x) => document.dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })), k); await key('Escape'); await until(() => g.evaluate(() => document.getElementById('stats').classList.contains('hidden')), 3000, 'the home page');
+  check((await name()) === 'Full screen', 'in a window at first'); await press(g, '#fullBtn'); await until(async () => (await name()) === 'Leave full screen', 5000, 'the whole screen'); check(true, 'the button fills the screen'); await g.reload(); await ready(); await until(async () => (await name()) === 'Leave full screen', 5000, 'the word after a reload'); await key('Escape'); await until(async () => (await name()) === 'Full screen', 5000, 'the window'); check(true, 'Escape brings the window back');
   await a.close(); fs.rmSync(data, { recursive: true, force: true }); say(score.bad ? `${score.bad} BAD` : 'all well'); process.exit(score.bad ? 1 : 0);
 })().catch((e) => { say('FAILED', e.stack || e); process.exit(1); });
 setTimeout(() => { say('took too long'); process.exit(1); }, 100000).unref();

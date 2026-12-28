@@ -322,7 +322,11 @@ function openStats() {
 function closeStats() { ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }
 $('statsBtn').addEventListener('click', openStats);
 $('profileChip').addEventListener('click', openStats);
-if (window.horbury && window.horbury.full) { $('fullBtn').classList.remove('hidden'); $('fullBtn').addEventListener('click', () => { window.horbury.full(); $('fullBtn').blur(); }); }   // (the laptop app)
+let inFull = false;   // the laptop app's window fills the screen
+if (window.horbury && window.horbury.full) {
+  const b = $('fullBtn'); b.classList.remove('hidden'); b.addEventListener('click', () => { window.horbury.full(); b.blur(); });
+  window.horbury.radio.on((what, on) => { if (what === 'full') { inFull = !!on; b.querySelector('span').textContent = on ? 'Leave full screen' : 'Full screen'; } });
+}
 window.addEventListener('pagehide', () => { if (rec && (state.mode === 'ride' || state.mode === 'paused')) saveRide(); });
 
 // ---------------------------------------------------------------- Bluetooth trainer / power meter / heart rate
@@ -896,6 +900,7 @@ document.addEventListener('keydown', (e) => {
   if (devSheet.isOpen) { if (e.key === 'Escape') devSheet.close(); return; }
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
+  if (e.key === 'Escape' && (state.mode === 'title' || state.mode === 'loading') && inFull) { window.horbury.full(); return; }
   if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
   if (e.key === 'g' && (state.mode === 'ride' || state.mode === 'paused')) setGhostOn(!ghostOn);
   if (e.key === 'Escape' && camMenu.isOpen()) { camMenu.close(); return; }

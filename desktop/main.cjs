@@ -62,7 +62,7 @@ function openGame() {
   const show = () => { if (game.isVisible()) return; if (p.full) game.setFullScreen(true); else if (p.max) game.maximize(); game.show(); game.focus(); };
   game.once('ready-to-show', show); setTimeout(() => { if (game && !game.isDestroyed()) show(); }, 4000);
   let t = null; for (const k of ['resize', 'move', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) game.on(k, () => { clearTimeout(t); t = setTimeout(keepPlace, 600); });
-  game.on('minimize', rest); game.on('restore', rest); game.on('page-title-updated', (e) => e.preventDefault());
+  game.on('enter-full-screen', tellFull); game.on('leave-full-screen', tellFull); game.on('minimize', rest); game.on('restore', rest); game.on('page-title-updated', (e) => e.preventDefault());
   game.on('close', (e) => { keepPlace(); if (!leaving) { e.preventDefault(); leave(); } });
   const wc = game.webContents;
   wc.on('before-input-event', (e, k) => { if (k.type !== 'keyDown' || k.isAutoRepeat) return; if (k.key === 'F11' || (k.key === 'Enter' && k.alt)) { e.preventDefault(); full(); } });
@@ -78,6 +78,7 @@ function openGame() {
   wc.loadURL('app://horbury/index.html' + (TEST && process.env.HORBURY_QUERY ? '?' + process.env.HORBURY_QUERY : ''));
 }
 function full() { if (game) game.setFullScreen(!game.isFullScreen()); }
+const tellFull = () => { if (game && !game.isDestroyed()) game.webContents.send('tell', 'full', game.isFullScreen()); };
 // while somebody rides, the screen must not go dark: a rider touches neither mouse nor keys
 // (the game also goes on when another window covers it: many watch something else as they ride. Out of sight and not riding, it rests)
 const rest = () => { if (game && !game.isDestroyed()) game.webContents.setBackgroundThrottling(game.isMinimized() && !awake); };
@@ -110,7 +111,7 @@ ipcMain.on('tell', (e, what, a, b) => { if (!from(e, radio, 'radio')) return; if
 // what the game may ask for
 const TO_RADIO = new Set(['hello', 'connect', 'disconnect', 'choose', 'pick', 'done', 'forget', 'grade', 'eager']);
 ipcMain.on('do', (e, what, a, b) => {
-  if (!from(e, game, 'horbury')) return;
+  if (!from(e, game, 'horbury')) return; if (what === 'hello') tellFull();
   if (TO_RADIO.has(what)) { if (radio && !radio.isDestroyed()) radio.webContents.send('do', what, a, b); return; }
   if (what === 'settings') { if (process.platform === 'win32') shell.openExternal('ms-settings:bluetooth').catch(() => {}); }
   else if (what === 'report') report().then((t) => clipboard.writeText(t)); else if (what === 'riding') riding(!!a); else if (what === 'full') full();
