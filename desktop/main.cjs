@@ -115,6 +115,8 @@ ipcMain.on('do', (e, what, a, b) => {
   if (what === 'settings') { if (process.platform === 'win32') shell.openExternal('ms-settings:bluetooth').catch(() => {}); }
   else if (what === 'report') report().then((t) => clipboard.writeText(t)); else if (what === 'riding') riding(!!a); else if (what === 'full') full();
 });
+// "Paste rides": what lies on the clipboard is only handed over when it is a copy of rides
+ipcMain.handle('paste', async (e) => { if (!from(e, game, 'horbury')) return ''; const t = String(await clipboard.readText() || ''); return t.length < 6e6 && t.trimStart().startsWith('HORBURY-RIDES-1:') ? t : ''; });
 async function report() {
   let gpu = ''; try { const g = await app.getGPUInfo('basic'); gpu = (g.gpuDevice || []).map((d) => `${d.vendorId.toString(16)}:${d.deviceId.toString(16)}${d.active ? ' in use' : ''}${d.driverVersion ? ' driver ' + d.driverVersion : ''}`).join(', '); } catch (e) { /* no matter */ }
   const f = app.getGPUFeatureStatus();
@@ -147,7 +149,7 @@ app.whenReady().then(() => {
   const s = session.defaultSession; s.setSpellCheckerEnabled(false); s.setSpellCheckerDictionaryDownloadURL('app://none/'); s.setSpellCheckerLanguages([]);   // (or it asks the internet for a dictionary)
   s.protocol.handle('app', serve);
   s.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*'] }, (d, cb) => cb({ cancel: true }));   // nothing goes in or out
-  s.setPermissionRequestHandler((wc, what, cb) => cb(what === 'fullscreen')); s.setPermissionCheckHandler((wc, what) => what === 'fullscreen');
+  const MAY = new Set(['fullscreen', 'clipboard-sanitized-write']); s.setPermissionRequestHandler((wc, what, cb) => cb(MAY.has(what))); s.setPermissionCheckHandler((wc, what) => MAY.has(what));
   // a strap or trainer that wants to be paired: yes to those that only want a nod; one that shows a number to type in is not for us
   if (process.platform !== 'darwin') s.setBluetoothPairingHandler((d, cb) => { log('pairing asked:', d.pairingKind); cb({ confirmed: d.pairingKind === 'confirm' || d.pairingKind === 'confirmPin' }); });
   s.on('will-download', (e) => e.preventDefault());

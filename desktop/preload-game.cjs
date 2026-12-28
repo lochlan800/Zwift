@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld('horbury', {
   radio: { send: (what, a, b) => ipcRenderer.send('do', String(what), a, b), on: (fn) => { ears.push(fn); } },
   riding: (on) => ipcRenderer.send('do', 'riding', !!on),
   full: () => ipcRenderer.send('do', 'full'),
+  paste: () => ipcRenderer.invoke('paste'),
 });

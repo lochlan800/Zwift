@@ -65,6 +65,7 @@ import { Hud, fmtTime } from './ui/hud.js';
 import { createDevices } from './devices/ble.js';
 import { deviceSheet } from './ui/devsheet.js';
 import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
+import { wireMove } from './ui/moverides.js';
 import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
@@ -315,6 +316,7 @@ function openStats() {
   ui.stats.classList.remove('hidden');
   renderStats(ui.stats, statsStore.all(), REG);
   $('statsBack').addEventListener('click', closeStats);
+  wireMove(ui.stats, { give: async () => ({ ...(await statsStore.giveAll(REG)), kg: bodyKg }), take: (got) => { if (bodyKg == null && got.kg >= KG_MIN && got.kg <= KG_MAX) setWeight(got.kg); return statsStore.takeAll(got, REG); } });
   $('statsBack').focus({ preventScroll: true });
 }
 function closeStats() { ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }

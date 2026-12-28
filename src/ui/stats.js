@@ -4,6 +4,7 @@
 // Nothing here is shared with other viewers.
 
 import { ID_RE } from '../courses/registry.js';
+import { moveHtml } from './moverides.js';
 
 const LS_KEY = 'hb.rides.v1';
 const MAX_RIDES = 400;
@@ -141,6 +142,22 @@ export function createStatsStore(onChange) {
     save(r) {
       const c = clean(r); if (!c || c.dist < 100) return;
       put(c); writeLocal(rides); pushRemote(c); emit();
+    },
+    // everything that can go along to another place (moverides.js): all rides, and every course's best lap on its current line
+    async giveAll(reg) {
+      const far = (doc) => (col ? Promise.race([col.doc(doc).get().then((s) => (s && s.exists ? cleanGhost(s.data()) : null)).catch(() => null), new Promise((res) => setTimeout(res, 2500, null))]) : null);
+      const laps = await Promise.all(reg.list.map(async (c) => { const a = cleanGhost(readJSON(c.ghostKey)), b = await far(c.ghostDoc), g = a && b ? (b.lapTime < a.lapTime ? b : a) : a || b; return g && { course: c.id, layout: c.layout, ...g }; }));
+      return { rides, ghosts: laps.filter(Boolean) };
+    },
+    // rides and best laps from another place: what is new or better stays. How many that were
+    takeAll({ rides: R, ghosts: G }, reg) {
+      let n = 0, laps = 0;
+      for (const x of R.slice(0, MAX_RIDES)) { const c = clean(x); if (!c || c.dist < 100) continue; const l = rides.find((y) => y.id === c.id); if (l && c.dist <= l.dist + 1) continue; if (!l) n++; put(c); pushRemote(c); }
+      for (const x of G) {
+        const c = reg.get(x.course), g = c && Number(x.layout) === c.layout ? cleanGhost(x) : null, is = g && cleanGhost(readJSON(c.ghostKey)); if (!g || (is && is.lapTime <= g.lapTime)) continue;
+        writeJSON(c.ghostKey, g); laps++; if (c.ghostKey === GHOST_KEY) { ghost = g; pushGhost(); } else if (col) { const d = col.doc(c.ghostDoc); d.get().then((s) => { const o = s && s.exists ? cleanGhost(s.data()) : null; if (!o || g.lapTime < o.lapTime) return d.set({ kind: 'ghost', ...g }); }).catch(() => {}); }
+      }
+      if (n || laps) { writeLocal(rides); emit(); } return { rides: n, laps };
     },
   };
 }
@@ -303,6 +320,7 @@ export function renderStats(root, rides, reg) {
       ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
         : '<p class="empty-s">Your rides will be listed here.</p>'}
     </section>
+    ${moveHtml()}
     <p class="st-note">Stats are saved on this device${window.claude ? ' and, when you are signed in, to your private Claude storage so they follow you between devices' : ''}. Only you can see them.</p>
   </div>`;
 
