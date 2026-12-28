@@ -126,7 +126,7 @@ ${OVER}${AA}float ltLand, ltThings, ltVeg;
       if (o > 0.5 && q > 0.93 + 0.06 * n.r) discard;
       vec3 p2 = texture(uGCol, vec3(w.xz / 2.3, vRk.y)).rgb * G_OVER[int(vRk.y + 0.5)]; c = mix(vRa * p1, vRb * p2, m) * (0.86 + 0.28 * n2.g); c = mix(c, vRg * p2, o * vRk.w); ltVeg = max(o, vRk.y > 3.5 ? m : m * 0.4) * vRk.w;
     } else c = vRa * p1 * (0.78 + 0.44 * n.g) * (vRk.y > 0.5 ? mix(0.42, 1.0, smoothstep(0.0, 0.55, v / 0.12 + (n.a - 0.5) * 0.5)) : 1.0);
-    { float wet = vRw * (1.0 - 0.8 * ltVeg), pud = wet * smoothstep(0.58, 0.64, n2.a * 0.55 + n.b * 0.45); c *= 1.0 - 0.42 * wet; roughnessFactor = mix(mix(0.90, 0.38, wet), 0.02, pud); }
+    { float wet = vRw * (1.0 - 0.8 * ltVeg), pud = wet * smoothstep(0.52, 0.78, n2.a * 0.74 + n.b * 0.26); c *= 1.0 - 0.42 * wet - 0.22 * pud; roughnessFactor = mix(mix(0.90, 0.36, wet), 0.12, pud); }   // (puddles with soft rims)
     diffuseColor.rgb = c;`,
   light: GRASS_LIGHT('ltLand, ltThings', 'vec3(1.24, 1.19, 1.08)'),
 };

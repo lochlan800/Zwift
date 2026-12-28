@@ -7,6 +7,11 @@
 const KEY = 'hb.fit', OLD = 45 * 864e5, now = () => performance.now();
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }, write = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* storage blocked: found out anew each time */ } };
 
+// chosen by hand in the speed check: '' (found out by itself), 'lite' or 'full'
+const WISH = 'hb.want';
+export const wish = () => { try { const w = localStorage.getItem(WISH); return w === 'lite' || w === 'full' ? w : ''; } catch (e) { return ''; } };
+export function setWish(w) { try { if (w) localStorage.setItem(WISH, w); else localStorage.removeItem(WISH); } catch (e) { /* storage blocked */ } }
+
 export const WAYS = ['lite', 'low', 'medium', 'high'], lower = (a, b) => (WAYS.indexOf(a) < WAYS.indexOf(b) ? a : b);
 
 // ---------------------------------------------------------------- the bare chip
@@ -49,13 +54,13 @@ function speedOf(gl) {
 
 /** the way of drawing for this device. byName: what its kind and its chip's name say, never more than that */
 export function choose(byName, { mobile }) {
-  const c = chip(false), k = read(); if (c.soft) return 'lite';
+  const c = chip(false), k = read(), w = wish(); if (w) return w === 'lite' ? 'lite' : byName; if (c.soft) return 'lite';
   if (k.way && k.gpu === c.gpu && Date.now() - k.at < OLD) return lower(byName, k.way);
   if (mobile) return byName;   // (a phone's chip draws in quite another manner: the ride itself decides, tryOut below)
   const s = chip(true).speed; if (!s) return byName;
   // millions of small sums for one picture, on the step of the ladder that should do: the full way must leave room to spare, it is no use blurred
   const dots = Math.max(innerWidth * innerHeight, screen.width * screen.height * 0.75) / 1e6, d = Math.min(devicePixelRatio || 1, 2), m = Math.min(d, 1.5), high = dots * (12000 * (d * 0.83) ** 2 + 1500 * d * d), medium = dots * (9000 * Math.max(m * 0.67, 0.75) ** 2 + 1200 * m * m);
-  const way = lower(byName, s * 8 > high ? 'high' : s * 9 > medium ? 'medium' : 'lite'); write({ way, gpu: c.gpu, at: Date.now(), speed: Math.round(s) }); return way;
+  const way = lower(byName, s * 10 > high ? 'high' : s * 11 > medium ? 'medium' : 'lite'); write({ way, gpu: c.gpu, at: Date.now(), speed: Math.round(s) }); return way;
 }
 /** from now on this device draws the light way */
 export function goLight(why) { write({ ...read(), way: 'lite', gpu: chip(false).gpu, at: Date.now(), why }); }

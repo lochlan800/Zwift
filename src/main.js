@@ -87,7 +87,9 @@ import { createClimbFest, SPECTATORS } from './world/climbfest.js'; // CLIMBFEST
 import { createXcCourse } from './world/xccourse.js';
 import { keepAwake } from './awake.js';
 import { startLite, createLitePost } from './render/lite.js';
-import { tryOut, tried, goLight, known } from './render/fit.js';
+import { tryOut, tried, goLight, known, wish, setWish, forget, chip } from './render/fit.js';
+import { measure } from './render/measure.js';
+import { createSpeedCheck } from './ui/speedcheck.js';
 
 const $ = (id) => document.getElementById(id);
 const cfg = detectTier(); if (cfg.lite) { startLite(); document.documentElement.classList.add('lite'); }
@@ -136,7 +138,28 @@ function fatal(title, msg, word = 'Reload', act = again) {   // word, act: what 
 }
 // loads the page afresh, with the same ride
 function again() { try { if (COURSE) sessionStorage.setItem('hb.go', COURSE); } catch (e) { /* the ride has to be picked again */ } location.reload(); }
-if (light) { $('lightNote').classList.remove('hidden'); $('lightOff').onclick = () => { fullAgain(); again(); }; }
+if (light) { $('lightNote').classList.remove('hidden'); $('lightOff').onclick = () => { fullAgain(); again(); }; } else $('lightOff').classList.add('hidden');
+// what stands under the chosen ride about its picture, and the speed check behind it (only with a ride that is ready)
+function sayGraphics() {
+  $('lightNote').classList.remove('hidden'); if (!light) $('lightText').textContent = wish() ? `${cfg.lite ? 'Light' : 'Full'} graphics, as you chose. ` : cfg.lite ? 'Light graphics, so that the ride runs smoothly on this device. ' : 'Full graphics on this device. ';
+  $('speedBtn').classList.remove('hidden');
+}
+const speedCheck = createSpeedCheck({
+  root: $('speed'), wish: light ? 'lite' : wish(), choose(w) { setWish(w); if (!w) forget(); if (w !== 'lite' && light) fullAgain(); again(); },
+  about: () => ({ way: cfg.way, look: dynres.look, level: dynres.level, steps: dynres.steps.length - 1, dots: [canvas.width, canvas.height].map((n) => Math.round(n * (cfg.taa ? dynres.current() / renderer.getPixelRatio() : 1))), chip: chip(false).gpu, speed: known().speed || 0 }),
+  /** measures the ride (render/measure.js), then lets the ladder choose anew from what the busiest place needs */
+  async run(tell) {
+    const { route } = world, s0 = state.s, hidden = () => contextLost || document.hidden, logic = () => { state.mode = 'title'; try { const t = performance.now(), d = Math.min(100, Math.max(1, t - lastT)); lastT = t - d; frame(t, true); } finally { state.mode = 'loading'; } };
+    const draw = () => { logic(); dynres.applyPending(); renderer.info.reset(); post.composer.render(0.0167); }, at = (k) => { state.s = k * route.length; state.trial = { v: 0 }; world.chase.initialized = false; placeRider(0, 0); };
+    if (state.mode !== 'title') throw new Error('not on the home page'); state.mode = 'loading';
+    try {
+      const r = await measure({ renderer, scene, draw, logic, at, ride: (v) => { state.trial = { v }; }, dots: (k) => { dotsK = k; resize(); }, tell: (k, w) => tell(k * 0.9, w), gone: hidden });
+      if (dynres.auto && !hidden()) { tell(0.92, 'Choosing the best setting'); tried(cfg.way, await tryOut({ renderer, q: dynres, rest: nextFrame, gone: hidden, places: [0, 0.22, 0.55], at, draw }) || known().tried); }
+      return r;
+    } finally { dotsK = 1; resize(); renderer.shadowMap.autoUpdate = true; state.trial = null; state.s = s0; placeRider(0, 0); world.chase.initialized = false; lastT = performance.now(); state.mode = 'title'; }
+  },
+});
+$('speedBtn').onclick = () => { if (state.mode === 'title') speedCheck.start(); };
 
 // the heavy files (files.js): what every ride needs is fetched while the home page is being looked at, the map once a ride is picked.
 // When one cannot be had the player is asked; the button, or the connection coming back, carries on where the loading stopped
@@ -176,11 +199,11 @@ const camera = new THREE.PerspectiveCamera(cfg.mobile ? 62 : 58, 1, 0.35, 9000);
 camera.position.set(0, 200, 300);
 
 const world = {};
-let post, dynres; const shown = new THREE.Vector2();
+let post, dynres, dotsK = 1; const shown = new THREE.Vector2();   // dotsK: fewer dots for a moment, while the speed check measures
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   // the canvas has all the pixels it ever gets; how many of them the scene is drawn with changes with the speed of the device (render/quality.js)
-  const full = Math.min(window.devicePixelRatio || 1, cfg.outCap), drawn = dynres ? dynres.current() : Math.min(full, cfg.dprCap), dpr = cfg.taa ? full : drawn;
+  const full = Math.min(window.devicePixelRatio || 1, cfg.outCap), drawn = (dynres ? dynres.current() : Math.min(full, cfg.dprCap)) * dotsK, dpr = cfg.taa ? full : drawn;
   if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr); renderer.getSize(shown); if (shown.x !== w || shown.y !== h) renderer.setSize(w, h, false);
   if (post) post.setSize(drawn / dpr);
   camera.aspect = w / h;
@@ -651,6 +674,8 @@ async function build() {
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
     setRanges(shadowFar, treeNear, lod, props) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; world.propK = props; applyRanges(!!(world.chase && world.chase.high)); },
     setGround(blades, detail) { if (world.grass && world.grass.setRadius) world.grass.setRadius(blades); GROUND.uGFar.value = 0.55 * detail; if (world.motes) world.motes.setAmount(blades); },
+    // even the lowest step of the full way is too slow here: the next start is a light one, and the rider hears why
+    tooMuch() { const e = $('hudHint'); e.textContent = 'The full graphics are too much for this device. Your next ride starts with lighter ones, which run smoothly.'; e.classList.remove('hidden'); setTimeout(() => e.classList.add('hidden'), 12000); },
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
   world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
@@ -692,18 +717,18 @@ async function build() {
   // how much this device can do with the ride itself: it is drawn a few times in some places, and the step that runs smoothly is kept (render/fit.js)
   if (dynres.auto) {
     progress(0.995, 'Choosing the picture for this device'); await nextFrame();
-    const len = route.length, back = () => { state.s = 0; placeRider(0, 0); }, first = !known().tried;
+    const len = route.length, back = () => { state.trial = null; state.s = 0; placeRider(0, 0); world.chase.initialized = false; }, first = !known().tried;
     try {
-      const r = await tryOut({ renderer, q: dynres, rest: nextFrame, gone, places: first ? [0, 0.22, 0.55] : [0], at: (k) => { state.s = k * len; placeRider(0, 0); }, draw: () => { state.mode = 'title'; try { frame(lastT + 16.7, true); post.composer.render(0.0167); } finally { state.mode = 'loading'; } } });
+      const r = await tryOut({ renderer, q: dynres, rest: nextFrame, gone, places: first ? [0, 0.22, 0.55] : [0], at: (k) => { state.s = k * len; state.trial = { v: 0 }; world.chase.initialized = false; placeRider(0, 0); }, draw: () => { state.mode = 'title'; try { frame(lastT + 16.7, true); dynres.applyPending(); post.composer.render(0.0167); } finally { state.mode = 'loading'; } } });
       if (gone()) return; back(); console.info('picture', cfg.way, r && JSON.stringify(r));
-      if (r && r.tooMuch && !cfg.lite) { goLight('start'); progress(0.995, 'Changing to lighter graphics…'); setTimeout(again, 300); return; }
+      if (r && r.tooMuch && !cfg.lite && !wish()) { goLight('start'); progress(0.995, 'Changing to lighter graphics…'); setTimeout(again, 300); return; }
       if (r) tried(cfg.way, r);
     } catch (e) { console.error(e); back(); }
     lastT = performance.now(); state.mode = 'title'; frame(lastT, true); dynres.applyPending(); post.composer.render(0); if (gone()) return;
   }
   progress(1, 'Ready'); setTimeout(() => { if (!contextLost) safe(); }, 20000);   // (the first pictures of the ride still belong to the start)
   ui.ride.disabled = false;
-  ui.ride.classList.add('ready');
+  ui.ride.classList.add('ready'); sayGraphics();
   ui.loader.style.transition = 'opacity .5s'; ui.loader.style.opacity = '0'; setTimeout(() => ui.loader.classList.add('hidden'), 520);
   state.mode = 'title';
 }
@@ -1016,9 +1041,14 @@ function frame(now, manual) {
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;
-    center.copy(rider.root.position);
-    chase.orbitUpdate(dt, center, titleT);
-    rider.update(dt, 0, 0, 0);
+    if (state.trial) {   // the device is being tried out (render/fit.js, render/measure.js): the picture has to be the one you ride with
+      const v = state.trial.v; if (v) state.s = route.advance(state.s, v * vdt); const lean = placeRider(vdt, v); chase.lean = state.lean; chase.rough = 0; chase.place = world.place; chase.climbs = world.crowdSpans;
+      chase.update(vdt, rider.root.position, state.s, 8); rider.update(vdt, 8, lean, 85, 0, 0);
+    } else {
+      center.copy(rider.root.position);
+      chase.orbitUpdate(dt, center, titleT);
+      rider.update(dt, 0, 0, 0);
+    }
     updateGhost(dt, false);
   } else if (state.mode === 'paused' || state.mode === 'finished') {
     devices.updateGrade(0);
@@ -1060,14 +1090,14 @@ function frame(now, manual) {
   if (world.grass) world.grass.update(camera);
   world.sky.update(U.uTime.value, camera.position);
   U.uRiderPos.value.copy(rider.root.position);
-  { const c = world.chase, e = camera.matrixWorld.elements, p = rider.root.position; U.uCut.value.set(state.mode === 'title' || !c ? 0 : c.cut, -((p.x - camera.position.x) * e[8] + (p.y + 0.5 - camera.position.y) * e[9] + (p.z - camera.position.z) * e[10]), p.y + 0.02, 0); }
+  { const c = world.chase, e = camera.matrixWorld.elements, p = rider.root.position; U.uCut.value.set((state.mode === 'title' && !state.trial) || !c ? 0 : c.cut, -((p.x - camera.position.x) * e[8] + (p.y + 0.5 - camera.position.y) * e[9] + (p.z - camera.position.z) * e[10]), p.y + 0.02, 0); }
   if (dynres && world.place) {
     const pb = placeBias(world.place.at(state.s));
     dynres.setPlace(pb);
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;
   }
-  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1);
+  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' && !state.trial ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1);
   if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }

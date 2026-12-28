@@ -13,7 +13,7 @@
 // for the distances, and that same step ever more seldom when it turns out too much. What a device can do is remembered for its next ride.
 
 import { light } from './safestart.js';
-import { chip, choose, goLight } from './fit.js';
+import { chip, choose, goLight, wish } from './fit.js';
 
 // Old versions stored a Graphics choice; the game is fully automatic now, so drop it and never read it.
 try { localStorage.removeItem('hb.gfx'); } catch (e) { /* storage blocked */ }
@@ -206,7 +206,7 @@ export class AdaptiveQuality {
         this._go(q.look, q.level); this.row = null; return;
       }
       if (this.level >= M && (q.far || this.look >= M)) {
-        if (q.far && q.n < 3) q.n = 3; if (!this.cfg.lite && this.look >= M && this.ft > 27 && (this.low = (this.low || 0) + dtMs) > 10000) { this.low = -1e9; goLight('ride'); if (this.hooks.tooMuch) this.hooks.tooMuch(); }   // the lowest step for some ten seconds and still not smooth: the light way from the next start on
+        if (q.far && q.n < 3) q.n = 3; if (!this.cfg.lite && !wish() && this.look >= M && this.ft > 27 && (this.low = (this.low || 0) + dtMs) > 10000) { this.low = -1e9; goLight('ride'); if (this.hooks.tooMuch) this.hooks.tooMuch(); }   // the lowest step for some ten seconds and still not smooth: the light way from the next start on
         return;
       }
       const r = this.ft / this.target, n = r > 2.3 ? 3 : r > 1.6 ? 2 : 1; q.n += n; this._go(q.far ? this.look : this.look + n, this.level + n);

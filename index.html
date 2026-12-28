@@ -311,7 +311,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <svg class="rc-profile" id="rcProfile" aria-label="Elevation profile"></svg>
         </div>
 
-        <div class="light-note hidden" id="lightNote">Lighter graphics are on, because the full ones stopped on this device. <button type="button" id="lightOff">Try the full ones</button></div>
+        <div class="light-note hidden" id="lightNote"><span id="lightText">Light graphics are on, because the full ones stopped on this device. </span><button type="button" id="lightOff">Try the full ones</button> <button type="button" class="hidden" id="speedBtn">Speed check</button></div>
         <div class="home-actions">
         <div class="loader hidden" id="loader">
           <div class="bar"><div class="fill" id="loadFill"></div></div>
@@ -424,7 +424,23 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
     </div>
   </section>
 
+  <section id="speed" class="screen devices hidden" aria-label="Speed check">
+    <div class="dv-sheet sp-sheet" role="dialog" aria-modal="true" aria-labelledby="spTitle">
+      <header class="dv-head">
+        <div><div class="kicker">Graphics</div><h2 id="spTitle">Speed check</h2></div>
+        <button class="back-btn dv-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div class="sp-busy hidden" role="status"><div class="sp-bar"><i></i></div><p class="sp-say">Starting</p><p class="sp-note">This takes about 20 seconds. Leave this window in front.</p></div>
+      <div class="sp-box" aria-live="polite"></div>
+      <div class="sp-foot">
+        <div class="sp-way" role="group" aria-label="Graphics"><button type="button" data-way="">Automatic</button><button type="button" data-way="lite">Light</button><button type="button" data-way="full">Full</button></div>
+        <div class="sp-acts"><button type="button" class="dv-link sp-again">Check again</button><button type="button" class="dv-link sp-copy">Copy the numbers</button></div>
+      </div>
+    </div>
+  </section>
+
   <section id="hud" class="hidden" aria-live="off">
+    <div class="hud-hint hidden" id="hudHint" role="status"></div>
     <div class="hud-top">
       <div class="metric"><div class="v" id="hDist">0.00</div><div class="u">km</div></div>
       <div class="metric hidden" id="mLap"><div class="v" id="hLap">1</div><div class="u">lap</div></div>

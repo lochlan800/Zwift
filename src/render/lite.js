@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, LITE, AERIAL_GLSL, GRID_GLSL, OCC_GLSL } from '../world/shared.js';
+import { U, LITE, AERIAL_GLSL, SKY_LUT_GLSL, GRID_GLSL, OCC_GLSL } from '../world/shared.js';
 
 // The light way of drawing, for computers whose graphics chip cannot manage the full one (chosen by fit.js, `lite` in quality.js).
 //
@@ -33,7 +33,7 @@ function fillCube(t, warm) {
 }
 
 export const LU = {
-  uShow: { value: null }, uShowE: { value: 0.95 / RANGE },
+  uShow: { value: null }, uShowE: { value: 0.95 / RANGE }, uDome: { value: null },
   uLSun: { value: new THREE.Color(1, 1, 1) },   // what sunlight adds to a white surface that faces the sun
   uL0: { value: new THREE.Vector3(1, 1, 1) }, uLx: { value: new THREE.Vector3() }, uLy: { value: new THREE.Vector3() }, uLz: { value: new THREE.Vector3() },   // the light from all round: evenly, and more or less of it towards x, y, z
 };
@@ -44,6 +44,26 @@ uniform sampler3D uShow; uniform float uShowE;
 vec3 hbShow(vec3 c) { return texture(uShow, sqrt(clamp(c * uShowE, 0.0, 1.0)) * ${((N - 1) / N).toFixed(6)} + ${(0.5 / N).toFixed(6)}).rgb; }
 #endif
 `;
+
+// ---------------------------------------------------------------- the colour of the sky in each direction, as haze and mirrors need it
+// The full way works it out from the sky's picture, the weather and the golden haze whenever it is asked for: some seventy small sums. Here that is done once for a round
+// picture of the whole sky (straight up is its middle, the horizon its rim), anew only while the weather changes.
+const DOME = 96, SKY_DOME = /* glsl */`uniform sampler2D uDome;
+vec3 skyLUT(vec3 d) { float l = inversesqrt(dot(d, d)); return textureLod(uDome, d.xz * inversesqrt(max(dot(d.xz, d.xz), 1e-8)) * ((1.0 - max(d.y * l, 0.07)) * 0.5) + 0.5, 0.0).rgb; }
+`, domed = (src) => src.replaceAll(SKY_LUT_GLSL, SKY_DOME);
+let dome = null;
+/** draws, and says whether something came of it (while the programs are made, a whole picture is gone through without drawing: warmup.js, makeRest) */
+const drawn = (renderer, sc, cam) => { const n = renderer.info.render.calls; renderer.render(sc, cam); return renderer.info.autoReset || renderer.info.render.calls !== n; };
+function paintDome(renderer) {
+  if (!U.uSkyLUT.value) return;
+  const v = [U.uGrey, U.uHaze, U.uLightning].map((u) => u.value.toFixed(3)).join() + U.uGreyCol.value.getHexString() + U.uSkyLUT.value.uuid + U.uSunDir.value.x.toFixed(4); if (dome && dome.sig === v) return;
+  if (!dome) {
+    const rt = new THREE.WebGLRenderTarget(DOME, DOME, { type: THREE.HalfFloatType, depthBuffer: false }), m = new THREE.ShaderMaterial({ uniforms: { ...U }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `#include <common>\nvarying vec2 vP;\n${AERIAL_GLSL}\nvoid main() { float r = length(vP), y = 1.0 - min(r, 0.995), k = sqrt(max(1.0 - y * y, 0.0)) / max(r, 1e-4); gl_FragColor = vec4(skyLUT(vec3(vP.x * k, y, vP.y * k)), 1.0); }` });
+    m.userData.shown = true; const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; sc.add(q); dome = { rt, sc, cam: new THREE.Camera(), sig: '' }; LU.uDome.value = rt.texture;
+  }
+  const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(dome.rt); if (drawn(renderer, dome.sc, dome.cam)) dome.sig = v; renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto;
+}
 
 // ---------------------------------------------------------------- light and haze at the corners
 /** needs AERIAL_GLSL (shared.js). add: haze in front of this place, keep: what is left of the colour behind it */
@@ -137,7 +157,7 @@ float ltSunAt(float land, float things) {
 /** each uniform is said once: later declarations of the same name go */
 export function tidy(src) {
   const seen = new Set();
-  return src.replace(/^([ \t]*)?#(define|if|ifdef|ifndef|else|elif|endif|include|undef|extension|version)[^\n]*$|\buniform\s+((?:highp|mediump|lowp)\s+)?(\w+)\s+([^;{}]+);/gm, (all, _s, dir, prec, type, names) => {
+  return domed(src).replace(/^([ \t]*)?#(define|if|ifdef|ifndef|else|elif|endif|include|undef|extension|version)[^\n]*$|\buniform\s+((?:highp|mediump|lowp)\s+)?(\w+)\s+([^;{}]+);/gm, (all, _s, dir, prec, type, names) => {
     if (dir) return all; const left = names.split(',').map((n) => n.trim()).filter((n) => { const k = n.replace(/\s*\[.*$/, ''); if (seen.has(k)) return false; seen.add(k); return true; });
     return left.length ? `uniform ${prec || ''}${type} ${left.join(', ')};` : '';
   });
@@ -245,7 +265,7 @@ void main() {
 const wrapMain = (fs, seeThrough) => tidy(SHOW_GLSL + fs.replace(/\bvoid\s+main\s*\(\s*(?:void)?\s*\)/, 'void hbMain()') + `\nvoid main() { hbMain(); gl_FragColor = vec4(hbShow(gl_FragColor.rgb), ${seeThrough ? 'gl_FragColor.a' : '1.0'}); }\n`);
 function plainly(shader, renderer) {
   if (this.isMeshDepthMaterial || this.isMeshDistanceMaterial || this.userData.shown || renderer.getRenderTarget() !== null) return;
-  if (this.isShaderMaterial) { if (this.isRawShaderMaterial || /\bgl_FragColor\b/.test(shader.fragmentShader) === false) return; Object.assign(shader.uniforms, { uShow: LU.uShow, uShowE: LU.uShowE }); shader.fragmentShader = wrapMain(shader.fragmentShader, this.transparent || this.alphaToCoverage || this.blending !== THREE.NormalBlending); return; }
+  if (this.isShaderMaterial) { if (this.isRawShaderMaterial || /\bgl_FragColor\b/.test(shader.fragmentShader) === false) return; Object.assign(shader.uniforms, { uShow: LU.uShow, uShowE: LU.uShowE, uDome: LU.uDome }); shader.vertexShader = domed(shader.vertexShader); shader.fragmentShader = wrapMain(shader.fragmentShader, this.transparent || this.alphaToCoverage || this.blending !== THREE.NormalBlending); return; }
   if (this.isMeshStandardMaterial) { const own = this.onBeforeCompile, key = this.customProgramCacheKey; litePatch(this, { key: 'plain' }); this.onBeforeCompile(shader, renderer); this.onBeforeCompile = own; this.customProgramCacheKey = key; return; }
   if (shader.fragmentShader.includes('#include <colorspace_fragment>')) { Object.assign(shader.uniforms, { uShow: LU.uShow, uShowE: LU.uShowE }); shader.fragmentShader = SHOW_GLSL + shader.fragmentShader.replace('#include <colorspace_fragment>', 'gl_FragColor.rgb = hbShow(gl_FragColor.rgb);'); }
 }
@@ -284,30 +304,32 @@ export function liteSky(renderer, dome) {
   for (let j = 0; j <= rows; j++) { const v = j / rows, el = lo + (Math.PI / 2 - lo) * Math.pow(v, 1.35), y = Math.sin(el), r = Math.cos(el); for (let i = 0; i <= col; i++) { const a = i / col * Math.PI * 2; pos.push(Math.cos(a) * r, y, Math.sin(a) * r); uv.push(i / col, v); } }
   for (let j = 0; j < rows; j++) for (let i = 0; i < col; i++) { const a = j * (col + 1) + i, b = a + 1, c = a + col + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-  const max = Math.min(SW, renderer.capabilities.maxTextureSize), rt = new THREE.WebGLRenderTarget(max, Math.round(SH * max / SW), { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
+  const max = Math.min(SW, renderer.capabilities.maxTextureSize), make = () => new THREE.WebGLRenderTarget(max, Math.round(SH * max / SW), { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping }), rt = [make(), null];
   // the full sky's own program, spread out flat, with the film look on it and a grain finer than the steps between two colours
   const flat = new THREE.ShaderMaterial({ defines: { ...src.defines }, uniforms: src.uniforms, side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }',
     fragmentShader: tidy(SHOW_GLSL + src.fragmentShader.replace(/\bvoid\s+main\s*\(\s*\)/, 'void hbMain()') + '\nvoid main() { hbMain(); float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); gl_FragColor.rgb = hbShow(gl_FragColor.rgb) + (n - 0.5) / 255.0; }') });
   Object.assign(flat.uniforms, { uShow: LU.uShow, uShowE: LU.uShowE });
   const sc = new THREE.Scene(), cam = new THREE.Camera(), sheet = new THREE.Mesh(g, flat); sheet.frustumCulled = false; sc.add(sheet);
-  const seen = new THREE.ShaderMaterial({ name: 'SkyPicture', uniforms: { ...src.uniforms, uSky: { value: rt.texture }, uLightning: U.uLightning }, side: THREE.DoubleSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false,
+  const seen = new THREE.ShaderMaterial({ name: 'SkyPicture', uniforms: { ...src.uniforms, uSky: { value: rt[0].texture }, uSkyB: { value: rt[0].texture }, uFade: { value: 0 }, uLightning: U.uLightning }, side: THREE.DoubleSide, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }',
-    fragmentShader: 'uniform sampler2D uSky; uniform float uLightning; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(uSky, vUv).rgb + uLightning * 0.35, 1.0); }' });
+    fragmentShader: 'uniform sampler2D uSky, uSkyB; uniform float uLightning, uFade; varying vec2 vUv; void main() { gl_FragColor = vec4(mix(texture2D(uSky, vUv).rgb, texture2D(uSkyB, vUv).rgb, uFade) + uLightning * 0.35, 1.0); }' });
   seen.userData.shown = true; dome.geometry.dispose(); dome.geometry = g; dome.material = seen;
-  const STRIPS = 128; let at = 0, ready = false, k = 0;
-  const paint = (from, n) => {
+  // two pictures of it: one is seen, the other is painted strip by strip out of sight and then fades in
+  const STRIPS = 128; let at = 0, ready = false, k = 0, show = 0, fade = 0, slow = 1; const of = ['', ''], state = () => [U.uGrey, U.uHaze, U.uOver, U.uOverDark, U.uSunVis, U.uStorm, LU.uShowE].map((v) => v.value.toFixed(3)).join();   // of: the weather each of them was painted in
+  const paint = (to, from, n) => {
     const was = renderer.getRenderTarget(), auto = renderer.autoClear, sh = renderer.shadowMap.autoUpdate; renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
-    const x = Math.floor(from / STRIPS * rt.width), w = Math.ceil((from + n) / STRIPS * rt.width) - x; rt.scissor.set(x, 0, w, rt.height); rt.scissorTest = true; renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(was); renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh;
+    const x = Math.floor(from / STRIPS * to.width), w = Math.ceil((from + n) / STRIPS * to.width) - x; to.scissor.set(x, 0, w, to.height); to.scissorTest = true; renderer.setRenderTarget(to); const ok = drawn(renderer, sc, cam); renderer.setRenderTarget(was); renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh; return ok;
   };
-  let sig = '';
   return {
     /** all of it, before the ride can start: a piece at a time, so that no single job is a long one for the chip */
-    async whole(rest) { for (let i = 0; i < STRIPS; i += 16) { paint(i, 16); await rest(); } ready = true; },
-    /** a strip of it anew with every fourth picture; while the weather is changing four of them with every picture */
+    async whole(rest) { of[0] = state(); for (let i = 0; i < STRIPS; i += 16) { paint(rt[0], i, 16); await rest(); } ready = true; },
+    /** a strip of the next picture with every fourth picture of the ride; two with every one as long as the sky that is seen is not the one of this weather */
     update() {
-      if (!ready) return; const now = [U.uGrey, U.uHaze, U.uOver, U.uOverDark, U.uSunVis, U.uStorm, LU.uShowE].map((v) => v.value.toFixed(3)).join(), n = now !== sig ? 4 : 1; sig = now;
-      if (n === 1 && ++k % 4) return; paint(at, n); at = (at + n) % STRIPS;
+      if (!ready) return; const u = seen.uniforms;
+      if (fade > 0) { fade = Math.min(1, fade + 0.04 / slow); u.uFade.value = fade; if (fade >= 1) { show = 1 - show; u.uSky.value = rt[show].texture; u.uFade.value = 0; fade = 0; } return; }
+      const now = state(), n = now !== of[show] ? 2 : 1;
+      if (n === 1 && ++k % 4) return; if (!rt[1]) rt[1] = make(); if (at === 0) of[1 - show] = now; if (!paint(rt[1 - show], at, n)) return; at += n; if (at >= STRIPS) { at = 0; fade = 0.001; slow = of[0] === of[1] ? 5 : 1; u.uSkyB.value = rt[1 - show].texture; }
     },
   };
 }
@@ -321,7 +343,7 @@ export function createLitePost(renderer, scene, camera, { sun, sky }) {
     // under cloud the light from all round is grey
     const k = scene.environmentIntensity, q = U.uGrey.value * 0.85, G = U.uGreyCol.value, l = Math.max(lum(G.r, G.g, G.b), 1e-3); g.set(G.r / l, G.g / l, G.b / l);
     if (LITE.sky) LITE.sky.forEach((s, i) => { c.copy(g).multiplyScalar(lum(s.x, s.y, s.z)); all[i].value.copy(s).lerp(c, q).multiplyScalar(k); });
-    if (sky && sky.picture) sky.picture.update();
+    paintDome(renderer); if (sky && sky.picture) sky.picture.update();
   }
   return {
     tone, bloom: null, ao: null, godrays: null, lens: null, wet: null, air: null, temporal: null, lite: true, light,

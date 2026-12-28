@@ -59,6 +59,18 @@ vec3 hazeAir(vec3 d, vec3 s) {
 float hazeHides(float y) { return mix(0.30, 0.97, exp(-max(y, 0.0) / 0.17)); }
 `;
 
+// the colour of the sky in a direction (never lower than just above the horizon). The light way of drawing puts one look at a small picture in its place (render/lite.js: SKY_DOME)
+export const SKY_LUT_GLSL = /* glsl */`vec3 skyLUT(vec3 d) {
+  d = normalize(vec3(d.x, max(d.y, 0.07), d.z));
+  vec3 c = texture2D(uSkyLUT, equirectUv(d)).rgb * vec3(0.97, 0.99, 1.05);
+  // WEATHER: overcast/storm haze colour (identical grade in the sky dome so the horizon seam vanishes)
+  c = mix(c, hazeAir(d, uSunDir), hazeHides(d.y) * uHaze);
+  c = mix(c, uGreyCol * (1.12 + 0.3 * (1.0 - d.y)), uGrey);
+  c += vec3(0.55, 0.65, 1.0) * uLightning * 0.45 * (0.3 + uGrey);
+  return c;
+}
+`;
+
 // GLSL: aerial perspective / exponential height fog using a sky colour LUT
 // (equirect, rendered from the same Preetham sky as the background) so the
 // distant terrain dissolves exactly into the horizon colour.
@@ -74,16 +86,7 @@ uniform vec3 uGreyCol;
 uniform float uLightning;
 uniform float uHaze;
 ${HAZE_GLSL}
-vec3 skyLUT(vec3 d) {
-  d = normalize(vec3(d.x, max(d.y, 0.07), d.z));
-  vec3 c = texture2D(uSkyLUT, equirectUv(d)).rgb * vec3(0.97, 0.99, 1.05);
-  // WEATHER: overcast/storm haze colour (identical grade in the sky dome so the horizon seam vanishes)
-  c = mix(c, hazeAir(d, uSunDir), hazeHides(d.y) * uHaze);
-  c = mix(c, uGreyCol * (1.12 + 0.3 * (1.0 - d.y)), uGrey);
-  c += vec3(0.55, 0.65, 1.0) * uLightning * 0.45 * (0.3 + uGrey);
-  return c;
-}
-float aerialAmount(vec3 wpos, out vec3 rd, out float dist) {
+${SKY_LUT_GLSL}float aerialAmount(vec3 wpos, out vec3 rd, out float dist) {
   vec3 v = wpos - cameraPosition;
   dist = length(v);
   rd = v / max(dist, 1e-3);
