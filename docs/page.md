@@ -23,6 +23,7 @@ makes that one press ("Connect" and the trainer's name). Edge and Chrome can rem
 | `src/devices/applink.js` | The game's end of the wire, the same as in the laptop app |
 
 `npx vite build --outDir <built>`, then `node page/stage.mjs <built> <empty folder>`. The folder works on any https site, in any subfolder.
+In this project it is the folder `play/`, which GitHub Pages shows at https://lochlan800.github.io/Zwift/play/ (a minute or two after a push).
 Rides and settings are kept by the browser under the site's address, so the address must stay the same.
 
 ## Tests

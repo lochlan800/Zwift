@@ -1,0 +1,196 @@
+// One Bluetooth sensor: open the connection, find out what it can do, hand on its numbers, set the hills, and notice when the
+// line has died. It knows nothing of trying again (line.js) or of finding devices (ble.js in a browser, keeper.js in the
+// laptop app). It works with anything shaped like a Web Bluetooth device, so the tests drive it with made-up ones.
+
+import { UUID, parseIndoorBikeData, parseCyclingPower, parseCSC, parseHeartRate, simParamsPacket } from './profiles.js';
+
+// what to look for, and what we ask to use once connected
+export const FILTERS = {
+  trainer: [{ services: [UUID.FTMS] }, { services: [UUID.CPS] }, { services: [UUID.CSC] }],
+  hr: [{ services: [UUID.HRS] }],
+};
+export const SERVICES = { trainer: [UUID.FTMS, UUID.CPS, UUID.CSC, UUID.HRS, UUID.BATTERY], hr: [UUID.HRS, UUID.BATTERY] };
+
+export const realClock = { now: () => performance.now(), wait: (ms) => new Promise((r) => setTimeout(r, ms)) };
+
+const LINK_MS = 30000;      // a connection that takes longer is not going to happen
+const STEP_MS = 12000;      // one question or order over a connection that stands
+const REPLY_MS = 1500;      // a trainer confirms an order; some never do
+const QUIET_MS = 12000;     // no numbers for so long: ask whether anybody is still there
+
+// what a device calls itself. (One that has not said its name is listed by the browser as unknown, with its address)
+export const nameOf = (d) => { const n = String(d.name || '').trim(); return /^unknown or unsupported/i.test(n) ? '' : n.slice(0, 80); };
+const hex = (n) => '0x' + n.toString(16).padStart(2, '0');
+// a trainer that answered, whatever the answer, is a trainer that is there
+const isDead = (e) => !e || e.name === 'NetworkError' || e.name === 'InvalidStateError' || e.name === 'TimeoutError' || e.name === 'AbortError';
+
+export class Sensor {
+  constructor(kind, { onData, onChange = () => {}, onLost, clock = realClock, log = () => {} }) {
+    this.kind = kind;                        // 'trainer' | 'hr'
+    this.onData = onData; this.onChange = onChange; this.onLost = onLost; this.clock = clock; this.log = (...a) => log(kind + ':', ...a);
+    this.s = null;                           // the open connection. Everything that belongs to one lives in it, so nothing old can meddle with a new one
+    this.want = null;                        // the last hill asked for: a new connection starts with it
+    this.last = { profile: '', battery: null };
+  }
+  get up() { return !!(this.s && this.s.up); }
+  get profile() { return (this.s && this.s.profile) || this.last.profile; }
+  get battery() { return this.last.battery; }
+  get canControl() { return !!(this.s && this.s.up && this.s.cp); }
+
+  // One try. Done as soon as the numbers flow; hills and battery follow. Throws if it can't be reached; the error is `final` when the
+  // device answers but is nothing to ride with.
+  // `patience`: how long to wait for the connection itself.
+  open(device, patience = LINK_MS) {
+    this.close();
+    const s = this.s = { device, patience, up: false, undo: [], ops: Promise.resolve(), profile: '', cp: null, has: {}, lastT: 0, calc: { circ: 2.105 }, probe: null, reply: null };
+    return new Promise((ok, no) => {
+      const gone = () => {
+        if (this.s !== s) return;
+        const was = s.up; this._end();
+        if (was) { this.log('the connection dropped'); this.onLost(); } else no(new Error('The connection dropped while it was being set up'));
+      };
+      s.gone = gone;
+      device.addEventListener('gattserverdisconnected', gone); s.undo.push(() => device.removeEventListener('gattserverdisconnected', gone));
+      this._start(s).then(ok, (e) => { if (this.s === s) this._end(); no(e); });
+    });
+  }
+
+  close() { if (this.s) this._end(); }
+
+  _end() {
+    const s = this.s; this.s = null; this.last.profile = s.profile || this.last.profile; s.up = false;
+    for (const f of s.undo) { try { f(); } catch (e) { /* already gone */ } }
+    if (s.reply) s.reply(null);
+    try { if (s.device.gatt.connected) s.device.gatt.disconnect(); } catch (e) { /* already gone */ }
+  }
+
+  // Bluetooth calls can hang for ever: none is waited for without a limit
+  _within(p, ms, what) {
+    return new Promise((ok, no) => {
+      let open = true; p.then((v) => { open = false; ok(v); }, (e) => { open = false; no(e); });
+      this.clock.wait(ms).then(() => { if (open) { const e = new Error(what + ' got no answer'); e.name = 'TimeoutError'; no(e); } });
+    });
+  }
+  // questions and orders take turns: two at once make either fail
+  _op(s, what, fn, ms = STEP_MS) {
+    const go = () => { if (this.s !== s) throw new Error('closed'); return this._within(fn(), ms, what); }, p = s.ops.then(go, go);
+    s.ops = p.catch(() => {}); return p;
+  }
+
+  async _start(s) {
+    const { device } = s, t0 = this.clock.now(), link = device.gatt.connect();
+    // an attempt we gave up on may still come through later: let go of it then, or the trainer stays taken by nobody
+    link.then(() => { if (this.s !== s && !(this.s && this.s.device === device)) try { device.gatt.disconnect(); } catch (e) { /* ignore */ } }, () => {});
+    const server = await this._within(link, s.patience, 'Connecting');
+    const service = async (u) => {
+      try { return await this._op(s, 'Looking for services', () => server.getPrimaryService(u)); } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; }
+    };
+    if (this.kind === 'hr') {
+      const hrs = await service(UUID.HRS); if (!hrs) throw this._final('This device sends no heart rate');
+      await this._listen(s, hrs, UUID.HR_MEAS, parseHeartRate); s.profile = 'Heart rate';
+    } else {
+      const ftms = await service(UUID.FTMS), cps = await service(UUID.CPS), csc = await service(UUID.CSC);
+      if (ftms) { await this._listen(s, ftms, UUID.BIKE_DATA, parseIndoorBikeData); s.profile = 'Smart trainer (FTMS)'; s.main = ftms; }
+      else if (cps) { await this._listen(s, cps, UUID.CP_MEAS, (v) => parseCyclingPower(v, s.calc)); s.profile = 'Power meter'; s.main = cps; }
+      else if (csc) { await this._listen(s, csc, UUID.CSC_MEAS, (v) => parseCSC(v, s.calc)); s.profile = 'Speed / cadence sensor'; s.main = csc; }
+      else throw this._final('This device is not a trainer, a power meter or a speed sensor');
+      s.more = ftms ? { cps, csc } : cps ? { csc } : {};
+    }
+    if (this.s !== s) throw new Error('closed');
+    s.up = true; s.lastT = this.clock.now(); this.last.profile = s.profile; this.log(`connected in ${((s.lastT - t0) / 1000).toFixed(1)} s as "${s.profile}"`);
+    this._after(s, service).catch((e) => this.log('extras:', e && e.message));
+  }
+  _final(text) { const e = new Error(text); e.final = true; return e; }
+
+  // subscribe to a stream of numbers. `only`: take just these from it (what the main stream leaves out)
+  async _listen(s, service, uuid, read, only = null) {
+    const ch = await this._op(s, 'Opening ' + hex(uuid), () => service.getCharacteristic(uuid));
+    const on = (e) => {
+      if (this.s !== s) return; let d; try { d = read(e.target.value); } catch (err) { return; }   // a mangled packet: skip it
+      s.lastT = this.clock.now(); s.asked = 0;
+      if (only) { const some = {}; for (const k of only) if (d[k] != null) some[k] = d[k]; d = some; } else for (const k of ['power', 'cadence', 'speed']) if (d[k] != null) s.has[k] = true;
+      if (!only) s.packets = (s.packets || 0) + 1;
+      this.onData(d);
+    };
+    ch.addEventListener('characteristicvaluechanged', on); s.undo.push(() => ch.removeEventListener('characteristicvaluechanged', on));
+    await this._op(s, 'Subscribing to ' + hex(uuid), () => ch.startNotifications());
+    return ch;
+  }
+
+  // everything that may take its time once the numbers flow
+  async _after(s, service) {
+    if (this.kind === 'trainer' && s.profile === 'Smart trainer (FTMS)') await this._hills(s);
+    if (this.s !== s) return;
+    // battery; it, or the page that says what the device can do, also serves to ask "are you still there?"
+    try {
+      const b = await service(UUID.BATTERY);
+      if (b) { const c = await this._op(s, 'Battery', () => b.getCharacteristic(UUID.BATTERY_LEVEL)), v = await this._op(s, 'Battery', () => c.readValue()); s.probe = c; this.last.battery = v.getUint8(0); this.onChange(); }
+    } catch (e) { /* no battery to read: mains trainer */ }
+    if (!s.probe && s.main && this.s === s) {
+      const u = { 'Smart trainer (FTMS)': UUID.FTMS_FEATURE, 'Power meter': UUID.CP_FEATURE, 'Speed / cadence sensor': UUID.CSC_FEATURE }[s.profile];
+      try { s.probe = await this._op(s, 'Features', () => s.main.getCharacteristic(u)); } catch (e) { /* none */ }
+    }
+    this._watch(s); if (this.kind === 'hr') return;
+    await this.clock.wait(4000); if (this.s !== s) return;
+    // some trainers leave cadence (or even watts) out of their main stream and send it on the side
+    const { cps, csc } = s.more || {}, lacks = ['power', 'cadence'].filter((k) => !s.has[k]);
+    if (s.packets && lacks.length) {
+      this.log('leaves out', lacks.join(' and '));
+      if (cps) await this._listen(s, cps, UUID.CP_MEAS, (v) => parseCyclingPower(v, s.calc), lacks).catch(() => {});
+      else if (csc && lacks.includes('cadence')) await this._listen(s, csc, UUID.CSC_MEAS, (v) => parseCSC(v, s.calc), ['cadence']).catch(() => {});
+    }
+  }
+
+  // ---------------------------------------------------------------- hills (FTMS control point)
+  async _hills(s) {
+    try {
+      const cp = await this._op(s, 'Hills', () => s.main.getCharacteristic(UUID.FTMS_CP));
+      const on = (e) => { const v = e.target.value; if (this.s === s && s.reply && v.byteLength >= 3 && v.getUint8(0) === 0x80 && v.getUint8(1) === s.replyTo) s.reply(v.getUint8(2)); };
+      cp.addEventListener('characteristicvaluechanged', on); s.undo.push(() => cp.removeEventListener('characteristicvaluechanged', on));
+      await this._op(s, 'Hills', () => cp.startNotifications());                      // its answers
+      await this._control(s, cp);
+      s.cp = cp; this.log('hills on'); this.onChange(); this._steer(s);
+    } catch (e) { this.log('no hills:', e && e.message); return; }
+    // some trainers say so when another app takes the controls away, or hands them back
+    try {
+      const st = await this._op(s, 'Status', () => s.main.getCharacteristic(UUID.FTMS_STATUS)), on = (e) => { if (this.s === s && e.target.value.byteLength && e.target.value.getUint8(0) === 0xff) { this.log('the trainer took the controls back'); s.lostControl = true; this._steer(s); } };
+      st.addEventListener('characteristicvaluechanged', on); s.undo.push(() => st.removeEventListener('characteristicvaluechanged', on));
+      await this._op(s, 'Status', () => st.startNotifications());
+    } catch (e) { /* optional */ }
+  }
+  async _control(s, cp) {
+    const a = await this._order(s, cp, new Uint8Array([0x00])), b = await this._order(s, cp, new Uint8Array([0x07]));   // may I steer? then: start
+    s.lostControl = false; if (a !== 0x01 || b !== 0x01) this.log(`control: ${a == null ? 'no answer' : hex(a)}, start: ${b == null ? 'no answer' : hex(b)}`);
+  }
+  // one order and the trainer's answer: 1 = done, 5 = you don't have the controls, null = it doesn't answer (many don't)
+  _order(s, cp, bytes) {
+    return this._op(s, 'Order ' + hex(bytes[0]), async () => {
+      const answer = new Promise((r) => { s.replyTo = bytes[0]; s.reply = r; });
+      try { await cp.writeValueWithResponse(bytes); return await Promise.race([answer, this.clock.wait(REPLY_MS).then(() => null)]); } finally { s.reply = null; }
+    });
+  }
+  // the road's gradient (0.05 = 5 %) and rolling resistance. Only the newest one counts: a slow trainer never gets a queue of old hills
+  setGrade(grade, crr = 0.004) { this.want = { grade, crr }; if (this.s && this.s.cp) this._steer(this.s); }
+  async _steer(s) {
+    if (s.steering) { s.again = true; return; } s.steering = true;
+    try {
+      while (this.s === s && this.want && (s.sent !== this.want || s.lostControl)) {
+        const w = this.want; if (s.lostControl) await this._control(s, s.cp);
+        const a = await this._order(s, s.cp, new Uint8Array(simParamsPacket(w.grade, { crr: w.crr }))); s.sent = w;
+        if (a === 0x05 && !s.pleaded) { s.pleaded = true; s.lostControl = true; } else { if (a != null && a !== 0x01 && a !== s.moan) this.log('hill answer', hex(s.moan = a)); if (a === 0x01) s.pleaded = false; }
+      }
+    } catch (e) { if (this.s === s) this.log('hill not set:', e && e.message); s.sent = null; }
+    finally { s.steering = false; if (s.again) { s.again = false; if (this.s === s) this._steer(s); } }
+  }
+
+  // ---------------------------------------------------------------- is anybody still there?
+  // A line can die without a word: laptop asleep, trainer unplugged. If the numbers stop, ask something harmless. No answer: call it lost.
+  async _watch(s) {
+    while (this.s === s) {
+      await this.clock.wait(4000); if (this.s !== s) return;
+      const quiet = this.clock.now() - s.lastT; if (quiet < QUIET_MS * (1 + (s.asked || 0)) || !s.probe) continue;
+      s.asked = Math.min(8, (s.asked || 0) + 1);
+      try { await this._op(s, 'Are you there', () => s.probe.readValue(), 7000); } catch (e) { if (this.s === s && isDead(e)) { this.log(`silent for ${Math.round(quiet / 1000)} s:`, e && e.message); s.gone(); return; } }
+    }
+  }
+}
