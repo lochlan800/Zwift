@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { openStack } from './diet.js';
-import { cutPicture } from './bc.js';
+import { cutPicture, dismiss } from './bc.js';
 
 // Pictures that live beside the page (hd/*.webp): photographed skies, ground, walls, bark and so on. They are fetched when the game
 // starts and are not part of index.html. If one cannot be had (the page opened on its own, no connection) the answer is null
@@ -19,7 +19,7 @@ export function hdBlob(name) {
       const b = await r.blob();
       if (b.type && !/^(image|application)\//.test(b.type)) throw new Error(b.type);   // a "not found" page instead of the picture
       HD.bytes += b.size; return b;
-    } catch (e) { HD.missing.push(name); console.info('hd: no', name); return null; } finally { clearTimeout(t); }
+    } catch (e) { HD.missing.push(name); got.delete(name); console.info('hd: no', name); return null; } finally { clearTimeout(t); }
   })());
   return got.get(name);
 }
@@ -54,5 +54,16 @@ export async function hdStack(renderer, names, small) {
   try { await Promise.all(blobs.map(async (b, l) => { const [c, s] = await cutPicture(b, n * 2, n * 2, pics, A.packed); A.layer(l, c); B.layer(l, s); })); } catch (e) { console.warn('hd: a picture cannot be read', e); A.texture.dispose(); B.texture.dispose(); return null; }
   return { col: A.done(), slope: B.done() };
 }
-// a stand-in of one grey pixel per layer until (or if never) the real one is there
-export const flatStack = (fmt, n, layers) => { const t = new THREE.DataArrayTexture(new Uint8Array(n * layers).fill(128), 1, 1, layers); t.format = fmt; t.needsUpdate = true; return t; };
+// a stand-in of one pixel per layer until (or if never) the real one is there: grey, or the mean colour of each picture (what a picture adds to it is then nothing)
+export const flatStack = (fmt, n, layers, mean = null) => {
+  const d = new Uint8Array(n * layers).fill(128), c = new THREE.Color(); if (mean) mean.forEach((m, i) => { c.setRGB(m[0], m[1], m[2]).convertLinearToSRGB(); d[i * n] = Math.round(c.r * 255); d[i * n + 1] = Math.round(c.g * 255); d[i * n + 2] = Math.round(c.b * 255); });
+  const t = new THREE.DataArrayTexture(d, 1, 1, layers); t.format = fmt; if (mean) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+};
+
+// Pictures that did not come while the ride was being built (a slow or broken connection) are asked for again while it goes on. put: fetches them and
+// puts them on, says whether it worked
+export function keepTrying(put, first = 8) {
+  let n = 0; const next = () => { if (n < 12) setTimeout(go, 1000 * Math.min(60, first * 1.5 ** n++)); }, go = async () => {
+    if (navigator.onLine === false) return next(); until = performance.now() + 90000; let ok = false; try { ok = await put(); } catch (e) { /* once more later */ } if (ok) dismiss(); else next();
+  }; next();
+}

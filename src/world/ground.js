@@ -18,8 +18,10 @@ const FILES = ['mud', 'path', 'worn', 'leaves', 'turf', 'flags', 'setts', 'tar',
 export const TURF_M = 128, TEX = 256;   // the map of what grows: 128 m across, two readings per metre
 const HALF = TURF_M / 2;
 
+// the mean colour of each of them
+export const GROUND_MEAN = [[0.0942, 0.0739, 0.0486], [0.4683, 0.3781, 0.2670], [0.1593, 0.1198, 0.0498], [0.0722, 0.0472, 0.0189], [0.0817, 0.1070, 0.0338], [0.2125, 0.1998, 0.1669], [0.3030, 0.2762, 0.2320], [0.1138, 0.1138, 0.1138], [0.1338, 0.1338, 0.1338]];
 export const GROUND = {
-  uGCol: { value: flatStack(THREE.RGBAFormat, 4, FILES.length) }, uGSlope: { value: flatStack(THREE.RGFormat, 2, FILES.length) }, uGOn: { value: 0 },
+  uGCol: { value: flatStack(THREE.RGBAFormat, 4, FILES.length, GROUND_MEAN) }, uGSlope: { value: flatStack(THREE.RGFormat, 2, FILES.length) }, uGOn: { value: 0 },
   uTurf: { value: null }, uTurfC: { value: new THREE.Vector3(1e7, 1e7, HALF) },
   uBladeR: { value: 40 },   // how far out blades of grass stand on the turf
   uGFar: { value: 0.55 },   // the pictures are gone where one pixel covers more metres of ground than this
@@ -66,6 +68,15 @@ vec4 gPhoto2(vec2 p, float l, float s, float k, vec2 gx, vec2 gy, out vec2 slope
   vec4 a = gPhoto(p, l, s, gx, gy, s1), b = gPhoto(R * p + 3.7, l, s, R * gx, R * gy, s2);
   float m = smoothstep(0.36, 0.64, k + (b.a - a.a) * 0.3); slope = mix(s1, s2 * mat2(0.788, 0.616, -0.616, 0.788), m); return mix(a, b, m);
 }
+// Further off, and on a small screen, a pixel covers more ground than such a picture can show: it turns into one even colour. There the lumps and hollows of the mud
+// picture, laid larger, take over, first a stride or two across and then many, so that grass, earth and fallen leaves never become a smooth sheet. A factor round 1; slope: as above
+float gFar(vec2 p, float fw, vec2 gx, vec2 gy, out vec2 slope) {
+  slope = vec2(0.0); float m = 1.0; if (uGOn < 0.5) return m; const mat2 T = mat2(0.602, 0.799, -0.799, 0.602), A = T * 0.137, B = mat2(-0.342, 0.940, -0.940, -0.342) * 0.031;
+  float a = smoothstep(0.006, 0.040, fw) * (1.0 - smoothstep(1.0, 4.0, fw)), b = smoothstep(0.05, 0.30, fw) * (1.0 - smoothstep(6.0, 20.0, fw));
+  if (a > 0.0) { vec2 q = A * p, qx = A * gx, qy = A * gy; m = mix(1.0, textureGrad(uGCol, vec3(q, 0.0), qx, qy).g / G_MUD.g, a * 0.50); slope = (textureGrad(uGSlope, vec3(q, 0.0), qx, qy).rg * 2.0 - 1.0039) * T * a * 0.55; }
+  if (b > 0.0) m *= mix(1.0, textureGrad(uGCol, vec3(B * p, 0.0), B * gx, B * gy).g / G_MUD.g, b * 0.42);
+  return m;
+}
 // what grows here: x metres to the nearest path, road or house; y height of the grass in metres; z 0 lawn .. 1 long grass; w how thick
 vec4 turfAt(vec2 xz) { vec4 m = textureLod(uTurf, xz / ${TURF_M.toFixed(1)}, 0.0); return vec4(m.x * 5.0 - 1.0, m.y * m.y, m.z, m.w); }
 float turfHere(vec2 xz) { vec2 d = abs(xz - uTurfC.xy); return 1.0 - smoothstep(uTurfC.z - 9.0, uTurfC.z - 3.0, max(d.x, d.y)); }
@@ -92,7 +103,7 @@ vec3 turfGround(vec2 p, vec4 n1, vec4 n2, vec4 n3, vec4 n4, float rough, float m
   slope = vec2(0.0); hgt = 0.5; float ph = gFade(fw); vec3 m = vec3(1.0);
   if (ph < 1.0) { float t1 = texture2D(uNoise, p / 1.93).a, t3 = texture2D(uNoise, p / 0.85 + 0.37).b, k = 1.0 - smoothstep(0.03, 0.4, fw); m = vec3(mix(1.0, 0.72 + 0.56 * t1, k) * mix(1.0, 0.86 + 0.28 * t3, k)); }
   if (ph > 0.0) { vec2 s; vec4 t = gPhoto2(p, 4.0, 2.0, n4.r * 0.6 + n3.a * 0.4, gx, gy, s); m = mix(m, t.rgb / G_TURF, ph); slope = s * 0.85 * ph; hgt = mix(0.5, t.a, ph); }
-  g *= m;
+  vec2 far; g *= m * gFar(p, fw, gx, gy, far); slope += far;
   // clumps a stride or two across: what is left of the blades further off
   return g * mix(0.86 + 0.28 * n4.b, 1.0, smoothstep(0.10, 0.5, fw)) * (0.90 + 0.20 * n3.g);
 }

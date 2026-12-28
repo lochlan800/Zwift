@@ -7,7 +7,7 @@ import { createFiles } from './files.js';
 import { HeightField, PolygonIndex, Slicer, nextFrame } from './world/heightfield.js';
 import { U, makeNoiseTexture } from './world/shared.js';
 import { createSky, SUN_INTENSITY } from './world/sky.js';
-import { hdImage, hdPanels } from './render/hd.js';
+import { hdImage, hdPanels, keepTrying } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
 import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, layWorn, roadInfo, wornPaths, loadAsphalt, ASPHALT, LINES } from './world/roads.js';
 import { createBuildings, shopUnits, pubFronts, BLD } from './world/buildings.js';
@@ -462,8 +462,8 @@ async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const [mapParts, people, riderPack, dogPack, carPack] = await files.get([mapFile(C.world.bundle), ...SHARED], (k) => progress(0.02 + 0.08 * k, `Fetching the ride ${Math.round(k * 100)}%`));
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
-  const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile && !cfg.lite;
-  const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
+  const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low';
+  const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = groundTextures(renderer, smallPics), wallPics = masonryTextures(renderer, smallPics);
   const roomPics = roomPictures(renderer, smallPics);   // the rooms behind the windows
   const castBytes = people.data(), riderBytes = riderPack.data(), dogBytes = dogPack.data(), carBytes = carPack.data(); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
   const data = await loadData(C.world.bundle, mapParts, progress);
@@ -598,7 +598,7 @@ async function build() {
   const normalTex = makeNormalTexture(hf);
   await slicer.tick();
   const { splatA, splatB } = makeSplatTextures(hf, data.landcover);
-  await groundPics;
+  if (!(await groundPics)) keepTrying(() => groundTextures(renderer, smallPics));
   const terrain = createTerrain(hf, { heightTex, normalTex, splatA, splatB });
   terrain.setLodScale(cfg.lod); if (cfg.lite) terrain.paintLand(renderer);
   scene.add(terrain.group);
@@ -617,7 +617,7 @@ async function build() {
   BLD.level = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 1 : 0;
   BLD.uInterior.value = cfg.tier === 'low' ? 0 : 1;
   const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc && tc.tcIdx, roadIdx, bIdx, hf);
-  scene.add(buildings.group); await wallPics; await roomPics;
+  scene.add(buildings.group); if (!(await wallPics)) keepTrying(() => masonryTextures(renderer, smallPics), 10); await roomPics;
   if (horbury) { const bb = createBankBar(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }

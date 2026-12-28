@@ -140,13 +140,14 @@ export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, rende
   const near = add(bladeGeometry(P, n, n, cfg.lite ? 2 : 4), M1, 260), mid = add(bladeGeometry(P, n, Math.ceil(n * MID), cfg.lite ? 1 : 2), M1, 900), far = add(bladeGeometry(P, n, Math.ceil(n * FAR), 1), M1, 3200), fl = add(flowerGeometry(PF, Q.fl, Q.fl), M2, 1200);
   const herbs = createPlants({ cfg, renderer, add, own, pic: plantPic });   // ferns, nettles, docks, fallen leaves
   const put = (S, x, z) => { if (S.n < S.cap) { S.a.array[S.n * 2] = x; S.a.array[S.n * 2 + 1] = z; S.n++; } };
-  const M = new THREE.Matrix4(), F = new THREE.Frustum(), pl = new Float32Array(24); let R = Q.r;
+  const M = new THREE.Matrix4(), F = new THREE.Frustum(), pl = new Float32Array(24); let R0 = Q.r, R = Q.r;
   return {
     mesh: group, turf, own,
     stats: () => ({ near: near.n, mid: mid.n, far: far.n, flowers: fl.n, herbs: herbs.count(), ktris: Math.round(sets.reduce((s, S) => s + S.n * S.g.index.count / 3, 0) / 1000) }),
-    setRadius(k) { R = Q.r * k; GROUND.uBladeR.value = R; herbs.setRadius(k); },
+    setRadius(k) { R0 = Q.r * k; herbs.setRadius(k); },
     update(cam) {
-      const p = cam.position; if (p.y - hf.sample(p.x, p.z) > 55) { group.visible = false; return; }
+      const p = cam.position, up = p.y - hf.sample(p.x, p.z); if (up > 55) { group.visible = false; return; }
+      R = up > 7 ? Math.min(76, Math.hypot(up * 1.15, Math.max(R0, 28) + 12 * Math.min(1, (up - 7) / 8))) : R0; GROUND.uBladeR.value = R;   // (seen from above, the drone: as far round the rider as from the saddle, not as far round the camera)
       group.visible = true; turf.update(p.x, p.z); const tf = Math.tan(cam.fov * Math.PI / 360), zoom = Math.min(1, Math.max(0.28, tf / 0.52)); own.uZoom.value = zoom; own.uPix.value = 2 * tf / Math.max(320, Math.min(renderer.domElement.height, U.uDrawn.value.y * 1.25));
       M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); F.setFromProjectionMatrix(M); F.planes.forEach((q, i) => { pl[i * 4] = q.normal.x; pl[i * 4 + 1] = q.normal.y; pl[i * 4 + 2] = q.normal.z; pl[i * 4 + 3] = q.constant; });
       for (const S of sets) S.n = 0;

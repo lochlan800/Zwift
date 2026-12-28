@@ -13,7 +13,7 @@ const L = [
   ['hedge', 1.6, 1.6, 0.0655, 0.0985, 0.0278, 0.03, 0.03],   // the face of a clipped hedge: not a photograph, grown leaf by leaf for this game
 ];
 export const MAS = Object.fromEntries(L.map((l, i) => [l[0], i]));
-export const MASON = { uMCol: { value: flatStack(THREE.RGBAFormat, 4, L.length) }, uMSlope: { value: flatStack(THREE.RGFormat, 2, L.length) }, uMOn: { value: 0 } };
+export const MASON = { uMCol: { value: flatStack(THREE.RGBAFormat, 4, L.length, L.map((l) => l.slice(3, 6))) }, uMSlope: { value: flatStack(THREE.RGFormat, 2, L.length) }, uMOn: { value: 0 } };
 
 // false when the pictures cannot be had: bricks, stones and slates are then drawn by code
 export async function masonryTextures(renderer, small) {

@@ -198,6 +198,7 @@ void terrainSurface(vec3 w) {
   // woodland floor: fallen leaves over dark soil, moss and ivy in patches
   vec3 leaf = G_LEAF * mix(vec3(0.72, 0.88, 1.12), vec3(1.02, 1.00, 1.10), n3.g), wood = leaf * (0.8 + 0.4 * n4.b);
   if (ph > 0.0 && sa.g > 0.01) { vec2 s; vec4 t = gPhoto2(w.xz, 3.0, 2.3, n4.g * 0.7 + n3.r * 0.3, gx, gy, s); wood = mix(wood, leaf * t.rgb / G_LEAF, ph); slope = mix(slope, s, sa.g * ph); }
+  vec2 fs; float farM = gFar(w.xz, fw, gx, gy, fs); wood *= farM;
   wood = mix(wood, grass * vec3(0.72, 0.80, 0.70), smoothstep(0.40, 0.64, n3.b * 0.55 + n2.g * 0.45) * 0.80);
   wood = mix(wood, grass, hk * smoothstep(0.35, 0.90, here.w));
   // yards and car parks: mostly tarmac and concrete, now and then gravel, weeds only at the edges
@@ -210,6 +211,7 @@ void terrainSurface(vec3 w) {
   hard = mix(hard, grass, green);
   // earth: riverside, allotment beds, steep banks
   vec3 earth = lin(0.27, 0.225, 0.165) * (0.75 + 0.4 * n3.r); if (ph > 0.0) { vec2 s; vec4 t = gPhoto(w.xz, 0.0, 1.3, gx, gy, s); earth *= mix(vec3(1.0), t.rgb / G_MUD, ph); }
+  earth *= farM;
   vec2 plot = floor(w.xz / vec2(6.0, 11.0)); float pl = h12(plot);
   vec3 allot = pl < 0.5 ? earth * (0.8 + 0.3 * rows(w.xz, 0.0, 0.6)) : mix(grass, lin(0.28, 0.34, 0.14), pl * 0.5);
 

@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { U, GRID_GLSL } from './shared.js';
-import { GROUND } from './ground.js';
+import { GROUND, GROUND_MEAN as MEAN } from './ground.js';
 
 // The light paints (render/lite.js): what land, roads and paths look like when there are only a few hundred small sums for every dot of the picture.
 // Same colours, same photographs and same lines as the full paints in terrain.js and roads.js; the slow changes are worked out once, or at the corners.
 
 const f3 = (a, k = 1) => `vec3(${a.map((x) => (x * k).toFixed(4)).join(', ')})`;
-const MEAN = [[0.0942, 0.0739, 0.0486], [0.4683, 0.3781, 0.2670], [0.1593, 0.1198, 0.0498], [0.0722, 0.0472, 0.0189], [0.0817, 0.1070, 0.0338], [0.2125, 0.1998, 0.1669], [0.3030, 0.2762, 0.2320], [0.1138, 0.1138, 0.1138], [0.1338, 0.1338, 0.1338]];
 // one over the average colour of each ground photograph (ground.js), so that a photograph only adds its detail
 const OVER = `const vec3 G_OVER[9] = vec3[9](${MEAN.map((m) => f3(m.map((x) => 1 / x))).join(', ')});\n`;
 const AA = `
@@ -35,11 +34,11 @@ const GRASS_LIGHT = (land, up) => `vec3 light = uLSun * ltSunAt(${land}) * mix(v
 
 export const TERRAIN_LITE = {
   kind: 'ground', normal: true, matt: true,
-  vpars: V_GRASS + ' varying vec2 vTuv; varying vec3 vTd;\nuniform vec3 uTurfC; uniform float uBladeR;',
+  vpars: V_GRASS + ' varying vec2 vTuv; varying vec3 vTf; varying vec3 vTd;\nuniform vec3 uTurfC; uniform float uBladeR;',
   vend: V_GRASS_END + `
-    vTuv = gridUV(vAerialWorld.xz); float d = distance(vAerialWorld, cameraPosition); vec2 q = abs(vAerialWorld.xz - uTurfC.xy);
+    vTuv = gridUV(vAerialWorld.xz); vTf.xy = mat2(0.602, 0.799, -0.799, 0.602) * vAerialWorld.xz * 0.137; float d = distance(vAerialWorld, cameraPosition); vec2 q = abs(vAerialWorld.xz - uTurfC.xy);
     vTd = vec3(max(q.x, q.y) / uTurfC.z, 1.0 - smoothstep(uBladeR * 0.35, uBladeR * 0.92, d), 1.0 - 0.5 * smoothstep(20.0, 120.0, d));`,
-  pars: V_GRASS + ` varying vec2 vTuv; varying vec3 vTd;
+  pars: V_GRASS + ` varying vec2 vTuv; varying vec3 vTf; varying vec3 vTd;
 precision highp sampler2DArray; uniform sampler2DArray uGCol; uniform sampler2D uNormalTex, uLand, uNoise, uShadowBake, uTurf;
 ${OVER}float ltLand, ltThings, ltVeg;
 `,
@@ -56,11 +55,12 @@ ${OVER}float ltLand, ltThings, ltVeg;
         float ed = ltLine(x + 0.045, 0.045, vTd.w); hard = mix(hard, vec3(0.205, 0.196, 0.172) * (0.72 + 0.5 * n.a), ed); alb = mix(alb, hard, tar); ltVeg *= 1.0 - tar; }
     }
     vec3 ph = texture(uGCol, vec3(w.xz / 2.0, layer)).rgb * G_OVER[int(layer)];
-    diffuseColor.rgb = alb * mix(vec3(1.0), ph, k) * (0.86 + 0.28 * n.b);`,
+    float pf = texture(uGCol, vec3(vTf.xy, 0.0)).g * 13.532;   // (further off the lumps and hollows of the mud picture, laid larger: ground.js, gFar; the largest are in the picture of the land)
+    diffuseColor.rgb = alb * mix(vec3(1.0), ph, k) * mix(1.0, pf, vTf.z) * (0.86 + 0.28 * n.b);`,
   light: GRASS_LIGHT('ltLand, ltThings', 'vec3(1.15)'),
 };
 TERRAIN_LITE.vpars = TERRAIN_LITE.vpars.replace('varying vec3 vTd', 'varying vec4 vTd'); TERRAIN_LITE.pars = TERRAIN_LITE.pars.replace('varying vec3 vTd', 'varying vec4 vTd') + AA;
-TERRAIN_LITE.vend = TERRAIN_LITE.vend.replace('vTd = vec3(', 'vTd = vec4(').replace('120.0, d));', '120.0, d), 0.004 + d * 0.0022);');
+TERRAIN_LITE.vend = TERRAIN_LITE.vend.replace('vTd = vec3(', 'vTd = vec4(').replace('120.0, d));', '120.0, d), 0.004 + d * 0.0022); vTf.z = 0.55 * smoothstep(3.0, 26.0, d);');
 
 // ---------------------------------------------------------------- roads and paths
 const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16, BANK: 17, TACT: 18 };
