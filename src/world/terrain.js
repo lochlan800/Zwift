@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U, GRID_GLSL, patchMaterial, WET_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
 import { sent } from '../render/diet.js';
+import { TERRAIN_LITE, LAND, landPicture } from './litepaint.js';
 
 const CHUNK = 128; // cells per chunk side (512 m)
 
@@ -244,7 +245,7 @@ export function createTerrain(hf, textures) {
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;')
     .replace(/(getSunShadow\([^;]*;\s*#endif)/, '$1\n hbSunC += directLight.color;');   // sunlight that gets here, for the grass
   patchMaterial(mat, {
-    key: 'terrain', uniforms,
+    key: 'terrain', uniforms: { ...uniforms, ...LAND }, lite: TERRAIN_LITE,
     vertexPars: TERRAIN_VERT_PARS, fragmentPars: TERRAIN_FRAG_PARS + WET_GLSL, // WEATHER: wet GLSL appended
     vertex: {
       beginnormal_vertex: /* glsl */`
@@ -300,7 +301,7 @@ export function createTerrain(hf, textures) {
   const pm = new THREE.Matrix4();
   let lodDist = [260, 650, 1400, 2800];
   return {
-    group, material: mat, chunks,
+    group, material: mat, chunks, paintLand(renderer) { LAND.uLand.value = landPicture(renderer, mat, uniforms, TERRAIN_FRAG_PARS); },   // (for the light way of drawing)
     setLodScale(s) { lodDist = [260 * s, 650 * s, 1400 * s, 2800 * s]; },
     update(camera) {
       pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

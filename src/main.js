@@ -86,9 +86,10 @@ import { createBarBiccari } from './world/barbiccari.js';
 import { createClimbFest, SPECTATORS } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 import { createXcCourse } from './world/xccourse.js';
 import { keepAwake } from './awake.js';
+import { startLite, createLitePost } from './render/lite.js';
 
 const $ = (id) => document.getElementById(id);
-const cfg = detectTier();
+const cfg = detectTier(); if (cfg.lite) startLite();
 const NODYN = new URLSearchParams(location.search).has('nodyn');
 const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
 // ---------------------------------------------------------------- course (picked on the home page each visit; switching reloads)
@@ -155,7 +156,7 @@ function progress(f, label) {
 const canvas = $('scene');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true, alpha: false });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !!cfg.lite, powerPreference: 'high-performance', stencil: false, depth: true, alpha: false });
 } catch (e) {
   fatal('3D is switched off in this browser', 'Close the browser completely (all of its windows), open it again and come back here. If it still says this, try Chrome or Edge in its newest version.');
   throw e;
@@ -401,7 +402,7 @@ async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
   const [mapParts, people, riderPack, dogPack, carPack] = await files.get([mapFile(C.world.bundle), ...SHARED], (k) => progress(0.02 + 0.08 * k, `Fetching the ride ${Math.round(k * 100)}%`));
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
-  const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile;
+  const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low', noPics = cfg.tier === 'low' && !cfg.mobile && !cfg.lite;
   const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = noPics ? Promise.resolve(false) : groundTextures(renderer, smallPics), wallPics = noPics ? Promise.resolve(false) : masonryTextures(renderer, smallPics);
   const roomPics = roomPictures(renderer, smallPics);   // the rooms behind the windows
   const castBytes = people.data(), riderBytes = riderPack.data(), dogBytes = dogPack.data(), carBytes = carPack.data(); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
@@ -538,7 +539,7 @@ async function build() {
   const { splatA, splatB } = makeSplatTextures(hf, data.landcover);
   await groundPics;
   const terrain = createTerrain(hf, { heightTex, normalTex, splatA, splatB });
-  terrain.setLodScale(cfg.lod);
+  terrain.setLodScale(cfg.lod); if (cfg.lite) terrain.paintLand(renderer);
   scene.add(terrain.group);
   world.terrain = terrain;
 
@@ -639,13 +640,13 @@ async function build() {
   homeRefresh();
 
   const air = cfg.air ? { sun: world.sun, map: airMap(hf, features.trees) } : null;
-  post = createPost(renderer, scene, camera, cfg, heightTex, air);
+  post = cfg.lite ? createLitePost(renderer, scene, camera, { sun: world.sun, sky: world.sky }) : createPost(renderer, scene, camera, cfg, heightTex, air);
   // automatic quality: eased effect fades, gradual range changes, location-aware biases (see render/quality.js, placetune.js)
   world.place = buildPlaceProfile(route, features, hf, data.landcover);
   dynres = new AdaptiveQuality(renderer, resize, cfg, {
     setActive(w) { if (post && post.setActive) post.setActive(w); },
     setSharpen(on) { if (post && post.setSharpen) post.setSharpen(on); },
-    rebuildPost(m) { if (!post) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg, heightTex, air); resize(); if (m) post.setMul(m[0], m[1], m[2]); },
+    rebuildPost(m) { if (!post || cfg.lite) return; try { post.composer.dispose(); } catch (e) { /* ignore */ } post = createPost(renderer, scene, camera, cfg, heightTex, air); resize(); if (m) post.setMul(m[0], m[1], m[2]); },
     setMul(a, b, g) { if (post && post.setMul) post.setMul(a, b, g); },
     setRanges(shadowFar, treeNear, lod, props) { cfg.shadowFar = shadowFar; cfg.treeNear = treeNear; cfg.lod = lod; world.propK = props; applyRanges(!!(world.chase && world.chase.high)); },
     setGround(blades, detail) { if (world.grass && world.grass.setRadius) world.grass.setRadius(blades); GROUND.uGFar.value = 0.55 * detail; if (world.motes) world.motes.setAmount(blades); },
@@ -679,8 +680,9 @@ async function build() {
   if (gone()) return;
   try { await makeRest(renderer, scene, () => { lastT = performance.now(); state.mode = 'title'; try { frame(lastT, true); if (dynres) dynres.applyPending(); post.dry(true); post.composer.render(0); } finally { state.mode = 'loading'; post.dry(false); } }, gone); } catch (e) { console.error(e); }
   if (gone()) return;
-  await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone);
+  await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone, !!cfg.lite);
   if (gone()) return;
+  if (post.lite) { post.light(); await world.sky.picture.whole(nextFrame); if (gone()) return; }
   sendPictures(renderer, [scene, ...MOVERS.map((m) => m.mesh)]); world.ahead = createAhead({ renderer, scene, route });
   // the first picture (it sends everything to the graphics card) while the loading screen is still up, so that nothing stands still once you can ride
   progress(0.99, 'Almost ready'); await nextFrame();

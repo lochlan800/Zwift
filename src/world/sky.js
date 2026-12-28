@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { U } from './shared.js';
+import { U, LITE } from './shared.js';
+import { skyLight, liteSky } from '../render/lite.js';
 import { detectTier } from '../render/quality.js';
 import { sent } from '../render/diet.js';
 import { WX_SKY_UNIFORMS, WX_SKY_GLSL, WX_SKY_UNIFORM_OBJECTS } from './weathersky.js'; // WEATHER: overcast/storm overlay
@@ -234,6 +235,7 @@ export function createSky(renderer, photo = null) {
         const k = (y * 256 + x) * 4; r += wt * f(px[k]); g += wt * f(px[k + 1]); b += wt * f(px[k + 2]); w += wt;
       }
     }
+    if (LITE.on) skyLight(px, 256, 128);
     if (r > 0) U.uSkyAmb.value.setRGB(r / w, g / w, b / w).multiplyScalar(2.7);   // sky light, plus what comes back off the ground and leaves round about
   } catch (e) { /* not fatal */ }
   renderer.setRenderTarget(null);
@@ -245,8 +247,9 @@ export function createSky(renderer, photo = null) {
   const sunCol = new THREE.Color().setRGB(1.0, 0.865, 0.665);
   U.uSunColor.value.copy(sunCol);
 
+  const picture = LITE.on ? liteSky(renderer, dome) : null;   // (painted once; the dome only shows it)
   return {
-    dome, sunDir, sunColor: sunCol, envMap: envRT.texture, lut: lutRT.texture,
+    dome, sunDir, sunColor: sunCol, envMap: envRT.texture, lut: lutRT.texture, picture,
     update(t, camPos) { du.uTime.value = t; du.uTurn.value = TURN0 + TURN_SWING * Math.sin(t / TURN_TIME * Math.PI * 2); dome.position.copy(camPos); },
   };
 }

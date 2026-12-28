@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+// The light way of drawing (render/lite.js): on is set before anything is built
+export const LITE = { on: false, patch: null, sky: null };
+
 // Uniforms shared by every custom/patched material (same objects => one update).
 export const U = {
   uTime: { value: 0 },
@@ -191,6 +194,7 @@ const AERIAL_VARYING = 'varying vec3 vAerialWorld;\n';
  * - opts.fragment: same for fragment shader
  */
 export function patchMaterial(mat, opts = {}) {
+  if (LITE.on) return LITE.patch(mat, opts);
   const key = opts.key || mat.type;
   mat.customProgramCacheKey = () => 'hb-' + key;
   mat.onBeforeCompile = (shader) => {

@@ -26,8 +26,9 @@ async function finished(renderer) {
 }
 
 // the shapes: one part of the world after the other is drawn for the first time, into a corner of a few pixels
-export async function sendShapes(renderer, scene, camera, tell, gone) {
-  const parts = scene.children.filter((c) => { let lit = !c.visible || c.name === 'shades'; c.traverse((o) => { if (o.isLight || o.isCamera) lit = true; }); return !lit; }), rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }), was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
+export async function sendShapes(renderer, scene, camera, tell, gone, screen = false) {   // screen: everything is drawn straight to the screen (render/lite.js)
+  const parts = scene.children.filter((c) => { let lit = !c.visible || c.name === 'shades'; c.traverse((o) => { if (o.isLight || o.isCamera) lit = true; }); return !lit; }), rt = screen ? null : new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }), was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
+  const view = renderer.getViewport(new THREE.Vector4()); if (!rt) { renderer.setViewport(0, 0, 16, 16); renderer.setScissor(0, 0, 16, 16); renderer.setScissorTest(true); }
   for (const p of parts) p.visible = false; renderer.shadowMap.autoUpdate = false;
   try {
     for (let i = 0; i < parts.length && !gone(); i++) {
@@ -38,7 +39,7 @@ export async function sendShapes(renderer, scene, camera, tell, gone) {
     }
     for (const p of parts) p.visible = true; renderer.shadowMap.autoUpdate = auto;
     if (!gone()) { renderer.setRenderTarget(rt); renderer.render(scene, camera); await finished(renderer); }   // the first shadows, on their own
-  } finally { for (const p of parts) p.visible = true; renderer.shadowMap.autoUpdate = auto; renderer.setRenderTarget(was); rt.dispose(); }
+  } finally { for (const p of parts) p.visible = true; renderer.shadowMap.autoUpdate = auto; renderer.setRenderTarget(was); if (rt) rt.dispose(); else { renderer.setScissorTest(false); renderer.setViewport(view); } }
 }
 
 // the rest (shadows, picture effects): one picture is made without drawing anything, only to see what it would draw with; those

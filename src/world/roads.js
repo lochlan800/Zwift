@@ -32,6 +32,7 @@ const RANK = { primary: 5, secondary: 4, tertiary: 3, unclassified: 2, residenti
 // ---- photo-scanned asphalt (Poly Haven, CC0), inlined into the single-file build
 import asDiffUrl from '../textures/asphalt_07_diff_1k.jpg';
 import asNRUrl from '../textures/asphalt_07_nrf_1k.webp';
+import { ROAD_LITE } from './litepaint.js';
 /** painted chequered lines across the road (start and finish): x, z of the middle, then the way the ride goes; all 0 = none */
 export const LINES = { value: [new THREE.Vector4(), new THREE.Vector4()] };
 export const ASPHALT = { uAsD: { value: null }, uAsNR: { value: null }, uAsOn: { value: 0 }, uAsNormal: { value: 1 }, uAsMean: { value: new THREE.Vector3(0.2, 0.2, 0.2) } };
@@ -826,7 +827,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
   const geo = B.build();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, envMapIntensity: 0.8 });
   patchMaterial(mat, {
-    key: 'roads',
+    key: 'roads', lite: ROAD_LITE,
     vertexPars: 'attribute vec4 aRoad; attribute vec4 aMark; varying vec4 vRoad; varying float vMark; varying vec3 vGw;',
     vertex: { begin_vertex: '$\n vRoad = aRoad; vMark = aMark.x; vGw = aMark.yzw;' },
     // shadow hook (sky/lighting): long-range baked sun shadow (terrain + buildings + trees) beyond the realtime cascades

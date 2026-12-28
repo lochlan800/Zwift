@@ -48,18 +48,20 @@ export function detectTier() {
     if (slow) tier = 'low'; else if (igpu) tier = 'medium';
   }
   const soft = /SwiftShader|llvmpipe|Basic Render|Software|softpipe/i.test(gpu); let fixed = false; if (light) tier = 'low';
-  if (!light && (q === 'low' || q === 'medium' || q === 'high')) { tier = q; fixed = true; }
+  if (!light && (q === 'low' || q === 'medium' || q === 'high' || q === 'lite')) { tier = q === 'lite' ? 'low' : q; fixed = true; }
   const T = {
     low: { tier: 'low', mobile, dprCap: 1.0, shadowMap: 1536, shadowFar: 130, treeNear: 130, grass: 0.45, lod: 0.7, smaa: false, fxaa: true, bloom: false, ao: 0, godrays: false, msaa: 0, grassRadius: 18, propRadius: 200 },
     medium: { tier: 'medium', mobile, dprCap: 1.5, shadowMap: 2048, shadowFar: 180, treeNear: 200, grass: 0.7, lod: 0.9, smaa: true, fxaa: false, bloom: true, ao: 6, godrays: false, msaa: 0, grassRadius: 26, propRadius: 300 },
     high: { tier: 'high', mobile, dprCap: 2.0, shadowMap: 2048, shadowFar: 260, treeNear: 300, grass: 1.0, lod: 1.25, smaa: true, fxaa: false, bloom: true, ao: 10, godrays: true, msaa: 0, grassRadius: 36, propRadius: 450 },
   };
   const cfg = T[tier];
+  cfg.lite = q === 'lite';   // the light way of drawing (render/lite.js)
   cfg.lens = params.get('lens') === '0' || tier === 'low' ? 0 : tier === 'high' ? 26 : mobile ? 10 : 16;   // samples of the lens blur (render/lens.js)
   cfg.wet = tier === 'low' ? 0 : tier === 'high' ? 18 : 13;   // steps of the mirrored ray on wet roads (render/wet.js)
   cfg.air = tier === 'low' ? null : tier === 'high' ? { steps: 24, div: 2 } : { steps: 13, div: 3 };   // mist and sunbeams (render/air.js)
   // several frames put together into one picture of outCap pixels for each point (render/temporal.js); the scene itself is drawn with dprCap at most
-  cfg.taa = params.get('taa') !== '0' && !(soft && !fixed); cfg.outCap = !cfg.taa ? cfg.dprCap : mobile ? Math.max(cfg.dprCap, 1.25) : Math.max(cfg.dprCap, 1.5);
+  cfg.taa = !cfg.lite && params.get('taa') !== '0' && !(soft && !fixed); cfg.outCap = !cfg.taa ? cfg.dprCap : mobile ? Math.max(cfg.dprCap, 1.25) : Math.max(cfg.dprCap, 1.5);
+  if (cfg.lite) { cfg.dprCap = cfg.outCap = 1.5; cfg.shadowMap = 1536; cfg.shadowFar = 64; cfg.treeNear = 60; cfg.lod = 0.5; }
   cfg.gpu = gpu; cfg.light = light;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = false;
