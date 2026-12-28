@@ -1,0 +1,2 @@
+download/*.exe filter=lfs diff=lfs merge=lfs -text
+download/*.apk filter=lfs diff=lfs merge=lfs -text
