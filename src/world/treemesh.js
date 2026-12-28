@@ -4,6 +4,7 @@ import { lightly } from '../render/lite.js';
 import { leafVert, woodVert, farVert, LEAF_LITE, WOOD_LITE, FAR_LITE } from './litetree.js';
 import { mulberry32 } from './heightfield.js';
 import { growTree, KINDS } from './treegen.js';
+import { treeWood } from './treewood.js';
 import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture, sizedPicture, stripSheet } from './leaves.js';
 
 // =====================================================================================
@@ -48,26 +49,10 @@ function leafGeo(tree, share, rows) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('aL', new THREE.BufferAttribute(sun, 4, true)); g.setAttribute('aM', new THREE.BufferAttribute(mis, 4, true)); g.setIndex(idx); return g;
 }
 
-// trunk and branches as tubes; sides: how many flat faces for the trunk, the limbs, the branches (0: leave them out)
-function woodGeo(tree, sides, step = 1) {
-  const pos = [], nor = [], uv = [], sun = [], mis = [], idx = []; let v = 0;
-  for (const t of tree.tubes) {
-    const S = sides[t.order]; if (!S) continue; const keep = []; for (let i = 0; i < t.pts.length; i++) if (i % step === 0 || i === t.pts.length - 1 || (t.order === 0 && i < 3)) keep.push(i);
-    let up = Math.abs(unit([t.pts[1][0] - t.pts[0][0], t.pts[1][1] - t.pts[0][1], t.pts[1][2] - t.pts[0][2]])[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]; const turns = Math.max(1, Math.round(Math.PI * 2 * t.r[Math.min(3, t.r.length - 1)] / 0.9)); let len = 0;
-    keep.forEach((i, w) => {
-      const p = t.pts[i], a = t.pts[Math.max(0, i - 1)], b = t.pts[Math.min(t.pts.length - 1, i + 1)], d = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), x = unit(cross(up, d)), y = cross(d, x); up = y; if (w) { const o = t.pts[keep[w - 1]]; len += Math.hypot(p[0] - o[0], p[1] - o[1], p[2] - o[2]); }
-      for (let k = 0; k <= S; k++) {
-        const an = k / S * Math.PI * 2, c = Math.cos(an), s = Math.sin(an), n = [x[0] * c + y[0] * s, x[1] * c + y[1] * s, x[2] * c + y[2] * s];
-        // roots: the foot of the trunk is ribbed, not round
-        const r = t.r[i] * (t.order === 0 ? 1 + 0.16 * Math.exp(-Math.max(0, p[1]) / 0.55) * Math.cos(an * 5 + tree.R) + 0.03 * Math.sin(an * 3 + i) : 1);
-        pos.push(p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r); nor.push(i8(n[0]), i8(n[1]), i8(n[2]), 0); uv.push(k / S * turns, len / 0.9);
-        for (let q = 0; q < 4; q++) sun.push(u8(t.sun[i][q])); mis.push(u8(Math.max(t.order ? 0 : 0.34, t.ao[i]) * (t.order === 0 ? 0.6 + 0.4 * Math.min(1, Math.max(0, p[1]) / 0.6) : 1)), u8(t.order / 3), 0, u8(Math.min(1, t.r[i] / 0.12)));
-        if (w && k) idx.push(v - S - 2, v - S - 1, v - 1, v - S - 1, v, v - 1); v++;
-      }
-    });
-  }
-  const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aN', new THREE.BufferAttribute(new Int8Array(nor), 4, true)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aL', new THREE.BufferAttribute(new Uint8Array(sun), 4, true)); g.setAttribute('aM', new THREE.BufferAttribute(new Uint8Array(mis), 4, true)); g.setIndex(idx); return g;
+// trunk and branches (treewood.js)
+function woodGeo(...how) {
+  const w = treeWood(...how), g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(w.pos, 3)); g.setAttribute('aN', new THREE.BufferAttribute(w.nor, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(w.uv, 2)); g.setAttribute('aL', new THREE.BufferAttribute(w.sun, 4, true)); g.setAttribute('aM', new THREE.BufferAttribute(w.mis, 4, true)); g.setIndex(w.idx); return g;
 }
 
 export function buildKinds(sunDir, low = false) {
@@ -77,7 +62,7 @@ export function buildKinds(sunDir, low = false) {
     for (let i = t.sprays.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)), a = t.sprays[i]; t.sprays[i] = t.sprays[j]; t.sprays[j] = a; }
     return { kind, H: t.H, R: t.R, base: t.base, half: t.R + 1.3, top: t.H + 1.1, bark: BARK_OF[kind],
       leaf: [leafGeo(t, thin(), low ? 2 : 3), leafGeo(t, S1 * 1.1 * thin(), 2), leafGeo(t, S1 * 0.9 * (LITE.on ? 0.7 : 1), 2), leafGeo(t, SHADOW_FAR_SHARE, 2)], whole: LITE.on ? leafGeo(t, 1, 2) : null,
-      wood: [woodGeo(t, low ? [8, 4, 0] : [12, 6, 3], 1), woodGeo(t, [6, 4, 0], 2), woodGeo(t, [5, 3, 0], 3), woodGeo(t, [3, 0, 0], 4)] };
+      wood: [low ? woodGeo(t, [10, 5, 0], 1, 0.6, 1) : woodGeo(t, [15, 7, 3], 1, 1, 3), woodGeo(t, [6, 4, 0], 2, 0, 0), woodGeo(t, [5, 3, 0], 3, 0, 0), woodGeo(t, [3, 0, 0], 4, 0, 0)] };
   });
 }
 
