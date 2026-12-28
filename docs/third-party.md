@@ -99,6 +99,13 @@ to one height every 200 m. The collection asks for these credits for this part o
 - United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved;
 - global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
 
+## The laptop app: Electron and Chromium
+
+The Windows app is the game inside [Electron](https://www.electronjs.org) (MIT licence, Copyright (c) Electron contributors and
+Copyright (c) 2013-2020 GitHub Inc.), which contains [Chromium](https://www.chromium.org/Home), Node.js, V8, FFmpeg and other parts under
+their own licences. The official build is used (version and checksum: `desktop/electron.json`); only its icon, name and start switches
+are changed. Both licence texts are installed with the app, in the folder `licences` beside the program (`Electron.txt`, `Chromium.html`).
+
 ## Looked at, never used in the game
 
 To see what Horbury's houses, shops and walls really look like, photographs on Wikimedia Commons (most of them from the Geograph

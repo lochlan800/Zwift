@@ -1,99 +1,60 @@
-# Plan: Horbury Ride as an installable desktop program
+# The laptop app (Windows)
 
-Goal: a program you install on a Windows PC or laptop (macOS second). It should get:
+The same game as on the web, installed as a program of its own. It gives:
 
-- a reliable Bluetooth connection to the turbo trainer;
-- less memory overhead than a full Chrome window.
+- **Bluetooth that looks after itself:** it finds the trainer and the heart-rate strap, remembers them, and gets them back on its own, at the start and after a drop.
+- **All four rides without the internet.**
+- **A window of its own:** full screen (button, F11 or Alt+Enter), remembered size, and a screen that stays on during a ride.
 
-The web version stays as it is and keeps working.
+The web version stays, and shares nearly all the code.
 
-## Recommendation: Tauri 2, with Bluetooth done natively
+## Why Electron, and not Tauri
 
-| Option | Memory | Bluetooth | Effort |
-|---|---|---|---|
-| Installable web app (PWA) | Same as Chrome | Same Web Bluetooth as now | Hours |
-| **Tauri 2 (recommended)** | Lighter shell (uses the system web view) | **Native Bluetooth via Rust (`btleplug`): more reliable than Web Bluetooth** | A few sessions |
-| Electron | Same as Chrome (ships its own Chromium) | Web Bluetooth works, with our own device picker | A couple of sessions |
-| Rebuild in Unity / Godot | Best | Native | Weeks; a rewrite |
+The first plan was Tauri. Trials in December 2026 changed that:
 
-Points to be honest about:
+- **The picture must be the one we know.** The game leans on one browser engine's way of drawing. Electron brings its own Chromium, so an update of Windows can't change it. Tauri uses the web view of the system.
+- **Bluetooth works in it.** Electron has Web Bluetooth, and lets the app choose the device itself, without the browser's list and without a click. So the parts that read trainers (`src/devices`) serve the web, the laptop and the phone.
+- **It could be tested here.** Chromium can pretend to be a Bluetooth radio, so a made-up trainer rides through the whole app in an automatic test. The Windows build runs in Wine.
 
-- **Tauri cannot use the app's current Bluetooth code.**
-  - Its web views (WebView2 on Windows, WebKit on macOS) do not provide Web Bluetooth.
-  - So the Bluetooth connection moves into a small Rust layer. This is also where the reliability gain comes from:
-    - Rust talks to the OS Bluetooth stack directly (WinRT on Windows, CoreBluetooth on macOS);
-    - it can reconnect without a click;
-    - it can remember your trainer between sessions.
-- **The packaging alone won't shrink the game's own memory much.**
-  - On Windows, WebView2 is Chromium underneath.
-  - The 3D world, textures and data take the same space in any wrapper.
-  - The real memory savings come from the game-side work in phase 1, which also helps the web version.
+The price is size: about 345 MB on the disk, against about 40 MB. Memory in use is about the same as in a browser tab.
 
-## Phases
+## How it is built
 
-### Phase 1: make the game lighter (helps web and desktop)
+| Part | What it does |
+|---|---|
+| `desktop/main.cjs` | The program: window, files, permissions, log, closing |
+| `desktop/radio/` | A page that is never shown. It holds the Bluetooth connections, so they last while the game loads another ride |
+| `desktop/preload-*.cjs` | The few words the two pages may say to the program |
+| `src/devices/sensor.js` | One connection: numbers, hills, and whether it is still there |
+| `src/devices/line.js` | Keeps one sensor connected |
+| `src/devices/keeper.js` | Finds, remembers, gets back (laptop and phone app) |
+| `src/devices/live.js`, `web.js`, `applink.js` | What the game sees, whichever way the sensors are reached |
+| `src/ui/devsheet.js` | The sheet "Pair devices" |
 
-1. **Load world data from files of its own. (Done 2026-12-27.)**
-   - About 12.5 MB of gzip+base64 used to sit inside the page, in memory for the whole visit.
-   - Now each area's map, the people, the rider, the dogs and the cars are files beside the page (`data/*.json`, written by `vite.config.js`, fetched by `src/files.js`). The page is about 3.3 MB.
-   - Only the map of the ride that is picked is fetched. The text is let go once it is unpacked.
-   - They are JSON with gzip+base64 inside because the page's host serves that kind of file; the desktop app can load the same files.
-2. **Graphics setting on the home page.**
-   - Auto / Low / Medium / High already exist (`src/render/quality.js`, `?q=`) but are hidden.
-   - Show them on the home page and remember the choice.
-3. **Free what isn't needed after loading.**
-   - Raw arrays used only during the build (feature JSON, land cover copies).
-   - Then measure memory with Chrome's performance tools on a typical laptop, before and after.
+Safety: both pages run in Chromium's sandbox without Node, load only the app's own files (`app://`), and can't reach the internet. The
+program does only what is on its short list (connect, hills, full screen, …). Changed files don't start (fingerprint of `app.asar` in the `.exe`).
 
-### Phase 2: desktop shell
+The rides and settings are in `%APPDATA%\Horbury Ride`. The game's address `app://horbury/` must never change, or they would be lost.
 
-1. Add `src-tauri/` (Tauri 2).
-   - The window loads the same Vite build: `index.html` with `data/` and `hd/` beside it, all inside the app, so it needs no internet to ride.
-   - Full-screen toggle and a remembered window size.
-2. Detect the desktop build in the page (`window.__TAURI__`) and switch the Bluetooth layer (phase 3).
-3. Ride history and weight:
-   - Stored on the PC, in the web view's local storage.
-   - The online stats sync used inside claude.ai is not available in the desktop app.
-   - Optional later: export/import of ride history.
+## Making the installer
 
-### Phase 3: native Bluetooth
+1. `npm run build` (or any folder with the built game).
+2. Fetch the zip named in `desktop/electron.json` into a folder.
+3. `npm install --prefix desktop/tools`, and have `makensis` (NSIS 3) on the PATH.
+4. `node desktop/pack.mjs dist <folder with the zip> <empty folder>`
 
-1. Split `src/devices/ble.js` in two:
-   - the **parsers**: Indoor Bike Data, Cycling Power, CSC and Heart Rate. They are pure functions and stay as they are;
-   - a **transport**: scan, connect, subscribe, write.
-2. Add two transports:
-   - `WebBluetoothTransport`: today's code, for the browser;
-   - `TauriBleTransport`: Rust commands and events built on `btleplug`.
-     - scan for FTMS (0x1826), Cycling Power (0x1818), CSC (0x1816) and Heart Rate (0x180D);
-     - connect, subscribe, and pass raw notification bytes to the same JS parsers;
-     - write to the FTMS control point (SIM gradient);
-     - auto-reconnect.
-3. Our own device picker, with signal strength, in the existing Pair devices sheet.
-4. Remember the last trainer and heart-rate strap, and offer "Reconnect" on launch.
-5. Testing:
-   - A mock transport replays recorded trainer data in automated tests.
-   - Real-device testing has to be done by you on your PC with your trainer, because the cloud container has no Bluetooth.
-6. Later and optional: ANT+ USB dongles. These are possible natively but not in a browser.
+The new version number is in `desktop/package.json`. Running a newer installer over an older app keeps the rides.
 
-### Phase 4: installers, signing, updates
+## Tests
 
-1. GitHub Actions builds the installers on Windows and macOS runners (`tauri-action`) when a version tag is pushed:
-   - `.msi` / `.exe` for Windows;
-   - `.dmg` for macOS.
-2. **Code signing**, which needs decisions and costs from you:
-   - **Windows:** unsigned installers show "Windows protected your PC" (More info, then Run anyway). Signing removes the warning. Microsoft's Trusted Signing costs about $10 a month; a classic certificate costs about £100–£400 a year.
-   - **macOS:** an Apple Developer account ($99 a year) and notarisation. Without them, macOS blocks the app by default.
-3. Auto-update through the Tauri updater plugin, with signed update files on GitHub Releases.
+- `npm test`: the Bluetooth parts with made-up sensors and a made-up clock (`tests/devices.test.js`).
+- `xvfb-run node desktop/test/radio.cjs <electron> <staged app>`: the app's Bluetooth, about a minute.
+- `xvfb-run node desktop/test/ride.cjs <electron> <staged app>`: first start, ride, drop, another ride, the next day.
+- A real trainer can only be tried on a real laptop.
 
-## What I need from you
+## Not done
 
-- Windows only first, or Windows and Mac together?
-- Whether to pay for code signing now, or ship unsigned while it's only you and a few testers.
-- Your PC and trainer for the real Bluetooth test in phase 3. I'll send a build to try.
-
-## Rough size
-
-- Phase 1: one to two sessions.
-- Phase 2: one session.
-- Phase 3: two to three sessions, plus your trainer testing.
-- Phase 4: one to two sessions, plus any signing sign-ups.
+- **Signing.** Windows shows "Windows protected your PC" (More info, then Run anyway) until the installer is signed. That costs money every year, so it waits until more people use it.
+- **Updates by themselves.** A new version is a new installer.
+- **Stats from the web page.** Rides ridden on the web stay there.
+- **Mac.** The same code would do; it needs Apple's paid signing.
