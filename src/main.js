@@ -67,6 +67,14 @@ import { deviceSheet } from './ui/devsheet.js';
 import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
+import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
+import { digest } from './ride/sums.js';
+import { streetsAlong, climbsOf } from './ride/places.js';
+import { tapes } from './ui/tapes.js';
+import { mapData } from './ui/ridemap.js';
+import { createReport } from './ui/report.js';
+import { ask, undoBar } from './ui/ask.js';
+import { opened, closed } from './ui/backkey.js';
 import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
@@ -303,12 +311,23 @@ function newRide() {
   return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, kcal: 0, maxV: 0, avgW: 0,
     laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: [], _ghost: pickGhost() };
 }
+// the ride second by second (ride/tape.js). It begins once the rider stands at the start
+function newTape(r) { const o = world.route, p = world.places || {}; r._tape = new Tape({ id: r.id, course: r.course, layout: r.layout, start: r.start, kg: bodyKg, lap: o.closed ? o.lap : 0, lead: o.lead, closed: o.closed, streets: p.streets || [], climbs: p.climbs || [] }); toTape(r, 0); }
+function toTape(r, W) {
+  world.route.at(state.s, P); const src = devices.source;
+  r._tape.add(state.time, { w: W, d: state.dist, y: state.elev, x: P.x, z: P.z, g: state.grade, hr: devices.get('hr', 5000), cad: devices.driving ? devices.get('cadence') : null, src: src === 'power' || (src === 'speed' && devices.get('power') != null) ? MEASURED : src === 'speed' ? FROM_SPEED : GAME });
+}
 // (the calories are the measured work, burn.js; a ride only keeps a number of its own where they are not: a trainer that knows only its speed)
-function saveRide() { if (rec) statsStore.save({ ...rec, kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }
+function saveRide() {
+  if (!rec) return; let more = {}; const t = rec._tape && rec._tape.n > 5 && rec.dist >= 100 ? rec._tape.pack() : null;
+  if (t) { try { more = digest(readTape(t)); } catch (e) { console.error(e); } tapes.keep(t); if (!rec._map && world.places && world.places.map) { rec._map = true; tapes.keepMap(`${rec.course}:${rec.layout}`, world.places.map); } }
+  statsStore.save({ ...rec, ...more, kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 });
+}
 // what has been burnt, for the pause and the finish card
 const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
 function trackRide(dt, v, P, W = P) {
   if (!rec) return;
+  if (rec._tape) toTape(rec, W);
   rec.kcal += W * dt / 1000;
   rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
   const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
@@ -317,7 +336,7 @@ function trackRide(dt, v, P, W = P) {
   if (lead && !rec._onLap) {
     if (state.dist < lead) { saveNow(); return; }
     rec._onLap = true; rec._lapT = state.time - (v > 0 ? Math.min(dt, (state.dist - lead) / v) : 0);
-    rec._trace = []; rec._pt = 0; rec._pd = 0; rec._ghost = pickGhost();
+    rec._trace = []; rec._pt = 0; rec._pd = 0; rec._ghost = pickGhost(); if (rec._tape) rec._tape.begin(rec._lapT, lead);
   }
   // lap trace for the ghost: lap distance every GHOST_DT seconds of lap time (the clock waits while held, so does this)
   { const lt = state.time - rec._lapT, ld = Math.min(L, state.dist - lead - rec.laps * L);
@@ -335,6 +354,7 @@ function trackRide(dt, v, P, W = P) {
       const pts = rec._trace.slice(0, Math.max(1, Math.ceil(lt / GHOST_DT))); pts.push(L);
       if (statsStore.offerLap(lt, GHOST_DT, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
     }
+    if (rec._tape) rec._tape.lap(state.time, lt, state.dist);
     rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
     rec._trace = []; rec._pt = null; rec._pd = null; rec._ghost = pickGhost();
   }
@@ -342,14 +362,24 @@ function trackRide(dt, v, P, W = P) {
 }
 // checkpoint, so a closed tab keeps the ride
 function saveNow() { if (state.time - rec._saveT > 30) { rec._saveT = state.time; saveRide(); } }
-function openStats() {
-  ui.stats.classList.remove('hidden');
-  renderStats(ui.stats, statsStore.all(), REG);
+// the page of a ride: straight after it (its seconds are still here), or later from the lists
+const report = createReport({ root: $('report'), reg: REG, rides: () => statsStore.all(), tapes, on: { again: () => startRide(), remove: async (r) => (await removeRides([r.id])).length > 0,
+  close(fresh) { closed(report.close); if (!ui.stats.classList.contains('hidden')) fillStats(); else if (fresh) ui.ride.focus({ preventScroll: true }); else $('lastRide').focus({ preventScroll: true }); } } });
+function showReport(r, opt = {}) { opened(report.close); report.open(r, opt).catch((e) => { console.error(e); report.close(); }); }
+const openRide = (id) => { const r = statsStore.all().find((x) => x.id === id); if (r) showReport(r); };
+async function removeRides(ids) {
+  const list = statsStore.all().filter((r) => ids.includes(r.id)), n = list.length; if (!n) return []; const one = list[0], c = REG.get(one.course);
+  const yes = await ask({ title: n === 1 ? 'Delete this ride?' : `Delete ${n} rides?`, text: `${n === 1 ? `${c ? c.name : 'Your ride'}, ${(one.dist / 1000).toFixed(1)} km in ${fmtDur(one.time)}. ` : ''}${n === 1 ? 'It goes' : 'They go'} from your list, and ${n === 1 ? 'its' : 'their'} kilometres, calories and records with ${n === 1 ? 'it' : 'them'}.${list.some((r) => r.bestLap) ? ' Your ghost rider keeps your best lap.' : ''}`, yes: 'Delete', no: n === 1 ? 'Keep it' : 'Keep them', bad: true });
+  if (!yes) return []; const gone = statsStore.remove(ids); setTimeout(() => tapes.drop(ids.filter((id) => !statsStore.all().some((r) => r.id === id))).catch(() => {}), 20000); undoBar(n === 1 ? 'Ride deleted' : `${n} rides deleted`, () => { statsStore.restore(gone); if (!ui.stats.classList.contains('hidden')) fillStats(); }, 12); if (!ui.stats.classList.contains('hidden')) fillStats(); return gone;
+}
+for (const e of ['click', 'keydown']) $('lastRide').addEventListener(e, (ev) => { const r = statsStore.all()[0]; if (r && (e === 'click' || ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); showReport(r); } });
+function openStats() { ui.stats.classList.remove('hidden'); opened(closeStats); fillStats(); $('statsBack').focus({ preventScroll: true }); }
+function fillStats() {
+  const at = ui.stats.scrollTop; renderStats(ui.stats, statsStore.all(), REG, { open: openRide, remove: removeRides }); ui.stats.scrollTop = at;
   $('statsBack').addEventListener('click', closeStats);
   wireMove(ui.stats, { give: async () => ({ ...(await statsStore.giveAll(REG)), kg: bodyKg }), take: (got) => { if (bodyKg == null && got.kg >= KG_MIN && got.kg <= KG_MAX) setWeight(got.kg); return statsStore.takeAll(got, REG); } });
-  $('statsBack').focus({ preventScroll: true });
 }
-function closeStats() { ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }
+function closeStats() { closed(closeStats); ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }
 $('statsBtn').addEventListener('click', openStats);
 $('profileChip').addEventListener('click', openStats);
 // what the laptop app, or the page around the game in a browser (page/shell.js), can do for it: fill the screen; get an icon and a window of its own
@@ -703,6 +733,9 @@ async function build() {
   world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z] });
   resize();
   placeRider(0, 0);
+  // what the page after the ride tells places by: the streets and climbs along the course, and a light street map of it
+  try { const streets = streetsAlong(route, features.roads); world.places = { streets, climbs: climbsOf(route, streets), map: mapData({ route, features, landcover: data.landcover, hf }) }; } catch (e) { console.error('places failed', e); }
+  tapes.ready();
 
   // get the drawing programs ready, for the picture the scene is really drawn into (compiled for the screen, whose colours are worked
   // out differently, every one of them had to be made a second time), side by side where the browser can do that
@@ -873,7 +906,7 @@ function startRide() {
   world.physics.v = devices.driving ? 0 : 2.5;
   state.held = devices.driving;
   rideClockFrom = performance.now();
-  rec = newRide();
+  rec = newRide(); state.elev = world.route.smoothY(0); state.grade = world.route.gradient(0); newTape(rec); opened(pauseRide);
   setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
@@ -908,8 +941,9 @@ function savedCamMode() {
   try { const v = parseInt(localStorage.getItem('hb.cam'), 10); if (CAM_MODES.some((m) => m.id === v)) return v; } catch (e) { /* ignore */ }
   return 0;
 }
-$('pauseBtn').addEventListener('click', () => {
-  if (state.mode !== 'ride') return;
+$('pauseBtn').addEventListener('click', pauseRide);
+function pauseRide() {
+  if (state.mode !== 'ride') return; closed(pauseRide);
   camMenu.close();
   state.mode = 'paused';
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
@@ -917,21 +951,25 @@ $('pauseBtn').addEventListener('click', () => {
   ui.pause.classList.remove('hidden');
   saveRide();
   world.audio?.pause(); // [audio hook]
-});
-$('resumeBtn').addEventListener('click', () => { ui.pause.classList.add('hidden'); state.mode = 'ride'; rideClockFrom = performance.now(); world.audio?.resume(); }); // [audio hook]
-function toTitle() {
+}
+$('resumeBtn').addEventListener('click', () => { opened(pauseRide); ui.pause.classList.add('hidden'); state.mode = 'ride'; rideClockFrom = performance.now(); world.audio?.resume(); }); // [audio hook]
+// see: whether the page of the ride opens (it does when you end a ride, once it is longer than a few metres)
+function toTitle(see) {
+  closed(pauseRide);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
-  saveRide(); rec = null; homeRefresh();
+  saveRide(); const r = rec; rec = null; homeRefresh();
   state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
+  if (see === true && r && r.dist >= 100) showReport(statsStore.all().find((x) => x.id === r.id) || r, { tape: r._tape, map: world.places && world.places.map, fresh: true });
 }
-$('exitBtn').addEventListener('click', toTitle);
+$('exitBtn').addEventListener('click', () => toTitle(true));
+$('finSee').addEventListener('click', () => toTitle(true));
 // end of a point-to-point, or of a race's last lap: the clock stops, the ride is saved and you get your result
 function finishRide() {
   if (state.mode !== 'ride' || !rec) return;
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
   world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec.kcal });
-  camMenu.close(); world.audio?.pause();
+  camMenu.close(); world.audio?.pause(); closed(pauseRide);
   saveRide();
   const n = raceLaps(), best = statsStore.ghost();
   $('finKicker').textContent = rec._newBest ? `New best ${lapWord()}` : 'Finished';
@@ -944,10 +982,11 @@ function finishRide() {
   ui.finish.classList.remove('hidden');
   $('finAgain').focus({ preventScroll: true });
 }
-$('finHome').addEventListener('click', toTitle);
+$('finHome').addEventListener('click', () => toTitle());
 $('finAgain').addEventListener('click', () => { toTitle(); startRide(); });
 document.addEventListener('keydown', (e) => {
   if (devSheet.isOpen) { if (e.key === 'Escape') devSheet.close(); return; }
+  if (report.isOpen()) { if (e.key === 'Escape') report.close(); return; }
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if (e.key === 'Escape' && (state.mode === 'title' || state.mode === 'loading') && inFull) { window.horbury.full(); return; }
@@ -970,6 +1009,7 @@ function frame(now, manual) {
   const dtMs = now - lastT; lastT = now;
   keepAwake(state.mode === 'ride');
   if (contextLost || state.mode === 'loading') return;
+  if (state.mode === 'title' && !manual && !state.trial && (report.isOpen() || !ui.stats.classList.contains('hidden'))) return;   // a full page lies over the scene: nothing to draw
   // Two clocks. The ride itself (physics, distance, ride time, laps) runs on real elapsed time, so on a slow device
   // 5 minutes of riding is still 5 minutes and your watts cover the right distance; only a stall of over 3 s
   // (tab in the background, a debugger) is dropped. Animation and the world's own simulations take smaller steps

@@ -372,8 +372,8 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
             <div><b id="hsLifeBars">0.0</b><span>chocolate bars burnt</span></div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-h"><span>Last ride</span></div>
+        <div class="card" id="lastRide">
+          <div class="card-h"><span>Last ride</span><span class="more">See all of it</span></div>
           <div id="hsLast"></div>
         </div>
       </aside>
@@ -382,6 +382,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
   </section>
 
   <section id="stats" class="screen stats hidden" aria-label="My stats"></section>
+  <section id="report" class="screen hidden" aria-label="Your ride"></section>
 
   <section id="devices" class="screen devices hidden" aria-label="Pair devices">
     <div class="dv-sheet" role="dialog" aria-modal="true" aria-labelledby="dvTitle">
@@ -502,6 +503,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       <p class="fin-note" id="finNote"></p>
       <div class="pause-stats" id="finStats"></div>
       <button id="finAgain" class="ride-btn"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg><span>Ride again</span></button>
+      <button id="finSee" class="ghost-btn">See the whole ride</button>
       <button id="finHome" class="ghost-btn">Back to home</button>
     </div>
   </section>

@@ -15,6 +15,12 @@ const MAX_RIDES = 400;
 // themselves stay in the history). The functions below take the course registry (src/courses/registry.js).
 
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+// what a ride has kept since the game records every second (ride/sums.js digest): whose watts, the time with breaks, best efforts, heart and legs
+const whole = (v, hi) => Math.max(0, Math.min(hi, Math.round(num(v)))), pair = (a, hi) => (Array.isArray(a) && a.length === 2 && num(a[1]) > 0 ? [whole(a[0], hi), whole(a[1], hi)] : null);
+function more(r) {
+  const o = {}, hr = pair(r.hr, 255), cad = pair(r.cad, 254); if (r.by === 0 || r.by === 1 || r.by === 2) o.by = r.by; if (num(r.all) > 0) o.all = whole(r.all, 1e7);
+  if (Array.isArray(r.pw) && r.pw.length === 8) { o.pw = r.pw.map((v) => whole(v, 65535)); o.wmax = whole(r.wmax, 65535); } if (num(r.wavg) > 0) o.wavg = whole(r.wavg, 65535); if (hr) o.hr = hr; if (cad) o.cad = cad; return o;
+}
 // records from storage are untrusted: keep only known numeric fields
 function clean(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{4,40}$/.test(r.id)) return null;
@@ -24,6 +30,7 @@ function clean(r) {
     bestLap: r.bestLap == null ? null : Math.max(0, num(r.bestLap)) || null,
     course: typeof r.course === 'string' && ID_RE.test(r.course) ? r.course : 'horbury',   // rides from before courses existed were Horbury
     layout: Math.max(1, Math.floor(num(r.layout, 1))), ...(num(r.kcal) > 0 ? { kcal: num(r.kcal) } : {}),   // (only where the calories are not the measured work: see burn.js)
+    ...more(r),
   };
 }
 
@@ -144,6 +151,9 @@ export function createStatsStore(onChange) {
       const c = clean(r); if (!c || c.dist < 100) return;
       put(c); writeLocal(rides); pushRemote(c); emit();
     },
+    // takes rides out of the list, and gives them back for `restore` (the ghost keeps the best lap: it is stored by itself)
+    remove(ids) { const out = rides.filter((r) => ids.includes(r.id)); if (!out.length) return out; rides = rides.filter((r) => !ids.includes(r.id)); for (const r of out) { queued.delete(r.id); if (col) Promise.resolve(writing.get(r.id)).then(() => col.doc(r.id).delete()).catch(() => {}); } writeLocal(rides); emit(); return out; },
+    restore(list) { for (const x of list) { const c = clean(x); if (c) { put(c); pushRemote(c); } } writeLocal(rides); emit(); },
     // everything that can go along to another place (moverides.js): all rides, and every course's best lap on its current line
     async giveAll(reg) {
       const far = (doc) => (col ? Promise.race([col.doc(doc).get().then((s) => (s && s.exists ? cleanGhost(s.data()) : null)).catch(() => null), new Promise((res) => setTimeout(res, 2500, null))]) : null);
@@ -203,9 +213,9 @@ export function summarize(rides, reg) {
 export const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
 export const fmtHours = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; };
-const fmtKm = (m, d = 1) => (m / 1000).toFixed(d);
-const fmtDate = (t, opt) => new Date(t).toLocaleDateString(undefined, opt || { day: 'numeric', month: 'short' });
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const fmtKm = (m, d = 1) => (m / 1000).toFixed(d);
+export const fmtDate = (t, opt) => new Date(t).toLocaleDateString(undefined, opt || { day: 'numeric', month: 'short' });
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const ICON = {
   dist: '<path d="M4 18c3-8 6 0 9-6s5-6 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/>',
@@ -220,8 +230,10 @@ const ICON = {
   gauge: '<path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/>',
   fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 1 1 2 2 3 4 0-3-1-5 0-7z"/>',
   mtn: '<path d="M3 19l6-9 4 5 3-4 5 8z"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  heart: '<path d="M12 20C5 15 3.5 11.5 3.5 8.7A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.5 1.7C20.5 11.5 19 15 12 20z"/>',
 };
-const ic = (k) => (k === 'choc' ? chocolate('ic-choc') : `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`);
+export const ic = (k) => (k === 'choc' ? chocolate('ic-choc') : `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`);
 
 // ------------------------------------------------------------------ home summary (side cards + profile chip)
 export function renderHome(el, rides, reg, course) {
@@ -248,7 +260,7 @@ export function renderHome(el, rides, reg, course) {
   el.lifeElev.textContent = Math.round(S.T.elev).toLocaleString();
   el.lifeRides.textContent = S.T.rides;
   // last ride
-  const r = rides[0];
+  const r = rides[0], card = el.last.closest('.card'); if (r) { card.setAttribute('role', 'button'); card.tabIndex = 0; card.setAttribute('aria-label', 'Your last ride: see all of it'); } else { card.removeAttribute('role'); card.removeAttribute('tabindex'); card.removeAttribute('aria-label'); }
   if (r) {
     el.last.innerHTML = `<div class="lr-top"><span>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span>${esc(new Date(r.start).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</span></div>`
       + `<div class="lr-grid"><div><b>${fmtKm(r.dist, 2)}</b><span>km</span></div><div><b>${fmtDur(r.time)}</b><span>time</span></div>`
@@ -259,7 +271,8 @@ export function renderHome(el, rides, reg, course) {
 }
 
 // ------------------------------------------------------------------ full stats screen
-export function renderStats(root, rides, reg) {
+// on.open(id): a ride of the list was tapped; on.remove(ids): these rides are to go
+export function renderStats(root, rides, reg, on = {}) {
   const S = summarize(rides, reg);
   const T = S.T;
   const avgSpd = T.time > 0 ? T.dist / T.time * 3.6 : 0;
@@ -287,8 +300,8 @@ export function renderStats(root, rides, reg) {
   };
   const kmChart = weekly('far', (w) => w.dist / 1000, (w) => `${(w.dist / 1000).toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}`, 'Weekly distance in kilometres for the last 12 weeks');
   const barChart = weekly('sweet', (w) => bars(w.kcal), (w) => `${fmtBars(w.kcal)} chocolate bars, ${fmtKcal(w.kcal)} calories`, 'Chocolate bars burnt each week, for the last 12 weeks');
-  const recent = rides.slice(0, 25).map((r) => `<tr><td><span class="wd">${esc(fmtDate(r.start, { weekday: 'short' }))} </span>${esc(fmtDate(r.start))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
-    + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`).join('');
+  const row = (r) => `<tr tabindex="0" data-ride="${esc(r.id)}"><td><i class="pick" aria-hidden="true"></i><span class="wd">${esc(fmtDate(r.start, { weekday: 'short' }))} </span>${esc(fmtDate(r.start))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
+    + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`, recent = rides.slice(0, 25).map(row).join('');
   const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td><td>${fmtBars(w.kcal)}</td><td>${fmtKcal(w.kcal)}</td></tr>`).join('');
 
   root.innerHTML = `
@@ -321,14 +334,21 @@ export function renderStats(root, rides, reg) {
         <table class="st-table hidden" id="wkTable"><thead><tr><th>Week of</th><th>km</th><th>Rides</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th></tr></thead><tbody>${weekRows}</tbody></table>
       </section>
     </div>
-    <section class="st-sec"><h3>Recent rides</h3>
-      ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
+    <section class="st-sec" id="stRides"><div class="sec-h"><h3>${rides.length > 25 ? 'Recent rides' : 'Your rides'} <small>tap one to see all of it</small></h3>${rides.length ? '<span class="ed"><button class="tbl-btn" data-ed="all">Pick all</button><button class="tbl-btn bad" data-ed="go">Delete</button><button class="tbl-btn" data-ed="mode">Delete rides</button></span>' : ''}</div>
+      ${rides.length ? `<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>${rides.length > 25 ? `<button class="tbl-btn" id="stMore">Show all ${rides.length} rides</button>` : ''}`
         : '<p class="empty-s">Your rides will be listed here.</p>'}
     </section>
     ${moveHtml()}
     <p class="st-note">Stats are saved on this device${window.claude ? ' and, when you are signed in, to your private Claude storage so they follow you between devices' : ''}. Only you can see them.</p>
   </div>`;
 
+  // the list of rides: tap one to see all of it; or pick some and delete them
+  { const sec = root.querySelector('#stRides'), body = sec.querySelector('tbody'), go = sec.querySelector('[data-ed="go"]'), all = sec.querySelector('[data-ed="all"]'), mode = sec.querySelector('[data-ed="mode"]'), picked = () => [...body.querySelectorAll('tr.on')].map((r) => r.dataset.ride);
+    const count = () => { const n = picked().length; go.disabled = !n; go.textContent = n ? `Delete ${n} ride${n === 1 ? '' : 's'}` : 'Delete'; all.textContent = n && n === body.rows.length ? 'Pick none' : 'Pick all'; }, picking = (y) => { sec.classList.toggle('picking', y); mode.textContent = y ? 'Done' : 'Delete rides'; if (!y) body.querySelectorAll('.on').forEach((r) => r.classList.remove('on')); count(); };
+    const hit = (r) => { if (sec.classList.contains('picking')) { r.classList.toggle('on'); count(); } else if (on.open) on.open(r.dataset.ride); };
+    if (body) { picking(false); body.addEventListener('click', (e) => { const r = e.target.closest('tr'); if (r) hit(r); }); body.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr')) { e.preventDefault(); hit(e.target); } });
+      const more = sec.querySelector('#stMore'), full = () => { if (more && more.isConnected) { body.innerHTML = rides.map(row).join(''); more.remove(); } }; if (more) more.addEventListener('click', full);
+      mode.addEventListener('click', () => picking(!sec.classList.contains('picking'))); all.addEventListener('click', () => { full(); const y = picked().length < body.rows.length; for (const r of body.rows) r.classList.toggle('on', y); count(); }); go.addEventListener('click', () => on.remove && on.remove(picked())); } }
   // interactions: tooltip on hover/focus, table toggle
   for (const chart of root.querySelectorAll('.chart')) {
     const tip = chart.querySelector('.tip'), hide = () => { tip.classList.remove('on'); chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); };
