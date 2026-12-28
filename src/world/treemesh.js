@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { U, AERIAL_GLSL, GRID_GLSL, OCC_GLSL, GRAIN_GLSL, FINE_GLSL } from './shared.js';
+import { U, LITE, AERIAL_GLSL, GRID_GLSL, OCC_GLSL, GRAIN_GLSL, FINE_GLSL } from './shared.js';
+import { lightly } from '../render/lite.js';
+import { leafVert, woodVert, farVert, LEAF_LITE, WOOD_LITE, FAR_LITE } from './litetree.js';
 import { mulberry32 } from './heightfield.js';
 import { growTree, KINDS } from './treegen.js';
 import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture, sizedPicture, stripSheet } from './leaves.js';
@@ -18,7 +20,7 @@ export const VAR_OF = { oak: [0, 1], sycamore: [2, 3], ash: [4], birch: [5], bee
 const BARK_OF = { oak: 0, sycamore: 1, ash: 2, birch: 3, beech: 4, conifer: 5, thorn: 0 };
 export const KIND_BASE = VARIANTS.map(([k]) => ({ kind: k, H: KINDS[k].H, R: KINDS[k].R, base: KINDS[k].base * KINDS[k].H, foot: KINDS[k].trunk * 1.66, bark: BARK_OF[k] }));   // foot: how wide the trunk is where it enters the ground
 export const S1 = 0.38, S2 = 0.21, SHADOW_FAR_SHARE = 0.05, GROW = 0.46;   // shares of the twigs: middle model starts / ends with, far shadows
-const VIEWS = 8, COLS = VIEWS + 1;
+const VIEWS = 8, COLS = VIEWS + 1, thin = () => (LITE.on ? 0.55 : 1);   // the light way of drawing: only so many of the twigs, each a little larger
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const i8 = (v) => Math.max(-127, Math.min(127, Math.round(v * 127))), u8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
@@ -74,7 +76,7 @@ export function buildKinds(sunDir, low = false) {
     // twigs in random order: the first part of the list is a fair, thinner sample of the whole crown
     for (let i = t.sprays.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)), a = t.sprays[i]; t.sprays[i] = t.sprays[j]; t.sprays[j] = a; }
     return { kind, H: t.H, R: t.R, base: t.base, half: t.R + 1.3, top: t.H + 1.1, bark: BARK_OF[kind],
-      leaf: [leafGeo(t, 1, low ? 2 : 3), leafGeo(t, S1 * 1.1, 2), leafGeo(t, S1 * 0.9, 2), leafGeo(t, SHADOW_FAR_SHARE, 2)],
+      leaf: [leafGeo(t, thin(), low ? 2 : 3), leafGeo(t, S1 * 1.1 * thin(), 2), leafGeo(t, S1 * 0.9 * (LITE.on ? 0.7 : 1), 2), leafGeo(t, SHADOW_FAR_SHARE, 2)], whole: LITE.on ? leafGeo(t, 1, 2) : null,
       wood: [woodGeo(t, low ? [8, 4, 0] : [12, 6, 3], 1), woodGeo(t, [6, 4, 0], 2), woodGeo(t, [5, 3, 0], 3), woodGeo(t, [3, 0, 0], 4)] };
   });
 }
@@ -123,6 +125,9 @@ void main() {
   float d = distance(iA.xyz + vec3(0.0, iB.y * uKind.y * 0.5, 0.0), uEye) / treeSize();
   vFine = smoothstep(mix(uLod.x, uLod.y, 0.2), uLod.y, d);
   float share = uLod.w > 0.0 ? uLod.w : d < uLod.y ? mix(1.0, ${S1.toFixed(3)}, smoothstep(uLod.x, uLod.y, d)) : mix(${S1.toFixed(3)}, ${S2.toFixed(3)}, smoothstep(uLod.y, uLod.z, d));
+  #ifdef THIN
+    share *= THIN;
+  #endif
   float top = share * 1.08, keep = 1.0 - smoothstep(top - 0.08 * share - 0.01, top, aM.y), grow = pow(share, -${GROW.toFixed(3)}) * keep * iB.z;
   vec3 p = position; p.y = liftY(p.y); p *= iB.xyx; float hh = p.y; p = turnY(p) + iA.xyz + sway(hh, aM.w * 3.0);
   float len = length(aO) * iB.z;
@@ -265,8 +270,9 @@ const SHADOW_FRAG_LEAF = /* glsl */`uniform sampler2D uLeafA; varying vec2 vUv; 
 export function treeMaterials(kind, atlas, bark, lod, rich = true) {
   const uKind = { value: new THREE.Vector4(kind.base, kind.H, kind.R, kind.bark) }, uni = { ...U, uKind, uLod: lod.uLod, uEye: lod.uEye, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark } };
   const leaf = new THREE.ShaderMaterial({ uniforms: uni, defines: rich ? { RICH: 1 } : {}, vertexShader: LEAF_VERT, fragmentShader: LEAF_FRAG, side: THREE.DoubleSide }), wood = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: WOOD_VERT, fragmentShader: WOOD_FRAG });
+  if (LITE.on) { lightly(leaf, leafVert(LEAF_VERT), LEAF_LITE, true); leaf.defines.THIN = thin(); lightly(wood, woodVert(WOOD_VERT), WOOD_LITE); }
   const shade = (share, w) => new THREE.ShaderMaterial({ uniforms: { ...uni, uLod: { value: new THREE.Vector4(0, 0, 1e9, share) } }, defines: { SHADOW: 1 }, vertexShader: w ? WOOD_VERT : LEAF_VERT, fragmentShader: w ? 'void main() { gl_FragColor = vec4(1.0); }' : SHADOW_FRAG_LEAF, side: THREE.DoubleSide });
-  return { leaf, wood, shadeLeaf: [shade(S1 * 0.83, false), shade(SHADOW_FAR_SHARE / 1.08, false)], shadeWood: shade(0, true) };
+  return { leaf, wood, shadeLeaf: [shade(S1 * 0.83 * (LITE.on ? 0.7 : 1), false), shade(SHADOW_FAR_SHARE / 1.08, false)], shadeWood: shade(0, true) };
 }
 
 // ------------------------------------------------------------------ pictures of whole trees for the distance
@@ -288,7 +294,7 @@ export async function bakeFar(renderer, kinds, atlas, bark, tile) {
   const ml = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: uni, vertexShader: BAKE_LEAF_V, fragmentShader: BAKE_LEAF_F, side: THREE.DoubleSide }), mw = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: uni, vertexShader: BAKE_WOOD_V, fragmentShader: BAKE_WOOD_F });
   const cam = new THREE.OrthographicCamera(), a = new THREE.Vector3(), c = new THREE.Vector3(), plain = (g) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) if (!/^i[ABCD]$/.test(k)) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); return o; };
   const px = await stripSheet(renderer, COLS, kinds.length, tile, tile, 3, (row, put) => {
-    const K = kinds[row], l = plain(K.leaf[0]), w = plain(K.wood[0]);
+    const K = kinds[row], l = plain(K.whole || K.leaf[0]), w = plain(K.wood[0]);
     for (let v = 0; v < COLS; v++) {
       const set = () => {
         const top = v === VIEWS, an = v / VIEWS * Math.PI * 2; cam.left = -K.half; cam.right = K.half; cam.near = 0.1; cam.far = 80;
@@ -303,6 +309,6 @@ export async function bakeFar(renderer, kinds, atlas, bark, tile) {
   const f = { a: sizedPicture(renderer, m[0], 4), b: mipTexture(tile > 128 ? m[1].slice(1) : m[1], 2), c: mipTexture(tile > 128 ? m[2].slice(1) : m[2], 2) }; renderer.initTexture(f.b); renderer.initTexture(f.c); return f;   // (directions and light of a far tree are fine at half the size)
 }
 export function farMaterial(kinds, far, lod) {
-  return new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: FAR_VERT, fragmentShader: FAR_FRAG, side: THREE.DoubleSide });
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: FAR_VERT, fragmentShader: FAR_FRAG, side: THREE.DoubleSide }); return LITE.on ? lightly(m, farVert(FAR_VERT), FAR_LITE, true) : m;
 }
 export { leafAtlas };

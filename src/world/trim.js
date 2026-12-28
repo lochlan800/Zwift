@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL } from './shared.js';
 import { MASON, MASON_GLSL, MAS } from './masonry.js';
 import { Kinds } from '../render/parts.js';
+import { TRIM_LITE } from './litehouse.js';
 
 // Everything that sticks out of a house: sills, lintels with drops, door hoods, steps, gutters and pipes, chimney pots, shop
 // fronts. Small shapes with their own colour, gathered into one mesh for each stretch of street and only drawn from close by.
@@ -99,7 +100,7 @@ void trimSurface(vec3 w, vec3 N) {
 export function trimMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, envMapIntensity: 1 }), sun = THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   return patchMaterial(mat, {
-    key: 'house-trim', uniforms: { ...MASON }, vertexPars: 'attribute vec4 aC; attribute vec4 aN4; varying vec4 vC; varying float vAO;', vertex: { begin_vertex: '$\n vC = aC; vAO = aN4.w;' }, fragmentPars: TRIM_GLSL,
+    key: 'house-trim', lite: TRIM_LITE, uniforms: { ...MASON }, vertexPars: 'attribute vec4 aC; attribute vec4 aN4; varying vec4 vC; varying float vAO;', vertex: { begin_vertex: '$\n vC = aC; vAO = aN4.w;' }, fragmentPars: TRIM_GLSL,
     fragment: {
       map_fragment: 'vec3 tNw = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz); trimSurface(vAerialWorld, tNw); diffuseColor.rgb = bAlb;', roughnessmap_fragment: 'float roughnessFactor = bRough;', metalnessmap_fragment: 'float metalnessFactor = bMetal;',
       normal_fragment_begin: '$\n normal = normalize((viewMatrix * vec4(bN, 0.0)).xyz);', lights_fragment_begin: sun, aomap_fragment: 'reflectedLight.indirectDiffuse *= bAO; reflectedLight.indirectSpecular *= bAO;',

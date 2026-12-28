@@ -8,6 +8,7 @@ import { HOUSE_GLSL, NEAR_GLSL } from './housepaint.js';
 import { Houses } from './houses.js';
 import { glassMaterial, HOLES } from './glass.js';
 import { trimMaterial } from './trim.js';
+import { NEAR_LITE, FAR_LITE } from './litehouse.js';
 import { mulberry32 } from './heightfield.js';
 import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, triOriented, hash2b, polyArea, triangulate } from './bldgeo.js';
 
@@ -103,7 +104,7 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   // colour, old or not, and one of eight looks (kind of brick or slate, stone or painted sills) shared by the houses of a block
   const q0 = (b._parent || b).p[0], cA = c + (b._old ? 16 : 0) + 32 * Math.floor(hash2b(Math.floor(q0[0] / 45) * 1.7 + c, Math.floor(q0[1] / 45) * 2.3) * 7.999);
   const seed = (rnd() * 255) | 0, fine = !(b._dr > 120);   // no gutters, ridge tiles and pots on houses too far off to see them
-  const bottom = base - 1.5;
+  const bottom = base - 1.5, turn = outSign > 0 ? -1 : 1;   // below 0: the metres along a wall run from right to left as seen from outside (litehouse.js)
   const eaveAbs = base + E;
 
   // ---- baked AO helpers: concave corners and contact with neighbouring buildings
@@ -198,13 +199,13 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
       const uv0 = toUV(x0, z0), uv1 = toUV(x1, z1);
       const y0 = base + roofH(uv0[0], uv0[1]), y1 = base + roofH(uv1[0], uv1[1]);
       const sw = shopEdge ? S_SHOP : S_WALL;
-      G.ao = aoAt(x0, z0);
+      G.ao = turn * aoAt(x0, z0);
       const a0 = G.v(x0, bottom, z0, nx, 0, nz, t0 * len, len, base, eaveAbs, cA, kind, sw, seed);
-      G.ao = aoAt(x1, z1);
+      G.ao = turn * aoAt(x1, z1);
       const a1 = G.v(x1, bottom, z1, nx, 0, nz, t1 * len, len, base, eaveAbs, cA, kind, sw, seed);
-      G.ao = aoAt(x0, z0);
+      G.ao = turn * aoAt(x0, z0);
       const b0 = G.v(x0, y0, z0, nx, 0, nz, t0 * len, len, base, eaveAbs, cA, kind, sw, seed);
-      G.ao = aoAt(x1, z1);
+      G.ao = turn * aoAt(x1, z1);
       const b1 = G.v(x1, y1, z1, nx, 0, nz, t1 * len, len, base, eaveAbs, cA, kind, sw, seed);
       G.ao = 1;
       // (a1-a0)x(b0-a0) = (-ez, 0, ex)*h : front-facing when it agrees with the outward normal
@@ -414,9 +415,9 @@ export async function createBuildings(features, slicer, onProgress, tcIdx = null
   const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     'getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   const paint = (m, key, near) => patchMaterial(m, {
-    key, uniforms: { uInterior: BLD.uInterior, ...(near ? { uGhost: { value: ghostPicture() } } : { uSigns: { value: shopSigns() } }), ...MASON },
+    key, lite: near ? NEAR_LITE : FAR_LITE, uniforms: { uInterior: BLD.uInterior, ...(near ? { uGhost: { value: ghostPicture() } } : { uSigns: { value: shopSigns() } }), ...MASON },
     vertexPars: 'attribute vec4 aW; attribute vec4 aB; attribute vec4 aN4; varying vec4 vW; flat varying vec3 vWf; flat varying vec4 vB; varying float vAO;' + (near ? 'attribute vec4 aO; attribute vec4 aS; flat varying vec4 vO; varying vec4 vS;' : ''),
-    vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = aN4.w;' + (near ? ' vO = aO; vS = aS;' : '') },
+    vertex: { begin_vertex: '$\n vW = aW; vWf = aW.yzw; vB = aB; vAO = abs(aN4.w);' + (near ? ' vO = aO; vS = aS;' : '') },
     fragmentPars: near ? NEAR_GLSL : HOUSE_GLSL,
     fragment: {
       map_fragment: `

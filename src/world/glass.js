@@ -5,6 +5,7 @@ import { cutPicture } from '../render/bc.js';
 import { openStack } from '../render/diet.js';
 import { SEEN_GLSL } from './housepaint.js';
 import { SIGN_GLSL, shopSigns } from './shops.js';
+import { GLASS_LITE } from './litehouse.js';
 
 // What sits in the openings of the houses along the ride: sashes and casements with their bars, doors, garage doors, the big
 // panes of the shops. Each is one flat piece set back in the wall; frame, beads, panels, curtains and the room behind are worked
@@ -160,7 +161,7 @@ export function glassMaterial(interior) {
   if (!ROOMS.uRooms.value) ROOMS.uRooms.value = grey();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, envMapIntensity: 1 }), sun = THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;');
   return patchMaterial(mat, {
-    key: 'house-glass', uniforms: { uInterior: interior, uSigns: { value: shopSigns() }, ...ROOMS },
+    key: 'house-glass', lite: GLASS_LITE, uniforms: { uInterior: interior, uSigns: { value: shopSigns() }, ...ROOMS },
     vertexPars: 'attribute vec4 aG; attribute vec4 aH; attribute vec4 aC; attribute vec4 aO; varying vec2 vG; flat varying vec2 vGs; flat varying vec4 vH; flat varying vec4 vC; flat varying vec4 vO;', vertex: { begin_vertex: `$\n vG = aG.xy; vGs = aG.zw; vH = aH; vC = aC; vO = aO; float gD = distance(position.xz, cameraPosition.xz); transformed += normal * smoothstep(${HOLES - 50}.0, ${HOLES - 5}.0, gD) * (aO.w * 0.01 + 0.03 + 4e-7 * gD * gD);` }, fragmentPars: GLASS,
     fragment: {
       map_fragment: 'vec3 gNw = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz); glassSurface(vAerialWorld, gNw); diffuseColor.rgb = bAlb;', roughnessmap_fragment: 'float roughnessFactor = bRough;', metalnessmap_fragment: 'float metalnessFactor = bMetal;',

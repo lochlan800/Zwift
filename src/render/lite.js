@@ -46,12 +46,19 @@ vec3 hbShow(vec3 c) { return texture(uShow, sqrt(clamp(c * uShowE, 0.0, 1.0)) * 
 `;
 
 // ---------------------------------------------------------------- light and haze at the corners
+/** needs AERIAL_GLSL (shared.js). add: haze in front of this place, keep: what is left of the colour behind it */
+export const HAZE_CORNER = /* glsl */`
+void ltHaze(vec3 w, out vec3 add, out vec3 keep) {
+  vec3 rd; float d, t = aerialAmount(w, rd, d); vec3 fc = skyLUT(rd); fc *= min(1.0, 1.3 / max(dot(fc, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+  add = fc * t; keep = mix(vec3(1.0), mix(vec3(0.86, 0.93, 1.06), vec3(1.0, 0.95, 0.88), uHaze), clamp(t * 1.6, 0.0, 1.0)) * (1.0 - t);
+}
+`;
 // names used by the paints (world/litepaint.js) and by the rest of a fragment program:
 //   vLn: light from all round / how much it faces the sun · vLf, vLk: haze to add, and what is left of the colour behind it
 //   vLs: place in the picture of the shadows, w: 0 near .. 1 beyond it · vLb: the land's own shade, the shade of things further off
 const LV_PARS = /* glsl */`
 varying vec4 vLn; varying vec3 vLf; varying vec3 vLk; varying vec4 vLs; varying vec2 vLb;
-#ifdef LT_GLOSS
+#if defined( LT_GLOSS ) || defined( LT_MIRROR )
 varying vec4 vLm;
 #endif
 #ifdef LT_CUT
@@ -61,11 +68,7 @@ uniform vec3 uL0, uLx, uLy, uLz; uniform vec3 uSkyAmb;
 #if NUM_SUN_LIGHT_SHADOWS > 0
 uniform mat4 sunShadowMatrix[ NUM_SUN_LIGHT_SHADOWS * 2 ]; uniform vec4 sunShadowCascade[ NUM_SUN_LIGHT_SHADOWS * 2 ];
 #endif
-void ltHaze(vec3 w, out vec3 add, out vec3 keep) {
-  vec3 rd; float d, t = aerialAmount(w, rd, d); vec3 fc = skyLUT(rd); fc *= min(1.0, 1.3 / max(dot(fc, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
-  add = fc * t; keep = mix(vec3(1.0), mix(vec3(0.86, 0.93, 1.06), vec3(1.0, 0.95, 0.88), uHaze), clamp(t * 1.6, 0.0, 1.0)) * (1.0 - t);
-}
-vec4 ltShadeAt(vec3 w, float depth) {
+${HAZE_CORNER}vec4 ltShadeAt(vec3 w, float depth) {
   #if NUM_SUN_LIGHT_SHADOWS > 0
     vec4 c = sunShadowCascade[ 0 ]; return vec4((sunShadowMatrix[ 0 ] * vec4(w, 1.0)).xyz - vec3(0.0, 0.0, 0.0004), (depth - c.z) / max(c.y - c.z, 1e-3));
   #else
@@ -96,7 +99,7 @@ const LV_END = (L) => /* glsl */`
     #else
       vLb = vec2(cloudSun(vAerialWorld), 1.0);
     #endif
-    #ifdef LT_GLOSS   // what a smooth surface mirrors: sky above, dark ground below
+    #if defined( LT_GLOSS ) || defined( LT_MIRROR )   // what a smooth surface mirrors: sky above, dark ground below
     { vec3 rd = normalize(vAerialWorld - cameraPosition); float c = clamp(-dot(rd, ltNw), 0.0, 1.0); vec3 R = reflect(rd, ltNw); vLm = vec4(mix(uSkyAmb * vec3(0.10, 0.11, 0.07), skyLUT(R), smoothstep(-0.10, 0.18, R.y)), pow(1.0 - c, 5.0)); }
     #endif
   #endif
@@ -108,7 +111,7 @@ const LV_END = (L) => /* glsl */`
 `;
 const LF_PARS = /* glsl */`
 varying vec4 vLn; varying vec3 vLf; varying vec3 vLk; varying vec4 vLs; varying vec2 vLb;
-#ifdef LT_GLOSS
+#if defined( LT_GLOSS ) || defined( LT_MIRROR )
 varying vec4 vLm;
 #endif
 #ifdef LT_CUT
@@ -146,16 +149,18 @@ const CUT = /if\s*\(\s*ign\(gl_FragCoord\.xy\)\s*>\s*occFade\(vAerialWorld\)\s*\
  *   vpars, vend     for the vertex program (vend: after light and haze)
  *   kind            'ground' (shade read for every dot), 'house' (up: metres over its floor), otherwise a thing
  *   normal          true: ltN is the direction of the surface at every dot
- *   matt            true: mirrors nothing }
+ *   matt            true: mirrors nothing
+ *   mirror          true: the paint itself uses vLm, the sky a smooth surface mirrors (w: how much more of it at a flat angle)
+ *   uniforms        more of them }
  */
 function litePatch(mat, opts = {}) {
   const L = opts.lite || {}, key = opts.key || mat.type, plain = !!mat.isMeshBasicMaterial || !!mat.isLineBasicMaterial; mat.customProgramCacheKey = () => 'lt-' + key;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, U, LU, opts.uniforms || {});
+    Object.assign(shader.uniforms, U, LU, opts.uniforms || {}, L.uniforms || {});
     const F = opts.fragment || {}, hook = (n) => { const inc = `#include <${n}>`, h = F[n]; return h ? h.replace('$', () => inc) : inc; }, NAMES = ['map_fragment', 'color_fragment', 'alphamap_fragment', 'alphatest_fragment', 'alphahash_fragment', 'roughnessmap_fragment', 'metalnessmap_fragment', 'emissivemap_fragment'];
     let paint = L.paint !== undefined ? `float roughnessFactor = roughness, metalnessFactor = metalness;\n${L.paint}` : NAMES.map(hook).join('\n'), pars = L.pars !== undefined ? L.pars : opts.fragmentPars || '';
     if (L.finish) paint += '\n' + L.finish; const cut = CUT.test(paint); CUT.lastIndex = 0; if (cut) paint = paint.replace(CUT, 'if (vLo < 0.5) discard;');
-    const defs = [plain && 'LT_PLAIN', cut && 'LT_CUT', L.kind === 'ground' && 'LT_GROUND', L.kind === 'house' && 'LT_HOUSE', !plain && !L.matt && 'LT_GLOSS'].filter(Boolean).map((d) => `#define ${d}\n`).join('');
+    const defs = [plain && 'LT_PLAIN', cut && 'LT_CUT', L.kind === 'ground' && 'LT_GROUND', L.kind === 'house' && 'LT_HOUSE', !plain && !L.matt && 'LT_GLOSS', L.mirror && 'LT_MIRROR'].filter(Boolean).map((d) => `#define ${d}\n`).join('');
     // the corners
     let vs = shader.vertexShader, vp = opts.vertexPars || ''; if (L.vpars) vp += '\n' + L.vpars;
     const need = 'varying vec3 vAerialWorld;\n' + (has(vp, 'applyAerial') ? '' : AERIAL_GLSL) + (has(vp, 'gridUV') ? '' : GRID_GLSL) + (cut && !has(vp, 'occFade') ? OCC_GLSL : '');
@@ -204,7 +209,7 @@ void main() {
   #endif` : ''}
   ${paint}
   #ifdef LT_PLAIN
-    vec3 col = diffuseColor.rgb + totalEmissiveRadiance;
+    vec3 ltC = diffuseColor.rgb + totalEmissiveRadiance;
   #else
     vec3 amb; float nl;
     #if defined( FLAT_SHADED ) && !defined( LT_N )
@@ -219,12 +224,12 @@ void main() {
     ${L.light || `vec3 light = uLSun * (nl * ltK * ltSunAt(${L.kind === 'ground' ? 'ltLand, ltThings' : 'vLb.x, vLb.y'})) + amb * ltAO;`}
     #ifdef LT_GLOSS
       float gs = clamp(1.0 - roughnessFactor, 0.0, 1.0); gs *= gs;
-      vec3 col = diffuseColor.rgb * light * (1.0 - metalnessFactor) + vLm.rgb * (mix(vec3(0.04), diffuseColor.rgb, metalnessFactor) * (0.45 + 0.55 * gs) + vLm.a * gs * 0.9) * ltAO + totalEmissiveRadiance;
+      vec3 ltC = diffuseColor.rgb * light * (1.0 - metalnessFactor) + vLm.rgb * (mix(vec3(0.04), diffuseColor.rgb, metalnessFactor) * (0.45 + 0.55 * gs) + vLm.a * gs * 0.9) * ltAO + totalEmissiveRadiance;
     #else
-      vec3 col = diffuseColor.rgb * light + amb * (0.022 * ltAO) + totalEmissiveRadiance;
+      vec3 ltC = diffuseColor.rgb * light + amb * (0.022 * ltAO) + totalEmissiveRadiance;
     #endif
   #endif
-  gl_FragColor = vec4(hbShow(col * vLk + vLf), ${mat.transparent || mat.alphaToCoverage ? 'diffuseColor.a' : '1.0'});   // (the screen has no use for it: 1, or some browsers show the colour brighter)
+  gl_FragColor = vec4(hbShow(ltC * vLk + vLf), ${mat.transparent || mat.alphaToCoverage ? 'diffuseColor.a' : '1.0'});   // (the screen has no use for it: 1, or some browsers show the colour brighter)
 }`;
     shader.vertexShader = tidy(vs); shader.fragmentShader = tidy((L.normal ? '#define LT_N\n' : '') + fs);
     if (opts.onShader) opts.onShader(shader);
@@ -242,9 +247,17 @@ function plainly(shader, renderer) {
   if (shader.fragmentShader.includes('#include <colorspace_fragment>')) { Object.assign(shader.uniforms, { uShow: LU.uShow, uShowE: LU.uShowE }); shader.fragmentShader = SHOW_GLSL + shader.fragmentShader.replace('#include <colorspace_fragment>', 'gl_FragColor.rgb = hbShow(gl_FragColor.rgb);'); }
 }
 
+/** a drawing whose rims are smoothed by the chip (alphaToCoverage) must not write how solid they are into the picture: browsers show such dots brighter */
+function soft(mesh) {
+  mesh.onBeforeRender = (r) => { if (r.getRenderTarget() === null) r.getContext().colorMask(true, true, true, false); }; mesh.onAfterRender = (r) => { r.getContext().colorMask(true, true, true, true); }; return mesh;
+}
+
+/** gives a material of the game's own a light pair of programs that write the finished colour themselves. rims: they are smoothed by the chip */
+export function lightly(m, vs, fs, rims = false) { m.vertexShader = tidy(vs); m.fragmentShader = tidy(fs); m.defines = {}; m.userData.shown = true; m.alphaToCoverage = rims; Object.assign(m.uniforms, LU); return m; }
+
 /** switches the light way on, before anything is built */
 export function startLite() {
-  LITE.on = true; LITE.patch = litePatch; LU.uShow.value = colourCube(); fillCube(LU.uShow.value, 0); THREE.Material.prototype.onBeforeCompile = plainly;
+  LITE.on = true; LITE.patch = litePatch; LITE.soft = soft; LU.uShow.value = colourCube(); fillCube(LU.uShow.value, 0); THREE.Material.prototype.onBeforeCompile = plainly;
 }
 
 // ---------------------------------------------------------------- light from all round, out of the sky's picture (sky.js)

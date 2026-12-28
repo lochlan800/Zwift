@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash2 } from './heightfield.js';
+import { LITE } from './shared.js';
 import { VAR_OF, KIND_BASE, buildKinds, treeMaterials, bakeFar, farMaterial, leafAtlas } from './treemesh.js';
 import { shades, Watch, Sides, SLACK } from '../render/shades.js';
 
@@ -169,7 +170,7 @@ export async function createTrees(features, hf, opts) {
   const wire = (geos, cap) => { const b = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STR), STR); b.setUsage(THREE.DynamicDrawUsage); for (const g of geos) names.forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); return b; };
   // one list of trees and the leaf and wood drawings that use it
   const sets = [], mkSet = (v, leaf, wood, mats, cast) => {   // cast: 1 shadows close to the camera, 2 those further off
-    const K = kinds[v], geos = [K.leaf[leaf], K.wood[wood]], S = { geos, cap: 48, n: 0, buf: null, on: true }; S.buf = wire(geos, S.cap); S.mesh = geos.map((g, i) => { const m = new THREE.Mesh(g, cast ? HID : i ? mats.wood : mats.leaf); m.frustumCulled = false; g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); (cast === 1 ? shades.near : cast ? shades.far : group).add(m); return m; });
+    const K = kinds[v], geos = [K.leaf[leaf], K.wood[wood]], S = { geos, cap: 48, n: 0, buf: null, on: true }; S.buf = wire(geos, S.cap); S.mesh = geos.map((g, i) => { const m = new THREE.Mesh(g, cast ? HID : i ? mats.wood : mats.leaf); m.frustumCulled = false; g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); if (!cast && !i) LITE.soft(m); (cast === 1 ? shades.near : cast ? shades.far : group).add(m); return m; });
     if (cast) S.mesh.forEach((m, i) => { m.castShadow = true; m.customDepthMaterial = i ? mats.shadeWood : mats.shadeLeaf[cast - 1]; }); sets.push(S); return S;
   };
   const HID = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -179,7 +180,7 @@ export async function createTrees(features, hf, opts) {
   const farGeo = new THREE.InstancedBufferGeometry(); farGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0], 3)); farGeo.setAttribute('aRow', new THREE.Float32BufferAttribute([0, 0, 1, 1, 2, 2], 1)); farGeo.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]);
   // of the far trees only those in view are drawn: a list of their numbers, nearest squares first (what stands behind them is then soon left out)
   const seenFar = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); seenFar.setUsage(THREE.DynamicDrawUsage); farGeo.setAttribute('aTree', seenFar); farGeo.instanceCount = 0; farGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
-  const farMat = farMaterial(kinds, far, lod), farMesh = new THREE.Mesh(farGeo, farMat); farMat.uniforms.uTrees = { value: facts }; farMat.defines.PICKED = WIDE; farMesh.frustumCulled = false; group.add(farMesh);
+  const farMat = farMaterial(kinds, far, lod), farMesh = new THREE.Mesh(farGeo, farMat); farMat.uniforms.uTrees = { value: facts }; farMat.defines.PICKED = WIDE; farMesh.frustumCulled = false; LITE.soft(farMesh); group.add(farMesh);
 
   // ---- which trees are drawn how: decided anew whenever the camera has moved a few metres or turned a little (render/shades.js)
   const watch = new Watch(), sides = new Sides(), shown = [], cand = []; let D1 = 120, D0 = 48, shadowFar = 260;

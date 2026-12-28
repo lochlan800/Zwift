@@ -14,7 +14,7 @@ import { createPlants } from './plants.js';
 // drawing itself costs next to nothing.
 // =====================================================================================
 const MID = 0.37, FAR = 0.080, D0 = 9.2, D1 = 28;
-const SIZE = { low: { n: 260, r: 26, fl: 12, fr: 14 }, medium: { n: 700, r: 44, fl: 28, fr: 22 }, high: { n: 1700, r: 60, fl: 56, fr: 32 } };
+const SIZE = { lite: { n: 170, r: 22, fl: 8, fr: 12 }, low: { n: 260, r: 26, fl: 12, fr: 14 }, medium: { n: 700, r: 44, fl: 28, fr: 22 }, high: { n: 1700, r: 60, fl: 56, fr: 32 } };
 
 function bladeGeometry(P, total, count, seg) {
   const per = seg * 2 + 1, B = new Float32Array(count * per * 4), V = new Float32Array(count * per * 3), I = []; let v = 0;
@@ -118,7 +118,7 @@ void main() {
 const FRAG = 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 0.4); }';   // 0.4: like leaves, no contact shading between blades (render/post.js)
 
 export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore, feet, yard, corners, plantPic }) {
-  const Q = SIZE[cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet, yard, corners }), group = new THREE.Group(); group.name = 'grass';
+  const Q = SIZE[cfg.lite ? 'lite' : cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet, yard, corners }), group = new THREE.Group(); group.name = 'grass';
   const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
   const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map

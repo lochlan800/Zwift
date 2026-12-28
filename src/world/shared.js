@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // The light way of drawing (render/lite.js): on is set before anything is built
-export const LITE = { on: false, patch: null, sky: null };
+export const LITE = { on: false, patch: null, sky: null, soft: (mesh) => mesh };
 
 // Uniforms shared by every custom/patched material (same objects => one update).
 export const U = {
