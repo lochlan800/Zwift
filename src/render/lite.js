@@ -344,7 +344,7 @@ export function createLitePost(renderer, scene, camera, { sun, sky }) {
     LU.uLSun.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI); LU.uShowE.value = tone.exposure / RANGE;
     if (Math.abs(tone.warm - warm) > 0.02) { warm = tone.warm; fillCube(LU.uShow.value, warm); }
     // under cloud the light from all round is grey
-    const k = scene.environmentIntensity * (1 + 0.42 * U.uGrey.value), q = U.uGrey.value * 0.85, G = U.uGreyCol.value, l = Math.max(lum(G.r, G.g, G.b), 1e-3); g.set(G.r / l, G.g / l, G.b / l);
+    const k = scene.environmentIntensity, q = U.uGrey.value * 0.85, G = U.uGreyCol.value, l = Math.max(lum(G.r, G.g, G.b), 1e-3); g.set(G.r / l, G.g / l, G.b / l);
     if (LITE.sky) LITE.sky.forEach((s, i) => { c.copy(g).multiplyScalar(lum(s.x, s.y, s.z)); all[i].value.copy(s).lerp(c, q).multiplyScalar(k); });
     paintDome(renderer); if (sky && sky.picture) sky.picture.update();
   }

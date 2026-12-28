@@ -683,13 +683,13 @@ export function createWeather(ctx) {
     sun.intensity = base.sunI * cur.sunMul;
     U.uSunI.value = sun.intensity;
     sun.shadow.radius = base.shadowR * (0.7 + 1.6 * clamp01(cur.grey));
-    scene.environmentIntensity = base.env * cur.envMul + U.uLightning.value * 2.2;
+    const gk = clamp01(cur.grey), up = 1 + (LITE.on ? 0.42 : 0.60) * gk;   // up: eyes get used to a dull day, so the land under a grey sky is shown a little lighter than it is
+    scene.environmentIntensity = base.env * cur.envMul * up + U.uLightning.value * 2.2;
     const post = getPost();
     if (post && post.tone) post.tone.exposure = base.exposure * cur.expMul;
     if (post && post.godrays) post.godrays.blendMode.opacity.value = clamp01(cur.sunVis) * (1 - cur.grey);
-    const gk = clamp01(cur.grey);
     U.uFogDensity.value = base.fog * cur.fogMul * U.uPlaceHaze.value * (LITE.on ? 1 + 1.6 * gk : 1);   // (the light way has no mist in its air: the haze stands in for it)
-    U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7); if (LITE.on) U.uSkyAmb.value.multiplyScalar(1 + 0.42 * gk);   // (as render/lite.js does for everything else)
+    U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7).multiplyScalar(up);
     // golden haze: the sun warmer and lower in feeling, its light also coming out of the air all round
     const hz = cur.haze * (1 - gk);
     U.uHaze.value = hz; U.uSunColor.value.copy(base.sunCol).lerp(GOLD, hz); sun.color.copy(U.uSunColor.value);

@@ -11,7 +11,6 @@ import { MASON, MASON_GLSL } from './masonry.js';
 // aB says what a corner belongs to: 0 leaf card, 1 body along a hedge, 2 flower, 3 body with its own place on the picture (uv in metres)
 // Leaf pictures (see leaves.js): 0 oak, 1 beech (broad), 2 hawthorn (small leaves).
 function cellUV(cell) { const c = [0, 8, 12][cell] + (cellUV.n = (cellUV.n || 0) + 1) % 2, x = (c % 4) / 4, y = Math.floor(c / 4) / 4, e = 0.002; return [x + e, y + e, x + 0.25 - e, y + 0.25 - e]; }
-const OPAQUE_UV = [0.625, 0.875];   // the middle of the hedge picture: leaves all over
 
 class Builder {
   constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; this.kind = []; this.v = 0; }
@@ -30,7 +29,6 @@ class Builder {
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
   at(p, n, u, kind, col = [1, 1, 1]) { this.pos.push(...p); this.nor.push(...n); this.uv.push(...u); this.col.push(...col); this.kind.push(kind); return this.v++; }
-  tri(p, n, col) { this.pos.push(...p); this.nor.push(...n); this.uv.push(OPAQUE_UV[0], OPAQUE_UV[1]); this.col.push(...col); this.kind.push(0); this.idx.push(this.v++); }
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
