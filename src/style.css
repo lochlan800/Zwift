@@ -48,12 +48,13 @@ h2 { margin: 0 0 12px; font-size: 28px; }
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 /* the ride (distance, time, slope) in one slim bar at the top; the rider (speed, watts) in plain big figures bottom left */
 .hud-top { position: absolute; top: calc(10px + var(--sat)); left: calc(10px + var(--sal)); max-width: calc(100vw - 134px - var(--sal) - var(--sar));
-  display: flex; flex-wrap: wrap; border-radius: 14px; background: rgba(12, 18, 30, 0.42); border: 1px solid var(--glass-b);
+  width: max-content; border-radius: 14px; background: rgba(12, 18, 30, 0.54); border: 1px solid var(--glass-b);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.hud-line { display: flex; flex-wrap: wrap; } html.lite .hud-top { background: rgba(12, 18, 30, 0.64); }
 .metric { pointer-events: none; min-width: 76px; padding: 7px 14px 6px; position: relative; }
 .metric:not(.hidden) ~ .metric::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 1px; background: rgba(255, 255, 255, 0.14); }
 .metric .v { font-size: 21px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.01em; }
-.metric .u { font-size: 10px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); margin-top: 2px; }
+.metric .u { font-size: 10px; text-transform: uppercase; letter-spacing: .14em; color: #c3ccda; margin-top: 2px; }
 .hud-rider { position: absolute; left: calc(22px + var(--sal)); bottom: calc(98px + var(--sab)); display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
   color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .55), 0 3px 22px rgba(0, 0, 0, .55); }
 .hud-rider::before { content: ""; position: absolute; z-index: -1; left: -140px; top: -46px; width: 520px; height: 300px;
@@ -260,7 +261,7 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
 .st-sec { background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; padding: 16px; margin-bottom: 14px; }
 .st-sec h3 { margin: 0 0 12px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
 .st-sec h3 small { letter-spacing: .02em; text-transform: none; font-weight: 600; margin-left: 6px; opacity: .8; }
-.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .tile { background: rgba(255, 255, 255, 0.05); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 3px; }
 .tile b { font-size: 24px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
 .tile b em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 4px; font-weight: 700; }
@@ -308,7 +309,6 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
   #title.home { background: linear-gradient(180deg, rgba(7, 11, 20, 0.4) 0%, rgba(7, 11, 20, 0.55) 35%, rgba(7, 11, 20, 0.88) 100%); }
   .home-main { grid-template-columns: 1fr; gap: 16px; align-items: start; padding-top: 10px; }
   .home-hero { max-width: none; }
-  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .st-cols { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
@@ -530,3 +530,35 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 .sp-way { display: flex; border: 1px solid var(--glass-b); border-radius: 12px; overflow: hidden; } .sp-way button { background: none; border: 0; color: var(--ink); font-size: 14px; padding: 11px 16px; cursor: pointer; } .sp-way button[aria-pressed="true"] { background: rgba(255, 184, 77, 0.20); color: #ffcf85; font-weight: 700; }
 .sp-acts { display: flex; gap: 16px; }
 .hud-hint { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); max-width: min(460px, 84vw); padding: 12px 18px; border-radius: 14px; background: rgba(10, 16, 26, 0.86); color: var(--ink); font-size: 15px; line-height: 1.4; text-align: center; }
+
+/* ---- calories and chocolate bars (ui/burn.js): the second row of the ride's bar, the message when a bar is gone, and the other pages ---- */
+.choc { display: block; width: 54px; aspect-ratio: 60 / 34; flex: none; }
+.choc .sq { transform-box: fill-box; transform-origin: left center; }
+.burn-row { display: flex; border-top: 1px solid rgba(255, 255, 255, 0.14); }
+@media (min-width: 561px) and (min-height: 481px) { .hud-line .metric:first-child, .burn-row .metric:first-child { min-width: 92px; } }   /* (the first line between two numbers runs through both rows) */
+.burn-bars { display: flex; align-items: center; gap: 11px; } .burn-bars .u { white-space: nowrap; } .burn-bars .u i { font-style: normal; }
+.burn-pop { --x: -50%; position: absolute; left: 50%; top: calc(122px + var(--sat)); transform: translateX(var(--x)); display: flex; align-items: center; gap: 16px; padding: 13px 24px 13px 17px; border-radius: 18px; white-space: nowrap;
+  background: rgba(12, 18, 30, 0.84); border: 1px solid rgba(255, 190, 110, 0.5); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.45); animation: burnPop 6s linear both; }
+.burn-pop .choc { width: 88px; } .burn-pop b { display: block; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; } .burn-pop span { display: block; margin-top: 2px; font-size: 14.5px; color: #cdd6e4; }
+.burn-pop .sq { transform-origin: center; animation: burnSquare .5s ease-in calc(.8s + var(--i) * .17s) both; }
+@keyframes burnPop { 0% { opacity: 0; transform: translate(var(--x), -16px) scale(.94); } 4% { opacity: 1; transform: translate(var(--x), 2px) scale(1.02); } 7%, 93% { opacity: 1; transform: translate(var(--x), 0); } 100% { opacity: 0; transform: translate(var(--x), -10px); } }
+@keyframes burnSquare { to { opacity: 0; transform: translateY(-5px) scale(.3); } }
+.pause-stats .burn-card { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: rgba(255, 158, 61, 0.13); }
+.burn-card p { margin: 0; font-size: 14px; line-height: 1.35; color: #cdd6e4; } .burn-card .choc { width: 62px; }
+.burn-line { display: flex; align-items: center; gap: 9px; margin-top: 9px; font-size: 13px; line-height: 1.35; color: var(--muted); } .burn-line .choc { width: 36px; } .burn-line b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.life-grid .choc, .lr-grid .choc { display: inline-block; width: 30px; margin-left: 8px; vertical-align: -2px; }
+.ic-choc { width: 35px; } .pr .ic-choc { width: 34px; height: 34px; padding: 4px; border-radius: 8px; background: rgba(255, 158, 61, 0.14); }
+.st-table th .choc { display: inline-block; width: 30px; vertical-align: middle; }
+@media (max-width: 560px) {
+  .st-table .wd { display: none; }
+  .burn-row .choc { width: 40px; } .burn-bars { gap: 7px; } .burn-bars .u i { display: none; }
+  .burn-pop { top: calc(172px + var(--sat)); gap: 12px; padding: 11px 18px 11px 13px; } .burn-pop .choc { width: 68px; } .burn-pop b { font-size: 18px; } .burn-pop span { font-size: 13px; }
+}
+@media (max-width: 560px) { .hud-top.long .metric { padding: 6px 6px 5px; } .hud-top.long .v { font-size: 14px; } .hud-top.long .u { font-size: 8.5px; letter-spacing: .03em; } }   /* rides of an hour and more */
+@media (max-width: 390px) {   /* narrow phones: closer numbers, and the map below them */
+  .metric { padding: 6px 6px 5px; } .metric .v { font-size: 15px; } .metric .u { font-size: 8.5px; letter-spacing: .05em; } .burn-row .choc { width: 34px; }
+  .minimap { top: calc(102px + var(--sat)); } .burn-pop { top: calc(200px + var(--sat)); } .hud-top.long .metric { padding: 6px 4px 5px; } .hud-top.long .v { font-size: 13.5px; }
+}
+@media (max-width: 340px) { .minimap { top: calc(136px + var(--sat)); } .burn-pop { top: calc(232px + var(--sat)); } }
+@media (max-height: 480px) and (orientation: landscape) { .burn-row .choc { width: 42px; } .burn-pop { --x: 0%; left: auto; right: calc(150px + var(--sar)); top: calc(10px + var(--sat)); padding: 9px 18px 9px 12px; } .burn-pop .choc { width: 66px; } .burn-pop b { font-size: 18px; } .burn-pop span { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .burn-pop, .burn-pop .sq { animation: none; } }

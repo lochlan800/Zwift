@@ -65,6 +65,7 @@ import { Hud, fmtTime } from './ui/hud.js';
 import { createDevices } from './devices/ble.js';
 import { deviceSheet } from './ui/devsheet.js';
 import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
+import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { REG } from './courses/index.js';
 import { pickerSub } from './courses/registry.js';
@@ -220,7 +221,7 @@ resize();
 const homeEl = {
   level: $('pcLevel'), levelSub: $('pcSub'), ring: $('pcRing'), best: $('rcBest'), weekKm: $('hsWeekKm'), weekSub: $('hsWeekSub'),
   weekBars: $('hsWeekBars'), streak: $('hsStreak'), lifeKm: $('hsLifeKm'), lifeTime: $('hsLifeTime'), lifeElev: $('hsLifeElev'),
-  lifeRides: $('hsLifeRides'), last: $('hsLast'),
+  lifeRides: $('hsLifeRides'), last: $('hsLast'), weekBurn: $('hsWeekBurn'), lifeKcal: $('hsLifeKcal'), lifeBars: $('hsLifeBars'),
 };
 function homeRefresh() { try { renderHome(homeEl, statsStore.all(), REG, COURSE); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
 const statsStore = createStatsStore(() => homeRefresh());
@@ -299,12 +300,16 @@ let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; 
 // (a stored lap must end at this lap's length: one ridden on an older line of the course is not raced)
 function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace; }
 function newRide() {
-  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, maxV: 0, avgW: 0,
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, kcal: 0, maxV: 0, avgW: 0,
     laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: [], _ghost: pickGhost() };
 }
-function saveRide() { if (rec) statsStore.save({ ...rec, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }
-function trackRide(dt, v, P) {
+// (the calories are the measured work, burn.js; a ride only keeps a number of its own where they are not: a trainer that knows only its speed)
+function saveRide() { if (rec) statsStore.save({ ...rec, kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 }); }
+// what has been burnt, for the pause and the finish card
+const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
+function trackRide(dt, v, P, W = P) {
   if (!rec) return;
+  rec.kcal += W * dt / 1000;
   rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
   const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
   // a start section ridden once (lead-in) comes before lap 1: the lap clock and the ghost's trace start at the lap line
@@ -399,10 +404,11 @@ for (const b of document.querySelectorAll('.wt-step')) b.addEventListener('click
 // lap yet - both through the same physics, at your weight
 function routeEstimates() {
   const route = world.route, crr = C.surface.crr;
-  if (bodyKg == null) { $('rcEst').textContent = '–'; pacerTrace = null; return; }   // shown once you've entered your weight
+  if (bodyKg == null) { $('rcEst').textContent = '–'; $('rcBurn').classList.add('hidden'); pacerTrace = null; return; }   // shown once you've entered your weight
   const ph = new Physics(); ph.Crr = crr; ph.m = riderMass(); ph.v = 2.5; let s = route.lead, t = 0;   // (one lap: a start section isn't part of it)
   while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
   $('rcEst').textContent = fmtDur(t);
+  { const k = ph.P * t / 1000, e = $('rcBurn'); e.innerHTML = `${chocolate()}<span>${isP2P() ? 'This ride' : 'One lap'} burns about <b>${fmtBars(k)} chocolate bars</b> (${fmtKcal(k)} calories)</span>`; e.classList.remove('hidden'); }
   const pp = new Physics(); pp.Crr = crr; pp.m = riderMass(); pp.P = PACER_W; pp.v = 2.5; let d = route.lead, tt = 0; const pts = [0];
   while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { let v = pp.step(0.25, route.gradient(d)); v = pp.v = Math.min(v, route.vmax(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round((d - route.lead) * 10)); }
   pts.push(Math.round(route.lap * 10)); pacerTrace = { lapTime: tt, dt: 0.5, pts, pacer: true };
@@ -652,7 +658,7 @@ async function build() {
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
   world.physics = new Physics(); world.physics.Crr = C.surface.crr; if (bodyKg != null) world.physics.m = riderMass();
   devices.crr = C.surface.crr;
-  world.hud = new Hud(route, C.name);
+  world.hud = new Hud(route, C.name); world.hud.onBar = () => world.audio?.treat();
   ui.routeInfo.textContent = `${C.name} · ${(route.lap / 1000).toFixed(1)} km · ${Math.round(route.climb)} m climbing`;
   // home page route card: map, profile, distance, climbing and a physics-simulated lap time at the rider's power
   try {
@@ -907,7 +913,7 @@ $('pauseBtn').addEventListener('click', () => {
   camMenu.close();
   state.mode = 'paused';
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
-    + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>`;
+    + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>` + burnRow();
   ui.pause.classList.remove('hidden');
   saveRide();
   world.audio?.pause(); // [audio hook]
@@ -924,7 +930,7 @@ $('exitBtn').addEventListener('click', toTitle);
 function finishRide() {
   if (state.mode !== 'ride' || !rec) return;
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
-  world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
+  world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec.kcal });
   camMenu.close(); world.audio?.pause();
   saveRide();
   const n = raceLaps(), best = statsStore.ghost();
@@ -934,7 +940,7 @@ function finishRide() {
   $('finNote').textContent = rec._newBest ? 'Your ghost will ride this one next time.'
     : best && !best.pacer && isP2P() ? `Your best: ${fmtTime(best.lapTime)}` : n > 0 && rec.bestLap ? `Fastest lap: ${fmtTime(rec.bestLap)}` : '';
   $('finStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`
-    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div><div>Climbing<b>${Math.round(rec.elev)} m</b></div>`;
+    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div><div>Climbing<b>${Math.round(rec.elev)} m</b></div>` + burnRow();
   ui.finish.classList.remove('hidden');
   $('finAgain').focus({ preventScroll: true });
 }
@@ -1015,7 +1021,7 @@ function frame(now, manual) {
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
     const lean = placeRider(vdt, v);
-    trackRide(rdt, v, physics.P);
+    trackRide(rdt, v, physics.P, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P);
     { const lapNo = !rec ? shownLap : route.lead && !rec._onLap ? 0 : rec.laps + 1;   // 0 = still on the start section
       if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
@@ -1037,7 +1043,7 @@ function frame(now, manual) {
       if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
-    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s });
+    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec ? rec.kcal : 0 });
     if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);

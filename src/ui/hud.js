@@ -1,11 +1,15 @@
 // DOM HUD + mini elevation profile (updates throttled; no per-frame layout work)
+import { bars, chocolate, fmtBars, fmtKcal, squaresLeft } from './burn.js';
+
 export class Hud {
   constructor(route, name) {
     this.route = route;
     this.el = {
       speed: document.getElementById('hSpeed'), power: document.getElementById('hPower'), dist: document.getElementById('hDist'),
       grad: document.getElementById('hGrad'), elev: document.getElementById('hElev'), time: document.getElementById('hTime'),
+      kcal: document.getElementById('hKcal'), bars: document.getElementById('hBars'),
     };
+    { const e = document.getElementById('burnBar'); e.innerHTML = chocolate(); this.squares = [...e.querySelectorAll('.sq')]; this.pop = document.getElementById('burnPop'); this.whole = 0; this.onBar = null; }
     document.getElementById('routeName').textContent = name;
     this.canvas = document.getElementById('profile');
     this.ctx = this.canvas.getContext('2d');
@@ -63,7 +67,21 @@ export class Hud {
   }
   _set(k, v) { if (this.last[k] !== v) { this.last[k] = v; this.el[k].textContent = v; } }
   // a new ride starts with a clean map and profile (nothing left over from the last ride's lap)
-  reset() { this._lastS = 0; this._prevS = 0; this.acc = 1; if (this._loopOnly) { this._loopOnly = false; if (this.bg) this.resize(); } this.map.reset(); }
+  reset() { this.whole = 0; this.pop.classList.add('hidden'); this._lastS = 0; this._prevS = 0; this.acc = 1; if (this._loopOnly) { this._loopOnly = false; if (this.bg) this.resize(); } this.map.reset(); }
+  // calories, chocolate bars, and the bar whose squares go one after the other (each in ten small steps)
+  burn(kcal) {
+    this._set('kcal', fmtKcal(kcal)); this._set('bars', fmtBars(kcal));
+    const left = squaresLeft(kcal).map((v) => Math.ceil(v * 10 - 1e-6) / 10), key = left.join();
+    if (key !== this._left) { this._left = key; this.squares.forEach((g, i) => { g.style.transform = left[i] < 1 ? `scaleX(${left[i]})` : ''; }); }
+    const n = Math.floor(bars(kcal) + 1e-9); if (n > this.whole) { this.whole = n; this.barGone(n); }
+  }
+  // a whole bar is burnt: a message for a few seconds, in which its squares go
+  barGone(n) {
+    const e = this.pop; e.classList.add('hidden'); void e.offsetWidth;   // (starts the little show again)
+    e.innerHTML = `${chocolate('going')}<div><b>Chocolate bar burnt!</b><span>${n === 1 ? 'Your first on this ride' : `That makes ${n} on this ride`}</span></div>`; e.classList.remove('hidden');
+    clearTimeout(this._popT); this._popT = setTimeout(() => e.classList.add('hidden'), 6000);
+    if (this.onBar) this.onBar(n);
+  }
   update(dt, st) {
     // crossing the line clears the ridden trail on this very frame rather than at the next HUD tick
     const ps = this.route.wrapS(st.s), wrapped = this._prevS != null && ps < this._prevS - this.route.lap / 2;
@@ -78,7 +96,8 @@ export class Hud {
     const gp = st.grade * 100;
     { const g = Math.abs(gp).toFixed(1); this._set('grad', `${gp < 0 && g !== '0.0' ? '−' : ''}${g}%`); }   // never "−0.0%"
     this._set('elev', String(Math.round(st.elev)));
-    this._set('time', fmtTime(st.time));
+    this._set('time', fmtTime(st.time)); if (st.time >= 3600 !== !!this._long) { this._long = !this._long; this.el.time.closest('.hud-top').classList.toggle('long', this._long); }   // (an hour more needs room, on a phone)
+    this.burn(st.kcal);
     this.drawMarker(st.s);
     this.map.draw(st.s);
   }

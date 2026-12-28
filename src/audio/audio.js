@@ -78,6 +78,7 @@ export function createAudio() {
   }
 
   function lightning(distance) { if (sc) sc.lightning(distance); }
+  function treat() { if (sc && active) sc.treat(); }
 
   // Adapter for the weather module: pass its API object ({ onWeatherEvent }) once it exists.
   // Lightning events are {distance} in metres.
@@ -89,7 +90,7 @@ export function createAudio() {
   }
 
   // test hooks (used by the headless checks; harmless in the game)
-  const api = { start, pause, resume, update, lightning, bindWeather, addLayer, setMuted, isMuted: () => muted,
+  const api = { start, pause, resume, update, lightning, treat, bindWeather, addLayer, setMuted, isMuted: () => muted,
     debug: () => ({ state: ctx ? ctx.state : 'none', nodes: sc ? sc.levels() : null, muted, active }),
     getContext: () => ctx, renderOffline };
   window.__audio = api;
@@ -97,13 +98,14 @@ export function createAudio() {
 }
 
 // Offline render for tests: builds the same graph in an OfflineAudioContext and returns the AudioBuffer.
-export async function renderOffline({ seconds = 4, sampleRate = 48000, inputs = {}, lightning = null, lightningAt = 0 }) {
+export async function renderOffline({ seconds = 4, sampleRate = 48000, inputs = {}, lightning = null, lightningAt = 0, treat = false }) {
   const off = new OfflineAudioContext(2, Math.floor(seconds * sampleRate), sampleRate);
   const sc = new Soundscape(off, off.destination);
   sc.setMaster(1);
   const s = Object.assign({ speed: 0, grade: 0, rain: 0, storm: 0, wind: 0, cloud: 0, x: 0, z: 0 }, inputs);
   sc.update(0.02, s);
   if (lightning !== null) sc.lightning(lightning, lightningAt);
+  if (treat) sc.treat();
   const buffer = await off.startRendering();
   return { buffer, levels: sc.levels() };
 }

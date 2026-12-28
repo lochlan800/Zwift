@@ -5,6 +5,7 @@
 
 import { ID_RE } from '../courses/registry.js';
 import { moveHtml } from './moverides.js';
+import { BAR, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 
 const LS_KEY = 'hb.rides.v1';
 const MAX_RIDES = 400;
@@ -22,7 +23,7 @@ function clean(r) {
     kj: Math.max(0, num(r.kj)), maxV: Math.max(0, num(r.maxV)), avgW: Math.max(0, num(r.avgW)), laps: Math.max(0, Math.floor(num(r.laps))),
     bestLap: r.bestLap == null ? null : Math.max(0, num(r.bestLap)) || null,
     course: typeof r.course === 'string' && ID_RE.test(r.course) ? r.course : 'horbury',   // rides from before courses existed were Horbury
-    layout: Math.max(1, Math.floor(num(r.layout, 1))),
+    layout: Math.max(1, Math.floor(num(r.layout, 1))), ...(num(r.kcal) > 0 ? { kcal: num(r.kcal) } : {}),   // (only where the calories are not the measured work: see burn.js)
   };
 }
 
@@ -167,10 +168,10 @@ const DAY = 86400000;
 function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }   // Monday
 
 export function summarize(rides, reg) {
-  const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, laps: 0 };
-  const R = { bestLapBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null };
+  const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, kcal: 0, laps: 0 };
+  const R = { bestLapBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null };
   for (const r of rides) {
-    T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.laps += r.laps;
+    T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps;
     // laps only compare within the same course, on its current line
     const b = R.bestLapBy[r.course];
     if (r.bestLap && reg && r.layout === reg.layout(r.course) && (!b || r.bestLap < b.v)) R.bestLapBy[r.course] = { v: r.bestLap, r };
@@ -179,12 +180,13 @@ export function summarize(rides, reg) {
     if (r.dist >= 1000 && (!R.fastest || avg > R.fastest.v)) R.fastest = { v: avg, r };
     if (!R.topSpeed || r.maxV > R.topSpeed.v) R.topSpeed = { v: r.maxV, r };
     if (!R.climb || r.elev > R.climb.v) R.climb = { v: r.elev, r };
+    if (burnt(r) > (R.burn ? R.burn.v : 0)) R.burn = { v: burnt(r), r };
   }
   // weekly distance, last 12 weeks (oldest first)
   const now = Date.now(), w0 = weekStart(now);
   const weeks = [];
-  for (let i = 11; i >= 0; i--) weeks.push({ start: w0 - i * 7 * DAY, dist: 0, rides: 0, time: 0 });
-  for (const r of rides) { const k = Math.round((weekStart(r.start) - weeks[0].start) / (7 * DAY)); if (k >= 0 && k < 12) { weeks[k].dist += r.dist; weeks[k].rides++; weeks[k].time += r.time; } }
+  for (let i = 11; i >= 0; i--) weeks.push({ start: w0 - i * 7 * DAY, dist: 0, rides: 0, time: 0, kcal: 0 });
+  for (const r of rides) { const k = Math.round((weekStart(r.start) - weeks[0].start) / (7 * DAY)); if (k >= 0 && k < 12) { weeks[k].dist += r.dist; weeks[k].rides++; weeks[k].time += r.time; weeks[k].kcal += burnt(r); } }
   // this week by day (Mon..Sun)
   const days = Array.from({ length: 7 }, (_, i) => ({ start: w0 + i * DAY, dist: 0 }));
   for (const r of rides) { const k = Math.floor((r.start - w0) / DAY); if (k >= 0 && k < 7) days[k].dist += r.dist; }
@@ -219,7 +221,7 @@ const ICON = {
   fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 1 1 2 2 3 4 0-3-1-5 0-7z"/>',
   mtn: '<path d="M3 19l6-9 4 5 3-4 5 8z"/>',
 };
-const ic = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+const ic = (k) => (k === 'choc' ? chocolate('ic-choc') : `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`);
 
 // ------------------------------------------------------------------ home summary (side cards + profile chip)
 export function renderHome(el, rides, reg, course) {
@@ -238,7 +240,9 @@ export function renderHome(el, rides, reg, course) {
     + `<i style="height:${d.dist > 0 ? Math.max(8, (d.dist / maxD) * 100).toFixed(0) : 0}%"></i><span>${'MTWTFSS'[i]}</span></div>`).join('');
   el.streak.textContent = S.streak ? `${S.streak}-day streak` : 'Start a streak today';
   el.streak.classList.toggle('on', S.streak > 0);
+  el.weekBurn.innerHTML = `${chocolate()}<span><b>${fmtBars(S.week.kcal)}</b> chocolate bars · <b>${fmtKcal(S.week.kcal)}</b> calories burnt</span>`;
   // lifetime
+  el.lifeKcal.textContent = fmtKcal(S.T.kcal); el.lifeBars.innerHTML = fmtBars(S.T.kcal) + chocolate();
   el.lifeKm.textContent = fmtKm(S.T.dist);
   el.lifeTime.textContent = fmtHours(S.T.time);
   el.lifeElev.textContent = Math.round(S.T.elev).toLocaleString();
@@ -248,7 +252,8 @@ export function renderHome(el, rides, reg, course) {
   if (r) {
     el.last.innerHTML = `<div class="lr-top"><span>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span>${esc(new Date(r.start).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</span></div>`
       + `<div class="lr-grid"><div><b>${fmtKm(r.dist, 2)}</b><span>km</span></div><div><b>${fmtDur(r.time)}</b><span>time</span></div>`
-      + `<div><b>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</b><span>km/h avg</span></div><div><b>${Math.round(r.elev)}</b><span>m climb</span></div></div>`;
+      + `<div><b>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</b><span>km/h avg</span></div><div><b>${Math.round(r.elev)}</b><span>m climb</span></div>`
+      + `<div><b>${fmtKcal(burnt(r))}</b><span>calories burnt</span></div><div><b>${fmtBars(burnt(r))}${chocolate()}</b><span>chocolate bars burnt</span></div></div>`;
   } else el.last.innerHTML = '<p class="empty-s">No rides yet. Your first ride will show up here.</p>';
   return S;
 }
@@ -260,12 +265,12 @@ export function renderStats(root, rides, reg) {
   const avgSpd = T.time > 0 ? T.dist / T.time * 3.6 : 0;
   const tiles = [
     ['dist', fmtKm(T.dist), 'km', 'Distance'], ['time', fmtHours(T.time), '', 'Ride time'], ['elev', Math.round(T.elev).toLocaleString(), 'm', 'Climbing'],
-    ['rides', T.rides, '', 'Rides'], ['kj', Math.round(T.kj).toLocaleString(), 'kJ', 'Energy'], ['laps', T.laps, '', 'Laps'],
+    ['rides', T.rides, '', 'Rides'], ['fire', fmtKcal(T.kcal), '', 'Calories burnt'], ['choc', fmtBars(T.kcal), '', 'Chocolate bars burnt'], ['laps', T.laps, '', 'Laps'], ['gauge', avgSpd.toFixed(1), 'km/h', 'Average speed'],
   ];
   const courseRecs = reg ? reg.list.filter((c) => !c.picker.hidden || S.R.bestLapBy[c.id]) : [];
   const cname = (id) => { const c = reg && reg.get(id); return c ? c.name : id; };
-  const rec = (k, label, val, r) => `<div class="pr${val ? '' : ' none'}">${ic(k)}<div class="pr-t"><span>${label}</span><b>${val || '—'}</b>`
-    + `${r ? `<small>${esc(fmtDate(r.start, { day: 'numeric', month: 'short', year: 'numeric' }))}</small>` : '<small>Not set yet</small>'}</div></div>`;
+  const rec = (k, label, val, r, more = '') => `<div class="pr${val ? '' : ' none'}">${ic(k)}<div class="pr-t"><span>${label}</span><b>${val || '—'}</b>`
+    + `${r ? `<small>${esc(fmtDate(r.start, { day: 'numeric', month: 'short', year: 'numeric' }))}${more}</small>` : '<small>Not set yet</small>'}</div></div>`;
   // weekly chart (single series: one hue, no legend; title names it; hover/focus tooltip per bar)
   const W = Math.round(Math.max(330, Math.min(600, (window.innerWidth || 600) - 70))), H = W < 420 ? 200 : 210, padL = 34, padB = 26, padT = 12, n = S.weeks.length;
   const maxW = Math.max(...S.weeks.map((w) => w.dist / 1000), 1);
@@ -278,14 +283,14 @@ export function renderStats(root, rides, reg) {
   let bars = '';
   S.weeks.forEach((w, i) => {
     const x = padL + i * step + (step - bw) / 2, km = w.dist / 1000, yy = y(km), h = H - padB - yy;
-    const lab = `Week of ${fmtDate(w.start)}: ${km.toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}`;
+    const lab = `Week of ${fmtDate(w.start)}: ${km.toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}, ${fmtBars(w.kcal)} chocolate bars`;
     bars += `<g class="bar" tabindex="0" data-tip="${esc(lab)}"><rect class="hit" x="${(padL + i * step).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${H - padB - padT}"/>`
       + (h > 0.5 ? `<path class="mk${i === n - 1 ? ' cur' : ''}" d="M${x.toFixed(1)},${(H - padB).toFixed(1)}V${(yy + Math.min(4, h)).toFixed(1)}q0,-${Math.min(4, h).toFixed(1)} ${Math.min(4, bw / 2)},-${Math.min(4, h).toFixed(1)}H${(x + bw - Math.min(4, bw / 2)).toFixed(1)}q${Math.min(4, bw / 2)},0 ${Math.min(4, bw / 2)},${Math.min(4, h).toFixed(1)}V${(H - padB).toFixed(1)}Z"/>` : '')
       + ((i % 2 === 1 || n <= 8) ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" class="ax" text-anchor="middle">${esc(fmtDate(w.start))}</text>` : '') + '</g>';
   });
-  const recent = rides.slice(0, 25).map((r) => `<tr><td>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
-    + `<td>${fmtDur(r.time)}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`).join('');
-  const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td></tr>`).join('');
+  const recent = rides.slice(0, 25).map((r) => `<tr><td><span class="wd">${esc(fmtDate(r.start, { weekday: 'short' }))} </span>${esc(fmtDate(r.start))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
+    + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`).join('');
+  const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td><td>${fmtBars(w.kcal)}</td><td>${fmtKcal(w.kcal)}</td></tr>`).join('');
 
   root.innerHTML = `
   <div class="st-wrap">
@@ -298,7 +303,7 @@ export function renderStats(root, rides, reg) {
     ${rides.length ? '' : `<div class="st-empty">${ic('rides')}<div><b>No rides recorded yet</b><span>Hit Ride on the home page. Distance, time, climbing and your lap records are saved automatically as you ride.</span></div></div>`}
     <section class="st-sec"><h3>Lifetime</h3>
       <div class="tiles">${tiles.map(([k, v, u, l]) => `<div class="tile">${ic(k)}<b>${v}<em>${u}</em></b><span>${l}</span></div>`).join('')}</div>
-      <div class="st-sub">Average speed <b>${avgSpd.toFixed(1)} km/h</b><i></i>Calories (approx.) <b>${Math.round(T.kj * 1.0).toLocaleString()} kcal</b><i></i>Current streak <b>${S.streak} day${S.streak === 1 ? '' : 's'}</b></div>
+      <div class="st-sub">1 chocolate bar <b>= ${BAR} calories</b><i></i>Average power <b>${T.time > 0 ? Math.round(T.kj * 1000 / T.time) : 0} W</b><i></i>Current streak <b>${S.streak} day${S.streak === 1 ? '' : 's'}</b></div>
     </section>
     <div class="st-cols">
       <section class="st-sec"><h3>Personal records</h3>
@@ -308,16 +313,17 @@ export function renderStats(root, rides, reg) {
           ${rec('gauge', 'Fastest average', S.R.fastest && `${(S.R.fastest.v * 3.6).toFixed(1)} km/h`, S.R.fastest && S.R.fastest.r)}
           ${rec('bolt', 'Top speed', S.R.topSpeed && S.R.topSpeed.v > 0 && `${(S.R.topSpeed.v * 3.6).toFixed(1)} km/h`, S.R.topSpeed && S.R.topSpeed.v > 0 && S.R.topSpeed.r)}
           ${rec('mtn', 'Most climbing in a ride', S.R.climb && S.R.climb.v > 0 && `${Math.round(S.R.climb.v)} m`, S.R.climb && S.R.climb.v > 0 && S.R.climb.r)}
+          ${rec('choc', 'Most chocolate bars in a ride', S.R.burn && fmtBars(S.R.burn.v), S.R.burn && S.R.burn.r, S.R.burn ? ` · ${fmtKcal(S.R.burn.v)} calories` : '')}
         </div>
       </section>
       <section class="st-sec chart-sec"><div class="sec-h"><h3>Weekly distance <small>km, last 12 weeks</small></h3>
         <button class="tbl-btn" id="wkTbl" aria-pressed="false">Table</button></div>
         <div class="chart" id="wkChart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly distance in kilometres for the last 12 weeks">${grid}${bars}</svg><div class="tip" id="wkTip" role="status"></div></div>
-        <table class="st-table hidden" id="wkTable"><thead><tr><th>Week of</th><th>km</th><th>Rides</th><th>Time</th></tr></thead><tbody>${weekRows}</tbody></table>
+        <table class="st-table hidden" id="wkTable"><thead><tr><th>Week of</th><th>km</th><th>Rides</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th></tr></thead><tbody>${weekRows}</tbody></table>
       </section>
     </div>
     <section class="st-sec"><h3>Recent rides</h3>
-      ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
+      ${rides.length ? `<div class="tbl-scroll"><table class="st-table"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>`
         : '<p class="empty-s">Your rides will be listed here.</p>'}
     </section>
     ${moveHtml()}

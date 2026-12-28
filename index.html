@@ -308,6 +308,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
               <div><b id="rcBest">—</b><span>your best lap</span></div>
             </div>
           </div>
+          <div class="burn-line rc-burn hidden" id="rcBurn"></div>
           <svg class="rc-profile" id="rcProfile" aria-label="Elevation profile"></svg>
         </div>
 
@@ -357,6 +358,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <div class="card-h"><span>This week</span><span class="streak" id="hsStreak">Start a streak today</span></div>
           <div class="big-num"><b id="hsWeekKm">0.0</b><em>km</em></div>
           <div class="card-sub" id="hsWeekSub">0 rides · 0m</div>
+          <div class="burn-line" id="hsWeekBurn"></div>
           <div class="week-bars" id="hsWeekBars"></div>
         </div>
         <div class="card">
@@ -366,6 +368,8 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
             <div><b id="hsLifeTime">0m</b><span>ride time</span></div>
             <div><b id="hsLifeElev">0</b><span>m climbed</span></div>
             <div><b id="hsLifeRides">0</b><span>rides</span></div>
+            <div><b id="hsLifeKcal">0</b><span>calories burnt</span></div>
+            <div><b id="hsLifeBars">0.0</b><span>chocolate bars burnt</span></div>
           </div>
         </div>
         <div class="card">
@@ -442,12 +446,19 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
   <section id="hud" class="hidden" aria-live="off">
     <div class="hud-hint hidden" id="hudHint" role="status"></div>
     <div class="hud-top">
+      <div class="hud-line">
       <div class="metric"><div class="v" id="hDist">0.00</div><div class="u">km</div></div>
       <div class="metric hidden" id="mLap"><div class="v" id="hLap">1</div><div class="u">lap</div></div>
       <div class="metric"><div class="v" id="hTime">0:00</div><div class="u">time</div></div>
       <div class="metric"><div class="v" id="hGrad">0.0%</div><div class="u">grade</div></div>
       <div class="metric" id="mElev"><div class="v" id="hElev">0</div><div class="u">m elev</div></div>
+      </div>
+      <div class="burn-row">
+        <div class="metric"><div class="v" id="hKcal">0</div><div class="u">calories</div></div>
+        <div class="metric burn-bars"><span id="burnBar"></span><div><div class="v" id="hBars">0.0</div><div class="u">choc<i>olate</i> bars</div></div></div>
+      </div>
     </div>
+    <div class="burn-pop hidden" id="burnPop" role="status"></div>
     <button id="btBtn" class="icon-btn bt-btn" aria-label="Bluetooth devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><i class="bt-dot"></i></button>
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">
       <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
