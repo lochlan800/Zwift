@@ -1,3 +1,4 @@
+import { BUSH_LITE } from './litethings.js';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './heightfield.js';
@@ -179,7 +180,7 @@ export const LEAF_SUN = THREE.ShaderChunk.lights_fragment_begin.replace(/(getSun
 export function leafMaterial(key) {
   const mat = new THREE.MeshStandardMaterial({ map: foliageTexture(), alphaTest: 0.42, vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, metalness: 0, envMapIntensity: 0.55 });
   patchMaterial(mat, {
-    key, uniforms: MASON, vertexPars: 'attribute float aB; varying vec3 vHg;',
+    key, uniforms: MASON, lite: BUSH_LITE, vertexPars: 'attribute float aB; varying vec3 vHg;',
     // along a hedge the picture runs on from one piece to the next: metres along the line of the hedge
     vertex: { begin_vertex: `$
       vHg = vec3(uv, aB);

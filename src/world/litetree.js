@@ -72,6 +72,6 @@ ${SHOW_GLSL}
 void main() {
   vec4 a = texture2D(uFarA, vUv); float cut = clamp((a.a - 0.5) / max(fwidth(a.a), 0.05) + 0.5, 0.0, 1.0) * clamp(vFade * 2.0, 0.0, 1.0); if (cut < 0.12) discard;
   vec4 b = texture2D(uFarB, vUv); float vis = dot(texture2D(uFarC, vUv), vYaw); vec2 q = b.xy * 2.0 - 1.0; float cc = dot(vec3(q, sqrt(max(0.0, 1.0 - dot(q, q)))), vS);
-  vec3 L = vB * vis * (0.27 + 0.25 * cc + vec3(1.14, 1.12, 0.46) * ((0.20 - 0.17 * cc) * vK.z)) + b.z * (vA + vB * vec3(0.08, 0.16, 0.03));
+  vec3 L = vB * vis * mix(vec3(max(cc, 0.0) * 0.62), 0.27 + 0.25 * cc + vec3(1.14, 1.12, 0.46) * ((0.20 - 0.17 * cc) * vK.z), b.a) + b.z * (vA + vB * vec3(0.08, 0.16, 0.03) * b.a);   // b.a: leaves, not wood
   gl_FragColor = vec4(hbShow(a.rgb * mix(vec3(1.0), vTint, b.a) * L * vLk + vLf), cut);
 }`;

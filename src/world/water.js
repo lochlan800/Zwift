@@ -1,3 +1,4 @@
+import { WATER_LITE } from './litethings.js';
 import * as THREE from 'three';
 import { U, GRID_GLSL, WET_GLSL, patchMaterial, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
@@ -217,7 +218,7 @@ export function createWater(features, hf, { line = [], roadIdx = null, bankMat =
   g.setIndex(W.n > 65535 ? new THREE.Uint32BufferAttribute(W.idx, 1) : new THREE.Uint16BufferAttribute(W.idx, 1)); g.computeBoundingSphere(); g.computeBoundingBox();
   const mat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   patchMaterial(mat, {
-    key: 'water', uniforms: { ...GROUND, uHeight: { value: heightTex } },
+    key: 'water', uniforms: { ...GROUND, uHeight: { value: heightTex } }, lite: WATER_LITE,
     vertexPars: 'attribute vec4 aB; attribute vec3 aFl; varying vec4 vB; varying vec3 vFl;', vertex: { begin_vertex: '$\n vB = aB; vFl = aFl;' },
     fragmentPars: WATER_FRAG,
     fragment: {

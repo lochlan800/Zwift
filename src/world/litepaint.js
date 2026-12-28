@@ -69,13 +69,13 @@ varying vec3 vRa, vRb, vRg, vRq; varying vec4 vRk, vRs;   // two colours and the
 `;
 export const ROAD_LITE = {
   kind: 'ground',
-  vpars: V_GRASS + RV + 'uniform sampler2D uNoise; uniform float uWet; varying float vRw;\n',
+  vpars: V_GRASS + RV + 'uniform sampler2D uNoise; uniform float uWet; uniform vec4 uLines[2]; varying float vRw;\n',
   vend: V_GRASS_END + /* glsl */`
   {
     float t = aRoad.w; if (t > 19.5) t -= 20.0; int k = int(t + 0.5); float u = aRoad.x, v = aRoad.y, hw = aRoad.z; vec2 xz = vAerialWorld.xz; vec4 a = textureLod(uNoise, xz / 260.0, 0.0), b = textureLod(uNoise, xz / 41.0, 0.0);
     vec3 g = mix(vec3(0.047, 0.083, 0.0165), vec3(0.082, 0.116, 0.0260), b.g); g = mix(g, vec3(0.118, 0.124, 0.0350), smoothstep(0.50, 0.88, a.r) * 0.50); vRg = g * vec3(0.90, 0.86, 0.90);
     const vec3 TAR = vec3(0.0561, 0.0552, 0.0539); vRk = vec4(3.0, 0.0, 0.0, 0.0); vRs = vec4(0.0, 1.0 / max(hw, 0.1), 0.7, 1.0); vRq = vec3(xz / 2.0, 7.0); vRa = TAR; vRb = TAR; vRw = 1.0;
-    if (k <= 3 || k == ${RT.TOWN}) { vRk.x = 0.0; vRa = TAR * (0.90 + 0.2 * b.g); vRq = vec3(vec2(u, v + hw) / 30.0, 8.0); vRb = vec3(k == 0 ? 0.5 : k == 2 || k == 3 ? 0.0 : 0.33, k == 0 ? 1.0 : 0.0, k == ${RT.TOWN} ? 1.0 : 0.0); }   // (dashes in the middle, lines at the sides, yellow lines)
+    if (k <= 3 || k == ${RT.TOWN}) { vRk.x = 0.0; vRa = TAR * (0.90 + 0.2 * b.g); vRq = vec3(vec2(u, v + hw) / 30.0, 8.0); vRb = vec3(k == 0 ? 0.5 : k == 2 || k == 3 ? 0.0 : 0.33, k == 0 ? 1.0 : 0.0, k == ${RT.TOWN} ? 1.0 : 0.0); vRg = vec3(0.0); for (int i = 0; i < 2; i++) if (dot(uLines[i].zw, uLines[i].zw) > 0.5 && distance(xz, uLines[i].xy) < 16.0) vRg.x = 1.0; }   // (dashes in the middle, lines at the sides, yellow lines; the start or the finish is near)
     else if (k == ${RT.PAVE}) { vRk.x = 1.0; vRa = vec3(0.262, 0.254, 0.232) * 0.80; vRq = vec3(vec2(u, abs(v) - hw) / 1.8, 5.0); vRb = vec3(1.0); }
     else if (k == ${RT.FOOT} && abs(v) > hw - 0.01 && aMark.x > 1.01) { vRk.x = 1.0; vRa = TAR * vec3(1.12, 1.10, 1.08); vRq.xy = xz / 3.1; vRb = vec3(0.0); }
     else if (k == ${RT.XC}) { float line = (textureLod(uNoise, xz / 61.0, 0.0).r - 0.5) * hw * 0.9; vRk = vec4(2.0, 2.0, 0.7, 1.0); vRa = G_OVER_MUD * vec3(1.02, 0.96, 0.90); vRb = mix(g * vec3(1.12, 0.92, 0.88), vec3(0.0956, 0.0719, 0.0339), 0.72) * 0.92; vRq.z = 0.0; vRs = vec4(line, 1.0 / (0.45 + 0.35 * b.g), 0.40, 1.15); vRb = mix(vRb, vec3(0.0722, 0.0472, 0.0189) * vec3(0.95, 0.96, 1.0), aMark.x * 0.7); vRw = 0.6; }
@@ -114,7 +114,7 @@ ${OVER}${AA}float ltLand, ltThings, ltVeg;
         else if (vGw.x > -0.5 && vGw.x < 1.2) paint = max(paint, (ltLine(vGw.x - 0.1, 0.12, 0.02) + ltLine(vGw.x - 0.5, 0.12, 0.02)) * step(fract(v / 0.9), 0.6) * step(0.0, v * vGw.y) * step(av, hw - 0.15));
       }
       c = mix(c, vec3(0.60, 0.60, 0.57), paint * (0.80 - 0.45 * smoothstep(0.55, 0.75, n.r)));
-      for (int i = 0; i < 2; i++) { vec4 L = uLines[i]; vec2 d = w.xz - L.xy; float a = dot(d, L.zw), b = d.x * L.w - d.y * L.z; if (dot(L.zw, L.zw) > 0.5 && abs(a) < 0.45 && abs(b) < 9.0 && in_ > 0.15) c = mix(c, abs(a) > 0.30 ? (abs(a) > 0.37 ? vec3(0.60) : c) : vec3(sin(15.708 * (a + 0.1)) * sin(15.708 * b) > 0.0 ? 0.60 : 0.030), 0.9); }
+      if (vRg.x > 0.0) for (int i = 0; i < 2; i++) { vec4 L = uLines[i]; vec2 d = w.xz - L.xy; float a = dot(d, L.zw), b = d.x * L.w - d.y * L.z; if (dot(L.zw, L.zw) > 0.5 && abs(a) < 0.45 && abs(b) < 9.0 && in_ > 0.15) c = mix(c, abs(a) > 0.30 ? (abs(a) > 0.37 ? vec3(0.60) : c) : vec3(sin(15.708 * (a + 0.1)) * sin(15.708 * b) > 0.0 ? 0.60 : 0.030), 0.9); }
     } else if (vRk.x < 1.5) {   // the pavement beside it: a stone kerb first, then slabs or tarmac
       float e = av - hw, id = floor(u / 0.915), h = ltHash(id + (v < 0.0 ? 37.0 : 0.0)), top = 1.0 - smoothstep(0.125 - f, 0.125 + f, e), kj = abs(fract(u / 0.915) - 0.5);
       vec2 sq = floor(vec2(u, e) / 0.6); float sl = ltHash(sq.x + sq.y * 17.0); c = vRa * p1 * mix(0.90 + 0.2 * n.g, 0.70 + 0.55 * sl, vRb.x) * (1.0 - 0.25 * smoothstep(0.5, 0.8, n2.r * 0.6 + n.g * 0.4));

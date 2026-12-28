@@ -57,7 +57,8 @@ void ltHaze(vec3 w, out vec3 add, out vec3 keep) {
 //   vLn: light from all round / how much it faces the sun · vLf, vLk: haze to add, and what is left of the colour behind it
 //   vLs: place in the picture of the shadows, w: 0 near .. 1 beyond it · vLb: the land's own shade, the shade of things further off
 const LV_PARS = /* glsl */`
-varying vec4 vLn; varying vec3 vLf; varying vec3 vLk; varying vec4 vLs; varying vec2 vLb;
+varying vec4 vLn; varying vec3 vLf; varying vec3 vLk; varying vec4 vLs; varying float vLb0; varying float vLb1;   // (two single numbers, which fit in beside the threes: a phone has room for 15 fours)
+vec2 vLb = vec2(1.0);
 #if defined( LT_GLOSS ) || defined( LT_MIRROR )
 varying vec4 vLm;
 #endif
@@ -107,10 +108,12 @@ const LV_END = (L) => /* glsl */`
     vLo = occFade(vAerialWorld);
   #endif
   ${L.vend || ''}
+  vLb0 = vLb.x; vLb1 = vLb.y;
 }
 `;
 const LF_PARS = /* glsl */`
-varying vec4 vLn; varying vec3 vLf; varying vec3 vLk; varying vec4 vLs; varying vec2 vLb;
+varying vec4 vLn; varying vec3 vLf; varying vec3 vLk; varying vec4 vLs; varying float vLb0; varying float vLb1;   // (two single numbers, which fit in beside the threes: a phone has room for 15 fours)
+#define vLb vec2(vLb0, vLb1)
 #if defined( LT_GLOSS ) || defined( LT_MIRROR )
 varying vec4 vLm;
 #endif

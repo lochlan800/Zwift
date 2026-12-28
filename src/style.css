@@ -511,3 +511,8 @@ body.cine .bt-btn { opacity: .4; }
 /* the home page's cards of the page around the game: one press for the trainer of last time, an icon of its own */
 #devQuick { margin: 0 8px 8px 0; background: rgba(70, 130, 255, .32); max-width: 100%; } #devQuick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dev-open.sec { background: none; } .app-card .dev-hint { margin-top: 8px; }
+
+/* the light way of drawing (render/lite.js): panels are darker instead of blurred, for the browser would have to work out the blur anew for every picture */
+html.lite *, html.lite *::before, html.lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.lite { --glass: rgba(13, 19, 30, 0.70); }
+html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 0.62); }

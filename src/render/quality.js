@@ -1,8 +1,7 @@
 // Device tiering + adaptive quality.
 //
-// Starting tier: phones from the user agent, desktops from the GPU string (integrated GPUs start on
-// Medium, discrete / Apple silicon on High, software renderers on Low). A saved Graphics setting
-// (Auto / Low / Medium / High) and the ?q= URL parameter override the detection.
+// The best a device can get: phones from the user agent, desktops from the GPU string (integrated GPUs Medium, discrete / Apple silicon High).
+// What it does get is timed (fit.js): a chip that cannot manage that draws the light way (lite.js). The ?q= URL parameter overrides it all.
 //
 // Adaptive quality (AdaptiveQuality): when frames are slow, or when every now and then one comes too late (houses close by then go past in jerks,
 // although the average is fine), it goes down a ladder of small steps (STEPS below), each taking away what is
@@ -14,21 +13,10 @@
 // for the distances, and that same step ever more seldom when it turns out too much. What a device can do is remembered for its next ride.
 
 import { light } from './safestart.js';
+import { chip, choose, goLight } from './fit.js';
 
 // Old versions stored a Graphics choice; the game is fully automatic now, so drop it and never read it.
 try { localStorage.removeItem('hb.gfx'); } catch (e) { /* storage blocked */ }
-
-function gpuString() {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-    if (!gl) return '';
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const r = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-    const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-    return r;
-  } catch (e) { return ''; }
-}
 
 export function detectTier() {
   const ua = navigator.userAgent || '';
@@ -39,30 +27,29 @@ export function detectTier() {
   const q = params.get('q');
   let tier = mobile ? 'medium' : 'high';
   const cores = navigator.hardwareConcurrency || 4;
-  const gpu = mobile ? '' : gpuString();
+  const { gpu, soft } = chip(false);
   if (mobile && (cores <= 4 || (navigator.deviceMemory && navigator.deviceMemory <= 3))) tier = 'low';
   if (!mobile && gpu) {
-    const slow = /SwiftShader|llvmpipe|Basic Render|Software|softpipe/i.test(gpu);
     const igpu = /Intel|UHD|Iris|HD Graphics|Radeon\(TM\) Graphics|Radeon Graphics|Radeon Vega|Vega \d|Mali|Adreno/i.test(gpu)
       && !/\bArc\b|GeForce|NVIDIA|Radeon RX|Radeon Pro|RTX|GTX/i.test(gpu);
-    if (slow) tier = 'low'; else if (igpu) tier = 'medium';
+    if (igpu) tier = 'medium';
   }
-  const soft = /SwiftShader|llvmpipe|Basic Render|Software|softpipe/i.test(gpu); let fixed = false; if (light) tier = 'low';
-  if (!light && (q === 'low' || q === 'medium' || q === 'high' || q === 'lite')) { tier = q === 'lite' ? 'low' : q; fixed = true; }
+  const fixed = !light && ['lite', 'low', 'medium', 'high'].includes(q); tier = light ? 'lite' : fixed ? q : choose(tier, { mobile });
+  const lite = tier === 'lite'; if (lite) tier = 'low';   // the light way of drawing (render/lite.js)
   const T = {
     low: { tier: 'low', mobile, dprCap: 1.0, shadowMap: 1536, shadowFar: 130, treeNear: 130, grass: 0.45, lod: 0.7, smaa: false, fxaa: true, bloom: false, ao: 0, godrays: false, msaa: 0, grassRadius: 18, propRadius: 200 },
     medium: { tier: 'medium', mobile, dprCap: 1.5, shadowMap: 2048, shadowFar: 180, treeNear: 200, grass: 0.7, lod: 0.9, smaa: true, fxaa: false, bloom: true, ao: 6, godrays: false, msaa: 0, grassRadius: 26, propRadius: 300 },
     high: { tier: 'high', mobile, dprCap: 2.0, shadowMap: 2048, shadowFar: 260, treeNear: 300, grass: 1.0, lod: 1.25, smaa: true, fxaa: false, bloom: true, ao: 10, godrays: true, msaa: 0, grassRadius: 36, propRadius: 450 },
   };
   const cfg = T[tier];
-  cfg.lite = q === 'lite';   // the light way of drawing (render/lite.js)
+  cfg.lite = lite; cfg.way = lite ? 'lite' : tier;
   cfg.lens = params.get('lens') === '0' || tier === 'low' ? 0 : tier === 'high' ? 26 : mobile ? 10 : 16;   // samples of the lens blur (render/lens.js)
   cfg.wet = tier === 'low' ? 0 : tier === 'high' ? 18 : 13;   // steps of the mirrored ray on wet roads (render/wet.js)
   cfg.air = tier === 'low' ? null : tier === 'high' ? { steps: 24, div: 2 } : { steps: 13, div: 3 };   // mist and sunbeams (render/air.js)
   // several frames put together into one picture of outCap pixels for each point (render/temporal.js); the scene itself is drawn with dprCap at most
   cfg.taa = !cfg.lite && params.get('taa') !== '0' && !(soft && !fixed); cfg.outCap = !cfg.taa ? cfg.dprCap : mobile ? Math.max(cfg.dprCap, 1.25) : Math.max(cfg.dprCap, 1.5);
   if (cfg.lite) { cfg.dprCap = cfg.outCap = 1.5; cfg.shadowMap = 1536; cfg.shadowFar = 64; cfg.treeNear = 60; cfg.lod = 0.5; }
-  cfg.gpu = gpu; cfg.light = light;
+  cfg.gpu = mobile ? '' : gpu; cfg.light = light;
   cfg.autoQuality = (!fixed || params.has('adapt')) && !params.has('nodyn');   // explicit quality choices are never stepped down automatically
   cfg.fullRes = false;
   cfg.sharpen = false;
@@ -97,21 +84,24 @@ const JOINED = [
   { res: 0.56, res1: 0.65, god: 0, ao: 0, bloom: 1, lens: 0, wet: 0, air: 1, grass: 0.48, props: 0.55, ground: 0.5, shadow: 0.70, detail: 0.65 },
   { res: 0.50, res1: 0.60, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass: 0.35, props: 0.45, ground: 0.3, shadow: 0.55, detail: 0.50 },
 ];
+// and in the light way of drawing, which has no picture effects: sharpness, and how much stands around
+const LIGHT = [[1.00, 1.00, 1.00, 1.00, 1.0, 1.00, 1.00], [0.90, 1.00, 0.90, 0.90, 0.9, 1.00, 0.92], [0.82, 0.96, 0.78, 0.82, 0.8, 0.92, 0.84], [0.75, 0.92, 0.64, 0.74, 0.7, 0.84, 0.76], [0.69, 0.87, 0.50, 0.66, 0.6, 0.76, 0.68], [0.64, 0.82, 0.38, 0.58, 0.5, 0.68, 0.60], [0.59, 0.77, 0.26, 0.52, 0.4, 0.60, 0.52], [0.54, 0.72, 0.16, 0.46, 0.3, 0.52, 0.45]]
+  .map(([res, res1, grass, props, ground, shadow, detail]) => ({ res, res1, god: 0, ao: 0, bloom: 0, lens: 0, wet: 0, air: 0, grass, props, ground, shadow, detail }));
 export const MAX_QUALITY_LEVEL = STEPS.length - 1;
 // (what was found out with the steps as they used to be counts as well: OLD says which of these is as much work. Nothing known: small graphics chips start a little lower)
-const KEEP = 'hb.steps', OLD = [0, 1, 2, 3, 4, 4, 5, 5], good = (l) => l >= 0 && l <= MAX_QUALITY_LEVEL, stored = (key, tier) => { try { const v = JSON.parse(localStorage.getItem(key)); return v && v.t === tier && good(v.l) ? [v.l | 0, good(v.d) ? v.d | 0 : v.l | 0] : null; } catch (e) { return null; } };
-function recall(cfg) { const l = stored(cfg.taa ? KEEP : 'hb.speed', cfg.tier); if (l || !cfg.taa) return l || [0, 0]; const o = stored('hb.speed', cfg.tier), k = o ? OLD[o[0]] : cfg.tier === 'medium' && !cfg.mobile ? 2 : 0; return [k, k]; }   // [picture, distances]
+const KEEP = 'hb.steps', kind = (cfg) => cfg.way || cfg.tier, slot = (cfg) => (cfg.lite ? 'hb.lite' : cfg.taa ? KEEP : 'hb.speed'), OLD = [0, 1, 2, 3, 4, 4, 5, 5], good = (l) => l >= 0 && l <= MAX_QUALITY_LEVEL, stored = (key, tier) => { try { const v = JSON.parse(localStorage.getItem(key)); return v && v.t === tier && good(v.l) ? [v.l | 0, good(v.d) ? v.d | 0 : v.l | 0] : null; } catch (e) { return null; } };
+function recall(cfg) { const l = stored(slot(cfg), kind(cfg)); if (l || !cfg.taa) return l || [0, 0]; const o = stored('hb.speed', cfg.tier), k = o ? OLD[o[0]] : cfg.tier === 'medium' && !cfg.mobile ? 2 : 0; return [k, k]; }   // [picture, distances]
 const approach = (cur, tgt, step) => (cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step));
 
 export class AdaptiveQuality {
   constructor(renderer, resize, cfg, hooks) {
     this.r = renderer; this.resize = resize; this.cfg = cfg; this.hooks = hooks;
     this.base = { godrays: !!cfg.godrays, ao: cfg.ao || 0, bloom: !!cfg.bloom, shadowFar: cfg.shadowFar, treeNear: cfg.treeNear, lod: cfg.lod };
-    this.steps = cfg.taa ? JOINED : STEPS; this.auto = !!cfg.autoQuality; [this.look, this.level] = this.auto ? recall(cfg) : [0, 0]; this.kept = this.look * 10 + this.level; this._res = this.resOf(this.look);   // look: the step of the picture, level: of the distances
+    this.steps = cfg.lite ? LIGHT : cfg.taa ? JOINED : STEPS; this.auto = !!cfg.autoQuality; [this.look, this.level] = this.auto ? recall(cfg) : [0, 0]; this.kept = this.look * 10 + this.level; this._res = this.resOf(this.look);   // look: the step of the picture, level: of the distances
     this.ft = 16.7; this.avg = 16.7; this.seen = 0; this.dev = 0; this.late = 0; this.often = 0;   // ms a picture takes: about the last third of a second, about the last two seconds; how uneven; the share that came too late: the last second or two, the last eight
     this.cool = 3000; this.bad = 0; this.calm = 0; this.settled = 0; this.quick = 0; this.other = 0; this.deaf = 0; this.sleep = 120000;
     this.target = 1000 / 58;                                              // what every frame should take at most, ms
-    const w = () => new Array(MAX_QUALITY_LEVEL + 1).fill(20000); this.wait = { look: w(), level: w() }; this.trial = null; this.row = null;   // how long it has to be calm before a step is tried again · the step being tried · how it was before a row of steps down
+    const w = () => new Array(MAX_QUALITY_LEVEL + 1).fill(10000); this.wait = { look: w(), level: w() }; this.trial = null; this.row = null;   // how long it has to be calm before a step is tried again · the step being tried · how it was before a row of steps down
     const S = this.steps[this.look], R = this.steps[this.level];
     this.cur = { g: S.god, ao: S.ao, bl: S.bloom, ln: S.lens, wt: S.wet, ar: S.air, sh: R.shadow, dt: R.detail, gr: R.grass, pr: R.props, gd: R.ground };   // live eased values
     this.place = { shadow: 1, ao: 1, tree: 1, view: 1, haze: 1 };  // location bias (target), set from the route profile
@@ -124,7 +114,7 @@ export class AdaptiveQuality {
   // the share of the screen's own pixels that is drawn at a step: never fewer than one for each point of a phone, nor three for every four of a computer
   // (where frames are put together: four for every five of a phone, three for every four of a computer)
   resOf(level) {
-    const S = this.steps[level], b = this.baseDpr(), T = this.cfg.taa; if (b <= 1.05) return this.cfg.mobile ? Math.max(T ? 0.7 : 0.8, S.res1) : S.res1;
+    const S = this.steps[level], b = this.baseDpr(), T = this.cfg.taa; if (this.cfg.lite) return b <= 1.05 ? S.res1 : Math.min(1, Math.max(S.res, 0.72 / b)); if (b <= 1.05) return this.cfg.mobile ? Math.max(T ? 0.7 : 0.8, S.res1) : S.res1;
     return Math.min(1, Math.max(S.res, (this.cfg.mobile ? T ? 0.8 : 1 : T ? 0.75 : 0.95) / b));
   }
   current() { return this.baseDpr() * this._res; }
@@ -173,13 +163,21 @@ export class AdaptiveQuality {
     this.viewK = this.pc.view * (0.5 + 0.5 * c.dt);
     this.haze = this.pc.haze;
   }
+  _save() { try { localStorage.setItem(slot(this.cfg), JSON.stringify({ t: kind(this.cfg), l: this.look, d: this.level })); } catch (e) { /* storage blocked */ } }
+  /** straight to a step, without easing (fit.js) */
+  set(look, level) {
+    this._go(look, level); const S = this.steps[this.look], R = this.steps[this.level], B = this.base; Object.assign(this.cur, { g: B.godrays ? S.god : 0, ao: B.ao ? S.ao : 0, bl: B.bloom ? S.bloom : 0, ln: S.lens, wt: S.wet, ar: S.air, sh: R.shadow, dt: R.detail, gr: R.grass, pr: R.props, gd: R.ground });
+    this.update(0); this.applyPending();
+  }
+  /** this is where the ride starts from */
+  keep() { this.kept = this.look * 10 + this.level; this._save(); this.ft = this.avg = 16.7; this.seen = 0; this.dev = this.late = this.often = 0; this.cool = 3000; this.row = null; }
   _go(look, level) {
     this.look = Math.min(MAX_QUALITY_LEVEL, look); this.level = Math.min(MAX_QUALITY_LEVEL, level); this.bad = 0; this.calm = 0; this.settled = 0; this.late = this.often = 0; this.cool = 2500;
     const r = this.resOf(this.look); if (Math.abs(r - this._res) > 1e-3) { this._res = r; this._pendingSync = true; }
   }
   // called every frame with how long the last one took (ms)
   frame(dtMs) {
-    if (dtMs > 250) return;                      // tab switch, loading hitch
+    if (dtMs > 900) return; dtMs = Math.min(dtMs, 250);   // (longer: another tab, or the loading)
     const tardy = dtMs > this.target * 1.42; this.ft += (dtMs - this.ft) * 0.05; this.avg += (dtMs - this.avg) * Math.max(dtMs / 2000, 1 / ++this.seen); this.dev += (Math.abs(dtMs - this.ft) - this.dev) * 0.05; this.late += ((tardy ? 1 : 0) - this.late) * 0.012; this.often += ((tardy ? 1 : 0) - this.often) * 0.002;
     this.cool -= dtMs; if (!this.auto) return;
     const under = this.ft > this.target * 1.2, slow = under || this.late > (this.cfg.mobile ? 0.08 : 0.05) || this.often > (this.cfg.mobile ? 0.05 : 0.033);
@@ -189,7 +187,7 @@ export class AdaptiveQuality {
     if (dtMs < 17.3) this.quick++; this.other = this.quick < 10 && this.dev < 0.35 && (Math.abs(this.ft - 20) < 0.25 || Math.abs(this.ft - 20.83) < 0.25) ? this.other + dtMs : 0;
     if (this.other > 1000 && this.target < 18) { this.target = this.ft * 1.03; this.bad = 0; this.late = 0; this.row = null; }
     // remember what works
-    if (this.settled > 15000 && this.look * 10 + this.level !== this.kept) { this.kept = this.look * 10 + this.level; try { localStorage.setItem(this.cfg.taa ? KEEP : 'hb.speed', JSON.stringify({ t: this.cfg.tier, l: this.look, d: this.level })); } catch (e) { /* storage blocked */ } }
+    if (this.settled > 15000 && this.look * 10 + this.level !== this.kept) { this.kept = this.look * 10 + this.level; this._save(); }
     if (this.calm > 12000 || this.settled > 240000) this.row = null;
     if (this.deaf > 0) { this.deaf -= dtMs; this.bad = 0; }
     // a step up is only tried: when the pictures start to come late it is taken back at once
@@ -201,13 +199,16 @@ export class AdaptiveQuality {
     if (this.cool > 0) return;
     if (this.bad > 1200) {
       const M = MAX_QUALITY_LEVEL, q = this.row ||= { look: this.look, level: this.level, avg: this.avg, n: 0, far: false }; this.trial = null;
-      if (q.n >= 3 && this.avg > q.avg * (1 - 0.02 * q.n)) {                                                // several steps and next to nothing gained
+      if (q.n >= 3 && this.ft < 34 && this.avg > q.avg * (1 - 0.02 * q.n)) {                                                // several steps and next to nothing gained
         if (!q.far) { q.far = true; q.n = 0; q.avg = this.avg; this._go(q.look, this.level); return; }        // so it is not the pixels
         // nor the distances. When the pace is even it is the screen or the system that holds it (30 pictures a second on low battery): then that is the aim; or else something in between: leave it for a while
         if (this.dev < (this.ft > 30 ? 2.5 : 0.8)) { this.target = Math.max(this.target, this.ft * 1.03); this.wait.look.fill(4000); this.wait.level.fill(4000); } else { this.deaf = this.sleep; this.sleep = Math.min(1200000, this.sleep * 3); }
         this._go(q.look, q.level); this.row = null; return;
       }
-      if (this.level >= M && (q.far || this.look >= M)) { if (q.far && q.n < 3) q.n = 3; return; }
+      if (this.level >= M && (q.far || this.look >= M)) {
+        if (q.far && q.n < 3) q.n = 3; if (!this.cfg.lite && this.look >= M && this.ft > 27 && (this.low = (this.low || 0) + dtMs) > 10000) { this.low = -1e9; goLight('ride'); if (this.hooks.tooMuch) this.hooks.tooMuch(); }   // the lowest step for some ten seconds and still not smooth: the light way from the next start on
+        return;
+      }
       const r = this.ft / this.target, n = r > 2.3 ? 3 : r > 1.6 ? 2 : 1; q.n += n; this._go(q.far ? this.look : this.look + n, this.level + n);
     } else for (const what of ['look', 'level']) {
       const k = this[what]; if (!(k > 0 && this.calm > this.wait[what][k - 1])) continue;

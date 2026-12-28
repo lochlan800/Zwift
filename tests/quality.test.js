@@ -68,3 +68,16 @@ test('never fewer pixels than a phone has points, and only the last steps touch 
   const p = device(cfg({ mobile: true })); for (let l = 0; l <= MAX_QUALITY_LEVEL; l++) assert.ok(p.resOf(l) * 1.5 >= 0.999);
   globalThis.window.devicePixelRatio = 1; const d = device(); assert.equal(d.resOf(0), 1); assert.equal(d.resOf(2), 1); assert.ok(d.resOf(MAX_QUALITY_LEVEL) >= 0.75); globalThis.window.devicePixelRatio = 1.5;
 });
+
+test('a very slow device never gets the full picture back, and the light way is kept for its next start', () => {
+  store.clear(); let told = 0; const q = device(); q.hooks.tooMuch = () => { told++; }; const heavy = work(230); let i = 0;
+  ride(q, 40, (x) => heavy(x) * (++i % 50 < 25 ? 1 : 1.5)); assert.equal(q.look, MAX_QUALITY_LEVEL); assert.equal(q.level, MAX_QUALITY_LEVEL);   // (six pictures a second, now less, now more to draw)
+  assert.equal(told, 1); assert.equal(JSON.parse(store.get('hb.fit')).way, 'lite');
+});
+
+test('the light way has a ladder and a memory of its own', () => {
+  store.clear(); const q = device(cfg({ tier: 'low', lite: true, way: 'lite', ao: 0, bloom: false, shadowFar: 64, treeNear: 60, lod: 0.5 })); ride(q, 60, work(34)); assert.ok(q.look > 0); const l = q.look;
+  assert.equal(JSON.parse(store.get('hb.lite')).l, l); assert.equal(store.get('hb.steps'), undefined); assert.equal(device(cfg({ taa: true })).look, 2);   // (nothing known of the full way: a small chip starts a little lower)
+  for (let k = 0; k <= MAX_QUALITY_LEVEL; k++) assert.ok(q.resOf(k) * 1.5 >= 0.719);
+  let set = null; q.hooks.setRanges = (...a) => { set = a; }; q.set(6, 6); assert.equal(q.cur.gr, q.steps[6].grass); assert.ok(set[0] < 64);
+});

@@ -1,3 +1,4 @@
+import { WALLS_LITE } from './litethings.js';
 import { inParts } from '../render/parts.js';
 import * as THREE from 'three';
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
@@ -201,7 +202,7 @@ export async function createWalls(features, slicer, castShadow = true, roadIdx =
   g.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   patchMaterial(mat, {
-    key: 'walls', uniforms: MASON,
+    key: 'walls', uniforms: MASON, lite: { ...WALLS_LITE, pars: WALLS_LITE.pars(FENCE) },
     vertexPars: 'attribute vec4 aWl; attribute float aAr; varying vec4 vWl; varying float vAr;',
     vertex: { begin_vertex: '$\n vWl = aWl; vAr = aAr;' },
     fragmentPars: `${GRID_GLSL} ${OCC_GLSL} uniform sampler2D uNoise; ${MASON_GLSL} ${LEAF_GLSL} varying vec4 vWl; varying float vAr; float hbSun; float wBump, wAO; int wT; ${FENCE}

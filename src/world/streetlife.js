@@ -1,3 +1,4 @@
+import { GARDEN_LITE } from './litethings.js';
 import * as THREE from 'three';
 import { sent } from '../render/diet.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -624,7 +625,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
   const propMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, envMapIntensity: 1.0 }), { key: 'props', fragmentPars: OCC_GLSL, fragment: OCC_FRAG });
   // walls of every kind, painted with photographed stone and brick (masonry.js). aP: 1 on the coping stones
   const boundaryMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), {
-    key: 'gwall', uniforms: MASON,
+    key: 'gwall', uniforms: MASON, lite: GARDEN_LITE,
     vertexPars: 'attribute float aP; varying vec4 vWk; varying vec3 vAx;', vertex: { begin_vertex: '$\n vWk = vec4(instanceColor.rg, aP, instanceMatrix[3].y); vAx = vec3(instanceMatrix[2].x, 0.0, instanceMatrix[2].z);' },
     fragmentPars: `${OCC_GLSL} uniform sampler2D uNoise; varying vec4 vWk; varying vec3 vAx; ${MASON_GLSL} vec2 gwS, gwX, gwY; float gwO;`,
     fragment: {

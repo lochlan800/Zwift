@@ -87,9 +87,10 @@ import { createClimbFest, SPECTATORS } from './world/climbfest.js'; // CLIMBFEST
 import { createXcCourse } from './world/xccourse.js';
 import { keepAwake } from './awake.js';
 import { startLite, createLitePost } from './render/lite.js';
+import { tryOut, tried, goLight, known } from './render/fit.js';
 
 const $ = (id) => document.getElementById(id);
-const cfg = detectTier(); if (cfg.lite) startLite();
+const cfg = detectTier(); if (cfg.lite) { startLite(); document.documentElement.classList.add('lite'); }
 const NODYN = new URLSearchParams(location.search).has('nodyn');
 const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debug: busy-wait N ms per frame to simulate a slow machine
 // ---------------------------------------------------------------- course (picked on the home page each visit; switching reloads)
@@ -688,6 +689,18 @@ async function build() {
   progress(0.99, 'Almost ready'); await nextFrame();
   state.mode = 'title'; try { lastT = performance.now(); frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } catch (e) { console.error(e); }
   if (gone()) return;
+  // how much this device can do with the ride itself: it is drawn a few times in some places, and the step that runs smoothly is kept (render/fit.js)
+  if (dynres.auto) {
+    progress(0.995, 'Choosing the picture for this device'); await nextFrame();
+    const len = route.length, back = () => { state.s = 0; placeRider(0, 0); }, first = !known().tried;
+    try {
+      const r = await tryOut({ renderer, q: dynres, rest: nextFrame, gone, places: first ? [0, 0.22, 0.55] : [0], at: (k) => { state.s = k * len; placeRider(0, 0); }, draw: () => { state.mode = 'title'; try { frame(lastT + 16.7, true); post.composer.render(0.0167); } finally { state.mode = 'loading'; } } });
+      if (gone()) return; back(); console.info('picture', cfg.way, r && JSON.stringify(r));
+      if (r && r.tooMuch && !cfg.lite) { goLight('start'); progress(0.995, 'Changing to lighter graphics…'); setTimeout(again, 300); return; }
+      if (r) tried(cfg.way, r);
+    } catch (e) { console.error(e); back(); }
+    lastT = performance.now(); state.mode = 'title'; frame(lastT, true); dynres.applyPending(); post.composer.render(0); if (gone()) return;
+  }
   progress(1, 'Ready'); setTimeout(() => { if (!contextLost) safe(); }, 20000);   // (the first pictures of the ride still belong to the start)
   ui.ride.disabled = false;
   ui.ride.classList.add('ready');
