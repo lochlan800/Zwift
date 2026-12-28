@@ -5,7 +5,7 @@
 
 import { ID_RE } from '../courses/registry.js';
 import { moveHtml } from './moverides.js';
-import { BAR, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
+import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 
 const LS_KEY = 'hb.rides.v1';
 const MAX_RIDES = 400;
@@ -271,23 +271,22 @@ export function renderStats(root, rides, reg) {
   const cname = (id) => { const c = reg && reg.get(id); return c ? c.name : id; };
   const rec = (k, label, val, r, more = '') => `<div class="pr${val ? '' : ' none'}">${ic(k)}<div class="pr-t"><span>${label}</span><b>${val || '—'}</b>`
     + `${r ? `<small>${esc(fmtDate(r.start, { day: 'numeric', month: 'short', year: 'numeric' }))}${more}</small>` : '<small>Not set yet</small>'}</div></div>`;
-  // weekly chart (single series: one hue, no legend; title names it; hover/focus tooltip per bar)
-  const W = Math.round(Math.max(330, Math.min(600, (window.innerWidth || 600) - 70))), H = W < 420 ? 200 : 210, padL = 34, padB = 26, padT = 12, n = S.weeks.length;
-  const maxW = Math.max(...S.weeks.map((w) => w.dist / 1000), 1);
-  const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
-  const top = nice(maxW), step = (W - padL - 8) / n, bw = Math.min(30, step - 6);
-  const y = (v) => H - padB - (v / top) * (H - padB - padT);
-  let grid = '';
-  for (let k = 0; k <= 4; k++) { const v = top * k / 4, yy = y(v).toFixed(1);
-    grid += `<line x1="${padL}" x2="${W - 4}" y1="${yy}" y2="${yy}" class="gl${k ? '' : ' base'}"/><text x="${padL - 6}" y="${(+yy + 3.5).toFixed(1)}" class="ax" text-anchor="end">${+v.toFixed(1)}</text>`; }
-  let bars = '';
-  S.weeks.forEach((w, i) => {
-    const x = padL + i * step + (step - bw) / 2, km = w.dist / 1000, yy = y(km), h = H - padB - yy;
-    const lab = `Week of ${fmtDate(w.start)}: ${km.toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}, ${fmtBars(w.kcal)} chocolate bars`;
-    bars += `<g class="bar" tabindex="0" data-tip="${esc(lab)}"><rect class="hit" x="${(padL + i * step).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${H - padB - padT}"/>`
-      + (h > 0.5 ? `<path class="mk${i === n - 1 ? ' cur' : ''}" d="M${x.toFixed(1)},${(H - padB).toFixed(1)}V${(yy + Math.min(4, h)).toFixed(1)}q0,-${Math.min(4, h).toFixed(1)} ${Math.min(4, bw / 2)},-${Math.min(4, h).toFixed(1)}H${(x + bw - Math.min(4, bw / 2)).toFixed(1)}q${Math.min(4, bw / 2)},0 ${Math.min(4, bw / 2)},${Math.min(4, h).toFixed(1)}V${(H - padB).toFixed(1)}Z"/>` : '')
-      + ((i % 2 === 1 || n <= 8) ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" class="ax" text-anchor="middle">${esc(fmtDate(w.start))}</text>` : '') + '</g>';
-  });
+  // weekly charts: one measure each, so one colour and no legend (the title names it); each bar tells its week on hover and focus, the table has all the numbers
+  const W = Math.round(Math.max(330, Math.min(600, (window.innerWidth || 600) - 70))), H = W < 420 ? 190 : 200, padL = 34, padB = 26, padT = 12, n = S.weeks.length, step = (W - padL - 8) / n, bw = Math.min(24, step - 6);
+  const weekly = (cls, val, tell, label) => {
+    const most = Math.max(...S.weeks.map(val), 1), raw = most / 4, p = 10 ** Math.floor(Math.log10(raw)), by = [1, 2, 5, 10].find((m) => raw / p <= m + 1e-9) * p, top = Math.ceil(most / by - 1e-9) * by, y = (v) => H - padB - (v / top) * (H - padB - padT);
+    let out = '';
+    for (let v = 0; v <= top + by / 9; v += by) { const yy = y(v).toFixed(1); out += `<line x1="${padL}" x2="${W - 4}" y1="${yy}" y2="${yy}" class="gl${v ? '' : ' base'}"/><text x="${padL - 6}" y="${(+yy + 3.5).toFixed(1)}" class="ax" text-anchor="end">${+v.toFixed(1)}</text>`; }
+    S.weeks.forEach((w, i) => {
+      const x = padL + i * step + (step - bw) / 2, yy = y(val(w)), h = H - padB - yy, r = Math.min(4, h), rx = Math.min(4, bw / 2);
+      out += `<g class="bar" tabindex="0" data-tip="${esc(`Week of ${fmtDate(w.start)}: ${tell(w)}`)}"><rect class="hit" x="${(padL + i * step).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${H - padB - padT}"/>`
+        + (h > 0.5 ? `<path class="mk${i === n - 1 ? ' cur' : ''}" d="M${x.toFixed(1)},${(H - padB).toFixed(1)}V${(yy + r).toFixed(1)}q0,-${r.toFixed(1)} ${rx},-${r.toFixed(1)}H${(x + bw - rx).toFixed(1)}q${rx},0 ${rx},${r.toFixed(1)}V${(H - padB).toFixed(1)}Z"/>` : '')
+        + (i % 2 === 1 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" class="ax" text-anchor="middle">${esc(fmtDate(w.start))}</text>` : '') + '</g>';
+    });
+    return `<div class="chart ${cls}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${out}</svg><div class="tip" role="status"></div></div>`;
+  };
+  const kmChart = weekly('far', (w) => w.dist / 1000, (w) => `${(w.dist / 1000).toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}`, 'Weekly distance in kilometres for the last 12 weeks');
+  const barChart = weekly('sweet', (w) => bars(w.kcal), (w) => `${fmtBars(w.kcal)} chocolate bars, ${fmtKcal(w.kcal)} calories`, 'Chocolate bars burnt each week, for the last 12 weeks');
   const recent = rides.slice(0, 25).map((r) => `<tr><td><span class="wd">${esc(fmtDate(r.start, { weekday: 'short' }))} </span>${esc(fmtDate(r.start))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
     + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : '—'}</td></tr>`).join('');
   const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td><td>${fmtBars(w.kcal)}</td><td>${fmtKcal(w.kcal)}</td></tr>`).join('');
@@ -316,9 +315,9 @@ export function renderStats(root, rides, reg) {
           ${rec('choc', 'Most chocolate bars in a ride', S.R.burn && fmtBars(S.R.burn.v), S.R.burn && S.R.burn.r, S.R.burn ? ` · ${fmtKcal(S.R.burn.v)} calories` : '')}
         </div>
       </section>
-      <section class="st-sec chart-sec"><div class="sec-h"><h3>Weekly distance <small>km, last 12 weeks</small></h3>
+      <section class="st-sec chart-sec"><div class="sec-h"><h3 id="wkTitle">Weekly distance <small>km, last 12 weeks</small></h3>
         <button class="tbl-btn" id="wkTbl" aria-pressed="false">Table</button></div>
-        <div class="chart" id="wkChart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly distance in kilometres for the last 12 weeks">${grid}${bars}</svg><div class="tip" id="wkTip" role="status"></div></div>
+        <div id="wkCharts">${kmChart}<h3 class="second">Weekly chocolate bars <small>burnt, last 12 weeks</small></h3>${barChart}</div>
         <table class="st-table hidden" id="wkTable"><thead><tr><th>Week of</th><th>km</th><th>Rides</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th></tr></thead><tbody>${weekRows}</tbody></table>
       </section>
     </div>
@@ -331,19 +330,18 @@ export function renderStats(root, rides, reg) {
   </div>`;
 
   // interactions: tooltip on hover/focus, table toggle
-  const chart = root.querySelector('#wkChart'), tip = root.querySelector('#wkTip');
-  const show = (g) => {
-    const t = g.getAttribute('data-tip'); tip.textContent = t; tip.classList.add('on');
-    const r = g.getBoundingClientRect(), c = chart.getBoundingClientRect();
-    const x = Math.max(8, Math.min(c.width - tip.offsetWidth - 8, r.left - c.left + r.width / 2 - tip.offsetWidth / 2));
-    tip.style.transform = `translate(${x.toFixed(0)}px, 0)`;
-    chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); g.classList.add('on');
-  };
-  const hide = () => { tip.classList.remove('on'); chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); };
-  chart.querySelectorAll('.bar').forEach((g) => { g.addEventListener('pointerenter', () => show(g)); g.addEventListener('focus', () => show(g)); g.addEventListener('click', () => show(g)); g.addEventListener('blur', hide); });
-  chart.addEventListener('pointerleave', hide);
-  const tb = root.querySelector('#wkTbl'), tbl = root.querySelector('#wkTable');
-  tb.addEventListener('click', () => { const on = tbl.classList.toggle('hidden') === false; chart.classList.toggle('hidden', on); tb.setAttribute('aria-pressed', String(on)); tb.textContent = on ? 'Chart' : 'Table'; });
+  for (const chart of root.querySelectorAll('.chart')) {
+    const tip = chart.querySelector('.tip'), hide = () => { tip.classList.remove('on'); chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); };
+    const show = (g) => {
+      hide(); tip.textContent = g.getAttribute('data-tip'); tip.classList.add('on'); g.classList.add('on');
+      const r = g.getBoundingClientRect(), c = chart.getBoundingClientRect(), x = Math.max(0, Math.min(c.width - tip.offsetWidth, r.left - c.left + r.width / 2 - tip.offsetWidth / 2));
+      tip.style.transform = `translate(${x.toFixed(0)}px, 0)`;
+    };
+    chart.querySelectorAll('.bar').forEach((g) => { for (const e of ['pointerenter', 'focus', 'click']) g.addEventListener(e, () => show(g)); g.addEventListener('blur', hide); });
+    chart.addEventListener('pointerleave', hide);
+  }
+  const tb = root.querySelector('#wkTbl'), tbl = root.querySelector('#wkTable'), charts = root.querySelector('#wkCharts');
+  tb.addEventListener('click', () => { const on = tbl.classList.toggle('hidden') === false; charts.classList.toggle('hidden', on); tb.setAttribute('aria-pressed', String(on)); tb.textContent = on ? 'Charts' : 'Table'; root.querySelector('#wkTitle').innerHTML = on ? 'Week by week <small>last 12 weeks</small>' : 'Weekly distance <small>km, last 12 weeks</small>'; });
 }
 
 // ------------------------------------------------------------------ route preview (map + profile) for the home card

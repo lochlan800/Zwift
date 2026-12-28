@@ -17,7 +17,7 @@ export class Soundscape {
   // a small reward (a chocolate bar burnt, ui/burn.js): three soft bell notes, one above the other
   treat() {
     const { ctx } = this, t0 = ctx.currentTime + 0.05;
-    [659.3, 880, 1318.5].forEach((f, k) => [[1, 0.10, 0.9], [2, 0.03, 0.45], [3.01, 0.012, 0.25]].forEach(([m, a, len]) => {
+    [659.3, 880, 1318.5].forEach((f, k) => [[1, 0.06, 0.9], [2, 0.018, 0.45], [3.01, 0.007, 0.25]].forEach(([m, a, len]) => {
       const o = ctx.createOscillator(), g = ctx.createGain(), t = t0 + k * 0.14; o.type = 'sine'; o.frequency.value = f * m; o.connect(g).connect(this.master);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.start(t); o.stop(t + len + 0.05); o.onended = () => g.disconnect();
     }));

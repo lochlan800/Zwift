@@ -287,6 +287,7 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
 .chart .ax { fill: #8d97aa; font-size: 10.5px; font-family: inherit; font-variant-numeric: tabular-nums; }
 .chart .mk { fill: #e07a1c; transition: fill .15s; } .chart .mk.cur { fill: #ff9e3d; }
 .chart .hit { fill: transparent; } .chart .bar { cursor: pointer; outline: none; }
+.chart.sweet .mk { fill: #b8784a; } .chart.sweet .mk.cur { fill: #cf8c5c; } .chart.sweet .bar.on .mk { fill: #dba07a; } .chart-sec h3.second { margin-top: 22px; } #wkTable { margin-top: 10px; }
 .chart .bar.on .hit { fill: rgba(255, 255, 255, 0.05); } .chart .bar.on .mk { fill: #ffb35c; }
 .chart .bar:focus-visible .hit { stroke: var(--accent2); stroke-width: 1.5; }
 .tip { position: absolute; left: 0; top: -6px; pointer-events: none; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
@@ -555,10 +556,11 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
   .burn-pop { top: calc(172px + var(--sat)); gap: 12px; padding: 11px 18px 11px 13px; } .burn-pop .choc { width: 68px; } .burn-pop b { font-size: 18px; } .burn-pop span { font-size: 13px; }
 }
 @media (max-width: 560px) { .hud-top.long .metric { padding: 6px 6px 5px; } .hud-top.long .v { font-size: 14px; } .hud-top.long .u { font-size: 8.5px; letter-spacing: .03em; } }   /* rides of an hour and more */
-@media (max-width: 390px) {   /* narrow phones: closer numbers, and the map below them */
+@media (max-width: 399px) {   /* narrow phones: closer numbers, and the map below them */
   .metric { padding: 6px 6px 5px; } .metric .v { font-size: 15px; } .metric .u { font-size: 8.5px; letter-spacing: .05em; } .burn-row .choc { width: 34px; }
   .minimap { top: calc(102px + var(--sat)); } .burn-pop { top: calc(200px + var(--sat)); } .hud-top.long .metric { padding: 6px 4px 5px; } .hud-top.long .v { font-size: 13.5px; }
 }
 @media (max-width: 340px) { .minimap { top: calc(136px + var(--sat)); } .burn-pop { top: calc(232px + var(--sat)); } }
 @media (max-height: 480px) and (orientation: landscape) { .burn-row .choc { width: 42px; } .burn-pop { --x: 0%; left: auto; right: calc(150px + var(--sar)); top: calc(10px + var(--sat)); padding: 9px 18px 9px 12px; } .burn-pop .choc { width: 66px; } .burn-pop b { font-size: 18px; } .burn-pop span { font-size: 13px; } }
-@media (prefers-reduced-motion: reduce) { .burn-pop, .burn-pop .sq { animation: none; } }
+@media (max-height: 480px) and (max-width: 759px) and (orientation: landscape) { .burn-pop { left: calc(10px + var(--sal)); right: auto; top: calc(104px + var(--sat)); } }   /* (no room beside the numbers) */
+@media (prefers-reduced-motion: reduce) { .burn-pop, .burn-pop .sq { animation: none; } .burn-pop .sq { opacity: .16; } }
