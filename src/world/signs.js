@@ -87,7 +87,7 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
   const at = (x, y, z, yaw) => { const k = Math.floor(x / 180) * 100003 + Math.floor(z / 180); let P = cells.get(k); if (!P) cells.set(k, P = pile()); return new Place(P, x, y, z, yaw); };
   const note = (kind, x, y, z) => { count[kind] = (count[kind] || 0) + 1; dots.push(x, y, z, 0, 1, 1, 1, 1, 1, 1); };
 
-  const { here, paved, ground, clear, beside } = kerbside({ route, roadIdx, bIdx, hf, pave, trees, edges, dots });
+  const { far, here, paved, ground, clear, beside } = kerbside({ route, roadIdx, bIdx, hf, pave, trees, edges, dots });
 
   const single = (kind, shape, r, w, h, p, yaw, low = 2.1) => { if (!p || !r) return; const q = at(p.x, p.y, p.z, yaw); q.post(0, 0, -0.5, low + h - 0.05, 0.038, GREY); q.face(shape, r, w, h, 0, low + h / 2, 0.048); q.face(shape, BACK, w, h, 0, low + h / 2, 0.044, -1); for (const k of [0.3, 0.7]) q.box(shape === S.disc ? w * 0.7 : w * 0.42, 0.035, 0.018, 0, low + h * k, 0.033, GREY); note(kind, p.x, p.y, p.z); };
   // two posts and a board between them
@@ -98,6 +98,14 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
   const wallAt = (x, z, nx, nz) => {   // a house close behind: the plate goes on its wall
     let b = null; for (let k = 0.2; k < 1.7 && !b; k += 0.3) b = bIdx.find(x - nx * k, z - nz * k); if (!b || !b.p) return null; let best = null, bd = 9; const R = b.p; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz); if (l < 2.2) continue; const t = clamp(((x - p[0]) * dx + (z - p[1]) * dz) / l, 0.85, l - 0.85), wx = p[0] + dx / l * t, wz = p[1] + dz / l * t, d = Math.hypot(wx - x, wz - z); let ax = dz / l, az = -dx / l; if (bIdx.find(wx + ax * 0.2, wz + az * 0.2)) { ax = -ax; az = -az; } if (ax * nx + az * nz < 0.45) continue; if (d < bd) { bd = d; best = { x: wx, z: wz, nx: ax, nz: az }; } }
     return bd < 2 ? best : null;
+  };
+  // garden walls and hedges, with room for the piers at their ends: a board on posts steps aside until it is clear of them and none stands before it as the rider comes
+  const fences = []; if (edges && edges.lines) for (const [list, half, hw] of edges.lines.slice(0, 3)) for (let i = 0; i < list.length; i += 10) { const s = Math.sin(list[i + 3]) * (half + 0.22), c = Math.cos(list[i + 3]) * (half + 0.22); fences.push([list[i] - s, list[i + 2] - c, list[i] + s, list[i + 2] + c, hw + 0.14]); }
+  const gap = (x, z, g) => { const dx = g[2] - g[0], dz = g[3] - g[1], t = clamp(((x - g[0]) * dx + (z - g[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1); return Math.hypot(g[0] + dx * t - x, g[1] + dz * t - z) - g[4]; };
+  const stepAside = (p, w, s) => {
+    const v = Math.hypot(p.vx, p.vz) || 1, nx = p.vx / v, nz = p.vz / v, ax = nz, az = -nx, by = fences.filter((g) => Math.hypot((g[0] + g[2]) / 2 - p.x, (g[1] + g[3]) / 2 - p.z) < 6); if (!by.length) return p; let best = null, bc = 1e9; route.at(s - 9, Q); const ex = Q.x, ez = Q.z;
+    for (let a = -2.4; a <= 2.41; a += 0.3) for (const f of [0, 0.25, 0.5]) { const c = Math.abs(a) + f * 1.5; if (c >= bc) continue; const x = p.x + ax * a + nx * f, z = p.z + az * a + nz * f; let ok = true; for (let k = -1; k <= 1 && ok; k += 0.25) { const qx = x + ax * w * 0.5 * k, qz = z + az * w * 0.5 * k; if (bIdx.find(qx, qz, 0.05) || roadIdx.query(qx, qz, 0.12, (g) => drive(g) && far(g, qx, qz) < g.ref._w / 2 + 0.35, tmp)) ok = false; const l = Math.hypot(ex - qx, ez - qz) || 1; for (let t = 0; t <= 4 && ok; t += 0.25) if (by.some((g) => gap(qx + (ex - qx) / l * t, qz + (ez - qz) / l * t, g) < 0)) ok = false; } if (ok) { bc = c; best = { ...p, x, z }; } }
+    return best || p;
   };
   const roadSide = course === 'horbury', pts = []; if (!off) for (let s = 0; s < len; s += 3) { route.at(s, Q); pts.push(Q.x, Q.z, s); }
   if (!off) {
@@ -112,7 +120,7 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
       let best = null, bs = -1e9; if (pave) for (const c of pave.patches) { if (!c.roads || !c.roads.includes(r)) continue; const k = c.K[c.K.length >> 1], w = c.O[c.O.length >> 1], ex = k.x - p[0], ez = k.z - p[2]; if (ex * ex + ez * ez > 260) continue; const a = ex * o.tx + ez * o.tz; if ((ex * o.lx + ez * o.lz) * sd > 0.5 && a > bs) { bs = a; best = [k, w]; } }
       if (best) { const [k, w] = best, d = Math.hypot(k.x - w.x, k.z - w.z) || 1, nx = (k.x - w.x) / d, nz = (k.z - w.z) / d, f = bs > 0 ? 0.55 : 0; let vx = nx - o.tx * f - o.lx * sd * f * 0.4, vz = nz - o.tz * f - o.lz * sd * f * 0.4; const v = Math.hypot(vx, vz); vx /= v; vz /= v; const wall = wallAt(w.x, w.z, nx, nz); spot = wall ? { wall, x: wall.x, z: wall.z } : { x: w.x + nx * 0.16, z: w.z + nz * 0.16, vx, vz }; }
       else { const hw = r._w / 2 + (r._pave || 0) + 0.55, k = o.hw + (paved(o, sd) ? o.pv + 0.1 : 1.0), x = p[0] + o.tx * hw + (o.lx * sd) * k, z = p[2] + o.tz * hw + (o.lz * sd) * k; if (!bIdx.find(x, z, 0.3) && !roadIdx.query(x, z, 0.1, drive, tmp)) { const vx = -o.tx * 0.75 - o.lx * sd * 0.66, vz = -o.tz * 0.75 - o.lz * sd * 0.66; spot = { x, z, vx, vz }; } }
-      if (!spot) continue; done.push([r.n, s]); const w = m[2] * W / 195, h = 0.256, y = ground(spot.x, spot.z);
+      if (!spot) continue; done.push([r.n, s]); const w = m[2] * W / 195, h = 0.256; if (!spot.wall) spot = stepAside(spot, w, s); const y = ground(spot.x, spot.z);
       if (spot.wall) { const a = spot.wall, yy = Math.max(y, hf.sample(a.x + a.nx * 0.6, a.z + a.nz * 0.6)) + 2.72, g = at(a.x, yy, a.z, Math.atan2(a.nx, a.nz)); g.box(w, h, 0.02, 0, 0, 0.022, DARK); g.face(S.box, m, w, h, 0, 0, 0.0335); count.names = (count.names || 0) + 1; }
       else board('names', m, w, h, { x: spot.x, y, z: spot.z }, Math.atan2(spot.vx, spot.vz), 0.44, DARK);
     }

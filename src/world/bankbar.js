@@ -6,7 +6,7 @@ import { patchMaterial, OCC_GLSL } from './shared.js';
 import { MAS, MASON, MASON_GLSL } from './masonry.js';
 
 // ---------------------------------------------------------------------------------------------
-// Bar Biccari, High Street / Highfield Road, Horbury: a late-Victorian former bank. Red-brown brick with honey
+// The bar in the old bank, High Street / Highfield Road, Horbury (its name is made up): a late-Victorian building. Red-brown brick with honey
 // sandstone dressings, a stone centre bay with red double doors, a round clock window, round-arched ground-floor
 // windows, paired first-floor sashes, a heavy cornice and parapet, hipped slate roof and a clock tower with an
 // open arched lantern and stone dome. Modelled from the footprint in the map data, proportions from photos.
@@ -57,9 +57,9 @@ function letteringTexture(text, w, h, size) {
   return sent(t);
 }
 
-export function createBarBiccari(features, hf, cfg) {
+export function createBankBar(features, hf, cfg) {
   // the footprint from the map: its longest edge is the High Street front
-  const fp = features.buildings.find((b) => b.landmarkModel === 'biccari');
+  const fp = features.buildings.find((b) => b.landmarkModel === 'bankbar');
   if (!fp) return null;
   const P = fp.p;
   const A = [-197.3, 123.9], B = [-196.3, 134.1];   // east face, towards the High Street junction
@@ -276,8 +276,8 @@ export function createBarBiccari(features, hf, cfg) {
     { const g = new THREE.ConeGeometry(0.05, 0.5, 6); g.translate(cx, ly1 + 2.8, tzm); push(g, MAT.iron); }
   }
   // lettering (gold on the stone fascia and on the door entablature)
-  const group = new THREE.Group(); group.name = 'bar-biccari';
-  const signs = [['Bar Biccari', W / 2, 3.62, 2.5, 0.42, -0.505], ['Pizzeria', 1.85, 4.65, 2.4, 0.46, -0.135], ['Ristorante', W - 1.85, 4.65, 2.5, 0.46, -0.135]];
+  const group = new THREE.Group(); group.name = 'bank-bar';
+  const signs = [['Bar Pedalino', W / 2, 3.62, 2.5, 0.42, -0.505], ['Pizzeria', 1.85, 4.65, 2.4, 0.46, -0.135], ['Ristorante', W - 1.85, 4.65, 2.5, 0.46, -0.135]];
   for (const [t, x, y, w, h, z] of signs) {
     const tex = letteringTexture(t, 1024, 176, 128);
     const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.35, metalness: 0.75, depthWrite: true });

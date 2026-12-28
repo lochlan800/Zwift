@@ -396,7 +396,7 @@ void roadSurface(vec3 w) {
   if (drive && hw > 1.7) {
     vec4 a1 = texture2D(uNoise, vec2(u / 47.0, 0.13 + hw * 0.61 + side * 0.23)), a2 = texture2D(uNoise, vec2(u / 6.5, 0.71 + side * 0.31)); float at = hw * 0.52 + (a1.g - 0.5) * 1.3 + (a2.r - 0.5) * 0.10, tw = 0.016 + 0.022 * a2.b, f = fwidth(v) * 0.75;
     float on = smoothstep(0.50, 0.58, texture2D(uNoise, vec2(u / 73.0 + side * 0.37, hw * 0.29)).r) * age * lay; tar = (1.0 - smoothstep(tw - f, tw + f, abs(abs(v) - at))) * on * min(1.0, tw / max(f, 1e-4));
-    float cu = u / 41.0 + 0.3 * side, ci = floor(cu), cx = (cu - ci - 0.2 - 0.6 * h1(ci)) * 41.0 + (texture2D(uNoise, vec2(v / 5.0, ci * 0.17)).g - 0.5) * 0.7; f = fwidth(u) * 0.75; tar = max(tar, (1.0 - smoothstep(0.02 - f, 0.02 + f, abs(cx))) * step(0.45, h1(ci + 7.0)) * lay * min(1.0, 0.03 / max(f, 1e-4)));   // and now and then one across it
+    float cu = u / 41.0 + 0.3 * side, ci = floor(cu), cx = (cu - ci - 0.2 - 0.6 * h1(ci)) * 41.0 + (texture2D(uNoise, vec2(v / 5.0, ci * 0.17)).g - 0.5) * 0.7; f = fwidth(u) * 1.35; tar = max(tar, (1.0 - smoothstep(0.0, 0.02 + f, abs(cx))) * step(0.45, h1(ci + 7.0)) * lay * min(1.0, 0.024 / max(f, 1e-4)));   // and now and then one across it
   }
   // small rectangular patch repairs (low contrast)
   vec2 pc = floor(vec2(u / 3.5, (v + hw) / 2.2));

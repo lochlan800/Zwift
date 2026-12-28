@@ -25,7 +25,7 @@ import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
 import { generateHedgerows, createStreetLife, NearSet } from './world/streetlife.js';
 import { createPosts } from './world/posts.js';
-import { markTownCentre, townYards, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
+import { markTownCentre, townYards, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsThicket, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
 import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
@@ -82,7 +82,7 @@ import { airMap } from './render/air.js';
 import { detectTier, AdaptiveQuality } from './render/quality.js';
 import { buildPlaceProfile, placeBias } from './render/placetune.js';
 import { createWeather, setWeather, getWeather, onWeatherEvent } from './world/weather.js'; // WEATHER
-import { createBarBiccari } from './world/barbiccari.js';
+import { createBankBar } from './world/bankbar.js';
 import { createClimbFest, SPECTATORS } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 import { createXcCourse } from './world/xccourse.js';
 import { keepAwake } from './awake.js';
@@ -476,8 +476,8 @@ async function build() {
   const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
   const byRide = (x, z) => rideIdx.query(x, z, 0) !== null; console.info('worn paths laid on the land', wornPaths(features.roads, byRide));
   const roadIdx = buildRoadIndex(features);
-  // Bar Biccari (former bank, High St / Highfield Rd) gets a hand-built model instead of the generic block
-  if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'biccari'; }
+  // the bar in the old bank (High St / Highfield Rd) gets a hand-built model instead of the generic block
+  if (horbury) for (const b of features.buildings) { const c = b.p.reduce((a, q) => [a[0] + q[0] / b.p.length, a[1] + q[1] / b.p.length], [0, 0]); if (Math.hypot(c[0] + 204.7, c[1] - 130.3) < 2.5 && b.p.length >= 6) b.landmarkModel = 'bankbar'; }
   console.info('houses set back from the road', JSON.stringify(settleHouses(features, whole.pts, roadIdx)));
   const tLand = performance.now(); conformTerrain(hf, features, byRide); console.info('land fitted to the roads', Math.round(performance.now() - tLand), 'ms');
   carveWater(hf, features, whole.pts, roadIdx); layWorn(features.roads, hf, roadIdx);
@@ -492,6 +492,7 @@ async function build() {
   if (horbury) {
     const qTrees = quarryTrees(qh, hf, bIdx); for (const t of qTrees) features.trees.push(t);
     for (const t of storrsTrees(st, hf, bIdx)) features.trees.push(t);
+    for (const t of storrsThicket(st, hf, bIdx, roadIdx)) features.trees.push(t);
     const qPub = quarryPub(qh, features, tc.tcIdx);
     console.info('quarry hill roads', qh.roads.length, 'trees', qTrees.length, 'pub', qPub ? JSON.stringify(qPub.p[0]) : 'none');
   }
@@ -581,7 +582,7 @@ async function build() {
   BLD.uInterior.value = cfg.tier === 'low' ? 0 : 1;
   const buildings = await createBuildings(features, slicer, (f) => progress(0.62 + f * 0.2, `Raising buildings ${Math.round(f * 100)}%`), tc && tc.tcIdx, roadIdx, bIdx, hf);
   scene.add(buildings.group); await wallPics; await roomPics;
-  if (horbury) { const bb = createBarBiccari(features, hf, cfg); if (bb) scene.add(bb); }
+  if (horbury) { const bb = createBankBar(features, hf, cfg); if (bb) scene.add(bb); }
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
   if (C.id === 'horbury') try { world.cafes = createCafes({ route, hf, bIdx, roadIdx, shopUnits, pubFronts, trees: eachTree, cfg, scene }); console.info('cafes', JSON.stringify(world.cafes.count())); } catch (e) { console.error('cafes failed', e); }
@@ -604,7 +605,7 @@ async function build() {
   progress(0.83, 'Planting trees');
   await nextFrame();
   await leaves;
-  const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, line: whole.pts, bark: await bark });
+  const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, bIdx, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
   try { world.far = await createFarLand({ hf, meta, scene, cfg, trees, sunDir: sky.sunDir, slicer }); } catch (e) { console.error('far land failed', e); }

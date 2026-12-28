@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U } from './shared.js';
+import { U, LITE } from './shared.js';
 import { lensState } from './weatherfx.js';
 import { sent } from '../render/diet.js';
 
@@ -30,7 +30,7 @@ const STATES = {
   golden: { cover: 0.30, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.12, envMul: 0.96, expMul: 1.02, fogMul: 3.6, rain: 0, storm: 0, wind: 0.45, gust: 0.15, sunVis: 1.0, cr: 0.62, cg: 0.58, cb: 0.52, drift: 0.8, haze: 1.0, shade: 0.35, air: 0.0010, mist: 0.0060, wood: 0.0060, beam: 0.78 },
   cloudy: { cover: 0.74, grey: 0.55, over: 0.60, dark: 0.15, sunMul: 0.20, envMul: 1.20, expMul: 1.08, fogMul: 1.30, rain: 0, storm: 0, wind: 1.00, gust: 0.25, sunVis: 0.30, cr: 0.50, cg: 0.525, cb: 0.56, drift: 1.8, haze: 0, shade: 0.25, air: 0.0005, mist: 0.0040, wood: 0.0024, beam: 0.05 },
   rain:   { cover: 0.95, grey: 0.97, over: 1.00, dark: 0.50, sunMul: 0.03, envMul: 1.0, expMul: 1.32, fogMul: 3.0, rain: 0.8, storm: 0, wind: 1.60, gust: 0.35, sunVis: 0.0, cr: 0.314, cg: 0.324, cb: 0.336, drift: 2.6, haze: 0, shade: 0, air: 0.0014, mist: 0.0090, wood: 0.0150, beam: 0 },
-  storm:  { cover: 1.00, grey: 1.00, over: 1.00, dark: 1.00, sunMul: 0.0, envMul: 0.62, expMul: 1.05, fogMul: 5.0, rain: 1.0, storm: 1.0, wind: 4.20, gust: 0.55, sunVis: 0.0, cr: 0.085, cg: 0.092, cb: 0.105, drift: 6.0, haze: 0, shade: 0, air: 0.0022, mist: 0.0100, wood: 0.0170, beam: 0 },
+  storm:  { cover: 1.00, grey: 1.00, over: 1.00, dark: 0.78, sunMul: 0.0, envMul: 0.96, expMul: 1.36, fogMul: 4.2, rain: 1.0, storm: 1.0, wind: 4.20, gust: 0.55, sunVis: 0.0, cr: 0.165, cg: 0.176, cb: 0.196, drift: 6.0, haze: 0, shade: 0, air: 0.0022, mist: 0.0100, wood: 0.0170, beam: 0 },
   windy:  { cover: 0.42, grey: 0.00, over: 0.00, dark: 0.00, sunMul: 1.15, envMul: 1.00, expMul: 1.00, fogMul: 0.8, rain: 0, storm: 0, wind: 3.30, gust: 0.50, sunVis: 1.0, cr: 0.52, cg: 0.57, cb: 0.65, drift: 4.0, haze: 0.05, shade: 0.70, air: 0.0005, mist: 0.0000, wood: 0.0014, beam: 0.70 },
 };
 const KEYS = Object.keys(STATES.sunny);
@@ -687,8 +687,8 @@ export function createWeather(ctx) {
     const post = getPost();
     if (post && post.tone) post.tone.exposure = base.exposure * cur.expMul;
     if (post && post.godrays) post.godrays.blendMode.opacity.value = clamp01(cur.sunVis) * (1 - cur.grey);
-    U.uFogDensity.value = base.fog * cur.fogMul * U.uPlaceHaze.value;
     const gk = clamp01(cur.grey);
+    U.uFogDensity.value = base.fog * cur.fogMul * U.uPlaceHaze.value * (LITE.on ? 1 + 1.6 * gk : 1);   // (the light way has no mist in its air: the haze stands in for it)
     U.uSkyAmb.value.copy(base.amb).lerp(cScr.setRGB(cur.cr * 2.2, cur.cg * 2.2, cur.cb * 2.2), gk * 0.7);
     // golden haze: the sun warmer and lower in feeling, its light also coming out of the air all round
     const hz = cur.haze * (1 - gk);

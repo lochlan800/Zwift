@@ -4,7 +4,7 @@ const beat = () => new Promise((go) => { const t = setTimeout(() => go(now()), 4
 
 // what hangs in the world, in the words of the sheet
 export const PARTS = [
-  ['ground', /^(terrain|roads|far land|water|chalk)$/], ['buildings', /^(buildings|bar-biccari|walls|streetlife|furniture|cafes|bunting|buntingline|startbanner|signs|barriers|stoneposts)$/],
+  ['ground', /^(terrain|roads|far land|water|chalk)$/], ['buildings', /^(buildings|bank-bar|walls|streetlife|furniture|cafes|bunting|buntingline|startbanner|signs|barriers|stoneposts)$/],
   ['trees', /^(trees|trailside)$/], ['grass', /^grass$/], ['people', /^(humans|dogs|leads|animals|birds|climbfest|crowd)$/], ['cars', /^(fleet|traffic.*)$/], ['rider', /^(rider|ghost|spray)$/],
 ];
 /** takes the drawings of a part out of the picture, and out of the shadows; what it gives back puts them in again */

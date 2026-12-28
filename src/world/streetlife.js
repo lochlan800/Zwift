@@ -6,7 +6,7 @@ import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 import { hash2, mulberry32 } from './heightfield.js';
 import { isDriveway } from './gardens.js';
-import { scrubGeometry, clippedHedgeGeometry, gardenShrubGeometry, plainShape, leafMaterial } from './vegbush.js';
+import { clippedHedgeGeometry, gardenShrubGeometry, plainShape, leafMaterial } from './vegbush.js';
 import { shades, Watch, Sides } from '../render/shades.js';
 import { MASON, MASON_GLSL } from './masonry.js';
 import { blossomMound } from './flowers.js';
@@ -319,7 +319,7 @@ function bushGeometry() {
   return colored(mergeGeometries(gs), 1, 1, 1);
 }
 function pylonGeometry() {
-  const G = [0.42, 0.44, 0.46];
+  const G = [0.150, 0.158, 0.166];
   const parts = [];
   const H = 36, legAt = (h) => 3.6 * (1 - h / H) + 0.8 * (h / H);
   const beam = (a, b, r) => { const d = new THREE.Vector3().subVectors(b, a), l = d.length(); const c = new THREE.CylinderGeometry(r, r, l, 4); c.translate(0, l / 2, 0); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); c.translate(a.x, a.y, a.z); parts.push(colored(c, ...G)); };
@@ -562,26 +562,14 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
     }
   }
 
-  // ---- Storrs Hill Road: scrub on the far side, retaining wall + Ossett sign near the top, pylons in the fields
-  const scrub = [], pylons = [], pylonWire = [];
+  // ---- Storrs Hill Road: retaining wall + Ossett sign near the top, pylons in the fields (the thicket on the far side: storrsThicket in towncentre.js)
+  const pylons = [], pylonWire = [];
   let slow = null;
   if (st && st.roads.length) {
     let top = null;
     for (const r of st.roads) {
-      const hw = r._w / 2, side = -r._paveSide, dir = r._s1 > r._s0 ? 1 : -1;
-      walk(r.p, 1.7, (x, y, z, tx, tz, s) => {
-        const nx = tz * side, nz = -tx * side;
-        for (let row = 0; row < 3; row++) {
-          const h = hash2(x * 1.7 + row, z * 1.3 - row);
-          if (row > 0 && h < 0.35) continue;
-          const o = hw + 2.2 + row * 2.6 + h * 1.5;
-          const px = x + nx * o + tx * (h - 0.5) * 1.5, pz = z + nz * o + tz * (h - 0.5) * 1.5;
-          if (roadIdx.query(px, pz, 0.8, null, tmp) || bIdx.find(px, pz, 1)) continue;
-          const sc = 1.3 + h * 1.6 + row * 0.6;
-          push(scrub, px, hf.sample(px, pz) - 0.2, pz, h * 6.28, sc * (0.9 + h * 0.4), sc * (0.75 + hash2(z, x) * 0.6), sc, [0.85 + h * 0.3, 0.9 + hash2(x, z) * 0.25, 0.75 + h * 0.2]);
-        }
-      });
-      // retaining wall near the top bend on the footway side, and the place-name sign on the scrub side
+      const hw = r._w / 2, dir = r._s1 > r._s0 ? 1 : -1;
+      // retaining wall near the top bend on the footway side
       walk(r.p, 1.0, (x, y, z, tx, tz, s) => {
         const rs = r._s0 + dir * s;
         if (rs > 2925 && rs < 2995) {
@@ -607,7 +595,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
     const sagOf = (span) => 6 * (span / 320) ** 2, clear = (A, B, span) => { for (let q = 1; q < 16; q++) { const t = q / 16, y = A.gy + (B.gy - A.gy) * t + 22.8 - sagOf(span) * 4 * t * (1 - t); for (const arm of [-6.5, 0, 6.5]) if (y < hf.sample(A.px + (B.px - A.px) * t + nx * arm, A.pz + (B.pz - A.pz) * t + nz * arm) + 9) return false; } return true; };
     for (let j = 0; j < spot.length; j++) { const B = spot[j]; if (B.d < -200) { B.cost = 1; continue; } for (let i = j - 1; i >= 0 && B.d - spot[i].d <= 340; i--) { const A = spot[i], span = B.d - A.d, c = A.cost + 1 + ((span - 320) / 320) ** 2 * 0.4; if (c < B.cost && clear(A, B, span)) { B.cost = c; B.from = i; } } }
     const tops = []; { let j = spot.length - 1; while (j > 0 && (spot[j].cost > 1e8 || spot[j].d > L + 500)) j--; for (; j >= 0 && spot[j].cost < 1e8; j = spot[j].from) { const q = spot[j]; tops.unshift([q.px, q.gy, q.pz, q.d]); if (q.from < 0) break; } }
-    for (const [px, gy, pz] of tops) push(pylons, px, gy, pz, Math.atan2(ux, uz) + Math.PI / 2, 1, 1, 1, [1, 1, 1]);
+    for (const [px, gy, pz] of tops) push(pylons, px, gy, pz, Math.atan2(ux, uz), 1, 1, 1, [1, 1, 1]);
     for (let k = 0; k + 1 < tops.length; k++) for (const arm of [-6.5, 6.5]) for (const hgt of [24, 30]) {
       const A = tops[k], Bq = tops[k + 1], N = 16, low = sagOf(Bq[3] - A[3]);
       for (let q = 0; q < N; q++) {
@@ -675,7 +663,6 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
     mk(planterGeometry(), propMat, planters, 20, R * 0.4, false) /* perf: tiny prop, no shadow pass */;
   }
   mk(tallLampGeometry(), propMat, lampsTall, 400 * lowF, R * 1.1, true);
-  mk(scrubGeometry(cfg.tier), leafMaterial('gleafS'), scrub, 1600 * lowF, R * 0.8, true, null, plainShape('scrub'));
   mk(pylonGeometry(), propMat, pylons, 12, 2500, true);
   if (pylonWire.length) {
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pylonWire, 3));
@@ -720,7 +707,7 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
   return {
     group, counts, shopUnits, lamps: [lamps, lampsTall], hedgePts: hedges, // hedgePts: stride-10 instance list (testing / debugging hook)
     // what stands beside the roads, for the side camera (sidetrack.js): [instances, half length, half width, height], and single posts
-    edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9], [scrub, 0.3, 0.9, 0.8]], dots: [lamps, lampsTall, poles, bollards, rails, aboards, planters] },
+    edges: { lines: [[walls, 1.02, 0.14, 1], [hedges, 1.04, 0.33, 1], [stoneWalls, 0.51, 0.20, 0.9]], dots: [lamps, lampsTall, poles, bollards, rails, aboards, planters] },
     setRadiusScale(k) { if (k !== scale) { for (const s of sets) s.radius = s.radius / scale * k; scale = k; for (const s of sets) s.reset(); } },
     update(camera) { for (const s of sets) s.update(camera); },
   };

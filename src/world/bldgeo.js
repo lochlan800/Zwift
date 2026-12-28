@@ -127,3 +127,8 @@ export function triangulate(poly2) {
     return THREE.ShapeUtils.triangulateShape(contour, []);
   } catch (e) { return []; }
 }
+
+// Solar panels (housepaint.js) are laid from the middle of a roof, 4.1 m wide and one or two rows high. What a roof adds to its places
+// along the eaves says whether they fit. hw: from the eaves to the ridge, seen from above; s: rise per metre; hl: half the length of the eaves;
+// hip: the ends slope as well. 0: two rows, 1000: one row, 9999: none
+export function panelRows(hw, s, hl, hip) { const c = 1 / Math.hypot(1, s), fits = (up) => hw / c > up + 0.25 && hl - (hip ? up * c : 0) > 2.3; return fits(4.06) ? 0 : fits(2.38) ? 1000 : 9999; }

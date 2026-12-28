@@ -41,7 +41,7 @@ function buildRoadTest(features, margin) {
 
 
 export async function createTrees(features, hf, opts) {
-  const { renderer, sunDir, dsm, line } = opts, low = opts.tier === 'low';
+  const { renderer, sunDir, dsm, line, bIdx } = opts, low = opts.tier === 'low';
   const noise2 = (x, z, s) => {
     const gx = Math.floor(x / s), gz = Math.floor(z / s);
     let fx = x / s - gx, fz = z / s - gz; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
@@ -75,7 +75,7 @@ export async function createTrees(features, hf, opts) {
       for (let q = 0; q < cnt; q++) {
         const ang = hash2(x * 3.3 + q, z * 1.7) * Math.PI * 2, dd = Math.max(r, 1.5) * (0.8 + 0.9 * hash2(z * 0.7, x * 1.9 + q));
         const ex = x + Math.cos(ang) * dd, ez = z + Math.sin(ang) * dd;
-        if (nearRoad(ex, ez) || toRide(ex, ez, 6).d < 4.5) continue;
+        if (nearRoad(ex, ez) || toRide(ex, ez, 6).d < 4.5 || (bIdx && bIdx.near(ex, ez, 1.8))) continue;
         const f = 0.42 + 0.3 * hash2(ex * 1.1, ez * 0.9);
         trees.push([ex, hf.sample(ex, ez), ez, h * f, Math.max(1.4, r * (0.7 + 0.5 * f))]);
       }
@@ -85,7 +85,7 @@ export async function createTrees(features, hf, opts) {
     for (let i = 0; i < n1; i++) {
       const t = trees[i], [x, , z, h, r] = t, wide = r * 1.12 + 0.45, own = 0.50 * h + 0.2; if (h < 3.5 || wide < own * 1.2 || !byRide(x, z)) continue;
       const more = Math.min(3, Math.round((wide / own) ** 2 * 0.9 - 0.6)), a0 = hash2(x * 1.7, z * 2.3) * 6.283;
-      for (let q = 0; q < more; q++) { const an = a0 + q / more * 6.283 + (hash2(x + q, z) - 0.5) * 0.9, dd = wide * (0.62 + 0.25 * hash2(z, x + q)), ex = x + Math.cos(an) * dd, ez = z + Math.sin(an) * dd; if (nearRoad(ex, ez) || toRide(ex, ez, 6).d < 4.0) continue; const hh = h * (0.68 + 0.36 * hash2(ex, ez)); trees.push([ex, hf.sample(ex, ez), ez, hh, 0.40 * hh]); }
+      for (let q = 0; q < more; q++) { const an = a0 + q / more * 6.283 + (hash2(x + q, z) - 0.5) * 0.9, dd = wide * (0.62 + 0.25 * hash2(z, x + q)), ex = x + Math.cos(an) * dd, ez = z + Math.sin(an) * dd; if (nearRoad(ex, ez) || toRide(ex, ez, 6).d < 4.0 || (bIdx && bIdx.near(ex, ez, 1.8))) continue; const hh = h * (0.68 + 0.36 * hash2(ex, ez)); trees.push([ex, hf.sample(ex, ez), ez, hh, 0.40 * hh]); }
     }
   }
   // bridges: a riverbank tree is rooted metres below the deck, so its crown would poke up through the parapet and
@@ -117,18 +117,27 @@ export async function createTrees(features, hf, opts) {
       trees.length = 0; trees.push(...keep);
     }
   }
+  // houses: no tree grows in one or right up against it, and beside one the crown stops at the wall
+  if (bIdx) {
+    const q = { d: 0, ref: null }; let n = 0;
+    for (const t of trees) {
+      if (byRide(t[0], t[2]) && bIdx.near(t[0], t[2], 9, q)) { if (q.d < Math.max(0.8, 0.13 * t[3])) continue; if (t[4] * 1.12 > q.d) { trees[n++] = [t[0], t[1], t[2], t[3], q.d / 1.12, t[5]]; continue; } }
+      trees[n++] = t;
+    }
+    trees.length = n;
+  }
   const N = trees.length, rough = new Float32Array(N * 16), rx = new Float32Array(N), ry_ = new Float32Array(N), rz = new Float32Array(N), rh = new Float32Array(N), rr = new Float32Array(N), rv = new Uint8Array(N);
   // how crowded: number of grown trees around each place
   const DC = 11, dens = new Map(); for (const t of trees) if (t[3] > 7) { const k = Math.floor(t[0] / DC) * 100003 + Math.floor(t[2] / DC); dens.set(k, (dens.get(k) || 0) + 1); }
   const crowd = (x, z) => { let n = 0; const cx = Math.floor(x / DC), cz = Math.floor(z / DC); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += dens.get((cx + i) * 100003 + cz + j) || 0; return n; };
   const tanEl = sunDir.y / Math.hypot(sunDir.x, sunDir.z), sl = Math.hypot(sunDir.x, sunDir.z), sx = sunDir.x / sl, sz = sunDir.z / sl;
   for (let i = 0; i < N; i++) {
-    const [x, y, z, h0, r0] = trees[i], h = Math.max(2.4, h0), close = byRide(x, z);
-    let r = Math.min(h * (close ? 0.54 : 0.75), Math.max(1.1, r0 * 1.12 + 0.45));
+    const [x, y, z, h0, r0, bush] = trees[i], h = bush ? h0 : Math.max(2.4, h0), close = byRide(x, z);
+    let r = bush ? r0 : Math.min(h * (close ? 0.54 : 0.75), Math.max(1.1, r0 * 1.12 + 0.45));
     const R = close ? toRide(x, z, 14) : ride; const rd = close ? R.d : 99, ry = R.y;
     const patch = noise2(x, z, 150), hu = hash2(z * 1.9 + 3, x * 0.7), hs = hash2(x, z), a = r / h; let kind;
     // the kind that has this shape: hawthorn and hazel when small, birch, ash and conifers when slim, oak and beech when broad
-    if (h < 7.2 && a > 0.33) kind = hu < 0.80 ? 'thorn' : hu < 0.90 ? 'birch' : 'sycamore';
+    if (bush) kind = 'thorn'; else if (h < 7.2 && a > 0.33) kind = hu < 0.80 ? 'thorn' : hu < 0.90 ? 'birch' : 'sycamore';
     else if (hs < (patch > 0.64 ? 0.13 : patch > 0.54 ? 0.06 : 0.02) || (a < 0.24 && hs < 0.25)) kind = 'conifer';
     else if (a < 0.30) kind = hu < 0.45 ? 'birch' : hu < 0.85 ? 'ash' : 'sycamore';
     else if (a < 0.42) kind = hu < 0.26 ? 'ash' : hu < 0.52 ? 'sycamore' : hu < 0.72 ? 'beech' : hu < 0.84 ? 'birch' : 'oak';
@@ -137,7 +146,7 @@ export async function createTrees(features, hf, opts) {
     const vs = VAR_OF[kind], v = vs[Math.floor(hash2(x * 5.1, z * 3.7) * vs.length)], K = KIND_BASE[v];
     // bare stems: street trees (clear of lorries), trees inside a wood (no light down there), and above the ride
     let lift = 0; const b = K.base / K.H, n = crowd(x, z);
-    if (kind !== 'conifer') {
+    if (kind !== 'conifer' && !bush) {
       if (nearRoad(x, z)) lift = Math.max(0, (4.2 - b * h) / h);
       if (h > 7) lift = Math.max(lift, Math.min(0.30, Math.max(0, n - 5) * 0.028) * (0.7 + 0.6 * hu));
       if (rd < r + 2.2 && h > 5) lift = Math.max(lift, (3.7 - b * h + Math.max(0, ry - y)) / h);

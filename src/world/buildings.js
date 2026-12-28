@@ -10,7 +10,7 @@ import { glassMaterial, HOLES } from './glass.js';
 import { trimMaterial } from './trim.js';
 import { NEAR_LITE, FAR_LITE } from './litehouse.js';
 import { mulberry32 } from './heightfield.js';
-import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, triOriented, hash2b, polyArea, triangulate } from './bldgeo.js';
+import { S_WALL, S_ROOF, S_FLAT, S_CHIM, S_SHOP, S_POT, S_BAY, S_FASCIA, S_RIDGE, S_DARK, S_CAP, S_METAL, KINDS, GeoBuf, obb, obbAxis, clipHalfB, clipHalf, panelRows, triOriented, hash2b, polyArea, triangulate } from './bldgeo.js';
 
 export const pubFronts = [];
 // shop units found while building facades (used to place awnings, A-boards, the clock)
@@ -218,12 +218,12 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
   // eaves / verge overhang for pitched roofs (approximated by scaling about the OBB centre)
   const OH = roof === 'flat' ? 0 : (b._old ? 0.25 : 0.35);
   const uvPoly = OH ? uvPoly0.map((q) => [q[0] * (O.hl + (roof === 'hipped' ? OH : OH * 0.8)) / O.hl, q[1] * (O.hw + OH) / O.hw]) : uvPoly0;
-  const addPlane = (pl, hfun, nrm, surf) => {
+  const addPlane = (pl, hfun, nrm, surf, du = 0) => {
     if (pl.length < 3) return;
     const tris = triangulate(pl);
     const ids = pl.map((q) => {
       const [x, z] = toXZ(q[0], q[1]);
-      return G.v(x, base + hfun(q[0], q[1]), z, nrm[0], nrm[1], nrm[2], q[0], q[1], base, eaveAbs, cA, kind, surf, seed);
+      return G.v(x, base + hfun(q[0], q[1]), z, nrm[0], nrm[1], nrm[2], q[0] + du, q[1], base, eaveAbs, cA, kind, surf, seed);
     });
     // underside (soffit) only where the roof overhangs: cheap full duplicate, slightly lowered
     const sid = false && OH && surf === S_ROOF ? pl.map((q) => {
@@ -243,20 +243,21 @@ function addBuilding(G, b, rnd, tcIdx, roadIdx, bIdx) {
     const gx = gu * O.ux + gv * O.vx, gz = gu * O.uz + gv * O.vz;
     const l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l];
   };
+  const sun = roof === 'flat' ? 0 : panelRows(O.hw, s, O.hl, roof !== 'gabled');
   if (roof === 'flat') {
     addPlane(uvPoly, () => H, [0, 1, 0], S_FLAT);
   } else if (roof === 'gabled') {
-    addPlane(clipHalf(uvPoly, 0, 1, 0), (u, v) => E + s * (O.hw - v), planeN(0, -s), S_ROOF);
-    addPlane(clipHalf(uvPoly, 0, -1, 0), (u, v) => E + s * (O.hw + v), planeN(0, s), S_ROOF);
+    addPlane(clipHalf(uvPoly, 0, 1, 0), (u, v) => E + s * (O.hw - v), planeN(0, -s), S_ROOF, sun);
+    addPlane(clipHalf(uvPoly, 0, -1, 0), (u, v) => E + s * (O.hw + v), planeN(0, s), S_ROOF, sun);
   } else {
     let F = clipHalf(clipHalf(clipHalf(uvPoly, 0, 1, 0), -1, 1, -k), 1, 1, -k);
-    addPlane(F, (u, v) => E + s * (O.hw - v), planeN(0, -s), S_ROOF);
+    addPlane(F, (u, v) => E + s * (O.hw - v), planeN(0, -s), S_ROOF, sun);
     F = clipHalf(clipHalf(clipHalf(uvPoly, 0, -1, 0), -1, -1, -k), 1, -1, -k);
-    addPlane(F, (u, v) => E + s * (O.hw + v), planeN(0, s), S_ROOF);
+    addPlane(F, (u, v) => E + s * (O.hw + v), planeN(0, s), S_ROOF, sun);
     F = clipHalf(clipHalf(uvPoly, 1, -1, k), 1, 1, k);
-    addPlane(F, (u, v) => E + s * (O.hl - u), planeN(-s, 0), S_ROOF);
+    addPlane(F, (u, v) => E + s * (O.hl - u), planeN(-s, 0), S_ROOF, 9999);
     F = clipHalf(clipHalf(uvPoly, -1, -1, k), -1, 1, k);
-    addPlane(F, (u, v) => E + s * (O.hl + u), planeN(s, 0), S_ROOF);
+    addPlane(F, (u, v) => E + s * (O.hl + u), planeN(s, 0), S_ROOF, 9999);
   }
 
   // ---- fascia / bargeboards along the overhanging roof edge, gutters + downpipes on eaves, ridge tiles

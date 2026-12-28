@@ -1,5 +1,5 @@
 import { hash2 } from './heightfield.js';
-import { GeoBuf, KINDS, S_ROOF, S_FLAT, S_CHIM, S_CAP, S_RIDGE, S_PLAN, S_REVEAL, S_BAY, obb, obbAxis, clipHalf, clipHalfB, polyArea, triangulate } from './bldgeo.js';
+import { GeoBuf, KINDS, S_ROOF, S_FLAT, S_CHIM, S_CAP, S_RIDGE, S_PLAN, S_REVEAL, S_BAY, obb, obbAxis, clipHalf, clipHalfB, polyArea, triangulate, panelRows } from './bldgeo.js';
 import { TrimBuf, Wall, M_WOOD, M_STONE, M_IRON, M_CLAY, M_LEAD, M_TILE } from './trim.js';
 import { PaneBuf, P_WINDOW, P_DOOR, P_SHOP, P_SHOPDOOR, P_GARAGE, P_SIGN, P_PATIO } from './glass.js';
 import { PAINTS, DOORS, pickFrom } from './rows.js';
@@ -294,17 +294,18 @@ export class Houses {
   roofOver(b, x) {
     const { way, G, J, R, base, E, H, eave, kind, seed, roof, s, O, poly, edges, sg, k, top, uv, xz, n, cut, stone, F0, lengthways } = x, old = way.old, c = way.c + (old ? 16 : 0) + 32 * way.look, by = new Map(edges.map((e) => [e.i, e]));
     G.O = [0, 0, 0, 0]; G.S = [way.roof + 1, 0, 0, 0]; G.ao = 1;
-    const plane = (pl, f, nr, surf) => { if (pl.length < 3) return; const id = pl.map((q) => { const p = xz(q[0], q[1]); return G.v(p[0], base + f(q[0], q[1]), p[1], nr[0], nr[1], nr[2], q[0], q[1], base, eave, c, kind, surf, seed); }); for (const t of triangulate(pl)) { const [p0, p1, p2] = t.map((i) => xz(pl[i][0], pl[i][1])); if ((p1[1] - p0[1]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[1] - p0[1]) > 0) G.idx.push(id[t[0]], id[t[1]], id[t[2]]); else G.idx.push(id[t[0]], id[t[2]], id[t[1]]); } };
+    const plane = (pl, f, nr, surf, du = 0) => { if (pl.length < 3) return; const id = pl.map((q) => { const p = xz(q[0], q[1]); return G.v(p[0], base + f(q[0], q[1]), p[1], nr[0], nr[1], nr[2], q[0] + du, q[1], base, eave, c, kind, surf, seed); }); for (const t of triangulate(pl)) { const [p0, p1, p2] = t.map((i) => xz(pl[i][0], pl[i][1])); if ((p1[1] - p0[1]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[1] - p0[1]) > 0) G.idx.push(id[t[0]], id[t[1]], id[t[2]]); else G.idx.push(id[t[0]], id[t[2]], id[t[1]]); } };
     if (roof === 'flat') {
       plane(poly.map((q) => uv(q[0], q[1])), () => H - 0.10, [0, 1, 0], S_FLAT); for (const e of edges) if (e.role !== PARTY) e.W.run(J, 0, e.W.L, [[-0.22, H - 0.02], [-0.22, H + 0.06], [0.045, H + 0.05], [0.045, H - 0.02]], old ? stone : [0.42, 0.42, 0.40], M_STONE); return;
     }
     // how far the slates reach over each wall
     const eav = old ? 0.13 : way.era === 1 ? 0.34 : 0.28, ver = old ? 0.035 : 0.11, d = poly.map((_, i) => { const e = by.get(i); if (!e) return 0; if (e.role === PARTY) return 0.02; return roof === 'hipped' || e.line.every((q) => Math.abs(q[1] - e.line[0][1]) < 0.06) ? eav : ver; }), out = pushOut(poly, d, sg), pl = out.map((q) => uv(q[0], q[1]));
     const nor = (gu, gv) => { const gx = gu * O.ux + gv * O.vx, gz = gu * O.uz + gv * O.vz, l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
-    if (roof === 'gabled') { plane(clipHalf(pl, 0, 1, 0), (u, v) => E + s * (O.hw - v), nor(0, -s), S_ROOF); plane(clipHalf(pl, 0, -1, 0), (u, v) => E + s * (O.hw + v), nor(0, s), S_ROOF); }
+    const sun = panelRows(O.hw, s, O.hl, roof !== 'gabled');
+    if (roof === 'gabled') { plane(clipHalf(pl, 0, 1, 0), (u, v) => E + s * (O.hw - v), nor(0, -s), S_ROOF, sun); plane(clipHalf(pl, 0, -1, 0), (u, v) => E + s * (O.hw + v), nor(0, s), S_ROOF, sun); }
     else {
-      plane(clipHalf(clipHalf(clipHalf(pl, 0, 1, 0), -1, 1, -k), 1, 1, -k), (u, v) => E + s * (O.hw - v), nor(0, -s), S_ROOF); plane(clipHalf(clipHalf(clipHalf(pl, 0, -1, 0), -1, -1, -k), 1, -1, -k), (u, v) => E + s * (O.hw + v), nor(0, s), S_ROOF);
-      plane(clipHalf(clipHalf(pl, 1, -1, k), 1, 1, k), (u) => E + s * (O.hl - u), nor(-s, 0), S_ROOF); plane(clipHalf(clipHalf(pl, -1, -1, k), -1, 1, k), (u) => E + s * (O.hl + u), nor(s, 0), S_ROOF);
+      plane(clipHalf(clipHalf(clipHalf(pl, 0, 1, 0), -1, 1, -k), 1, 1, -k), (u, v) => E + s * (O.hw - v), nor(0, -s), S_ROOF, sun); plane(clipHalf(clipHalf(clipHalf(pl, 0, -1, 0), -1, -1, -k), 1, -1, -k), (u, v) => E + s * (O.hw + v), nor(0, s), S_ROOF, sun);
+      plane(clipHalf(clipHalf(pl, 1, -1, k), 1, 1, k), (u) => E + s * (O.hl - u), nor(-s, 0), S_ROOF, 9999); plane(clipHalf(clipHalf(pl, -1, -1, k), -1, 1, k), (u) => E + s * (O.hl + u), nor(s, 0), S_ROOF, 9999);
     }
     // the edges of the roof
     const board = old ? [0.055, 0.048, 0.038] : pickFrom([WHITE, WHITE, WHITE, [0.075, 0.035, 0.015], [0.022, 0.022, 0.024]], R(12)), gut = old ? IRON : pickFrom([IRON, IRON, [0.45, 0.45, 0.44], [0.055, 0.032, 0.018]], R(13)), coped = old && way.stone && R(14) < 0.4;

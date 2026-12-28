@@ -7,7 +7,7 @@ import { foliageTexture } from './leaves.js';
 import { MASON, MASON_GLSL } from './masonry.js';
 
 // Small-scale versions of the tree crown builder: many alpha-tested leaf cards, on hedges and garden bushes round a body that
-// is painted with the picture of a hedge (masonry.js). Used for Storrs Hill scrub, clipped garden hedges and garden shrubs.
+// is painted with the picture of a hedge (masonry.js). Used for clipped garden hedges and garden shrubs.
 // aB says what a corner belongs to: 0 leaf card, 1 body along a hedge, 2 flower, 3 body with its own place on the picture (uv in metres)
 // Leaf pictures (see leaves.js): 0 oak, 1 beech (broad), 2 hawthorn (small leaves).
 function cellUV(cell) { const c = [0, 8, 12][cell] + (cellUV.n = (cellUV.n || 0) + 1) % 2, x = (c % 4) / 4, y = Math.floor(c / 4) / 4, e = 0.002; return [x + e, y + e, x + 0.25 - e, y + 0.25 - e]; }
@@ -51,57 +51,6 @@ function axes(nc, rnd) {
   const r = rnd() * 6.283, cs = Math.cos(r), sn = Math.sin(r);
   return [[a[0] * cs + b[0] * sn, a[1] * cs + b[1] * sn, a[2] * cs + b[2] * sn], [-a[0] * sn + b[0] * cs, -a[1] * sn + b[1] * cs, -a[2] * sn + b[2] * cs]];
 }
-function icoCore(B, cx, cy, cz, rx, ry, rz, rnd, col) {
-  const ico = new THREE.IcosahedronGeometry(1, 0);
-  const p = ico.attributes.position;
-  const ph = rnd() * 6;
-  for (let i = 0; i < p.count; i++) {
-    const dx = p.getX(i), dy = p.getY(i), dz = p.getZ(i);
-    const nz = 1 + 0.16 * Math.sin(dx * 7 + ph) * Math.cos(dz * 6 - dy * 4);
-    const x = cx + dx * rx * nz, y = Math.max(0.0, cy + dy * ry * nz), z = cz + dz * rz * nz;
-    const n = norm([dx, dy + 0.1, dz]);
-    B.tri([x, y, z], n, col);
-  }
-  ico.dispose();
-}
-
-// ragged leafy bush with a couple of taller stems poking out (elder / hawthorn / bramble)
-export function scrubGeometry(tier = 'high') {
-  const rnd = mulberry32(7771);
-  const B = new Builder();
-  const lumps = [[0, 0.42, 0, 0.48, 0.4], [0.46, 0.34, 0.2, 0.36, 0.3], [-0.4, 0.36, -0.22, 0.38, 0.34], [0.05, 0.3, -0.5, 0.3, 0.26], [-0.12, 0.28, 0.5, 0.32, 0.27], [0.2, 0.95, -0.1, 0.3, 0.32]];
-  for (const [x, y, z, r, ry] of lumps) icoCore(B, x, y, z, r * 0.24, ry * 0.24, r * 0.24, rnd, [0.02, 0.035, 0.012]); // small, deep shadow core: hidden by leaves
-  // thin stems (visible between the leaves)
-  for (const [x, y, z] of [[0.2, 0.95, -0.1], [0.0, 0.5, 0.0]]) {
-    const top = [x, y, z];
-    for (let k = 0; k < 5; k++) {
-      const a = k / 5 * 6.283, w = 0.015;
-      const b0 = [Math.cos(a) * w, 0, Math.sin(a) * w], b1 = [Math.cos(a + 1.2566) * w, 0, Math.sin(a + 1.2566) * w];
-      B.tri([b0[0], 0, b0[2]], [b0[0], 0.2, b0[2]], [0.09, 0.06, 0.04]);
-      B.tri([b1[0], 0, b1[2]], [b1[0], 0.2, b1[2]], [0.09, 0.06, 0.04]);
-      B.tri([top[0], top[1], top[2]], [0, 1, 0], [0.07, 0.05, 0.035]);
-    }
-  }
-  // leaf cards on the surface of every lump: ragged silhouette
-  const nCards = tier === 'high' ? 300 : tier === 'medium' ? 200 : 110; // many small cards: big ones became smooth 'cactus pads' at the 3-4x instance scale
-  for (let k = 0; k < nCards; k++) {
-    const L = lumps[Math.floor(rnd() * lumps.length)];
-    let d;
-    do { d = [rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1]; } while (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 1 || d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 0.05);
-    d = norm(d);
-    const inner = k < nCards * 0.45;                       // interior leaves: fill the volume with dark foliage instead of a solid core
-    const f = inner ? 0.3 + rnd() * 0.45 : 0.78 + rnd() * 0.4;
-    const c = [L[0] + d[0] * L[3] * f, Math.max(0.03, L[1] + (d[1] < 0 ? d[1] * 0.6 : d[1]) * L[4] * f), L[2] + d[2] * L[3] * f];
-    const nrm = norm([d[0], d[1] + 0.25, d[2]]);
-    const [ax, ay] = axes(rnd() < 0.8 ? nrm : norm([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]), rnd);
-    const hs = 0.04 + rnd() * 0.035;
-    const lit = (inner ? 0.28 + 0.2 * rnd() : 0.55 + 0.45 * Math.min(1, Math.max(0, (c[1] + 0.1) / 1.0)) + (rnd() - 0.5) * 0.2);
-    const col = [0.5 * lit, 0.56 * lit, 0.36 * lit];
-    B.card(c, ax, ay, [hs, hs, hs], rnd() < 0.12 ? 1 : 2, col, nrm);
-  }
-  return B.geometry();
-}
-
 // twig cards that stand a little off a surface and break its outline. c, n: place and way out; S: scale of the instance; h: half size in metres
 function twigs(B, rnd, c, n, S, h, shade) {
   const m = norm([n[0] + (rnd() - 0.5) * 1.5, n[1] + (rnd() - 0.5) * 1.0 + 0.1, n[2] + (rnd() - 0.5) * 1.5]), [ax, ay] = axes(m, rnd);
@@ -160,8 +109,7 @@ export function gardenShrubGeometry(tier = 'high', loose = false) {
 export function plainShape(kind) {
   const bare = (g) => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return mergeVertices(g); };
   if (kind === 'hedge') { const g = new THREE.BoxGeometry(0.97, 0.99, 1); g.translate(0, 0.495, 0); return bare(g); }
-  const L = kind === 'shrub' ? [[0, 0.46, 0, 0.47, 0.46]] : [[0, 0.40, 0, 0.47, 0.38], [0.46, 0.33, 0.2, 0.35, 0.29], [-0.4, 0.35, -0.22, 0.37, 0.33], [0.02, 0.29, 0, 0.28, 0.25], [0.2, 0.93, -0.1, 0.27, 0.30]];
-  return bare(mergeGeometries(L.map(([x, y, z, r, h], i) => { const g = new THREE.IcosahedronGeometry(1, 0); g.rotateY(i * 1.7); g.scale(i === 3 ? 0.20 : r, h, i === 3 ? 0.80 : r); g.translate(x, y, z); return g; }), false));
+  const g = new THREE.IcosahedronGeometry(1, 0); g.scale(0.47, 0.46, 0.47); g.translate(0, 0.46, 0); return bare(g);
 }
 
 // what bodies and cards of hedges and bushes share with the hedges in the fields (walls.js): the hedge picture, light through the leaves

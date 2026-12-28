@@ -313,7 +313,7 @@ void roofSurface(vec3 w, vec3 Nw, int c, bool old, int kind, int look, float see
   { float ca = floor(p.x / 6.5), hs = hb(ca * 3.1 + seed * 0.37); vec2 q = vec2(p.x - ca * 6.5 - 3.25, up); float a = boxAA(q, vec2(-0.32, 0.98), vec2(0.32, 1.92), fw) * step(hs, 0.16), b = boxAA(q, vec2(-0.27, 1.03), vec2(0.27, 1.87), fw) * step(hs, 0.16);
     float F = 0.06 + 0.94 * pow(1.0 - clamp(dot(normalize(cameraPosition - w), Nw), 0.0, 1.0), 5.0); col = mix(col, vec3(0.045), a); col = mix(col, vec3(0.012), b); bEmis += mirrorStreet(reflect(normalize(w - cameraPosition), Nw), Nw, seed) * F * b; bRough = mix(bRough, 0.12, b); nn *= 1.0 - a; bAO *= 1.0 - b; }
   if (!old && !st && kind <= 2 && Nw.z > 0.25 && hb(seed * 1.37 + 0.4) < 0.13) {
-    vec2 q = vec2(vW.x, up - 0.7) / vec2(1.02, 1.68), id = floor(q), f = fract(q); float on = step(abs(vW.x), 2.04) * step(0.0, q.y) * step(q.y, 2.0) * step(up, 4.2);
+    float one = step(500.0, vW.x), px = vW.x - 1000.0 * one; vec2 q = vec2(px, up - 0.7) / vec2(1.02, 1.68), id = floor(q), f = fract(q); float on = step(abs(px), 2.04) * step(0.0, q.y) * step(q.y, 2.0 - one);   // (how many rows fit: panelRows in bldgeo.js)
     if (on > 0.5) { vec2 fq = fw / vec2(1.02, 1.68); float fr = 1.0 - boxAA(f, vec2(0.02, 0.015), vec2(0.98, 0.985), fq); vec2 cq = abs(fract(f * vec2(6.0, 10.0)) - 0.5); float cl = smoothstep(0.46, 0.49, max(cq.x, cq.y)) * (1.0 - smoothstep(0.02, 0.06, fq.x)); vec3 vv = normalize(cameraPosition - w); float F = 0.05 + 0.95 * pow(1.0 - clamp(dot(vv, Nw), 0.0, 1.0), 5.0);
       col = mix(mix(vec3(0.006, 0.010, 0.026), vec3(0.05, 0.055, 0.06), cl), vec3(0.20, 0.205, 0.21), fr); bEmis += mirrorStreet(reflect(-vv, Nw), Nw, seed) * F * (1.0 - fr); bRough = 0.16; nn = vec2(0.0); bAO = fr; }
   }

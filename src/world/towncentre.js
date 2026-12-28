@@ -217,6 +217,24 @@ export function storrsTrees(st, hf, bIdx) {
   return out;
 }
 
+// the far side of Storrs Hill: a thicket of hawthorn and hazel, some 2 to 4 m high. The 1 at the end of a tree: a bush, green to the ground
+export function storrsThicket(st, hf, bIdx, roadIdx) {
+  const out = [], tmp = { seg: null, d: 0, t: 0, y: 0 };
+  for (const r of st.roads) {
+    const side = -r._paveSide, hw = r._w / 2, p = ownPoints(r); let acc = 0;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const a = p[i], b = p[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L, nx = tz * side, nz = -tx * side;
+      for (; acc < L; acc += 2.4) for (let row = 0; row < 3; row++) {
+        const cx = a[0] + tx * acc, cz = a[2] + tz * acc, h = hash2(cx * 1.7 + row, cz * 1.3 - row), k = hash2(cz * 0.9 + row * 3.1, cx * 1.1); if (h < [0.10, 0.34, 0.45][row]) continue;
+        const o = hw + 2.4 + row * 2.5 + h * 1.4, x = cx + nx * o + tx * (k - 0.5) * 1.7, z = cz + nz * o + tz * (k - 0.5) * 1.7; if (roadIdx.query(x, z, 1.2, null, tmp) || bIdx.find(x, z, 1.5)) continue;
+        out.push([x, hf.sample(x, z), z, 1.9 + k * 1.5 + row * 0.35, Math.min(1.15 + 0.75 * hash2(x, z), o - hw - 0.35), 1]);
+      }
+      acc -= L;
+    }
+  }
+  return out;
+}
+
 // long rough grass strip between the Storrs Hill footway and the field
 export function storrsVerge(st, hf, lc) {
   let n = 0;
