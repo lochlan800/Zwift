@@ -1,6 +1,6 @@
 // Keeps the game's files on this device, so that it opens at once and without internet. stage.mjs writes the list: every file of this
 // version with the fingerprint of what is in it, and which ones are needed to open the game at all.
-const VERSION = '643f3e9d022e', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
+const VERSION = 'e88e2129ff8e', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
 const FILES = {
  "devices/browser.js": "b6bc5192050059af",
  "devices/line.js": "a62a0e9a8f5a250f",
@@ -10,7 +10,7 @@ const FILES = {
  "game/data/dogs.3ffaad47c0.json": "3ffaad47c0c6e680",
  "game/data/map-middleton.e41ff29efc.json": "e41ff29efcae58b2",
  "game/data/map-rothwell.f6aa07de32.json": "f6aa07de32edf673",
- "game/data/map-wakefield.2469529c71.json": "2469529c712cf60c",
+ "game/data/map-wakefield.dc80b386cb.json": "dc80b386cb0cae4c",
  "game/data/people.f464b8c510.json": "f464b8c5108d1dac",
  "game/data/rider.80aaa0e2cc.json": "80aaa0e2cc3b4e5f",
  "game/hd/bark.webp": "24686485b3715bbb",
@@ -64,7 +64,7 @@ const FILES = {
  "game/hd/wall_sooty_s.webp": "908a7da59a104b39",
  "game/hd/wall_stock.webp": "386b1e133a5c097c",
  "game/hd/wall_stock_s.webp": "51d39b7ac95bd93b",
- "game/index.html": "86a4886179385198",
+ "game/index.html": "d9785d4bb0f23614",
  "icon-192.png": "387200c09431b8e3",
  "icon-512.png": "de2d5687f8e0dda5",
  "icon-full-512.png": "a20580b2dac8dcd9",
