@@ -60,7 +60,9 @@ export class UTurn {
   spot(s) { return this.phase === 1 ? this._mid(this.ride.advance(s, this.left), this.side) : this.phase === 2 ? { x: this.ax - Math.cos(this.h) * this.w / 2, z: this.az + Math.sin(this.h) * this.w / 2, yaw: this.h } : null; }
   _bend(s, off) {
     const r = this.ride, P = this.P, h = r.heading(s), c = Math.cos(h), n = Math.sin(h); r.at(s, P);
-    this.h = h; this.ax = P.x + c * off; this.az = P.z - n * off; this.s1 = r.across(s); r.turn(); r.at(this.s1, P);
+    this.h = h; this.ax = P.x + c * off; this.az = P.z - n * off; this.s1 = r.across(s); r.turn();
+    // (the two ways are not equally long round a corner: the place on the new line is the one straight across)
+    for (let i = 0; i < 2; i++) { r.at(this.s1, P); this.s1 = r.advance(this.s1, (P.x - this.ax) * n + (P.z - this.az) * c); } r.at(this.s1, P);
     const need = -(P.x - this.ax) * c + (P.z - this.az) * n; this.w = Math.max(TIGHT, need); this.end = this.w - need; this.len = this.w * LONG; this.m = 0; this.phase = 2; this.began = true;
   }
   // where the rider is on the way round: at.x, at.z, at.yaw; at.k: how tight the bend is there (1 / radius, below 0: to the right); at.ahead: 1 riding as the way there did, -1 the other way (the slope they feel goes with it)
@@ -70,3 +72,5 @@ export class UTurn {
   }
 }
 export const TURN = { PACE, TIGHT, LONG };
+/** how far round, 0 … 1, at a part u of the way: gently in, even, gently out */
+export const roundly = (u) => angle(Math.min(1, Math.max(0, u))) / Math.PI;

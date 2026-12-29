@@ -926,9 +926,9 @@ let waitHere = null;
 function turning(v) {
   const t = world.turn, r = world.route, o = t.spot(state.s);
   if (o && world.traffic) { if (!waitHere || Math.hypot(waitHere.x - o.x, waitHere.z - o.z) > 0.7) waitHere = { x: o.x, z: o.z, tx: Math.sin(o.yaw), tz: Math.cos(o.yaw) }; world.traffic.someoneAt(waitHere, 1.2); }   // the drivers see it coming, and wait
-  if (t.began) { statsStore.way(r.turned ? 1 : 0); if (rec) { rec._turned = true; rec._onLap = false; rec._next = Infinity; } world.chase.turnRound(t); }
+  if (t.began) { state.from = r.turned ? r.own(t.s1) : r.wrapS(t.s1); statsStore.way(r.turned ? 1 : 0); if (rec) { rec._turned = true; rec._onLap = false; rec._next = Infinity; } world.chase.turnRound(t); }
   if (t.done) {
-    const u = r.wrapS(t.s1) - r.lead, on = state.dist - t.past, line = u < 0.5 ? 0 : r.lap - u; state.offX = t.end - state.off; state.offV = 0; state.from = r.turned ? r.own(t.s1) : r.wrapS(t.s1);
+    const u = r.wrapS(t.s1) - r.lead, on = state.dist - t.past, line = u < 0.5 ? 0 : r.lap - u; state.offX = t.end - state.off; state.offV = 0;
     if (rec) { rec._next = on + line; tapeTurn(rec, state.time - (v > 0 ? t.past / v : 0), on, u); } turnButton();
   }
   t.began = t.done = false;

@@ -578,6 +578,6 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 .turn-btn.on { background: linear-gradient(180deg, #ffc46b, #ff8f2e); border-color: transparent; color: #1d1206; } .turn-btn.on svg { stroke: #1d1206; }
 @media (max-height: 480px) and (orientation: landscape) { .turn-btn { bottom: calc(76px + var(--sab)); } }
 .rc-side { display: grid; justify-items: end; gap: 7px; flex: none; }
-.way-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .08); color: var(--ink); font: 700 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.way-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .08); color: var(--ink); font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
 .way-btn::after { content: ""; position: absolute; inset: -8px -6px; } .way-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .way-btn[aria-pressed="true"] { background: linear-gradient(180deg, #ffc46b, #ff8f2e); border-color: transparent; color: #1d1206; }

@@ -3,6 +3,7 @@ import { Flight } from './flight.js';
 import { Sight } from './sight.js';
 import { Drone } from './drone.js';
 import { turnBy } from './route.js';
+import { roundly } from './turn.js';
 
 // Camera rig. The default close chase camera is spring-damped, looks ahead along the route and never clips into
 // terrain or buildings. Further shots (close-up, side dolly, front, first person, drone, trackside TV and the slow
@@ -68,14 +69,20 @@ export class ChaseCamera {
     const sh = this.shot; this.bend = t; this.drone = null; this.dT = -9; if (this.track) this.track.n = 0; if (!this.initialized) return; this.snap = true;
     if (sh === SH.TRACK) this.spotGo = Math.min(this.spotGo, 0);
     else if (sh === SH.DRONE || sh === SH.FLY || (this.calm && sh !== SH.FPV)) { this.hold = true; this.holdT = 0; this.hP.copy(this.cam.position); this.hL.copy(this.oLook); }
-    else if (sh === SH.SIDE) { this.sg = -this.sg; this.noPick = true; if (this.track) this.track.start(t.s1, this.sd, this.sg); this._begin(sh, 2.4, 0); }
-    else if (sh !== SH.FPV) { this._begin(sh, 3.8, 0.5); this.swing = true; this.swingR = Math.hypot(this.fOff.x, this.fOff.z); }
+    else if (sh === SH.SIDE) {   // (if the other side has a lot more room for the way back, it goes round to there now, not over the rider in a moment)
+      const here = -this.sg; let side = here; if (this.track) { this.track.start(t.s1, this.sd, here); side = this.track.at(t.s1 + 12).side; } this.sg = side; this.noPick = true; this._begin(sh, side === here ? 2.4 : 4, 0);
+      if (side !== here) { this.swing = true; this.swingR = Math.hypot(this.fOff.x, this.fOff.z); }
+    }
+    else if (sh !== SH.FPV) { this._begin(sh, 4, 0.5); this.swing = true; this.swingR = Math.hypot(this.fOff.x, this.fOff.z); }
   }
   // from one place round the rider to another: about them, the way they come round themselves, not through them; nearer where a house stands in the way
-  _round(out, rp, to, e, dt) {
+  _round(out, look, rp, to, tl, e, dt) {
     const a = this.fOff, bx = to.x - rp.x, bz = to.z - rp.z, a0 = Math.atan2(a.x, a.z), r0 = Math.hypot(a.x, a.z), r1 = Math.hypot(bx, bz); let d = turnBy(Math.atan2(bx, bz) - a0); if (d > 1) d -= 2 * Math.PI;
     const b = a0 + d * e, r = r0 + (r1 - r0) * e, dx = Math.sin(b), dz = Math.cos(b), y = a.y + (to.y - rp.y - a.y) * e, free = this._clipDir(rp, dx, dz, r, 0.9, y, 1.2);
     this.swingR += (free - this.swingR) * (1 - Math.exp(-dt * (free < this.swingR ? 9 : 2.5))); const q = e > 0.98 ? this.swingR + (r - this.swingR) * (e - 0.98) / 0.02 : this.swingR; out.set(rp.x + dx * q, rp.y + y, rp.z + dz * q);
+    // the look goes round at the same pace: the rider keeps their place in the picture
+    const f = this.fLookOff, ux = f.x - a.x, uz = f.z - a.z, vx = tl.x - to.x, vz = tl.z - to.z, y0 = Math.atan2(ux, uz), D = Math.hypot(ux, uz) + (Math.hypot(vx, vz) - Math.hypot(ux, uz)) * e; let w = turnBy(Math.atan2(vx, vz) - y0); if (w > 1) w -= 2 * Math.PI;
+    look.set(out.x + Math.sin(y0 + w * e) * D, rp.y + f.y + (tl.y - rp.y - f.y) * e, out.z + Math.cos(y0 + w * e) * D);
   }
   _begin(shot, dur, lift) {
     this.swing = this.hold = false;
@@ -194,8 +201,8 @@ export class ChaseCamera {
     const cp = this.cp, cl = this.cl;
     if (this.blendT < 1) {
       this.blendT = Math.min(1, this.blendT + dt / this.blendDur);
-      const e = smoother(this.blendT);
-      if (this.swing) this._round(cp, riderPos, lp, e, dt); else cp.copy(riderPos).add(this.fOff).lerp(lp, e); cl.copy(riderPos).add(this.fLookOff).lerp(ll, e);
+      const e = this.swing ? roundly(this.blendT) : smoother(this.blendT);
+      if (this.swing) this._round(cp, cl, riderPos, lp, ll, e, dt); else { cp.copy(riderPos).add(this.fOff).lerp(lp, e); cl.copy(riderPos).add(this.fLookOff).lerp(ll, e); }
       cp.y += Math.sin(e * Math.PI) * this.lift;
       this.fovOut = this.fFov + (this.fovLive - this.fFov) * e;
     } else { cp.copy(lp); cl.copy(ll); this.fovOut = this.fovLive; }
