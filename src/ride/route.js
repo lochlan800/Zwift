@@ -37,6 +37,11 @@ export class Route {
     }
     this.length = closed ? this.s[n] : this.s[n - 1];
     this.lead = this.s[i0]; this.lap = this.length - this.lead;
+    this._look();
+  }
+  // what follows from the points of the line and their distances
+  _look() {
+    const n = this.n, i0 = this.i0;
     // smoothed elevation for gradient display (+-12 m)
     this.ys = new Float64Array(n);
     for (let i = 0; i < n; i++) {

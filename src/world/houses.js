@@ -251,7 +251,9 @@ export class Houses {
         for (let f = 1; f < storeys; f++) { const [y0, y1] = upper(f); add(f, at(0.24), old ? 0.62 : 0.85, y0 + 0.2, y1, { st: old ? 0 : 4 }); if (w > 3.6) add(f, at(0.68), old ? 0.98 : 1.6, y0, y1, { st: old ? st : 5 }); } if (big) for (let j = 1; j * 3.2 < w; j++) add(0, p + j * 3.2, 1.2, sill, high, {});
       } else if (L > 3.4) {
         if (seen) for (const f of L > 7 ? [0.27, 0.72] : [0.5]) { add(0, L * f, W1, sill, high, { st }); for (let j = 1; j < storeys; j++) { const [y0, y1] = upper(j); add(j, L * f, W1 - 0.05, y0, y1, { st }); } }
-        else { if (!old && r(6) < 0.55) { add(0, L * 0.36, 0.9, 0, 2.06, { ...door, hood: 0, d: 0.1, col: WHITE, back: true }); add(0, L * 0.62, 0.62, 1.1, 2.1, { st: 0 }); } if (y2 && r(8) < (old ? 0.3 : 0.75)) add(1, L * (0.42 + 0.2 * r(9)), 0.62, y2[0] + 0.2, y2[1], { st: 4 }); }
+        else { if (!old && r(6) < 0.55) { add(0, L * 0.36, 0.9, 0, 2.06, { ...door, hood: 0, d: 0.1, col: WHITE, back: true }); add(0, L * 0.62, 0.62, 1.1, 2.1, { st: 0 }); } if (L > 8.5) {   // a long one has rooms behind it: a window here and there, in line from floor to floor, no two rows alike
+          const m = Math.max(2, Math.round(L / 4.3)); for (let j = 0; j < m; j++) { const u = L * (j + 0.5 + 0.24 * (r(31 + j * 2.9) - 0.5)) / m; for (let f = 0; f < storeys; f++) { if (r(20 + j * 5.3 + f * 1.7) > 0.74) continue; const small = r(40 + j * 3.1 + f * 2.3) < 0.34, [y0, y1] = f ? upper(f) : [sill, high]; add(f, u, small ? 0.62 : old ? 1.0 : 1.35, small ? y0 + 0.35 : y0, y1, { st: small ? (old ? 0 : 4) : st }); } }
+        } else if (y2 && r(8) < (old ? 0.3 : 0.75)) add(1, L * (0.42 + 0.2 * r(9)), 0.62, y2[0] + 0.2, y2[1], { st: 4 }); }
       }
     }
     // a small window up in the gable
