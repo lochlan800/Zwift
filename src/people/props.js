@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { sent } from '../render/diet.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { patchMaterial, U } from '../world/shared.js';
+import { patchMaterial, U, OCC_GLSL, STAND_GLSL } from '../world/shared.js';
 import { T_MIS, PROP } from './pose.js';
 import { shades } from '../render/shades.js';
 
@@ -97,8 +97,8 @@ vec3 objectNormal = normalize(vec3(dot(hbPal(${PROP * 3}).xyz, normal), dot(hbPa
   else vPC = aCol.w > 0.5 && aCol.w < 1.5 ? pc : aCol.rgb; }
 `;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
-  patchMaterial(mat, { key: 'people-props', uniforms: { uPal: uniforms.uPal, uSigns: { value: atlas } }, vertexPars: PARS, vertex: { beginnormal_vertex: NORMAL, begin_vertex: BEGIN + COLOUR },
-    fragmentPars: 'uniform sampler2D uSigns; varying vec3 vPC; varying vec2 vPU; flat varying float vPT;', fragment: { opaque_fragment: '$\n gl_FragColor.a = 0.6;', map_fragment: 'diffuseColor.rgb = vPT > 1.5 ? texture2D(uSigns, vPU).rgb : vPC;' } });
+  patchMaterial(mat, { key: 'people-props', uniforms: { uPal: uniforms.uPal, uSigns: { value: atlas } }, vertexPars: `${PARS} ${OCC_GLSL} ${STAND_GLSL} varying float vGone;`, vertex: { beginnormal_vertex: NORMAL, begin_vertex: BEGIN + COLOUR + '{ vec4 hw = vec4(0.0, 1.0, 0.0, 1.0); vGone = standFade(vec3(dot(hbPal(0), hw), dot(hbPal(1), hw), dot(hbPal(2), hw))); }\n' },
+    fragmentPars: `${OCC_GLSL} uniform sampler2D uSigns; varying vec3 vPC; varying vec2 vPU; flat varying float vPT; varying float vGone;`, fragment: { opaque_fragment: '$\n gl_FragColor.a = 0.6;', map_fragment: 'if (ign(gl_FragCoord.xy) > vGone) discard;\n diffuseColor.rgb = vPT > 1.5 ? texture2D(uSigns, vPU).rgb : vPC;' } });
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   depth.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uPal: uniforms.uPal, uTime: U.uTime }); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + PARS.replace('varying vec3 vPC; varying vec2 vPU; flat varying float vPT;', '')).replace('#include <begin_vertex>', BEGIN); };
   depth.customProgramCacheKey = () => 'people-props-depth';

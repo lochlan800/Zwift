@@ -41,7 +41,7 @@ function buildRoadTest(features, margin) {
 
 
 export async function createTrees(features, hf, opts) {
-  const { renderer, sunDir, dsm, line, bIdx } = opts, low = opts.tier === 'low';
+  const { renderer, sunDir, dsm, line, bIdx, roadIdx = null } = opts, low = opts.tier === 'low';
   const noise2 = (x, z, s) => {
     const gx = Math.floor(x / s), gz = Math.floor(z / s);
     let fx = x / s - gx, fz = z / s - gz; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
@@ -125,6 +125,18 @@ export async function createTrees(features, hf, opts) {
       trees[n++] = t;
     }
     trees.length = n;
+  }
+  // roads and paths: the survey sees crowns, so a trunk can come out in the middle of a footpath. It steps aside, off the path or off the back of the
+  // pavement; where there is no room beside it no tree stands there (the crown may still hang over the way)
+  if (roadIdx) {
+    const q = { seg: null, d: 0, t: 0, y: 0 }, q2 = { seg: null, d: 0, t: 0, y: 0 }; let n = 0, moved = 0, gone = 0;
+    for (const t of trees) {
+      const [x, , z, h] = t, foot = 0.35 + 0.03 * h; if (!byRide(x, z) || !roadIdx.query(x, z, foot, null, q)) { trees[n++] = t; continue; }
+      const g = q.seg, dx = g.bx - g.ax, dz = g.bz - g.az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L, cx = g.ax + dx * q.t, cz = g.az + dz * q.t, sd = (x - cx) * nx + (z - cz) * nz >= 0 ? 1 : -1; let to = null;
+      for (const s of [sd, -sd]) { for (const m of [0.15, 0.7, 1.5]) { const o = g.hw + foot + m, X = cx + nx * s * o, Z = cz + nz * s * o; if (roadIdx.query(X, Z, foot, null, q2) || toRide(X, Z, 6).d < 3.4 || (bIdx && bIdx.near(X, Z, 1.8))) continue; to = [X, Z]; break; } if (to || q.d > g.hw * 0.5) break; }
+      if (!to) { gone++; continue; } moved++; trees[n++] = [to[0], hf.sample(to[0], to[1]), to[1], h, t[4], t[5]];
+    }
+    trees.length = n; console.info('trees off the paths: moved', moved, 'left out', gone);
   }
   const N = trees.length, rough = new Float32Array(N * 16), rx = new Float32Array(N), ry_ = new Float32Array(N), rz = new Float32Array(N), rh = new Float32Array(N), rr = new Float32Array(N), rv = new Uint8Array(N);
   // how crowded: number of grown trees around each place

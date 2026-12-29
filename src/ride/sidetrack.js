@@ -8,9 +8,9 @@ const ROW = 2.5, NK = 15, D0 = 2.4, DD = 0.44, ROWS = 180, EYE = 1.05;   // a ro
 const SWITCH = 22, STEP = 0.12;
 
 export class SideTrack {
-  // offset(x, z): how far left of the line the rider keeps; crowd(s): people behind barriers on both sides
-  constructor({ route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, lying, sun }) {
-    Object.assign(this, { route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, lying, sun });
+  // offset(x, z): how far left of the line the rider keeps; crowd(s): people behind barriers on both sides; people(): where everybody stands ({ x: [], z: [] })
+  constructor({ route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, lying, sun, people = null }) {
+    Object.assign(this, { route, hf, bIdx, roadIdx, offset, crowd, trees, features, street, fleet, posts, lying, sun, people });
     this.s0 = 0; this.n = 0; this.d = new Float32Array(ROWS); this.sg = new Int8Array(ROWS); this.free = [new Float32Array(ROWS), new Float32Array(ROWS)]; this.out = { d: 4, side: 1 }; this.sIdx = null;
   }
   // what stands beside the roads: walls, hedges and parked cars as lines, posts as dots
@@ -19,10 +19,15 @@ export class SideTrack {
     for (const w of this.features.walls || []) { const [hw, h] = W[w.k] || W.fence; for (let i = 0; i + 1 < w.p.length; i++) { const a = w.p[i], b = w.p[i + 1]; if (Math.hypot(b[0] - a[0], b[2] - a[2]) < 250) I.add(a[0], a[1], a[2], b[0], b[1], b[2], hw + 0.32, { h }); } }
     const E = (this.street && this.street.edges) || { lines: [], dots: [] };
     for (const [arr, half, hw, h] of E.lines) for (let i = 0; i < arr.length; i += 10) { const dx = Math.sin(arr[i + 3]) * half, dz = Math.cos(arr[i + 3]) * half; I.add(arr[i] - dx, arr[i + 1], arr[i + 2] - dz, arr[i] + dx, arr[i + 1], arr[i + 2] + dz, hw + 0.32, { h: h * (arr[i + 5] || 1) }); }
-    for (const arr of E.dots) for (let i = 0; i < arr.length; i += 10) I.add(arr[i], arr[i + 1], arr[i + 2], arr[i], arr[i + 1], arr[i + 2], 1.7, { h: 2, dot: 1 });
+    E.dots.forEach((arr, k) => { for (let i = 0; i < arr.length; i += 10) I.add(arr[i], arr[i + 1], arr[i + 2], arr[i], arr[i + 1], arr[i + 2], 1.7, { h: [6, 9.6, 8.6][k] || 2, dot: 1 }); });   // (the first three are lamps, tall lamps and telegraph poles)
     for (const v of (this.fleet && this.fleet.parked) || []) { const l = Math.max(0.5, v.len / 2 - 0.6), dx = Math.sin(v.yaw) * l, dz = Math.cos(v.yaw) * l; I.add(v.x - dx, v.y, v.z - dz, v.x + dx, v.y, v.z + dz, (v.half || 0.9) + 0.35, { h: v.high || 1.5 }); }
     for (const p of (this.posts && this.posts.list) || []) I.add(p.x, p.y, p.z, p.x, p.y, p.z, 1.7, { h: 1, dot: 1 });
     for (const p of this.lying || []) I.add(p.x, p.y, p.z, p.x, p.y, p.z, 1.7, { h: p.h, dot: 1 });   // trunks and boulders (trailside.js)
+  }
+  // everybody who stands about there: cb(x, z)
+  folk(x0, z0, x1, z1, cb) {
+    if (!this.pg) { this.pg = new Map(); const P = this.people && this.people(); if (P) for (let i = 0; i < P.x.length; i++) { const k = Math.floor(P.x[i] / 8) * 100003 + Math.floor(P.z[i] / 8); let l = this.pg.get(k); if (!l) this.pg.set(k, l = []); l.push(P.x[i], P.z[i]); } }
+    if (!this.pg.size) return; for (let i = Math.floor(x0 / 8); i <= Math.floor(x1 / 8); i++) for (let j = Math.floor(z0 / 8); j <= Math.floor(z1 / 8); j++) { const l = this.pg.get(i * 100003 + j); if (l) for (let k = 0; k < l.length; k += 2) if (l[k] >= x0 && l[k] <= x1 && l[k + 1] >= z0 && l[k + 1] <= z1) cb(l[k], l[k + 1]); }
   }
   // what it costs to stand in each place of one row
   _row(s, C, o, row) {
@@ -34,6 +39,7 @@ export class SideTrack {
     if (this.crowd(s)) lim = [Math.min(lim[0], 4.2), 0];
     // trees round about, in the rider's frame: ahead, to the right
     const T = []; this.trees.each(X - 12, Z - 12, X + 12, Z + 12, (x, z, H, R) => { const dx = x - X, dz = z - Z, a = dx * fx + dz * fz, l = dx * rx + dz * rz; if (Math.abs(a) < 5) T.push(H < 5.6 ? [a, l, R * 0.72, 1] : [a, l, 0.035 * H + 0.06, 0]); });
+    const F = []; this.folk(X - 10, Z - 10, X + 10, Z + 10, (x, z) => { const dx = x - X, dz = z - Z; if (Math.abs(dx * fx + dz * fz) < 1.5) F.push(dx * rx + dz * rz); });
     for (let i = 0; i < 2; i++) {
       const sg = i ? -1 : 1, view = -(rx * this.sun[0] + rz * this.sun[1]) * sg; let shut = 1e9, steep = -9, bank = 9;
       for (let t = 0.9, k = -Math.round((D0 - 0.9) / DD); k < NK; k++) {
@@ -46,10 +52,11 @@ export class SideTrack {
         if (steep * t > cam) c += 5 * Math.min(1.5, (steep * t - cam) / 0.4); steep = Math.max(steep, (up - 0.12) / t);
         const dot = this.sIdx.query(x, z, 0, (g) => g.ref.dot, q); if (dot) { const a = Math.abs((dot.seg.ax - x) * fx + (dot.seg.az - z) * fz), l = Math.abs((dot.seg.ax - x) * rx + (dot.seg.az - z) * rz); if (a < 1.6 && l < 0.45) { c += 50; if (t - 0.6 < bank) bank = t - 0.6; } }
         for (const [a, l0, r, bush] of T) { const l = l0 * sg; if (l < 0) continue; if (bush) { if (Math.abs(a) < r + 0.8 && l - r < t + 0.4) c += 26; } else if (Math.abs(a) < 1.7 && Math.abs(l - t) < r + 0.45) c += 70; else if (Math.abs(a) < 1.25 && l < t) c += 0.12; }
+        for (const l0 of F) if (Math.abs(l0 * sg - t) < 0.9) { c += 40; break; }
         C[o + i * NK + k] = c;
       }
       // free from the rider outwards: up to the first trunk, bush, bank or whatever shuts the way
-      let fr = Math.min(shut, bank); for (const [a, l0, r, bush] of T) { const l = l0 * sg; if (l > 0.2 && Math.abs(a) < (bush ? r + 1 : 1.9)) fr = Math.min(fr, l - r - (bush ? 0.15 : 0.45)); } this.free[i][row] = Math.max(0, fr);
+      let fr = Math.min(shut, bank); for (const [a, l0, r, bush] of T) { const l = l0 * sg; if (l > 0.2 && Math.abs(a) < (bush ? r + 1 : 1.9)) fr = Math.min(fr, l - r - (bush ? 0.15 : 0.45)); } for (const l0 of F) if (l0 * sg > 0.6) fr = Math.min(fr, l0 * sg - 0.9); this.free[i][row] = Math.max(0, fr);
       if (this.posts && this.posts.side(s) === sg) for (let k = 0; k < NK; k++) C[o + i * NK + k] += 1.5;   // stone posts look best passing by behind the rider
     }
   }

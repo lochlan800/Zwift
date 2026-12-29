@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { sent } from '../render/diet.js';
 import { patchMaterial, OCC_GLSL } from './shared.js';
 // the side camera films across the course: the tape on its side of the rider is taken down for it
-const CUT = { fragmentPars: `${OCC_GLSL} uniform vec4 uCut;`, fragment: { alphatest_fragment: '$\n if (uCut.x > 0.01 && vViewPosition.z < uCut.y - 0.7 && ign(gl_FragCoord.xy) < uCut.x) discard;' } };
+const CUT = { fragmentPars: `${OCC_GLSL} uniform vec4 uCut;`, fragment: { alphatest_fragment: '$\n if (uCut.x > 0.01 && vViewPosition.z < uCut.y - 0.7 && ign(gl_FragCoord.xy) < uCut.x) discard; { float o = occFade(vAerialWorld); if (ign(gl_FragCoord.xy) > o) discard; }' } };
 
 const TAPE_H = 0.86, STAKE_H = 1.02, STEP = 5.5;
 

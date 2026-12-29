@@ -60,8 +60,9 @@ export class Flight {
     lim = Math.max(0, lim); this.lim = this.fresh ? lim : this.lim + (Math.min(lim, 9) - this.lim) * ease(dt, lim < this.lim ? 0.55 : 2.4);
     const drift = this.calm ? 0 : 1, w = sd * Math.min(want + drift * 0.18 * Math.sin(this.clock * 0.13 + 1), this.lim), u = at.u + drift * 0.35 * Math.sin(this.clock * 0.17);
     // the rider, without the bumps and the quick moves to the side
-    this._beside(s, 0, this.t2); const off = -(rp.x - this.t2.x) * this.fz + (rp.z - this.t2.z) * this.fx; if (this.fresh) { this.off = off; this.offV = 0; this.y = rp.y; this.yV = 0; }
-    { const o = 1.6, n = Math.max(1, Math.ceil(dt / 0.05)), d = dt / n; for (let i = 0; i < n; i++) { this.offV += (o * o * (off - this.off) - 2 * o * this.offV) * d; this.off += this.offV * d; this.yV += (4 * (rp.y - this.y) - 4 * this.yV) * d; this.y += this.yV * d; } if (Math.abs(this.y - rp.y) > 1.2) this.y = rp.y + 1.2 * Math.sign(this.y - rp.y); }
+    const rise = (this.route.groundY(s + 3) - this.route.groundY(s - 3)) / 6 * v;   // on a hill the camera climbs along with the ride and does not hang behind (or over the rider's head on the way down)
+    this._beside(s, 0, this.t2); const off = -(rp.x - this.t2.x) * this.fz + (rp.z - this.t2.z) * this.fx; if (this.fresh) { this.off = off; this.offV = 0; this.y = rp.y; this.yV = rise; }
+    { const o = 1.6, n = Math.max(1, Math.ceil(dt / 0.05)), d = dt / n; for (let i = 0; i < n; i++) { this.offV += (o * o * (off - this.off) - 2 * o * this.offV) * d; this.off += this.offV * d; this.yV += (4 * (rp.y - this.y) - 4 * (this.yV - rise)) * d; this.y += this.yV * d; } if (Math.abs(this.y - rp.y) > 1.2) this.y = rp.y + 1.2 * Math.sign(this.y - rp.y); }
     const ax = this.t2.x - this.fz * this.off, az = this.t2.z + this.fx * this.off, ay = this.y;
     // where the camera is to be: beside the line, over the ground there and a little further on
     const c = this._beside(s + u, this.off + w, this.t2), cx = c.x, cz = c.z; let y = ay * 0.6 + (c.y + (ay - this.route.groundY(s))) * 0.4 + at.h; for (const d of [0, v * 0.6, v * 1.3]) { this._beside(s + u + d, this.off + w, this.t2); y = Math.max(y, hf.sample(this.t2.x, this.t2.z) + 0.6); }

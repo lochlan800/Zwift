@@ -144,6 +144,16 @@ float occFade(vec3 w) {
   return a;
 }
 `;
+// People, and what they hold, are taken away whole and not cut open: somebody right in front of the lens, or between it and the rider. w: their waist
+// (after OCC_GLSL)
+export const STAND_GLSL = /* glsl */`
+float standFade(vec3 w) {
+  vec3 v = w - cameraPosition; float a = smoothstep(1.0, 1.9, length(vec3(v.x, max(abs(v.y) - 0.9, 0.0), v.z)));
+  vec2 r = uRiderPos.xz - cameraPosition.xz; float L = max(length(r), 1e-3); r /= L; float t = dot(v.xz, r);
+  if (t > 0.0 && t < L - 1.0) a = min(a, max(smoothstep(0.45, 1.0, abs(v.x * r.y - v.z * r.x)), smoothstep(1.3, 1.9, mix(cameraPosition.y, uRiderPos.y + 1.0, t / L) - w.y)));   // (a camera high up looks over their heads)
+  return a;
+}
+`;
 
 // Shared grid helpers (terrain textures)
 export const GRID_GLSL = /* glsl */`

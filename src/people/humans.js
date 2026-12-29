@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patchMaterial, U } from '../world/shared.js';
+import { patchMaterial, U, OCC_GLSL, STAND_GLSL } from '../world/shared.js';
 import { readPack, readPerson, readClip, MORPH_SCALE } from './pack.js';
 import { Rig, fitClip, evalPose, HAND, NB, ROW, TEXELS, T_TOP, T_BOT, T_MIS, T_FEET, T_POS, T_GND } from './pose.js';
 import { createMoves } from './moves.js';
@@ -74,6 +74,8 @@ vec4 hp = vec4(hP, 1.0); vec3 transformed = vec3(dot(hs0, hp), dot(hs1, hp), dot
 vFarC = textureLod(uTile, vec3(hUv, vMis.x), HUMAN_VCOL);
 #endif
 `;
+// (bone 0 carries the hips)
+export const WAIST = '{ vec4 hw = vec4(0.0, 1.0, 0.0, 1.0); vGone = standFade(vec3(dot(hbPal(0), hw), dot(hbPal(1), hw), dot(hbPal(2), hw))); }\n';
 const FRAG_PARS = VARY + /* glsl */`
 uniform highp sampler2DArray uTile;
 #ifdef HUMAN_NORMALS
@@ -170,9 +172,9 @@ export async function createHumans({ scene, renderer, cfg, bytes, cap = 256, onl
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, side: near ? THREE.DoubleSide : THREE.FrontSide });
     m.defines = { ...m.defines, ...defs, ...(near ? { HUMAN_BONES: 4, HUMAN_HAIR: 1 } : farDefs(lod)), ...(near && T.normals ? { HUMAN_NORMALS: 1 } : {}), ...(far ? { HUMAN_VCOL: T.half ? '2.6' : '3.6' } : {}) };
     patchMaterial(m, {
-      key: 'human' + (near ? 0 : lod) + (T.normals ? 'N' : ''), uniforms, vertexPars: near ? VERT_NEAR : VERT_FAR, vertex: { beginnormal_vertex: VERT_NORMAL, begin_vertex: VERT_BEGIN }, fragmentPars: FRAG_PARS,
+      key: 'human' + (near ? 0 : lod) + (T.normals ? 'N' : ''), uniforms, vertexPars: (near ? VERT_NEAR : VERT_FAR) + OCC_GLSL + STAND_GLSL + 'varying float vGone;\n', vertex: { beginnormal_vertex: VERT_NORMAL, begin_vertex: VERT_BEGIN + WAIST }, fragmentPars: `${FRAG_PARS} ${OCC_GLSL} varying float vGone;`,
       fragment: {
-        map_fragment: FRAG_MAP, opaque_fragment: '$\n gl_FragColor.a = 0.6;   // people carry their own painted shading: only a little of the (grainy) contact shading (render/post.js)',
+        map_fragment: 'if (ign(gl_FragCoord.xy) > vGone) discard;\n' + FRAG_MAP, opaque_fragment: '$\n gl_FragColor.a = 0.6;   // people carry their own painted shading: only a little of the (grainy) contact shading (render/post.js)',
         roughnessmap_fragment: 'float roughnessFactor = mix(mix(0.86, 0.56, hbHead), 0.42, uWet * 0.6);',
         ...(near && T.normals ? { normal_fragment_maps: /* glsl */`
         {

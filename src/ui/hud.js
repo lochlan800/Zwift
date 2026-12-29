@@ -1,6 +1,8 @@
 // DOM HUD + mini elevation profile (updates throttled; no per-frame layout work)
 import { bars, chocolate, fmtBars, fmtKcal, squaresLeft } from './burn.js';
 
+const GHOST = '#5cb8ff';   // the ghost's dot on the map and on the hill profile
+
 export class Hud {
   constructor(route, name) {
     this.route = route;
@@ -51,17 +53,19 @@ export class Hud {
     this.drawMarker(this._lastS || 0);
     this.map.resize();
   }
-  drawMarker(s) {
+  drawMarker(s, ghost = null) {
     this._lastS = s;
     if (!this.bg) return;
     const loopOnly = this.route.lead > 0 && s >= this.route.length;
     if (loopOnly !== !!this._loopOnly) { this._loopOnly = loopOnly; this.resize(); return; }
+    if (ghost != null) ghost = this.route.wrapS(ghost);
     s = this.route.wrapS(s);
     const g = this.ctx, c = this.canvas;
     g.clearRect(0, 0, c.width, c.height);
     g.drawImage(this.bg, 0, 0);
     const [x, y] = this._map(s, this.route.smoothY(s));
     g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, 0, x, c.height);
+    if (ghost != null) { const [a, b] = this._map(ghost, this.route.smoothY(ghost)); g.beginPath(); g.arc(a, b, 4 * this.dpr, 0, Math.PI * 2); g.fillStyle = GHOST; g.fill(); }
     g.beginPath(); g.arc(x, y, 5 * this.dpr, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
     g.lineWidth = 2 * this.dpr; g.strokeStyle = '#ff8f2e'; g.stroke();
   }
@@ -98,8 +102,8 @@ export class Hud {
     this._set('elev', String(Math.round(st.elev)));
     this._set('time', fmtTime(st.time)); if (st.time >= 3600 !== !!this._long) { this._long = !this._long; this.el.time.closest('.hud-top').classList.toggle('long', this._long); }   // (an hour more needs room, on a phone)
     this.burn(st.kcal);
-    this.drawMarker(st.s);
-    this.map.draw(st.s);
+    this.drawMarker(st.s, st.ghost);
+    this.map.draw(st.s, false, st.ghost);
   }
 }
 
@@ -163,10 +167,10 @@ class MiniMap {
     this.draw(this._lastS || 0, true);
   }
   reset() { this._lastS = 0; this.draw(0, true); }
-  draw(s, force) {
+  draw(s, force, ghost = null) {
     if (!this.ctx || !this.bg) return;
-    if (!force && Math.abs(s - (this._lastS ?? -1e9)) < 2) return;
-    this._lastS = s;
+    if (!force && Math.abs(s - (this._lastS ?? -1e9)) < 2 && Math.abs((ghost ?? -1e6) - (this._lastG ?? -1e6)) < 2) return;
+    this._lastS = s; this._lastG = ghost;
     const g = this.ctx, c = this.canvas, dpr = this.dpr, L = this.route.length;
     g.clearRect(0, 0, c.width, c.height);
     g.drawImage(this.bg, 0, 0);
@@ -178,6 +182,7 @@ class MiniMap {
     for (const [x, z, ps] of this.pts) { if (ps < from) continue; if (ps > sw) break; const [u, v] = this._m(x, z); started ? g.lineTo(u, v) : (g.moveTo(u, v), started = true); }
     const p = this._p; this.route.at(sw, p); const [ru, rv] = this._m(p.x, p.z);
     if (started) { g.lineTo(ru, rv); g.strokeStyle = 'rgba(255,143,46,0.95)'; g.lineWidth = 3.6 * dpr; g.stroke(); }
+    if (ghost != null) { this.route.at(ghost, p); const [gu, gv] = this._m(p.x, p.z); g.beginPath(); g.arc(gu, gv, 4.6 * dpr, 0, Math.PI * 2); g.fillStyle = GHOST; g.fill(); g.lineWidth = 1.5 * dpr; g.strokeStyle = 'rgba(8,16,34,0.85)'; g.stroke(); }
     // heading (near the end of a point-to-point, look back along the line instead of past its end)
     const back = !this.route.closed && sw + 15 > L;
     this.route.at(back ? sw - 15 : sw + 15, p); const [hu, hv] = this._m(p.x, p.z);

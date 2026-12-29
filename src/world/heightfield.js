@@ -59,6 +59,12 @@ export class SegmentIndex {
     }
     return s;
   }
+  // every segment that starts in the box, once
+  each(x0, z0, x1, z1, cb) {
+    const c = this.cell; for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++) for (let j = Math.floor(z0 / c); j <= Math.floor(z1 / c); j++) {
+      const a = this.map.get(this._key(i, j)); if (a) for (const s of a) if (Math.floor(s.ax / c) === i && Math.floor(s.az / c) === j && s.ax >= x0 && s.ax <= x1 && s.az >= z0 && s.az <= z1) cb(s);
+    }
+  }
   // Nearest segment covering (x,z) with distance <= hw + margin. Returns {seg,d,t,y} or null.
   query(x, z, margin = 0, filter = null, out = { seg: null, d: 0, t: 0, y: 0 }) {
     const a = this.map.get(this._key(Math.floor(x / this.cell), Math.floor(z / this.cell)));

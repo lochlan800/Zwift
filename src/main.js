@@ -28,7 +28,8 @@ import { createPosts } from './world/posts.js';
 import { markTownCentre, townYards, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsThicket, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
-import { createGhost, ghostDist, ghostTime } from './ride/ghost.js';
+import { createGhost } from './ride/ghost.js';
+import { ghostDist, ghostTime, LapTrace } from './ride/trace.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
 import { createPeople, WALKERS, DOGS } from './world/people.js';
 import { createFootways } from './world/footways.js';
@@ -300,7 +301,7 @@ if (COURSE) ui.loader.classList.remove('hidden');
 queueMicrotask(() => showWeight());
 homeRefresh();
 let rec = null;            // the ride being recorded
-const PACER_W = 200, GHOST_DT = 0.5;
+const PACER_W = 200;
 let pacerTrace = null, ghostNote = null, ghostNoteT = 0;
 function showToast(msg) { ghostNote = msg; ghostNoteT = 6; }
 let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; } catch (e) { return true; } })();
@@ -309,7 +310,7 @@ let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; 
 function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace; }
 function newRide() {
   return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, kcal: 0, maxV: 0, avgW: 0,
-    laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: [], _ghost: pickGhost() };
+    laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _ghost: pickGhost() };
 }
 // the ride second by second (ride/tape.js). It begins once the rider stands at the start
 function newTape(r) { const o = world.route, p = world.places || {}; r._tape = new Tape({ id: r.id, course: r.course, layout: r.layout, start: r.start, kg: bodyKg, lap: o.closed ? o.lap : 0, lead: o.lead, closed: o.closed, streets: p.streets || [], climbs: p.climbs || [] }); toTape(r, 0); }
@@ -320,7 +321,7 @@ function toTape(r, W) {
 // (the calories are the measured work, burn.js; a ride only keeps a number of its own where they are not: a trainer that knows only its speed)
 function saveRide() {
   if (!rec) return; let more = {}; const t = rec._tape && rec._tape.n > 5 && rec.dist >= 100 ? rec._tape.pack() : null;
-  if (t) { try { more = digest(readTape(t)); } catch (e) { console.error(e); } tapes.keep(t); if (!rec._map && world.places && world.places.map) { rec._map = true; tapes.keepMap(`${rec.course}:${rec.layout}`, world.places.map); } }
+  const T = t && readTape(t); if (T) { try { more = digest(T); } catch (e) { console.error(e); } tapes.keep(t); if (!rec._map && world.places && world.places.map) { rec._map = true; tapes.keepMap(`${rec.course}:${rec.layout}`, world.places.map); } }
   statsStore.save({ ...rec, ...more, kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 });
 }
 // what has been burnt, for the pause and the finish card
@@ -336,28 +337,19 @@ function trackRide(dt, v, P, W = P) {
   if (lead && !rec._onLap) {
     if (state.dist < lead) { saveNow(); return; }
     rec._onLap = true; rec._lapT = state.time - (v > 0 ? Math.min(dt, (state.dist - lead) / v) : 0);
-    rec._trace = []; rec._pt = 0; rec._pd = 0; rec._ghost = pickGhost(); if (rec._tape) rec._tape.begin(rec._lapT, lead);
+    rec._trace.start(); rec._ghost = pickGhost(); if (rec._tape) rec._tape.begin(rec._lapT, lead);
   }
-  // lap trace for the ghost: lap distance every GHOST_DT seconds of lap time (the clock waits while held, so does this)
-  { const lt = state.time - rec._lapT, ld = Math.min(L, state.dist - lead - rec.laps * L);
-    // slow frames can span several samples: interpolate between this frame and the last one
-    const pt = rec._pt != null && rec._pt <= lt ? rec._pt : lt, pd = rec._pd != null && rec._pt != null && rec._pt <= lt ? rec._pd : ld;
-    while (rec._trace.length * GHOST_DT <= lt) {
-      const ts = rec._trace.length * GHOST_DT, a = lt > pt ? Math.max(0, Math.min(1, (ts - pt) / (lt - pt))) : 1;
-      rec._trace.push(Math.max(rec._trace.length ? rec._trace[rec._trace.length - 1] : 0, pd + (ld - pd) * a));
-    }
-    rec._pt = lt; rec._pd = ld; }
+  // the lap as it is ridden, for the ghost (the clock waits while held, so does this)
   if (laps > rec.laps) {
-    const lt = state.time - rec._lapT;
+    // over the line, somewhere within this frame: the lap ended then, not at the end of the frame
+    const at = Math.max(rec._lapT, state.time - (v > 0 ? Math.min(dt, Math.max(0, state.dist - lead - laps * L) / v) : 0)), lt = at - rec._lapT, one = laps === rec.laps + 1, pts = one ? rec._trace.end(lt, L) : null;
     // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
-    if (laps === rec.laps + 1 && Math.abs(rec._trace.length - Math.ceil(lt / GHOST_DT)) <= 2 && rec._trace[0] < 5) {
-      const pts = rec._trace.slice(0, Math.max(1, Math.ceil(lt / GHOST_DT))); pts.push(L);
-      if (statsStore.offerLap(lt, GHOST_DT, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
-    }
-    if (rec._tape) rec._tape.lap(state.time, lt, state.dist);
-    rec._lapT = state.time; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
-    rec._trace = []; rec._pt = null; rec._pd = null; rec._ghost = pickGhost();
+    if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
+    if (rec._tape) rec._tape.lap(at, lt, lead + laps * L);
+    rec._lapT = at; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
+    rec._trace.start(one); rec._ghost = pickGhost();
   }
+  rec._trace.add(state.time - rec._lapT, Math.min(L, state.dist - lead - rec.laps * L));
   saveNow();
 }
 // checkpoint, so a closed tab keeps the ride
@@ -641,7 +633,7 @@ async function build() {
   progress(0.83, 'Planting trees');
   await nextFrame();
   await leaves;
-  const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, bIdx, line: whole.pts, bark: await bark });
+  const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, bIdx, roadIdx, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
   try { world.far = await createFarLand({ hf, meta, scene, cfg, trees, sunDir: sky.sunDir, slicer }); } catch (e) { console.error('far land failed', e); }
@@ -682,7 +674,7 @@ async function build() {
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);
   world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }
-  try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root); } catch (e) { console.error('ghost failed', e); }
+  try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root, world.ghost.mark); } catch (e) { console.error('ghost failed', e); }
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, route);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
@@ -731,7 +723,7 @@ async function build() {
   try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
   try { world.signs = createSigns({ features, route, roadIdx, bIdx, hf, pave: roads.pave, giveWays: roads.giveWays, cfg, course: C.id, trees: eachTree, edges: street.edges, renderer, off: C.surface.cornerMu ? () => 3.05 : null }); scene.add(world.signs.group); street.edges.dots.push(world.signs.dots); console.info('signs', JSON.stringify(world.signs.count), 'triangles', world.signs.tris, 'picture used', world.signs.used); } catch (e) { console.error('signs failed', e); }
   world.chase.cars = world.traffic ? () => world.traffic.vehicles : null;
-  world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z] });
+  world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z], people: () => world.climb && world.climb.spec });
   resize();
   placeRider(0, 0);
   // what the page after the ride tells places by: the streets and climbs along the course, and a light street map of it
@@ -831,7 +823,7 @@ function placeRider(dt, speed) {
 
 // ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
 const GP = new THREE.Vector3();
-const gst = { y: null, lift: 0, hdg: null, tilt: 0, s: 0, chipT: 0 };
+const gst = { y: null, lift: 0, hdg: null, tilt: 0, s: 0, chipT: 0, on: null };   // on: where on the ride the ghost is now, or null
 function placeGhost(gs, dt) {
   const { route, roadIdx, hf, ghost } = world;
   route.at(gs, GP, true); GP.y = route.groundY(gs);
@@ -858,12 +850,12 @@ function updateGhost(dt, moving) {
   g.setFade(g.fade + (want - g.fade) * Math.min(1, dt * (want ? 1.5 : 2.5)));
   if (tr && g.fade > 0.01) {
     const d = ghostDist(tr, lapT), rt = world.route, gs = rt.lead ? rt.lead + rt.lap + d : rt.wrapS(d);
-    placeGhost(gs, dt);
+    placeGhost(gs, dt); g.follow(U.uTime.value); gst.on = gs;
     const cd = camera.position.distanceTo(g.root.position);
-    g.setNear(Math.min(1, Math.max(0, (cd - 2.5) / 4)));
+    g.setNear(Math.min(1, Math.max(0, (cd - 1.5) / 1.8)));
     const gv = Math.max(0, (ghostDist(tr, lapT + 0.5) - ghostDist(tr, lapT - 0.5)));
     if (moving) g.update(dt, gv, leanAt(gs, gv), gv < 0.3 || lapT >= tr.lapTime ? 0 : easyCadence(gv, world.route.gradient(gs)), world.route.gradient(gs));
-  }
+  } else gst.on = null;
   // HUD: time gap to the ghost at your current lap distance (negative = you're ahead)
   if (ghostNoteT > 0) ghostNoteT -= dt;
   gst.chipT -= dt;
@@ -882,7 +874,7 @@ function updateGhost(dt, moving) {
   if (ghostNoteT > 0) { txt = '★'; cls = 'ahead'; }
   else if (tg == null) { txt = 'finished'; cls = 'behind'; }
   else if (lapT < 1 && lapD < 2) { txt = 'ready'; }
-  else { const gap = lapT - tg; txt = (gap <= 0 ? '−' : '+') + Math.abs(gap).toFixed(1) + 's'; cls = gap <= 0 ? 'ahead' : 'behind'; }
+  else { const gap = lapT - tg, a = Math.abs(gap).toFixed(1); txt = a === '0.0' ? 'level' : `${a} s ${gap < 0 ? 'ahead' : 'behind'}`; cls = gap <= 0 ? 'ahead' : 'behind'; }   // (you, not the ghost)
   ghostEl.gap.textContent = txt;
   ghostEl.chip.classList.toggle('ahead', cls === 'ahead'); ghostEl.chip.classList.toggle('behind', cls === 'behind');
 }
@@ -1086,7 +1078,7 @@ function frame(now, manual) {
       if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
-    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec ? rec.kcal : 0 });
+    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec ? rec.kcal : 0, ghost: gst.on });
     if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);

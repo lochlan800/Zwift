@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Flight } from './flight.js';
+import { Sight } from './sight.js';
+import { Drone } from './drone.js';
 
 // Camera rig. The default close chase camera is spring-damped, looks ahead along the route and never clips into
 // terrain or buildings. Further shots (close-up, side dolly, front, first person, drone, trackside TV and the slow
@@ -36,7 +38,7 @@ export class ChaseCamera {
     this.dLook = new THREE.Vector3(); this.dLookVel = new THREE.Vector3();
     this.cPos = new THREE.Vector3(); this.cLook = new THREE.Vector3();
     this.dDesired = new THREE.Vector3(); this.dTarget = new THREE.Vector3();
-    this.droneHeight = 9; this.droneBack = 10;   // low enough to see the rider clearly, high enough to see the area
+    this.drone = null; this.dK = 2; this.dT = -9;   // the drone's flight (drone.js), its height, and when it last flew
     // multi-shot rig
     this.shot = 0; this.prevShot = 0; this.blendT = 1; this.blendDur = 1.3; this.lift = 0; this.fresh = true; this.shotT = 0;
     this.sPos = new THREE.Vector3(); this.sVel = new THREE.Vector3(); this.sLook = new THREE.Vector3(); this.sLookVel = new THREE.Vector3();
@@ -46,7 +48,7 @@ export class ChaseCamera {
     this.lens = { coc: 0, near: 0, shutter: 0 };
     this.baseFov = camera.fov; this.fovLive = 1; this.fovT = 1; this.fovOut = 1; this.gc = 1.1; this.near = camera.near;
     this.sg = 1; this.sgT = 0; this.sd = 3.5; this.ang = 0; this.bobPh = 0; this.clk = 0;
-    this.spot = new THREE.Vector3(); this.spotDir = new THREE.Vector3(); this.spotN = 0;
+    this.spot = new THREE.Vector3(); this.spotN = 0; this.spotGo = 0; this.spotStay = 28; this.spotTick = 0; this.hidden = 0; this.unseen = false; this.sight = null;
     this.pending = -1; this.fade = 0; this.noPick = false; this.dR = new THREE.Vector3(); this.lean = 0; this.climbs = null; this.track = null; this.cars = null; this.fly = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
   }
   get high() { return this.mode === 1; }
@@ -124,17 +126,14 @@ export class ChaseCamera {
     this.target.x += this.rOffX; this.target.z += this.rOffZ;   // look ahead along the rider's own line
     this.target.y = this.target.y * 0.35 + (riderPos.y + 1.1) * 0.65;
     this.target.lerp(this.tmp2.copy(riderPos).setY(riderPos.y + 1.2), 0.6 + 0.3 * (this.turn || 0));
-    // drone: high, ~55 deg down, behind along the route heading, looking ahead
-    route.at(s - 60, this.dDesired);
-    this.tmp.subVectors(riderPos, this.dDesired); this.tmp.y = 0;
-    if (this.tmp.lengthSq() < 1) this.tmp.copy(this.fwd);
-    this.tmp.normalize();
-    this.dDesired.set(riderPos.x - this.tmp.x * this.droneBack, riderPos.y + this.droneHeight, riderPos.z - this.tmp.z * this.droneBack);
-    route.at(s + 45, this.dTarget);
-    this.dTarget.lerp(riderPos, 0.85);
+    // drone: over the ride behind the rider, looking ahead of them (drone.js: as high as the view needs it)
+    const flies = this.shot === SH.DRONE || (this.prevShot === SH.DRONE && this.blendT < 1) || (!this.initialized && this.mode === SH.DRONE); if (flies) {
+      if (!this.drone || this.drone.track !== this.track) this.drone = new Drone({ route, hf: this.hf, bi: this.bi, track: this.track }); const k = this.drone.plan(s, speed), first = !this.initialized || !(this.clk - this.dT < 0.5); this.dK = first ? k : this.dK + (k - this.dK) * (1 - Math.exp(-dt * 1.5));
+      const back = Drone.back(this.dK), was = this.dWas || (this.dWas = new THREE.Vector3()); was.copy(this.dDesired); route.at(route.closed ? route.advance(s, -back) : Math.max(0, s - back), this.dDesired); this.dDesired.y = Math.max(riderPos.y + Drone.up(this.dK), this.hf.sample(this.dDesired.x, this.dDesired.z) + 3);
+      route.at(route.closed ? route.advance(s, 45) : Math.min(route.length - 1, s + 45), this.dTarget); this.dTarget.lerp(riderPos, 0.85); if (first || was.distanceToSquared(this.dDesired) > 900) { this.dPos.copy(this.dDesired); this.dLook.copy(this.dTarget); this.dVel.set(0, 0, 0); this.dLookVel.set(0, 0, 0); } else this.dPos.add(was.subVectors(this.dDesired, was));   // it flies along the ride, not straight after the rider: no short cuts through the trees inside a bend
+    }
     if (!this.initialized) {
       this.pos.copy(this.desired); this.look.copy(this.target); this.vel.set(0, 0, 0); this.lookVel.set(0, 0, 0);
-      this.dPos.copy(this.dDesired); this.dLook.copy(this.dTarget); this.dVel.set(0, 0, 0); this.dLookVel.set(0, 0, 0);
       this.initialized = true; this.fresh = true; this.blendT = 1; this.pending = -1; this.fade = 0;
       this.shot = this.mode; this.shotT = 0;
       this.prevRider = this.prevRider || new THREE.Vector3(); this.prevRider.copy(riderPos); this.fovLive = FOV_S[this.shot]; this.fovOut = this.fovLive;
@@ -143,13 +142,12 @@ export class ChaseCamera {
     // camera doesn't trail further back the faster you ride
     if (this.prevRider && dt > 0) {
       this.tmp2.subVectors(riderPos, this.prevRider); this.dR.copy(this.tmp2);
-      if (this.tmp2.lengthSq() < 400) { this.pos.add(this.tmp2); this.look.add(this.tmp2); }
+      if (this.tmp2.lengthSq() < 400) { this.pos.add(this.tmp2); this.look.add(this.tmp2); if (flies) this.dLook.add(this.tmp2); }
     } else this.dR.set(0, 0, 0);
     (this.prevRider || (this.prevRider = new THREE.Vector3())).copy(riderPos);
     this._spring(this.pos, this.vel, this.desired, 3.2, dt);
     this._spring(this.look, this.lookVel, this.target, 4.5 - 1.8 * (this.turn || 0), dt);
-    this._spring(this.dPos, this.dVel, this.dDesired, 1.2, dt);
-    this._spring(this.dLook, this.dLookVel, this.dTarget, 2.0, dt);
+    if (flies) { this._spring(this.dPos, this.dVel, this.dDesired, 2.2, dt); this._spring(this.dLook, this.dLookVel, this.dTarget, 2.0, dt); this.dT = this.clk; }
     this._ground(this.pos);
     // ---- generic shots + blend
     this.shotT += dt;
@@ -218,15 +216,6 @@ export class ChaseCamera {
     }
     return maxD;
   }
-  // true when the straight line between two points is free of buildings and terrain
-  _los(ax, ay, az, bx, by, bz) {
-    const dx = bx - ax, dy = by - ay, dz = bz - az, n = Math.max(2, Math.ceil(Math.hypot(dx, dy, dz) / 1.5));
-    for (let i = 1; i < n; i++) {
-      const t = i / n, x = ax + dx * t, y = ay + dy * t, z = az + dz * t, b = this.bi.find(x, z);
-      if ((b && y < b.b + b.h + 0.3) || y < this.hf.sample(x, z) + 0.2) return false;
-    }
-    return true;
-  }
   // the climb festival (spectator crowds behind barriers on both verges) around route distance s
   _crowd(s) {
     const c = this.climbs; if (!c) return false;
@@ -244,24 +233,28 @@ export class ChaseCamera {
     if (cur < need * 0.65 && oth > cur + 1.2 && this.shotT - this.sgT > 3) { this.sg = -this.sg; this.sgT = this.shotT; return true; }
     return false;
   }
+  // where the trackside camera is set down next: beside the ride a little further on, wherever the rider can be seen best coming, passing and going
   _pickSpot(rp, s) {
-    const route = this.route, n = this.spotN++;
-    const Ds = [46, 56, 40, 66, 36];
-    let bx = 0, by = 0, bz = 0, bdx = 0, bdz = 1, best = -1;
-    for (let i = 0; i < Ds.length; i++) for (let k = 0; k < 2; k++) {
-      const D = Ds[i], sg = ((n + k) & 1) ? 1 : -1;
-      route.at(s + D, _a); route.at(s + D + 3, _b); route.at(s + D - 3, _c);
-      let tx = _b.x - _c.x, tz = _b.z - _c.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-      const crowd = this._crowd(s + D), off = crowd ? 7.2 : 5.6 + (n % 3) * 0.9, h = crowd ? 3.6 : 1.2 + ((n >> 1) % 3) * 0.7;   // over the crowd's heads
-      const x = _a.x - tz * sg * off, z = _a.z + tx * sg * off;
-      if (this.bi.find(x, z, 1.2)) continue;
-      const y = Math.max(this.hf.sample(x, z) + h, _a.y + 0.8);
-      let sc = 1 - i * 0.12;
-      for (let q = -22; q <= 14; q += 18) { route.at(s + D + q, _b); if (this._los(x, y, z, _b.x, _b.y + 1, _b.z)) sc += 2; }
-      if (sc > best) { best = sc; bx = x; by = y; bz = z; bdx = tx; bdz = tz; if (sc > 6) { i = 99; break; } }
+    const route = this.route, n = this.spotN++, Ds = [46, 56, 40, 66, 34, 25], GOOD = 0.93, stay = 26 + (n % 3) * 4; if (!this.sight || this.sight.track !== this.track) this.sight = new Sight({ hf: this.hf, bi: this.bi, track: this.track });
+    const S = this.sight, T = this.track, on = (x, v) => { route.at(x, v); if (T && T.offset) { const h = route.heading(x), o = T.offset(v.x, v.z); v.x += Math.cos(h) * o; v.z -= Math.sin(h) * o; } return v; };   // (the rider keeps a little left of the line)
+    route.at(s + 50, _a); S.gather(_a.x - 90, _a.z - 90, _a.x + 90, _a.z + 90); let bx = 0, by = 0, bz = 0, best = -1, go = 0;
+    for (let i = 0; i < Ds.length && best < GOOD; i++) for (let k = 0; k < 2 && best < GOOD; k++) {
+      const D = Ds[i], sg = ((n + k) & 1) ? 1 : -1; if (!route.closed && s + D > route.length - 1) continue; route.at(s + D, _a); route.at(s + D + 3, _b); route.at(s + D - 3, _c);
+      let tx = _b.x - _c.x, tz = _b.z - _c.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; const y0 = _a.y, X = _a.x, Z = _a.z, crowd = this._crowd(s + D);
+      for (const [off, h] of crowd ? [[7.2, 5.2]] : [[5.6 + (n % 3) * 0.9, 1.2 + ((n >> 1) % 3) * 0.7], [4.2, 1.5], [6.4, 4.6]]) {   // over the crowd's heads; from the grass; nearer; from up on a crane
+        const x = X - tz * sg * off, z = Z + tx * sg * off, y = Math.max(this.hf.sample(x, z) + h, y0 + 0.8); if (!S.free(x, y, z)) continue;
+        let see = 0, all = 0; for (let q = 4 - D; q <= stay; q += 3) { const w = q > -20 && q < 16 ? 2 : 1; all += w; on(s + D + q, _b); if (S.clear(x, y, z, _b.x, _b.y + 1, _b.z)) see += w; }
+        const sc = see / all - i * 0.02 - (h > 4 && !crowd ? 0.05 : 0); if (sc > best) { best = sc; bx = x; by = y; bz = z; go = D; } if (sc >= GOOD) break;
+      }
     }
-    if (best < 0) { route.at(s + 46, _a); bx = _a.x; by = _a.y + 3.2; bz = _a.z; }   // everything blocked: sit above the road
-    this.spot.set(bx, by, bz); this.spotDir.set(bdx, 0, bdz);
+    if (best < 0.3) { route.at(s + 46, _a); bx = _a.x; by = _a.y + 4.4; bz = _a.z; go = 46; }   // no room on either side: over the road
+    this.spot.set(bx, by, bz); this.spotSees = best; this.spotGo = go; this.spotStay = stay; this.hidden = 0;
+  }
+  // the trackside camera is done with this place: the rider is well past it (by the way ridden: round a bend they can be gone and still be near), or went out of sight
+  _spotDone(dt, rp) {
+    this.spotGo -= Math.min(200, this.dR.length()); if (this.spotGo < -this.spotStay || this.spot.distanceTo(rp) > 120) return true;
+    if ((this.spotTick = (this.spotTick + 1) % 5 || 0) === 0) this.unseen = !this.sight.clear(this.spot.x, this.spot.y, this.spot.z, rp.x, rp.y + 1, rp.z);
+    this.hidden = this.unseen ? this.hidden + dt : 0; return this.hidden > (this.spotGo < 0 ? 0.45 : 3.5);
   }
   _shot(sh, dt, rp, s, speed) {
     const route = this.route, fwd = this.fwd, rx = -fwd.z, rz = fwd.x, des = this.sDes, tar = this.sTar;
@@ -317,9 +310,7 @@ export class ChaseCamera {
       }
       case SH.TRACK: {
         if (fr) { this._pickSpot(rp, s); this.sPos.copy(this.spot); this.sLook.set(rp.x, rp.y + 1.1, rp.z); this.sLookVel.set(0, 0, 0); }
-        _a.subVectors(rp, this.spot);
-        const past = _a.x * this.spotDir.x + _a.z * this.spotDir.z, dist = Math.hypot(_a.x, _a.y, _a.z);
-        if (!fr && (past > 28 + (this.spotN % 3) * 4 || dist > 110)) {    // rider has gone by: hard cut to a new spot ahead
+        if (!fr && this._spotDone(dt, rp)) {    // rider has gone by: hard cut to a new spot ahead
           this._pickSpot(rp, s); this.sPos.copy(this.spot); this.sLook.set(rp.x, rp.y + 1.1, rp.z); this.sLookVel.set(0, 0, 0);
           this.blendT = 1; this.fovLive = this.fovT;
         }
