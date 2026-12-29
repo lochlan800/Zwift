@@ -468,14 +468,14 @@ export function createClimbFest(ctx) {
   }
   function clearCrowd() { for (const i of shown) { humans.release(actor[i]); actor[i] = null; } shown.length = 0; }
   function fireBurst(x, y, z, kind = 0) { const b = bursts[slot]; bkind[slot] = kind; slot = (slot + 1) % NBUR; b.set(x, y + 2.4, z, cClock); lastBurstEnd = cClock + 8.4; }
-  function burstAt(pp) {
+  function burstAt(pp, dir = 1) {   // dir: -1 for a rider who comes from the other side
     roadAt(pp.x, pp.z, pp.y);
     if (!R.ok) { fireBurst(pp.x, pp.y, pp.z); return; }
     const off = R.hw + R.verge + (R.pave > 0 ? 1.3 : 1.6);
     fireBurst(R.cx + R.nx * off, R.cy + R.lift + 0.1, R.cz + R.nz * off);
     fireBurst(R.cx - R.nx * off, R.cy + R.lift + 0.1, R.cz - R.nz * off);
-    for (const d of [4, 14, 26]) { route.at(pp.s + d, tmpV); fireBurst(tmpV.x, tmpV.y + 0.2, tmpV.z, 1); }   // paper showers over the road ahead
-    route.at(pp.s + 9, tmpV); fireBurst(tmpV.x, tmpV.y + 0.3, tmpV.z, 0);                                   // popper
+    for (const d of [4, 14, 26]) { route.at(pp.s + d * dir, tmpV); fireBurst(tmpV.x, tmpV.y + 0.2, tmpV.z, 1); }   // paper showers over the road ahead
+    route.at(pp.s + 9 * dir, tmpV); fireBurst(tmpV.x, tmpV.y + 0.3, tmpV.z, 0);                                   // popper
   }
 
   api.update = function update(dt, paused, riderPos, s, people = 0) {      // people: the clock everybody moves by (main.js)
@@ -492,9 +492,9 @@ export function createClimbFest(ctx) {
     if (lastCam.distanceToSquared(camera.position) > 144 || lastDir.dot(dir) < 0.88 || Math.abs(rain - lastRain) > 0.08) {
       lastCam.copy(camera.position); lastDir.copy(dir); lastRain = rain; rebuild(camera.position, rain);
     }
-    // confetti when the rider passes a party spot (only forward motion, not teleports)
-    if (!paused && prevS >= 0 && s > prevS && s - prevS < 40) {
-      for (const pp of partyPts) if (pp.s > prevS && pp.s <= s) { burstAt(pp); }
+    // confetti when the rider passes a party spot, whichever way they ride (only motion, not teleports)
+    if (!paused && prevS >= 0 && s !== prevS && Math.abs(s - prevS) < 40) {
+      const a = Math.min(s, prevS), b = Math.max(s, prevS); for (const pp of partyPts) if (pp.s > a && pp.s <= b) burstAt(pp, Math.sign(s - prevS));
     }
     prevS = s;
     // crowd loudness for the audio layer: nearby spectators (distance-weighted), louder around summits

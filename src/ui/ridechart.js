@@ -62,11 +62,11 @@ export function createRideChart({ box, T, on = {} }) {
     { const p = drawn.find((q) => q.l.id === 'w'), [ra, rb] = [Math.round(a), Math.round(b)]; let s = 0; for (let i = ra; i < rb; i++) s += T.w[i]; const w = s / Math.max(1, rb - ra), yy = p.Y(w), tx = word(PAD + PW, p.top - 6, `average ${Math.round(w)} W`, { class: 'avg-t', 'text-anchor': 'end' }); still.append(el('line', { x1: PAD, x2: PAD + PW, y1: f1(yy), y2: f1(yy), class: 'avg' }), tx);
       const tw = tx.getComputedTextLength ? tx.getComputedTextLength() : 80; still.append(el('line', { x1: PAD + PW - tw - 24, x2: PAD + PW - tw - 6, y1: p.top - 9.5, y2: p.top - 9.5, class: 'avg' })); }
     // laps and breaks, in a row of their own at the top
-    const g = el('g'), line = [...(T.from ? [[T.from[0], 'Lap 1']] : T.laps.length ? [[0, 'Lap 1']] : []), ...T.laps.map(([t], i) => [t, `Lap ${i + 2}`])]; let last = -99;
+    const g = el('g'), turned = (T.turns || []).filter((q) => q[0] > 1), line = turned.length ? [...turned.map(([t]) => [t, 'Turned round']), ...T.laps.map(([t, , d], i) => [t, `Lap ${i + 2}`])].sort((p, q) => p[0] - q[0]) : [...(T.from ? [[T.from[0], 'Lap 1']] : T.laps.length ? [[0, 'Lap 1']] : []), ...T.laps.map(([t], i) => [t, `Lap ${i + 2}`])]; let last = -99;
     line.forEach(([t, name], i) => {
       if (t > b - 0.5) return; const x = Math.round(X(Math.max(a, t))) + 0.5, next = i + 1 < line.length ? X(Math.min(b, line[i + 1][0])) : PAD + PW; if (next < PAD + 1) return;
       if (t > a + 0.5) g.append(el('line', { x1: x, x2: x, y1: 6, y2: foot, class: 'lap' })); if (t >= T.n - 3) return;
-      const wide = next - x, full = wide > 44; if (wide > 16 && x - last > (full ? 40 : 15)) { g.append(word(x + 5, 15, full ? name : name.slice(4), { class: 'lap-t' })); last = x; }
+      const wide = next - x, full = wide > (name.length > 8 ? 78 : 44); if (wide > 16 && x - last > (full ? 40 : 15)) { g.append(word(x + 5, 15, full ? name : name.length > 8 ? '↺' : name.slice(4), { class: 'lap-t' })); last = x; }
     });
     for (const [t, secs] of T.stops) if (t >= a && t <= b) { const x = Math.min(PAD + PW - 7, Math.max(PAD + 7, X(t))), c = el('g', { class: 'stop', transform: `translate(${f1(x)},11)` }, [el('line', { x1: 0, x2: 0, y1: 8, y2: foot - 11, class: 'stop-l' }), el('rect', { x: -8, y: -8, width: 16, height: 16, rx: 8 }), el('path', { d: 'M-2.2,-3.2V3.2M2.2,-3.2V3.2' })]), tt = el('title'); tt.textContent = `A break of ${clock(secs)}`; c.append(tt); g.append(c); }
     still.append(g);

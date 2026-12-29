@@ -74,6 +74,8 @@ export class SideTrack {
     // round off the steps
     const D = this.d; for (let r = 0; r < 4; r++) { let a = D[0]; for (let i = 1; i + 1 < n; i++) { const c = D[i]; if (this.sg[i - 1] === this.sg[i] && this.sg[i + 1] === this.sg[i]) D[i] = (a + 2 * c + D[i + 1]) / 4; a = c; } }
   }
+  // start anew at s, with the camera d metres out on a side: it stays there unless the other is a lot better
+  start(s, d, side) { this._lay(s, d, side); }
   // metres beside the line without anything in the way on a side (+1 right, -1 left): the least from s to s + len. (at() has laid the track there before)
   room(s, len, side) {
     const L = this.route.length, F = this.free[side > 0 ? 0 : 1]; let a = s - this.s0, m = 9; if (this.route.closed && a < -L / 2) a += this.route.lap || L;

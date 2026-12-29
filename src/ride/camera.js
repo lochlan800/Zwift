@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Flight } from './flight.js';
 import { Sight } from './sight.js';
 import { Drone } from './drone.js';
+import { turnBy } from './route.js';
 
 // Camera rig. The default close chase camera is spring-damped, looks ahead along the route and never clips into
 // terrain or buildings. Further shots (close-up, side dolly, front, first person, drone, trackside TV and the slow
@@ -48,6 +49,7 @@ export class ChaseCamera {
     this.lens = { coc: 0, near: 0, shutter: 0 };
     this.baseFov = camera.fov; this.fovLive = 1; this.fovT = 1; this.fovOut = 1; this.gc = 1.1; this.near = camera.near;
     this.sg = 1; this.sgT = 0; this.sd = 3.5; this.ang = 0; this.bobPh = 0; this.clk = 0;
+    this.bend = null; this.snap = this.swing = this.hold = false; this.holdT = 0; this.hP = new THREE.Vector3(); this.hL = new THREE.Vector3();   // turning round, see turnRound()
     this.spot = new THREE.Vector3(); this.spotN = 0; this.spotGo = 0; this.spotStay = 28; this.spotTick = 0; this.hidden = 0; this.unseen = false; this.sight = null;
     this.pending = -1; this.fade = 0; this.noPick = false; this.dR = new THREE.Vector3(); this.lean = 0; this.climbs = null; this.track = null; this.cars = null; this.fly = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
   }
@@ -60,7 +62,23 @@ export class ChaseCamera {
     if (m === SH.TRACK || this.shot === SH.TRACK) { this.pending = m; this.fade = Math.max(this.fade, 0.001); return; }
     this._begin(m, m === SH.FLY ? 3.2 : 1.3);
   }
+  // The rider swings round in the road to ride back (t: turn.js). A camera close behind or before them comes round with them, one beside them stays on that side of the
+  // road, one on its tripod films it. One in the air, or for someone who asks their device for little movement, keeps its place and watches; then the picture is cut to the new view
+  turnRound(t) {
+    const sh = this.shot; this.bend = t; this.drone = null; this.dT = -9; if (this.track) this.track.n = 0; if (!this.initialized) return; this.snap = true;
+    if (sh === SH.TRACK) this.spotGo = Math.min(this.spotGo, 0);
+    else if (sh === SH.DRONE || sh === SH.FLY || (this.calm && sh !== SH.FPV)) { this.hold = true; this.holdT = 0; this.hP.copy(this.cam.position); this.hL.copy(this.oLook); }
+    else if (sh === SH.SIDE) { this.sg = -this.sg; this.noPick = true; if (this.track) this.track.start(t.s1, this.sd, this.sg); this._begin(sh, 2.4, 0); }
+    else if (sh !== SH.FPV) { this._begin(sh, 3.8, 0.5); this.swing = true; this.swingR = Math.hypot(this.fOff.x, this.fOff.z); }
+  }
+  // from one place round the rider to another: about them, the way they come round themselves, not through them; nearer where a house stands in the way
+  _round(out, rp, to, e, dt) {
+    const a = this.fOff, bx = to.x - rp.x, bz = to.z - rp.z, a0 = Math.atan2(a.x, a.z), r0 = Math.hypot(a.x, a.z), r1 = Math.hypot(bx, bz); let d = turnBy(Math.atan2(bx, bz) - a0); if (d > 1) d -= 2 * Math.PI;
+    const b = a0 + d * e, r = r0 + (r1 - r0) * e, dx = Math.sin(b), dz = Math.cos(b), y = a.y + (to.y - rp.y - a.y) * e, free = this._clipDir(rp, dx, dz, r, 0.9, y, 1.2);
+    this.swingR += (free - this.swingR) * (1 - Math.exp(-dt * (free < this.swingR ? 9 : 2.5))); const q = e > 0.98 ? this.swingR + (r - this.swingR) * (e - 0.98) / 0.02 : this.swingR; out.set(rp.x + dx * q, rp.y + y, rp.z + dz * q);
+  }
   _begin(shot, dur, lift) {
+    this.swing = this.hold = false;
     if (!this.initialized) { this.shot = shot; this.prevShot = shot; this.fresh = true; this.blendT = 1; return; }
     if (dur > 0) {
       this.fOff.subVectors(this.cam.position, this.prevRider); this.fLookOff.subVectors(this.oLook, this.prevRider); this.fFov = this.fovOut;
@@ -127,7 +145,7 @@ export class ChaseCamera {
     this.target.y = this.target.y * 0.35 + (riderPos.y + 1.1) * 0.65;
     this.target.lerp(this.tmp2.copy(riderPos).setY(riderPos.y + 1.2), 0.6 + 0.3 * (this.turn || 0));
     // drone: over the ride behind the rider, looking ahead of them (drone.js: as high as the view needs it)
-    const flies = this.shot === SH.DRONE || (this.prevShot === SH.DRONE && this.blendT < 1) || (!this.initialized && this.mode === SH.DRONE); if (flies) {
+    const flies = this.shot === SH.DRONE || (this.prevShot === SH.DRONE && this.blendT < 1) || (!this.initialized && this.mode === SH.DRONE); if (flies && !this.hold) {
       if (!this.drone || this.drone.track !== this.track) this.drone = new Drone({ route, hf: this.hf, bi: this.bi, track: this.track }); const k = this.drone.plan(s, speed), first = !this.initialized || !(this.clk - this.dT < 0.5); this.dK = first ? k : this.dK + (k - this.dK) * (1 - Math.exp(-dt * 1.5));
       const back = Drone.back(this.dK), was = this.dWas || (this.dWas = new THREE.Vector3()); was.copy(this.dDesired); route.at(route.closed ? route.advance(s, -back) : Math.max(0, s - back), this.dDesired); this.dDesired.y = Math.max(riderPos.y + Drone.up(this.dK), this.hf.sample(this.dDesired.x, this.dDesired.z) + 3);
       route.at(route.closed ? route.advance(s, 45) : Math.min(route.length - 1, s + 45), this.dTarget); this.dTarget.lerp(riderPos, 0.85); if (first || was.distanceToSquared(this.dDesired) > 900) { this.dPos.copy(this.dDesired); this.dLook.copy(this.dTarget); this.dVel.set(0, 0, 0); this.dLookVel.set(0, 0, 0); } else this.dPos.add(was.subVectors(this.dDesired, was));   // it flies along the ride, not straight after the rider: no short cuts through the trees inside a bend
@@ -145,21 +163,25 @@ export class ChaseCamera {
       if (this.tmp2.lengthSq() < 400) { this.pos.add(this.tmp2); this.look.add(this.tmp2); if (flies) this.dLook.add(this.tmp2); }
     } else this.dR.set(0, 0, 0);
     (this.prevRider || (this.prevRider = new THREE.Vector3())).copy(riderPos);
+    if (this.snap) { this.snap = false; this.pos.copy(this.desired); this.vel.set(0, 0, 0); this.look.copy(this.target); this.lookVel.set(0, 0, 0); }
     this._spring(this.pos, this.vel, this.desired, 3.2, dt);
     this._spring(this.look, this.lookVel, this.target, 4.5 - 1.8 * (this.turn || 0), dt);
-    if (flies) { this._spring(this.dPos, this.dVel, this.dDesired, 2.2, dt); this._spring(this.dLook, this.dLookVel, this.dTarget, 2.0, dt); this.dT = this.clk; }
+    if (flies && !this.hold) { this._spring(this.dPos, this.dVel, this.dDesired, 2.2, dt); this._spring(this.dLook, this.dLookVel, this.dTarget, 2.0, dt); this.dT = this.clk; }
     this._ground(this.pos);
     // ---- generic shots + blend
     this.shotT += dt;
     const sh = this.shot;
     let lp = this.pos, ll = this.look;
-    if (sh === SH.DRONE) { lp = this.dPos; ll = this.dLook; }
+    if (this.hold) {
+      this.hL.lerp(_a.set(riderPos.x, riderPos.y + 1, riderPos.z), 1 - Math.exp(-dt * 2.2)); lp = this.hP; ll = this.hL;
+      if (!(this.bend.phase === 2) && (this.holdT += dt) > 0.6 && this.pending < 0) { this.pending = sh; this.fade = Math.max(this.fade, 0.001); }
+    } else if (sh === SH.DRONE) { lp = this.dPos; ll = this.dLook; }
     else if (sh === SH.FLY) {
       const F = this.fly || (this.fly = new Flight({ route, hf: this.hf, bi: this.bi, track: this.track, cars: this.cars, calm: this.calm })); if (this.fresh) F.on = false;
       F.update(dt, riderPos, s, speed, this.cam.aspect); lp = F.pos; ll = F.look; this.fovT = F.fov / this.baseFov; if (F.tired && this.pending < 0) { this.pending = SH.FLY; this.fade = Math.max(this.fade, 0.001); }
     } else if (sh !== SH.CHASE) { this._shot(sh, dt, riderPos, s, speed); lp = this.sPos; ll = this.sLook; }
-    if (sh !== SH.TRACK && sh !== SH.SIDE && sh !== SH.FLY) this.fovT = FOV_S[sh];
-    const cutT = sh === SH.SIDE ? 1 : sh === SH.FLY ? smoother(Math.min(1, Math.max(0, (this.fly.across - 0.6) / 0.25))) : 0; this.cut += (cutT - this.cut) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 3.5));
+    if (sh !== SH.TRACK && sh !== SH.SIDE && sh !== SH.FLY && !this.hold) this.fovT = FOV_S[sh];
+    const cutT = sh === SH.SIDE ? 1 : sh === SH.FLY && this.fly ? smoother(Math.min(1, Math.max(0, (this.fly.across - 0.6) / 0.25))) : 0; this.cut += (cutT - this.cut) * (this.fresh && this.blendT >= 1 ? 1 : 1 - Math.exp(-dt * 3.5));
     if (this.fresh) this.fovLive = this.fovT;
     this.fovLive += (this.fovT - this.fovLive) * (1 - Math.exp(-dt * (sh === SH.SIDE || sh === SH.FLY ? 9 : 3)));
     // speed: the faster, the wider the view (the camera behind the rider moves in as it widens, so the rider stays as big as ever); a slow
@@ -173,7 +195,7 @@ export class ChaseCamera {
     if (this.blendT < 1) {
       this.blendT = Math.min(1, this.blendT + dt / this.blendDur);
       const e = smoother(this.blendT);
-      cp.copy(riderPos).add(this.fOff).lerp(lp, e); cl.copy(riderPos).add(this.fLookOff).lerp(ll, e);
+      if (this.swing) this._round(cp, riderPos, lp, e, dt); else cp.copy(riderPos).add(this.fOff).lerp(lp, e); cl.copy(riderPos).add(this.fLookOff).lerp(ll, e);
       cp.y += Math.sin(e * Math.PI) * this.lift;
       this.fovOut = this.fFov + (this.fovLive - this.fFov) * e;
     } else { cp.copy(lp); cl.copy(ll); this.fovOut = this.fovLive; }
@@ -186,7 +208,7 @@ export class ChaseCamera {
     }
     // chase: never let the rider slide out of frame (fast corners, swinging out round cars, narrow portrait screens).
     // If the rider sits more than ~60% of the way to the screen edge, swing the look direction toward them just enough.
-    if (sh === SH.CHASE && this.blendT >= 1) {
+    if (sh === SH.CHASE && (this.blendT >= 1 || this.swing) && !this.hold) {
       const lx = cl.x - cp.x, lz = cl.z - cp.z, rx = riderPos.x - cp.x, rz = riderPos.z - cp.z;
       const a = Math.atan2(lx * rz - lz * rx, lx * rx + lz * rz);          // signed angle look -> rider (about y)
       const halfH = Math.atan(Math.tan((this.cam.fov * Math.PI / 180) * 0.5) * this.cam.aspect);
@@ -218,8 +240,8 @@ export class ChaseCamera {
   }
   // the climb festival (spectator crowds behind barriers on both verges) around route distance s
   _crowd(s) {
-    const c = this.climbs; if (!c) return false;
-    s = this.route.wrapS(s);
+    const c = this.climbs, r = this.route; if (!c) return false;
+    s = r.there ? r.there.wrapS(r.own(s)) : r.wrapS(s);
     for (let i = 0; i < c.length; i++) if (c[i].sz !== undefined && s >= c[i].sz - 15 && s <= c[i].s1 + 45) return true;
     return false;
   }
@@ -295,10 +317,10 @@ export class ChaseCamera {
         // so lane changes, kinks in the map line and small bumps don't shake the picture.
         const eye = this.eyeLocal || { y: 1.5, z: 0.25 };
         route.at(s + 10, _a); route.at(s - 2, this.tmp2);
-        let dx = _a.x - this.tmp2.x, dz = _a.z - this.tmp2.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+        let dx = _a.x - this.tmp2.x, dz = _a.z - this.tmp2.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl; const bend = this.bend && this.bend.phase === 2; if (bend) { dx = Math.sin(this.bend.at.yaw); dz = Math.cos(this.bend.at.yaw); }
         const grade = (_a.y - this.tmp2.y) / 12;
         if (fr || !this.fpvInit) { this.fpvDx = dx; this.fpvDz = dz; this.fpvG = grade; this.fpvY = rp.y; this.fpvInit = true; }
-        const kh = 1 - Math.exp(-dt * 2.5), kp = 1 - Math.exp(-dt * 1.5), ky = 1 - Math.exp(-dt * 6);
+        const kh = 1 - Math.exp(-dt * (bend ? 12 : 2.5)), kp = 1 - Math.exp(-dt * 1.5), ky = 1 - Math.exp(-dt * 6);
         this.fpvDx += (dx - this.fpvDx) * kh; this.fpvDz += (dz - this.fpvDz) * kh;
         const hl = Math.hypot(this.fpvDx, this.fpvDz) || 1; this.fpvDx /= hl; this.fpvDz /= hl;
         this.fpvG += (grade - this.fpvG) * kp;

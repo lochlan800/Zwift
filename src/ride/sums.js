@@ -75,17 +75,33 @@ export function zones(T, of, most, list) {
   return out;
 }
 
-// laps: { no, a, b, time, …part }. The last one may not be finished. The time of a lap is the one the game measured at the line
+// The ways of a ride that was turned round: { from, to: metres ridden, u: metres after the lap line at `from` (below 0 on a start section), way: 0 there, 1 back }
+export function waysOf(T) {
+  const end = T.d[T.n - 1], L = [[0, 0, -T.lead, 0], ...(T.turns || [])].map(([, d, u, way]) => ({ from: d, to: end, u, way })); L.forEach((p, i) => { if (L[i + 1]) p.to = Math.min(end, L[i + 1].from); });
+  return L.filter((p, i) => p.to > p.from || i === L.length - 1);
+}
+const wayAt = (W, d) => { let i = W.length - 1; while (i && W[i].from > d) i--; return W[i]; };
+
+// laps: { no, a, b, time, way, …part }. The last one may not be finished. The time of a lap is the one the game measured at the line
 export function lapsOf(T) {
-  const out = []; let t = T.from ? T.from[0] : 0;
-  T.laps.forEach(([end, time], i) => { out.push({ no: i + 1, done: true, ...part(T, t, end), time }); t = end; });
-  if (T.lap && T.n - t > 20 && T.d[T.n - 1] - distAt(T, t) > 50 && out.length) out.push({ no: out.length + 1, done: false, ...part(T, t, T.n) });
+  const W = waysOf(T), out = T.laps.map(([end, time, d], i) => ({ no: i + 1, done: true, ...part(T, Math.max(0, end - time), end), time, way: wayAt(W, d - 1).way })), l = T.laps[T.laps.length - 1], p = W[W.length - 1];
+  // the lap begun last: where the ride last came over the line, going the way it went then
+  if (!T.lap || !out.length) return out; const first = p.from + (p.u <= 0 ? -p.u : T.lap - p.u), k = Math.floor((T.d[T.n - 1] - first) / T.lap), line = k >= 0 ? first + k * T.lap : null, t = line == null ? null : l && Math.abs(l[2] - line) < 1 ? l[0] : timeAt(T, line);
+  if (t != null && T.n - t > 20 && T.d[T.n - 1] - distAt(T, t) > 50) out.push({ no: out.length + 1, done: false, ...part(T, t, T.n), way: p.way });
   return out;
 }
 // every time a climb was ridden from bottom to top: { climb, lap, t0, t1, time, …part }
 export function passes(T, climbs = T.climbs) {
-  const out = [], end = T.d[T.n - 1];
-  climbs.forEach((c, i) => { for (let k = 0; ; k++) { const a = T.lead + k * T.lap + c.a, b = T.lead + k * T.lap + c.b; if (b > end || (k && !T.closed)) break; const t0 = timeAt(T, a), t1 = timeAt(T, b); if (t0 == null || t1 == null) break; out.push({ climb: i, lap: k + 1, t0, t1, ...part(T, t0, t1), time: t1 - t0 }); if (!T.closed || !(T.lap > 0)) break; } });
+  const out = [], loop = T.closed && T.lap > 0;
+  climbs.forEach((c, i) => {
+    let n = 0; for (const p of waysOf(T)) {
+      if (p.way !== (c.way || 0)) continue; const at = p.from - p.u;   // where the lap line of the first lap is, in metres ridden
+      for (let k = loop ? Math.max(0, Math.ceil((p.u - c.a) / T.lap)) : 0; ; k++) {
+        const a = at + (loop ? k * T.lap : 0) + c.a, b = a + c.b - c.a; if (b > p.to) break; const t0 = timeAt(T, a), t1 = timeAt(T, b); if (t0 == null || t1 == null) break;
+        out.push({ climb: i, lap: ++n, t0, t1, ...part(T, t0, t1), time: t1 - t0 }); if (!loop) break;
+      }
+    }
+  });
   return out;
 }
 // the ride in equal pieces of so many metres, or of so many seconds; the last piece is what is left (nothing shorter than a tenth)
@@ -99,7 +115,10 @@ export function splits(T, by, metres = true) {
   return out;
 }
 // the name of the street at a moment, or ''
-export const streetOf = (T, t) => { const d = distAt(T, t), end = T.lead + T.lap; return T.streets.length ? streetAt(T.streets, T.closed && T.lap > 0 && d >= end ? T.lead + (d - T.lead) % T.lap : d) : ''; };
+export const streetOf = (T, t) => {
+  if (!T.streets.length) return ''; const d = distAt(T, t), p = wayAt(waysOf(T), d), u = p.u + d - p.from, on = T.closed && T.lap > 0 && u >= 0 ? u % T.lap : u;
+  return streetAt(T.streets, p.way ? T.lead + T.lap - on : T.lead + on);
+};
 
 // the big moments: { of, v, t } where t is the ride clock
 export function moments(T) {

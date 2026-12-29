@@ -57,7 +57,9 @@ import { createTraffic } from './world/traffic.js'; // street life (traffic / pe
 
 import { Route, Physics, turnBy } from './ride/route.js';
 import { easyCadence, Freewheel, DeadRhythm } from './ride/pedalling.js';
-import { ridingLine, moveTrail } from './ride/smoothline.js';
+import { ridingLine, moveTrail, smoothCourse } from './ride/smoothline.js';
+import { bothWays, otherLane, wayBack } from './ride/wayback.js';
+import { UTurn } from './ride/turn.js';
 import { RideGround, meetRide, surfaceAt, joinEnds } from './world/crossings.js';
 import { SideTrack } from './ride/sidetrack.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
@@ -70,7 +72,7 @@ import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
 import { digest } from './ride/sums.js';
-import { streetsAlong, climbsOf } from './ride/places.js';
+import { streetsAlong, climbsOf, streetsBack } from './ride/places.js';
 import { tapes } from './ui/tapes.js';
 import { mapData } from './ui/ridemap.js';
 import { createReport } from './ui/report.js';
@@ -232,7 +234,8 @@ const homeEl = {
   weekBars: $('hsWeekBars'), streak: $('hsStreak'), lifeKm: $('hsLifeKm'), lifeTime: $('hsLifeTime'), lifeElev: $('hsLifeElev'),
   lifeRides: $('hsLifeRides'), last: $('hsLast'), weekBurn: $('hsWeekBurn'), lifeKcal: $('hsLifeKcal'), lifeBars: $('hsLifeBars'),
 };
-function homeRefresh() { try { renderHome(homeEl, statsStore.all(), REG, COURSE); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
+let otherWay = false;   // the course is to be ridden the other way round (chosen on the home page)
+function homeRefresh() { try { renderHome(homeEl, statsStore.all(), REG, COURSE, otherWay); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
 const statsStore = createStatsStore(() => homeRefresh());
 if (C) statsStore.setCourse(C);
 // course picker: you choose the ride each time; the world for it only starts loading once it's picked
@@ -307,13 +310,16 @@ function showToast(msg) { ghostNote = msg; ghostNoteT = 6; }
 let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; } catch (e) { return true; } })();
 // the trace the ghost replays this lap: your best lap, or the pacer until you have one
 // (a stored lap must end at this lap's length: one ridden on an older line of the course is not raced)
-function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace; }
+// (the other way round has a best lap and a pacer of its own)
+function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace && pacerTrace[world.route && world.route.turned ? 1 : 0]; }
 function newRide() {
   return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, kcal: 0, maxV: 0, avgW: 0,
-    laps: 0, bestLap: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _ghost: pickGhost() };
+    laps: 0, bestLap: null, bestBack: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _ghost: pickGhost(), _line: world.route && world.route.turned,
+    // laps: whether a whole one is being ridden, the metres ridden when it began, and when the lap line comes next (a start section comes before lap 1)
+    _onLap: !(world.route && world.route.lead > 0), _lap0: 0, _next: world.route ? world.route.lead || world.route.lap : Infinity };
 }
 // the ride second by second (ride/tape.js). It begins once the rider stands at the start
-function newTape(r) { const o = world.route, p = world.places || {}; r._tape = new Tape({ id: r.id, course: r.course, layout: r.layout, start: r.start, kg: bodyKg, lap: o.closed ? o.lap : 0, lead: o.lead, closed: o.closed, streets: p.streets || [], climbs: p.climbs || [] }); toTape(r, 0); }
+function newTape(r) { const o = world.route, p = world.places || {}; r._tape = new Tape({ id: r.id, course: r.course, layout: r.layout, start: r.start, kg: bodyKg, lap: o.closed ? o.lap : 0, lead: o.there.lead, closed: o.closed, streets: p.streets || [], climbs: p.climbs || [] }); if (o.turned) tapeTurn(r, 0, 0, 0); toTape(r, 0); }
 function toTape(r, W) {
   world.route.at(state.s, P); const src = devices.source;
   r._tape.add(state.time, { w: W, d: state.dist, y: state.elev, x: P.x, z: P.z, g: state.grade, hr: devices.get('hr', 5000), cad: devices.driving ? devices.get('cadence') : null, src: src === 'power' || (src === 'speed' && devices.get('power') != null) ? MEASURED : src === 'speed' ? FROM_SPEED : GAME });
@@ -332,24 +338,22 @@ function trackRide(dt, v, P, W = P) {
   rec.kcal += W * dt / 1000;
   rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
   const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
-  // a start section ridden once (lead-in) comes before lap 1: the lap clock and the ghost's trace start at the lap line
-  const L = world.route.lap, lead = world.route.lead, laps = world.route.lapsAt(state.dist);
-  if (lead && !rec._onLap) {
-    if (state.dist < lead) { saveNow(); return; }
-    rec._onLap = true; rec._lapT = state.time - (v > 0 ? Math.min(dt, (state.dist - lead) / v) : 0);
-    rec._trace.start(); rec._ghost = pickGhost(); if (rec._tape) rec._tape.begin(rec._lapT, lead);
+  // over the lap line, somewhere within this frame: the lap ended (or lap 1 begins) then, not at the end of the frame
+  const L = world.route.lap, n = state.dist < rec._next ? 0 : 1 + Math.floor((state.dist - rec._next) / L);
+  if (n) {
+    const line = rec._next + (n - 1) * L, at = Math.max(rec._lapT, state.time - (v > 0 ? Math.min(dt, Math.max(0, state.dist - line) / v) : 0));
+    if (rec._onLap) {
+      const lt = at - rec._lapT, pts = n === 1 ? rec._trace.end(lt, L) : null, k = world.route.turned ? 'bestBack' : 'bestLap';
+      // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
+      if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
+      if (rec._tape) rec._tape.lap(at, lt, line);
+      rec.laps += n; if (!rec[k] || lt < rec[k]) rec[k] = lt;
+    } else { rec._onLap = true; if (rec._tape && !rec._tape.from) rec._tape.begin(at, line); }
+    rec._lapT = at; rec._lap0 = line; rec._next = line + L; state.from = world.route.turned ? world.route.there.length : null;
+    rec._trace.start(n === 1); rec._ghost = pickGhost(); rec._line = world.route.turned;
   }
   // the lap as it is ridden, for the ghost (the clock waits while held, so does this)
-  if (laps > rec.laps) {
-    // over the line, somewhere within this frame: the lap ended then, not at the end of the frame
-    const at = Math.max(rec._lapT, state.time - (v > 0 ? Math.min(dt, Math.max(0, state.dist - lead - laps * L) / v) : 0)), lt = at - rec._lapT, one = laps === rec.laps + 1, pts = one ? rec._trace.end(lt, L) : null;
-    // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
-    if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
-    if (rec._tape) rec._tape.lap(at, lt, lead + laps * L);
-    rec._lapT = at; rec.laps = laps; if (!rec.bestLap || lt < rec.bestLap) rec.bestLap = lt;
-    rec._trace.start(one); rec._ghost = pickGhost();
-  }
-  rec._trace.add(state.time - rec._lapT, Math.min(L, state.dist - lead - rec.laps * L));
+  if (rec._onLap) rec._trace.add(state.time - rec._lapT, Math.min(L, state.dist - rec._lap0));
   saveNow();
 }
 // checkpoint, so a closed tab keeps the ride
@@ -425,15 +429,17 @@ for (const b of document.querySelectorAll('.wt-step')) b.addEventListener('click
 // home route card lap estimate at the rider's 220 W, and the pacer ghost (a steady PACER_W) for riders with no best
 // lap yet - both through the same physics, at your weight
 function routeEstimates() {
-  const route = world.route, crr = C.surface.crr;
+  const both = world.route, route = both.turned ? both.back : both.there, crr = C.surface.crr;
   if (bodyKg == null) { $('rcEst').textContent = '–'; $('rcBurn').classList.add('hidden'); pacerTrace = null; return; }   // shown once you've entered your weight
   const ph = new Physics(); ph.Crr = crr; ph.m = riderMass(); ph.v = 2.5; let s = route.lead, t = 0;   // (one lap: a start section isn't part of it)
   while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
   $('rcEst').textContent = fmtDur(t);
   { const k = ph.P * t / 1000, e = $('rcBurn'); e.innerHTML = `${chocolate()}<span>${isP2P() ? 'This ride' : 'One lap'} burns about <b>${fmtBars(k)} chocolate bars</b> (${fmtKcal(k)} calories)</span>`; e.classList.remove('hidden'); }
-  const pp = new Physics(); pp.Crr = crr; pp.m = riderMass(); pp.P = PACER_W; pp.v = 2.5; let d = route.lead, tt = 0; const pts = [0];
-  while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { let v = pp.step(0.25, route.gradient(d)); v = pp.v = Math.min(v, route.vmax(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round((d - route.lead) * 10)); }
-  pts.push(Math.round(route.lap * 10)); pacerTrace = { lapTime: tt, dt: 0.5, pts, pacer: true };
+  pacerTrace = [both.there, both.back].map((route) => {
+    if (!route) return null; const pp = new Physics(); pp.Crr = crr; pp.m = riderMass(); pp.P = PACER_W; pp.v = 2.5; let d = route.lead, tt = 0; const pts = [0];
+    while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { let v = pp.step(0.25, route.gradient(d)); v = pp.v = Math.min(v, route.vmax(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round((d - route.lead) * 10)); }
+    pts.push(Math.round(route.lap * 10)); return { lapTime: tt, dt: 0.5, pts, pacer: true };
+  });
 }
 const devSheet = deviceSheet({ devices, pause: () => { if (state.mode === 'ride') $('pauseBtn').click(); } });
 // live readouts (home card, sheet, HUD extras) a few times a second
@@ -448,7 +454,7 @@ setInterval(() => {
   $('mHr').classList.toggle('hidden', hr == null); $('hHr').textContent = f(hr);
 }, 250);
 
-const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2 };
+const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2, from: null };   // from: where on the way there this lap began, when it was not at its line (after turning round)
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
@@ -654,8 +660,11 @@ async function build() {
   progress(0.94, 'Fitting the bike');
   world.routeDef = routeDef;
   world.raceLen = isP2P() ? route.length : raceLaps() > 0 ? route.lead + raceLaps() * route.lap : 0;   // 0 = no finish
-  if (C.surface.cornerMu) route.buildCornerLimits(C.surface.cornerMu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
-  world.route = route;
+  const mu = C.surface.cornerMu; if (mu) route.buildCornerLimits(mu);   // e.g. grass: corner speed limited by tyre grip, with braking into each bend
+  // the same loop the other way round, on roads in the other lane (a ride with a finish goes one way only). `route` is the way there, by which everything
+  // along it was built and is asked for; `ride` is the one being ridden, which changes when the rider turns round (ride.own(s): the same place on the way there)
+  const back = route.closed && !world.raceLen ? wayBack(route, mu ? null : otherLane(route, roadIdx), mu ? null : (P) => smoothCourse({ pts: P, lead: 0 }, { closed: true, reach: 0.5, tight: 0.7 }).pts) : null; if (back && mu) back.buildCornerLimits(mu);
+  const ride = world.route = bothWays(route, back); world.turn = new UTurn(ride);
   try { world.traffic = createTraffic(scene, features, hf, cfg, { tc, fleet: world.fleet }); } catch (e) { console.error('traffic failed', e); }
   progress(0.95, 'Inviting the crowd');
   await nextFrame();
@@ -668,7 +677,7 @@ async function build() {
   // the surface somebody walks on away from the pavements: a road or path if there is one, else the ground
   const pq = { seg: null, d: 0, t: 0, y: 0 }, lift = (r) => roadInfo(r)?.lift ?? 0.06;
   const ground = (x, z, y) => { const c = roads.pave.corner(x, z); if (c != null && Math.abs(c - y) < 1.5) return c; const q = roadIdx.query(x, z, 0, (s) => Math.abs((s.ay + s.by) * 0.5 - y) < 1.5, pq); return q ? q.y + lift(q.seg.ref) : hf.sample(x, z) + 0.02; };
-  try { world.foot = createFootways(roads.pave, route); console.info('footways', world.foot.ways.length, 'crossing places', world.foot.crossings.length, 'where the ride goes over them', world.foot.gates); world.people = createPeople(scene, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift, route, foot: world.foot }); } catch (e) { console.error('people failed', e); }
+  try { world.foot = createFootways(roads.pave, route); console.info('footways', world.foot.ways.length, 'crossing places', world.foot.crossings.length, 'where the ride goes over them', world.foot.gates); world.people = createPeople(scene, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift, route: ride, foot: world.foot }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
   try { world.animals = createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course: C.id }); if (world.animals) console.info('animals', world.animals.list.length); } catch (e) { console.error('animals failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
@@ -676,7 +685,7 @@ async function build() {
   world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }
   try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root, world.ghost.mark); } catch (e) { console.error('ghost failed', e); }
   world.audio = createAudio(); // [audio hook]
-  world.chase = new ChaseCamera(camera, hf, bIdx, route);
+  world.chase = new ChaseCamera(camera, hf, bIdx, ride);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
   world.physics = new Physics(); world.physics.Crr = C.surface.crr; if (bodyKg != null) world.physics.m = riderMass();
   devices.crr = C.surface.crr;
@@ -687,8 +696,7 @@ async function build() {
     $('rcName').textContent = C.name;
     $('rcDist').textContent = (route.lap / 1000).toFixed(1);
     $('rcClimb').textContent = Math.round(route.climb);
-    routeEstimates();
-    drawRoutePreview($('rcMap'), $('rcProfile'), route);
+    showWay();
   } catch (e) { console.error('route preview', e); }
   homeRefresh();
 
@@ -712,8 +720,8 @@ async function build() {
   try { world.motes = createMotes({ scene, cfg, own: grass.own }); } catch (e) { console.error('dust failed', e); }
   world.audio?.bindWeather({ onWeatherEvent });
   const crowdHandle = { level: 0 };   // (crowd audio removed: it sounded harsh; climbfest still writes the level here)
-  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route: world.route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees, ground: (x, z) => { const h = hf.sample(x, z); return surfaceAt(roadIdx, x, z, h, liftOf) ?? h; } }); } catch (e) { console.error('xc course failed', e); } }
-  try { world.climb = createClimbFest({ scene, camera, route: world.route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '', humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
+  if (C.dressing.xcCourse) { try { world.xc = createXcCourse({ scene, route, def: routeDef, hf, cfg, banner: C.dressing.banner, crowd: C.dressing.crowd, tape: C.dressing.tape, bIdx, trees: features.trees, ground: (x, z) => { const h = hf.sample(x, z); return surfaceAt(roadIdx, x, z, h, liftOf) ?? h; } }); } catch (e) { console.error('xc course failed', e); } }
+  try { world.climb = createClimbFest({ scene, camera, route, features, hf, roadIdx, bIdx, cfg, crossings: world.traffic && world.traffic.crossings, crowdHandle, stand: world.xc ? world.xc.stand : null, place: horbury ? 'Horbury' : '', humans: world.humans, crowd: world.crowd }); } catch (e) { console.error('climbfest failed', e); } // CLIMBFEST // [audio hook] thunder from lightning events
   if (world.climb && world.climb.spec && world.people) world.people.keepClear(world.climb.spec.x, world.climb.spec.z, world.climb.info.spectators);
   // stretches with people along both sides: the side camera stays above their heads there
   world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];
@@ -723,11 +731,11 @@ async function build() {
   try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
   try { world.signs = createSigns({ features, route, roadIdx, bIdx, hf, pave: roads.pave, giveWays: roads.giveWays, cfg, course: C.id, trees: eachTree, edges: street.edges, renderer, off: C.surface.cornerMu ? () => 3.05 : null }); scene.add(world.signs.group); street.edges.dots.push(world.signs.dots); console.info('signs', JSON.stringify(world.signs.count), 'triangles', world.signs.tris, 'picture used', world.signs.used); } catch (e) { console.error('signs failed', e); }
   world.chase.cars = world.traffic ? () => world.traffic.vehicles : null;
-  world.chase.track = new SideTrack({ route, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z], people: () => world.climb && world.climb.spec });
+  world.chase.track = new SideTrack({ route: ride, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts && { list: world.posts.list, side: (s) => (ride.turned ? -world.posts.side(ride.own(s)) : world.posts.side(s)) }, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z], people: () => world.climb && world.climb.spec });
   resize();
   placeRider(0, 0);
   // what the page after the ride tells places by: the streets and climbs along the course, and a light street map of it
-  try { const streets = streetsAlong(route, features.roads); world.places = { streets, climbs: climbsOf(route, streets), map: mapData({ route, features, landcover: data.landcover, hf }) }; } catch (e) { console.error('places failed', e); }
+  try { const streets = streetsAlong(route, features.roads); world.places = { streets, climbs: climbsOf(route, streets), climbsBack: back ? climbsOf(back, streetsBack(route, streets)) : [], map: mapData({ route, features, landcover: data.landcover, hf }) }; } catch (e) { console.error('places failed', e); }
   tapes.ready();
 
   // get the drawing programs ready, for the picture the scene is really drawn into (compiled for the screen, whose colours are worked
@@ -742,7 +750,7 @@ async function build() {
   await sendShapes(renderer, scene, camera, (k) => progress(0.98 + 0.01 * k, 'Loading the scenery'), gone, !!cfg.lite);
   if (gone()) return;
   if (post.lite) { post.light(); await world.sky.picture.whole(nextFrame); if (gone()) return; }
-  sendPictures(renderer, [scene, ...MOVERS.map((m) => m.mesh)]); world.ahead = createAhead({ renderer, scene, route });
+  sendPictures(renderer, [scene, ...MOVERS.map((m) => m.mesh)]); world.ahead = createAhead({ renderer, scene, route: ride });
   // the first picture (it sends everything to the graphics card) while the loading screen is still up, so that nothing stands still once you can ride
   progress(0.99, 'Almost ready'); await nextFrame();
   state.mode = 'title'; try { lastT = performance.now(); frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } catch (e) { console.error(e); }
@@ -772,28 +780,29 @@ const liftOf = (r) => roadInfo(r)?.lift ?? 0.06;   // the layer a road is drawn 
 // how far to lean for the bends: what balances the bend (speed^2 / radius), read about half a second ahead because a rider
 // tips in just before the turn (and the lean is eased, here and in rider.js), and easing off towards a comfortable most
 function leanAt(s, v) {
-  const { route } = world, d = v * 0.55, k = (route.bend(s + d * 0.6) + route.bend(s + d) + route.bend(s + d * 1.4)) / 3, most = C.surface.cornerMu ? 0.26 : 0.34;
-  return most * Math.tanh(Math.atan(v * v * k / 9.81) / most);
+  const { route } = world, d = v * 0.55; return leanFor(v, (route.bend(s + d * 0.6) + route.bend(s + d) + route.bend(s + d * 1.4)) / 3);
 }
+function leanFor(v, k) { const most = C.surface.cornerMu ? 0.26 : 0.34; return most * Math.tanh(Math.atan(v * v * k / 9.81) / most); }
 // how far left of the line the rider keeps
 function ridesLeft(x, z) {
   if (world.routeDef.side) return 0;   // route.pts is already the left-of-centre riding line when route.side is given
   const q = world.roadIdx.query(x, z, 1.0, null, tmpQ), w = q ? q.seg.ref._w : 6; return w >= 4.5 ? Math.min(1.4, w * 0.5 - 1.0) : Math.max(0, w * 0.5 - 0.9);
 }
 function placeRider(dt, speed) {
-  const { route, rider, roadIdx, hf } = world;
+  const { route, rider, roadIdx, hf, turn } = world, bend = turn.phase === 2 ? turn.at : null;   // bend: on the way round, to ride back (ride/turn.js)
   route.at(state.s, P, true); P.y = route.groundY(state.s);
-  const heading = route.heading(state.s);
+  const heading = bend ? bend.yaw : route.heading(state.s);
   // UK: keep left of the centreline (offset scaled to the carriageway width)
   const lx = Math.cos(heading), lz = -Math.sin(heading);
   const wantOff = ridesLeft(P.x, P.z);
   state.off = dt > 0 ? state.off + (wantOff - state.off) * Math.min(1, dt * 1.5) : wantOff;
   // traffic: swing out round slower vehicles (shift < 0 = towards the centre), max ~1.3 m/s sideways
   const tc = C.dressing.riderAvoidsTraffic && world.traffic && world.traffic.riderCtl;   // e.g. off-road there's no traffic to swing round
-  const shiftT = tc ? tc.shift : 0;
+  const shiftT = turn.phase === 1 ? turn.side : tc ? tc.shift : 0;   // (about to turn round: a little to the left first)
   // smooth, committed steering: a damped spring with limited sideways speed (1.2 m/s) and acceleration (1.6 m/s^2), so each
   // move eases in, travels at a steady rate and eases out instead of starting and stopping abruptly
-  if (dt > 0) {
+  if (bend) { state.offX = 0; state.offV = 0; }
+  else if (dt > 0) {
     const wn = 2.4;
     let a = wn * wn * (shiftT - (state.offX || 0)) - 2 * wn * (state.offV || 0);
     a = Math.max(-1.6, Math.min(1.6, a));
@@ -802,20 +811,20 @@ function placeRider(dt, speed) {
   } else { state.offV = 0; state.offX = state.offX || 0; }
   if (tc) tc.applied = state.offX;
   const off = state.off + state.offX;
-  P.x += lx * off; P.z += lz * off;
+  if (bend) { P.x = bend.x; P.z = bend.z; } else { P.x += lx * off; P.z += lz * off; }
   // ground: road surface under the wheels if available. Every road the ride passes over was brought to its height (crossings.js)
   const ry = P.y, gy = surfaceAt(roadIdx, P.x, P.z, ry, liftOf) ?? Math.max(ry + 0.05, hf.sample(P.x, P.z) + 0.05);
   // smooth only how far the surface lies above the route line: smoothing the height itself lags on a climb and sinks the tyres into the road
   state.liftY = dt > 0 && state.liftY != null ? state.liftY + (gy - ry - state.liftY) * Math.min(1, dt * 10) : gy - ry;
   state.groundY = ry + state.liftY;
   // the bike points along the line, plus a small steer into each sideways move
-  state.hdg = state.hdg == null || !(dt > 0) ? heading : state.hdg + turnBy(heading - state.hdg) * Math.min(1, dt * 12);
+  state.hdg = state.hdg == null || !(dt > 0) ? heading : state.hdg + turnBy(heading - state.hdg) * Math.min(1, dt * (bend ? 24 : 12));
   const steer = speed > 0.5 ? Math.atan((state.offV || 0) / speed) : 0;
-  if (dt > 0) state.lean += (leanAt(state.s, speed) - state.lean) * Math.min(1, dt * 4);
+  if (dt > 0) state.lean += ((bend ? leanFor(speed, bend.k) : leanAt(state.s, speed)) - state.lean) * Math.min(1, dt * 4);
   rider.root.position.set(P.x, state.groundY, P.z);
   rider.root.rotation.set(0, 0, 0);
   rider.root.rotateY(state.hdg + steer);
-  const tilt = route.tilt(state.s); state.tilt = state.tilt == null || !(dt > 0) ? tilt : state.tilt + (tilt - state.tilt) * Math.min(1, dt * 12);
+  const tilt = route.tilt(state.s) * (bend ? -bend.ahead : 1); state.tilt = state.tilt == null || !(dt > 0) ? tilt : state.tilt + (tilt - state.tilt) * Math.min(1, dt * 12);
   rider.root.rotateX(-Math.atan(state.tilt));
   state.heading = heading;
   return state.lean;
@@ -824,8 +833,8 @@ function placeRider(dt, speed) {
 // ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
 const GP = new THREE.Vector3();
 const gst = { y: null, lift: 0, hdg: null, tilt: 0, s: 0, chipT: 0, on: null };   // on: where on the ride the ghost is now, or null
-function placeGhost(gs, dt) {
-  const { route, roadIdx, hf, ghost } = world;
+function placeGhost(gs, dt, route) {
+  const { roadIdx, hf, ghost } = world;
   route.at(gs, GP, true); GP.y = route.groundY(gs);
   const heading = route.heading(gs), off = 0.95; GP.x += Math.cos(heading) * off; GP.z -= Math.sin(heading) * off;
   const ry = GP.y;
@@ -845,16 +854,16 @@ function updateGhost(dt, moving) {
   const g = world.ghost; if (!g) return;
   const tr = rec && rec._ghost;
   const lapT = rec ? state.time - rec._lapT : 0;
-  const onLead = !!rec && world.route.lead > 0 && !rec._onLap;   // the ghost waits for lap 1
-  const want = state.mode !== 'title' && ghostOn && tr && !onLead && lapT < tr.lapTime + 2 ? 1 : 0;
-  g.setFade(g.fade + (want - g.fade) * Math.min(1, dt * (want ? 1.5 : 2.5)));
+  const waits = !!rec && !rec._onLap;   // the ghost waits at the lap line: for lap 1 after a start section, or for the first whole lap after turning round
+  const want = state.mode !== 'title' && ghostOn && tr && !waits && lapT < tr.lapTime + 2 ? 1 : 0;
+  g.setFade(g.fade + (want - g.fade) * Math.min(1, dt * (want ? 1.5 : waits ? 6 : 2.5)));
   if (tr && g.fade > 0.01) {
-    const d = ghostDist(tr, lapT), rt = world.route, gs = rt.lead ? rt.lead + rt.lap + d : rt.wrapS(d);
-    placeGhost(gs, dt); g.follow(U.uTime.value); gst.on = gs;
+    const d = ghostDist(tr, lapT), rt = rec._line ? world.route.back : world.route.there, gs = rt.lead ? rt.lead + rt.lap + d : rt.wrapS(d);
+    placeGhost(gs, dt, rt); g.follow(U.uTime.value); gst.on = rec._line ? world.route.there.length - gs : gs;
     const cd = camera.position.distanceTo(g.root.position);
     g.setNear(Math.min(1, Math.max(0, (cd - 1.5) / 1.8)));
     const gv = Math.max(0, (ghostDist(tr, lapT + 0.5) - ghostDist(tr, lapT - 0.5)));
-    if (moving) g.update(dt, gv, leanAt(gs, gv), gv < 0.3 || lapT >= tr.lapTime ? 0 : easyCadence(gv, world.route.gradient(gs)), world.route.gradient(gs));
+    if (moving) g.update(dt, gv, rec._line === world.route.turned ? leanAt(gs, gv) : 0, gv < 0.3 || lapT >= tr.lapTime ? 0 : easyCadence(gv, rt.gradient(gs)), rt.gradient(gs));
   } else gst.on = null;
   // HUD: time gap to the ghost at your current lap distance (negative = you're ahead)
   if (ghostNoteT > 0) ghostNoteT -= dt;
@@ -863,12 +872,12 @@ function updateGhost(dt, moving) {
   ghostEl.chip.classList.toggle('hidden', !show);
   if (!show || gst.chipT > 0) return;
   gst.chipT = 0.25;
-  if (onLead) {
-    ghostEl.label.textContent = 'Start section · lap 1 in'; ghostEl.gap.textContent = `${Math.max(0, Math.round(world.route.lead - state.dist))} m`;
+  if (waits) {
+    ghostEl.label.textContent = world.turn.busy ? 'Turning round' : `${rec._turned || rec._line ? 'Other way round' : 'Start section'} · lap ${rec.laps + 1} in`; ghostEl.gap.textContent = Number.isFinite(rec._next) ? `${Math.max(0, Math.round(rec._next - state.dist))} m` : '';
     ghostEl.chip.classList.remove('ahead', 'behind'); return;
   }
   ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${PACER_W} W` : `Best ${lapWord()} · ${fmtTime(tr.lapTime)}`;
-  const lapD = state.dist - world.route.lead - (rec ? rec.laps * world.route.lap : 0);
+  const lapD = state.dist - (rec ? rec._lap0 : 0);
   const tg = ghostTime(tr, lapD);
   let txt = '', cls = '';
   if (ghostNoteT > 0) { txt = '★'; cls = 'ahead'; }
@@ -893,9 +902,10 @@ function startRide() {
   world.physics.m = riderMass();
   ui.title.classList.add('hidden');
   ui.hud.classList.remove('hidden');
-  world.hud.reset(); world.hud.resize();
+  world.hud.reset(otherWay ? 1 : 0); world.hud.resize(); turnButton();
   state.mode = 'ride';
-  state.s = 0; state.dist = 0; state.time = 0;
+  world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0);
+  state.s = 0; state.dist = 0; state.time = 0; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0);
   world.physics.v = devices.driving ? 0 : 2.5;
   state.held = devices.driving;
   rideClockFrom = performance.now();
@@ -905,6 +915,34 @@ function startRide() {
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
 }
 ui.ride.addEventListener('click', startRide);
+// ---- turning round: the rider slows down, swings round in the road and rides back the other way (ride/turn.js)
+const roadFree = (o) => !(world.traffic && world.traffic.vehicles.some((c) => { if (!c.on || c.ghostR > 0) return false; const dx = c.x - o.x, dz = c.z - o.z, f = Math.sin(o.yaw), g = Math.cos(o.yaw); return Math.abs(dx * f + dz * g) < c.len / 2 + 2 && Math.abs(dx * g - dz * f) < 5; }));
+function askTurn() {
+  if (state.mode !== 'ride' || !rec) return; const t = world.turn; if (t.phase === 2) return;
+  if (t.phase === 1) t.drop(); else if (!t.ask(state.s, state.speed)) showToast('You can turn round after the start section'); turnButton();
+}
+// once a frame while it goes on
+let waitHere = null;
+function turning(v) {
+  const t = world.turn, r = world.route, o = t.spot(state.s);
+  if (o && world.traffic) { if (!waitHere || Math.hypot(waitHere.x - o.x, waitHere.z - o.z) > 0.7) waitHere = { x: o.x, z: o.z, tx: Math.sin(o.yaw), tz: Math.cos(o.yaw) }; world.traffic.someoneAt(waitHere, 1.2); }   // the drivers see it coming, and wait
+  if (t.began) { statsStore.way(r.turned ? 1 : 0); if (rec) { rec._turned = true; rec._onLap = false; rec._next = Infinity; } world.chase.turnRound(t); }
+  if (t.done) {
+    const u = r.wrapS(t.s1) - r.lead, on = state.dist - t.past, line = u < 0.5 ? 0 : r.lap - u; state.offX = t.end - state.off; state.offV = 0; state.from = r.turned ? r.own(t.s1) : r.wrapS(t.s1);
+    if (rec) { rec._next = on + line; tapeTurn(rec, state.time - (v > 0 ? t.past / v : 0), on, u); } turnButton();
+  }
+  t.began = t.done = false;
+}
+// from here on the ride goes the way it goes now, u metres after the lap line
+function tapeTurn(r, t, d, u) { const w = world.route.turned; if (r._tape) { r._tape.turn(t, d, u, w ? 1 : 0); if (w && world.places) r._tape.info.climbsBack = world.places.climbsBack; } }
+function turnButton() { const b = $('turnBtn'), t = world.turn; if (!b) return; b.classList.toggle('hidden', !world.route || !world.route.back); b.classList.toggle('on', !!t && t.busy); b.setAttribute('aria-label', t && t.phase === 1 ? 'Do not turn round' : 'Turn round and ride the other way'); }
+// the same course the other way round, from its start: chosen on the home page
+function showWay() {
+  const r = world.route, b = $('wayBtn'); b.classList.toggle('hidden', !r.back); b.setAttribute('aria-pressed', String(otherWay)); $('rcLabel').textContent = otherWay ? 'Your course, the other way round' : 'Your course';
+  routeEstimates(); drawRoutePreview($('rcMap'), $('rcProfile'), otherWay ? r.back : r.there);
+}
+$('wayBtn').addEventListener('click', () => { if (!world.route || !world.route.back || state.mode !== 'title') return; otherWay = !otherWay; world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); state.s = 0; state.offX = 0; placeRider(0, 0); if (world.chase) world.chase.initialized = false; showWay(); homeRefresh(); });
+$('turnBtn').addEventListener('click', (e) => { askTurn(); e.currentTarget.blur(); });
 // ranges suited to a high viewpoint (drone only)
 function applyRanges(high) {
   world.sun.shadow.camera.far = high ? cfg.shadowFar * (cfg.tier === 'low' ? 1.3 : 2.2) : cfg.shadowFar;
@@ -951,8 +989,8 @@ $('resumeBtn').addEventListener('click', resumeRide);
 function toTitle(see) {
   closed(pauseRide, resumeRide, goHome);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
-  state.mode = 'title'; state.s = 0; placeRider(0, 0); camMenu.close(); updateCineClass();
-  saveRide(); const r = rec; rec = null; homeRefresh();
+  saveRide(); const r = rec; rec = null; world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); turnButton();
+  state.mode = 'title'; state.s = 0; state.offX = 0; placeRider(0, 0); camMenu.close(); updateCineClass(); homeRefresh();
   state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
   if (see === true && r && r.dist >= 100) showReport(statsStore.all().find((x) => x.id === r.id) || r, { tape: r._tape, map: world.places && world.places.map, fresh: true });
 }
@@ -962,7 +1000,7 @@ $('finSee').addEventListener('click', () => toTitle(true));
 function finishRide() {
   if (state.mode !== 'ride' || !rec) return;
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
-  world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec.kcal });
+  world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: world.route.own(state.s), way: world.route.turned ? 1 : 0, from: state.from, kcal: rec.kcal });
   camMenu.close(); world.audio?.pause(); closed(pauseRide, resumeRide); opened(goHome);
   saveRide();
   const n = raceLaps(), best = statsStore.ghost();
@@ -986,6 +1024,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if (e.key === 'Escape' && (state.mode === 'title' || state.mode === 'loading') && inFull) { window.horbury.full(); return; }
   if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
+  if (e.key === 'u' && state.mode === 'ride') askTurn();
   if (e.key === 'g' && (state.mode === 'ride' || state.mode === 'paused')) setGhostOn(!ghostOn);
   if (e.key === 'Escape' && camMenu.isOpen()) { camMenu.close(); return; }
   if (e.key === 'Escape' || e.key === 'p') { if (state.mode === 'ride') $('pauseBtn').click(); else if (state.mode === 'paused') $('resumeBtn').click(); }
@@ -1016,9 +1055,9 @@ function frame(now, manual) {
   const vdt = Math.min(0.1, rawDt);
   const dt = Math.min(0.05, rawDt);
   U.uTime.value += dt;
-  const { route, physics, rider, chase } = world;
+  const { route, physics, rider, chase, turn } = world;
   if (state.mode === 'ride') {
-    state.grade = route.gradient(state.s);
+    state.grade = route.gradient(state.s) * (turn.phase === 2 ? -turn.at.ahead : 1);
     let v, slowing = 0;
     const src = devices.source, v0 = physics.v;
     if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
@@ -1029,7 +1068,8 @@ function frame(now, manual) {
       physics.v += (target - physics.v) * Math.min(1, rdt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
     } else { physics.P = 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
     // off-road: no faster round a bend than the grass grip allows (brake into it, then power out again)
-    { const vm = route.vmax(state.s); if (physics.v > vm) { physics.v = vm; v = vm; slowing = rdt > 0 ? (v0 - vm) / rdt : 0; } }
+    // (and at walking pace round the bend, to ride back the other way)
+    { const vm = Math.min(route.vmax(state.s), turn.limit); if (physics.v > vm) { physics.v = vm; v = vm; slowing = rdt > 0 ? (v0 - vm) / rdt : 0; } }
     // with a trainer connected the rider only sets off once you pedal: standing still (start of the ride, or after
     // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
     if (devices.driving) {
@@ -1050,21 +1090,22 @@ function frame(now, manual) {
     // the finish of a point-to-point or of a race's last lap: stop exactly on the line, with the clock at that instant
     let finished = false;
     if (world.raceLen > 0 && v > 0 && state.dist + v * rdt >= world.raceLen) { rdt = Math.max(0, (world.raceLen - state.dist) / v); finished = true; }
-    state.s = route.advance(state.s, v * rdt);
+    if (turn.busy) state.s = turn.go(state.s, v * rdt, state.off + (state.offX || 0), roadFree); else state.s = route.advance(state.s, v * rdt);
     state.dist = finished ? world.raceLen : state.dist + v * rdt;
     if (!state.held) state.time += rdt;
+    if (turn.busy || turn.done) turning(v);
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
     const lean = placeRider(vdt, v);
     trackRide(rdt, v, physics.P, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P);
-    { const lapNo = !rec ? shownLap : route.lead && !rec._onLap ? 0 : rec.laps + 1;   // 0 = still on the start section
-      if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
+    { const lapNo = !rec ? shownLap : !rec._onLap ? (rec._turned || route.turned ? -1 : 0) : rec.laps + 1;   // 0 = still on the start section, -1 = turned round, not at the lap line yet
+      if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : lapNo < 0 ? '–' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     // the legs turn as fast as yours do. Without a trainer (or a cadence from it) they do what a rider would: slower up a hill, and no
     // pedalling with the brakes on for a bend or flat out downhill. Only for show: the speed is settled above.
     const sent = devices.driving ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
     const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.driving && glide) ? 0 : easyCadence(v, state.grade);
-    rider.update(vdt, v, lean, rpm, state.grade, turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));
+    rider.update(vdt, v, lean, rpm, state.grade, turn.phase === 2 ? -0.9 * Math.sin(Math.PI * Math.min(1, turn.at.u * 1.15)) : turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));   // (the last: where the rider looks)
     chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.climbs = world.crowdSpans;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
@@ -1078,7 +1119,7 @@ function frame(now, manual) {
       if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
-    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: state.s, kcal: rec ? rec.kcal : 0, ghost: gst.on });
+    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: route.own(state.s), way: route.turned ? 1 : 0, from: state.from, kcal: rec ? rec.kcal : 0, ghost: gst.on });
     if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
@@ -1099,9 +1140,10 @@ function frame(now, manual) {
   }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
-  if (world.air) world.air.step(dt, state.s, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly
+  const place = world.route.there.wrapS(world.route.own(state.s));   // where on the way there the rider is, whichever way they ride
+  if (world.air) world.air.step(dt, place, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly
   if (world.crowd && state.mode !== 'paused') { const pdt = Math.min(dt, 0.1); world.peopleClock += pdt; world.crowd.rider(rider.root.position, pdt); }
-  if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, route.wrapS(state.s), world.peopleClock); // CLIMBFEST
+  if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, place, world.peopleClock); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;
     // on a slow device the traffic takes several small steps a frame: were it slower than the rider, they would ride into cars that should have pulled away
     if (world.traffic) { const n = Math.max(1, Math.min(6, Math.ceil(rawDt / 0.05 - 1e-6))), d = Math.min(0.05, rawDt / n); for (let i = 0; i < n; i++) world.traffic.update(d, camera.position, rp, state.heading, state.speed, ps); }
@@ -1109,7 +1151,7 @@ function frame(now, manual) {
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera);
-    if (world.animals) world.animals.update(ps ? 0 : dt, camera, rp, state.speed, state.s); }
+    if (world.animals) world.animals.update(ps ? 0 : dt, camera, rp, state.speed, place); }
   world.terrain.update(camera); if (world.far) world.far.update(camera, U.uDrawn.value.y);
   world.trees.update(camera.position, camera);
   world.street.update(camera); if (world.posts) world.posts.update(camera);
@@ -1135,7 +1177,7 @@ function frame(now, manual) {
   U.uRiderPos.value.copy(rider.root.position);
   { const c = world.chase, e = camera.matrixWorld.elements, p = rider.root.position; U.uCut.value.set((state.mode === 'title' && !state.trial) || !c ? 0 : c.cut, -((p.x - camera.position.x) * e[8] + (p.y + 0.5 - camera.position.y) * e[9] + (p.z - camera.position.z) * e[10]), p.y + 0.02, 0); }
   if (dynres && world.place) {
-    const pb = placeBias(world.place.at(state.s));
+    const pb = placeBias(world.place.at(place));
     dynres.setPlace(pb);
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;

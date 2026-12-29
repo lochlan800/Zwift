@@ -17,8 +17,8 @@ export const GAME = 0, MEASURED = 1, FROM_SPEED = 2, NO_CAD = 255;
 const MOST = 24 * 3600, BREAK = 5;   // rows; and how many seconds of standing still are a break
 
 export class Tape {
-  // info: { id, course, layout, start, kg, lap, lead, closed, streets, climbs } (places.js)
-  constructor(info = {}) { this.info = info; this.n = 0; this.laps = []; this.stops = []; this.from = null; this.end = 0; this._t = 0; this._j = 0; this._p = null; this._wall = 0; this._room(1024); }
+  // info: { id, course, layout, start, kg, lap, lead, closed, streets, climbs } (places.js), and once it goes the other way round climbsBack: the climbs of the way back
+  constructor(info = {}) { this.info = info; this.n = 0; this.laps = []; this.stops = []; this.turns = []; this.from = null; this.end = 0; this._t = 0; this._j = 0; this._p = null; this._wall = 0; this._room(1024); }
   _room(n) { for (const k in COLS) { const a = new COLS[k](n); if (this[k]) a.set(this[k].subarray(0, this.n)); this[k] = a; } this.room = n; }
   // t: the ride clock now; s: { w, d, y, x, z, g, hr, cad, src } now, where w is what was pedalled since the last call; wall: the time of day (ms)
   add(t, s, wall = Date.now()) {
@@ -39,8 +39,10 @@ export class Tape {
   lap(t, time, d) { this.laps.push([t, time, d]); }
   // laps begin only now (a course with a start section that is ridden once)
   begin(t, d) { this.from = [t, d]; }
+  // from the metre d ridden on the ride goes one way (0: the way there, 1: the way back) and is u metres after the lap line, in the direction it goes
+  turn(t, d, u, way) { this.turns.push([t, d, u, way]); }
   // as it is kept: only the rows there are
-  pack() { const cols = {}; for (const k in COLS) cols[k] = this[k].slice(0, this.n); return { v: 1, ...this.info, n: this.n, end: this.end, laps: this.laps.map((l) => [...l]), stops: this.stops.map((l) => [...l]), from: this.from && [...this.from], cols }; }
+  pack() { const cols = {}; for (const k in COLS) cols[k] = this[k].slice(0, this.n); return { v: 1, ...this.info, n: this.n, end: this.end, laps: this.laps.map((l) => [...l]), stops: this.stops.map((l) => [...l]), from: this.from && [...this.from], ...(this.turns.length ? { turns: this.turns.map((l) => [...l]) } : {}), cols }; }
 }
 
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d), text = (v) => String(v == null ? '' : v).slice(0, 80);
@@ -53,6 +55,8 @@ export function read(o) {
   T.id = text(o.id); T.course = text(o.course); T.layout = num(o.layout, 1); T.start = num(o.start); T.end = Math.max(T.start, num(o.end)); T.kg = num(o.kg) >= 30 && num(o.kg) <= 200 ? num(o.kg) : null;
   T.lap = Math.max(0, num(o.lap)); T.lead = Math.max(0, num(o.lead)); T.closed = !!o.closed; T.laps = triples(o.laps, 3); T.stops = triples(o.stops, 2); T.from = triples([o.from], 2)[0] || null;
   T.streets = Array.isArray(o.streets) ? o.streets.filter((s) => Array.isArray(s) && Number.isFinite(s[0])).map((s) => [s[0], text(s[1])]).slice(0, 2000) : [];
-  T.climbs = Array.isArray(o.climbs) ? o.climbs.filter((c) => c && c.b > c.a && c.a >= 0 && Number.isFinite(c.up)).map((c) => ({ a: c.a, b: c.b, up: c.up, name: text(c.name) })).slice(0, 60) : [];
+  T.turns = triples(o.turns, 4).filter((q) => q[1] >= 0 && (q[3] === 0 || q[3] === 1)).sort((a, b) => a[1] - b[1]);
+  const climbs = (a, way) => (Array.isArray(a) ? a.filter((c) => c && c.b > c.a && c.a >= 0 && Number.isFinite(c.up)).map((c) => ({ a: c.a, b: c.b, up: c.up, name: text(c.name), ...(way ? { way } : {}) })).slice(0, 60) : []);
+  T.climbs = [...climbs(o.climbs, 0), ...(T.turns.length ? climbs(o.climbsBack, 1) : [])];
   return T;
 }

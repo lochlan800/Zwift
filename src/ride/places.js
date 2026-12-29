@@ -55,5 +55,9 @@ export function climbsOf(route, streets = [], { least = 7, steep = 0.022 } = {})
 }
 // the street most of a stretch is on
 function mainStreet(streets, route, a, b) { const m = new Map(); for (let s = a; s < b; s += 10) { const n = streetAt(streets, route.wrapS(s)); if (n) m.set(n, (m.get(n) || 0) + 1); } let best = '', most = (b - a) / 10 * 0.3; for (const [n, c] of m) if (c > most) { most = c; best = n; } return best; }
+/** the same streets in the order of the way back (wayback.js), in metres of that way */
+export function streetsBack(route, streets) {
+  const end = route.lead + route.lap, out = []; for (let i = streets.length - 1; i >= 0; i--) { const to = Math.min(end, i + 1 < streets.length ? streets[i + 1][0] : end); if (to > route.lead) out.push([Math.round(end - to), streets[i][1]]); } return out;
+}
 // the street at a place on the line (metres, 0 … length)
 export function streetAt(streets, s) { let lo = 0, hi = streets.length - 1; if (hi < 0) return ''; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (streets[m][0] <= s) lo = m; else hi = m - 1; } return streets[lo][1]; }

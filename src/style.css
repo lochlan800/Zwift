@@ -570,3 +570,14 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 @media (max-height: 480px) and (orientation: landscape) { .burn-row .choc { width: 42px; } .burn-pop { --x: 0%; left: auto; right: calc(150px + var(--sar)); top: calc(10px + var(--sat)); padding: 9px 18px 9px 12px; } .burn-pop .choc { width: 66px; } .burn-pop b { font-size: 18px; } .burn-pop span { font-size: 13px; } }
 @media (max-height: 480px) and (max-width: 759px) and (orientation: landscape) { .burn-pop { left: calc(10px + var(--sal)); right: auto; top: calc(104px + var(--sat)); } }   /* (no room beside the numbers) */
 @media (prefers-reduced-motion: reduce) { .burn-pop, .burn-pop .sq { animation: none; } .burn-pop .sq { opacity: .16; } }
+
+/* turning round while riding (above the sound button; on a phone held sideways between that and the camera), and the other way round on the home page */
+.turn-btn { top: auto; bottom: calc(206px + var(--sab)); align-content: center; gap: 1px; font-family: inherit; }
+.turn-btn svg { width: 21px; height: 21px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.turn-btn span { font-size: 9px; line-height: 1; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.turn-btn.on { background: linear-gradient(180deg, #ffc46b, #ff8f2e); border-color: transparent; color: #1d1206; } .turn-btn.on svg { stroke: #1d1206; }
+@media (max-height: 480px) and (orientation: landscape) { .turn-btn { bottom: calc(76px + var(--sab)); } }
+.rc-side { display: grid; justify-items: end; gap: 7px; flex: none; }
+.way-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .08); color: var(--ink); font: 700 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.way-btn::after { content: ""; position: absolute; inset: -8px -6px; } .way-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.way-btn[aria-pressed="true"] { background: linear-gradient(180deg, #ffc46b, #ff8f2e); border-color: transparent; color: #1d1206; }

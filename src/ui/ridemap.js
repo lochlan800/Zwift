@@ -82,7 +82,7 @@ export function createRideMap({ box, T, map, on = {} }) {
   function draw() {
     W = Math.round(box.clientWidth) || 400; H = Math.round(box.clientHeight) || 280; view = fit(bounds, W, H); drawMap(canvas, map, view, W, H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     let d = ''; for (let i = 0; i < line.length; i += 2) d += `${i ? 'L' : 'M'}${f(view.x(line[i]))},${f(view.y(line[i + 1]))}`; course.setAttribute('d', d);
-    const once = T.closed && T.lap > 0 ? T.lead + T.lap * 1.002 : Infinity; let last = T.n - 1; if (T.d[last] > once) { last = 0; while (T.d[last] < once) last++; } const w = rows(0, last); under.setAttribute('d', w); way.setAttribute('d', w);
+    const once = T.closed && T.lap > 0 && !(T.turns && T.turns.some((q) => q[1] > 0)) ? T.lead + T.lap * 1.002 : Infinity; let last = T.n - 1; if (T.d[last] > once) { last = 0; while (T.d[last] < once) last++; } const w = rows(0, last); under.setAttribute('d', w); way.setAttribute('d', w);
     ends.textContent = ''; const a = [view.x(line[0]), view.y(line[1])]; ends.append(put('circle', { cx: f(a[0]), cy: f(a[1]), r: 5.5, class: 'rl-start' })); if (!T.closed) ends.append(put('rect', { x: f(view.x(line[line.length - 2]) - 5), y: f(view.y(line[line.length - 1]) - 5), width: 10, height: 10, rx: 2, class: 'rl-start' }));
     names.textContent = ''; if (map && T.streets.length > 1) {
       const by = new Map(); T.streets.forEach(([s, name], i) => { if (!name) return; const b = i + 1 < T.streets.length ? T.streets[i + 1][0] : map.length, o = by.get(name); if (!o || b - s > o.len) by.set(name, { len: b - s, mid: (s + b) / 2 }); });

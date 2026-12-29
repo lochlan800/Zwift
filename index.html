@@ -296,8 +296,9 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
 
         <div class="route-card">
           <div class="rc-head">
-            <div><div class="rc-label">Your course</div><div class="rc-name" id="rcName">Horbury Loop</div></div>
-            <div class="rc-badge" id="rcBadge">Road loop</div>
+            <div><div class="rc-label" id="rcLabel">Your course</div><div class="rc-name" id="rcName">Horbury Loop</div></div>
+            <div class="rc-side"><div class="rc-badge" id="rcBadge">Road loop</div>
+              <button type="button" class="way-btn hidden" id="wayBtn" aria-pressed="false" aria-label="Ride it the other way round"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg><span>Reverse</span></button></div>
           </div>
           <div class="rc-body">
             <svg class="rc-map" id="rcMap" aria-label="Route map"></svg>
@@ -464,6 +465,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">
       <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
     </button>
+    <button id="turnBtn" class="icon-btn turn-btn hidden" aria-label="Turn round and ride the other way"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V9.5a4.5 4.5 0 0 1 9 0V17M12.4 13.6l3.6 3.6 3.6-3.6"/></svg><span>Turn</span></button>
     <button id="camBtn" class="cam-btn" aria-label="Camera view" aria-haspopup="menu" aria-expanded="false">
       <svg viewBox="0 0 24 24"><path d="M12 3l2.2 3.6H9.8zM4 9h16v9H4zm8 1.6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
       <span id="camLabel">Chase</span>
