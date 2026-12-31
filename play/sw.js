@@ -1,6 +1,6 @@
 // Keeps the game's files on this device, so that it opens at once and without internet. stage.mjs writes the list: every file of this
 // version with the fingerprint of what is in it, and which ones are needed to open the game at all.
-const VERSION = 'e88e2129ff8e', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
+const VERSION = '2031454452dc', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
 const FILES = {
  "devices/browser.js": "b6bc5192050059af",
  "devices/line.js": "a62a0e9a8f5a250f",
@@ -64,7 +64,7 @@ const FILES = {
  "game/hd/wall_sooty_s.webp": "908a7da59a104b39",
  "game/hd/wall_stock.webp": "386b1e133a5c097c",
  "game/hd/wall_stock_s.webp": "51d39b7ac95bd93b",
- "game/index.html": "d9785d4bb0f23614",
+ "game/index.html": "1a252a676cfa432e",
  "icon-192.png": "387200c09431b8e3",
  "icon-512.png": "de2d5687f8e0dda5",
  "icon-full-512.png": "a20580b2dac8dcd9",
