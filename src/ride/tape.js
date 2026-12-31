@@ -56,6 +56,7 @@ export function read(o) {
   T.lap = Math.max(0, num(o.lap)); T.lead = Math.max(0, num(o.lead)); T.closed = !!o.closed; T.laps = triples(o.laps, 3); T.stops = triples(o.stops, 2); T.from = triples([o.from], 2)[0] || null;
   T.streets = Array.isArray(o.streets) ? o.streets.filter((s) => Array.isArray(s) && Number.isFinite(s[0])).map((s) => [s[0], text(s[1])]).slice(0, 2000) : [];
   T.turns = triples(o.turns, 4).filter((q) => q[1] >= 0 && (q[3] === 0 || q[3] === 1)).sort((a, b) => a[1] - b[1]);
+  T.field = Array.isArray(o.field) ? o.field.slice(0, 300) : null;   // (the other riders at the end of the ride: ui/placing.js reads it)
   const climbs = (a, way) => (Array.isArray(a) ? a.filter((c) => c && c.b > c.a && c.a >= 0 && Number.isFinite(c.up)).map((c) => ({ a: c.a, b: c.b, up: c.up, name: text(c.name), ...(way ? { way } : {}) })).slice(0, 60) : []);
   T.climbs = [...climbs(o.climbs, 0), ...(T.turns.length ? climbs(o.climbsBack, 1) : [])];
   return T;

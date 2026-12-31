@@ -18,8 +18,10 @@ const HEAD = /* glsl */`precision highp float; precision highp int; precision hi
 in vec2 vUv;
 uniform vec2 uRes;       // picture size in pixels (all spreads are in full size pixels)
 `;
-const SPREAD = /* glsl */`
+const MATES = 5;
+const SPREAD = `#define MATES ${MATES}` + /* glsl */`
 uniform sampler2D tDepth; uniform mat4 uInv, uPrev, uPrevR, uRid; uniform vec3 uSunR; uniform vec2 uNF; uniform vec4 uLens; uniform vec3 uShut;
+uniform int uMates; uniform vec4 uMate[MATES]; uniform vec2 uMateT[MATES];   // the other riders next to yours: where they are in your rider's frame and how much of the blur they are spared; sine and cosine of how they are turned
 // uLens: circle (px) at infinity, focus distance, largest circle in front, how much is let off as sharp; uShut: shutter / frame time, longest streak (px), lean
 // how close the way from a place to the sun comes to a round part of the rider or the bike (middle c, half size r; under 1: right through it)
 float past(vec3 q, vec3 c, vec3 r) { c.x += c.y * uShut.z; vec3 a = (q - c) / r, s = uSunR / r; a += s * max(-dot(a, s) / dot(s, s), 0.0); return dot(a, a); }
@@ -27,6 +29,8 @@ void spread(vec2 uv, float d, out vec2 mv, out float coc, out float z, out float
   vec4 p = uInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); p /= p.w; z = -p.z;
   vec3 q = (uRid * p).xyz;   // rider's frame: x left, y up, z ahead, from the ground between the wheels
   float body = smoothstep(0.015, 0.06, q.y) * step(q.y, 2.05) * step(abs(q.z), 1.12) * step(abs(q.x - q.y * uShut.z), 0.46);
+  float mate = 0.0, spare = 0.0;
+  for (int i = 0; i < uMates; i++) { vec3 a = q - uMate[i].xyz; float k = smoothstep(0.02, 0.08, a.y) * step(a.y, 2.0) * step(abs(a.x * uMateT[i].x + a.z * uMateT[i].y), 1.1) * step(abs(a.x * uMateT[i].y - a.z * uMateT[i].x), 0.5); mate = max(mate, k); spare = max(spare, k * uMate[i].w); }
   // keep: in the shadow of the wheels, the legs or the back
   float shade = 0.0;
   if (body < 1.0) { shade = smoothstep(0.7, 3.6, min(min(past(q, vec3(0.0, 0.34, -0.49), vec3(0.10, 0.37, 0.37)), past(q, vec3(0.0, 0.34, 0.50), vec3(0.10, 0.37, 0.37))), min(past(q, vec3(0.0, 0.64, -0.02), vec3(0.18, 0.44, 0.44)), past(q, vec3(0.0, 1.28, 0.16), vec3(0.24, 0.46, 0.50))))); shade = (1.0 - shade * shade * shade) * (1.0 - body); }
@@ -34,9 +38,9 @@ void spread(vec2 uv, float d, out vec2 mv, out float coc, out float z, out float
   if (uShut.x > 0.0) {
     vec4 w0 = uPrev * p, w1 = uPrevR * p;
     vec2 m0 = w0.w > 0.0 ? uv - (w0.xy / w0.w * 0.5 + 0.5) : vec2(0.0), m1 = w1.w > 0.0 ? uv - (w1.xy / w1.w * 0.5 + 0.5) : vec2(0.0);
-    mv = mix(m0, m1, body) * uRes * uShut.x; float l = length(mv); mv *= l > uShut.y ? uShut.y / l : 1.0;
+    mv = mix(m0, m1, max(body, mate)) * uRes * uShut.x; float l = length(mv); mv *= l > uShut.y ? uShut.y / l : 1.0;
   }
-  coc = uLens.x * (1.0 - uLens.y / max(z, 0.05)); coc = sign(coc) * max(abs(coc) - uLens.w, 0.0); coc = max(coc, -uLens.z) * (1.0 - body);
+  coc = uLens.x * (1.0 - uLens.y / max(z, 0.05)); coc = sign(coc) * max(abs(coc) - uLens.w, 0.0); coc = max(coc, -uLens.z) * (1.0 - max(body, spare));
 }
 float size(vec2 mv, float coc) { return abs(coc) + 0.5 * length(mv); }
 `;
@@ -125,7 +129,8 @@ export class LensPass extends Pass {
   constructor(camera, taps) {
     super('LensPass'); this.needsDepthTexture = true; this.needsSwap = true; this.enabled = false; this.cam = camera;
     const u = this.u = { uNz: U.uNz, uRes: { value: new THREE.Vector2(1, 1) }, tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() }, uPrevR: { value: new THREE.Matrix4() }, uRid: { value: new THREE.Matrix4() },
-      uSunR: { value: new THREE.Vector3(0, 1, 0) }, uNF: { value: new THREE.Vector2(0.35, 9000) }, uLens: { value: new THREE.Vector4(0, 5, 0, 0.5) }, uShut: { value: new THREE.Vector3(0, 40, 0) }, tColor: { value: null } };
+      uSunR: { value: new THREE.Vector3(0, 1, 0) }, uNF: { value: new THREE.Vector2(0.35, 9000) }, uLens: { value: new THREE.Vector4(0, 5, 0, 0.5) }, uShut: { value: new THREE.Vector3(0, 40, 0) }, tColor: { value: null },
+      uMates: { value: 0 }, uMate: { value: Array.from({ length: MATES }, () => new THREE.Vector4()) }, uMateT: { value: Array.from({ length: MATES }, () => new THREE.Vector2()) } };
     const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.rA = new THREE.WebGLRenderTarget(4, 4, { ...half, count: 2 }); const [c, m] = this.rA.textures; c.generateMipmaps = true; c.minFilter = THREE.LinearMipmapLinearFilter; m.minFilter = m.magFilter = THREE.NearestFilter;
     this.rT = new THREE.WebGLRenderTarget(1, 1, { ...half, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.rN = this.rT.clone(); this.rB = new THREE.WebGLRenderTarget(4, 4, half);
@@ -145,7 +150,8 @@ export class LensPass extends Pass {
     this.rA.setSize(a, b); this.rB.setSize(a, b); this.rT.setSize(c, d); this.rN.setSize(c, d);
   }
   // once a frame, before drawing. shot: { coc: circle at infinity as a share of the picture's height, near: the same for things in front, shutter: seconds }
-  track(dt, rider, lean, sunDir, shot, k = 1) {
+  // mates: the other riders in the picture, the nearest first: { x, y, z, hdg }
+  track(dt, rider, lean, sunDir, shot, k = 1, mates = null) {
     const cam = this.cam, u = this.u; cam.updateMatrixWorld();
     this.vp0.copy(this.vp1); this.r0.copy(this.r1); this.c0.copy(this.c1); this.vp1.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.r1.copy(rider.position); this.c1.copy(cam.position);
     // a cut, a jump or the first frame: nothing to compare with
@@ -155,6 +161,7 @@ export class LensPass extends Pass {
     u.uInv.value.copy(cam.projectionMatrixInverse); u.uPrev.value.multiplyMatrices(this.vp0, cw);
     this.shake.makeTranslation(this.r0.x - this.r1.x, this.r0.y - this.r1.y, this.r0.z - this.r1.z); u.uPrevR.value.multiplyMatrices(this.vp0, this.shake).multiply(cw);
     this.shake.copy(rider.matrixWorld).invert(); u.uRid.value.multiplyMatrices(this.shake, cw); u.uSunR.value.copy(sunDir).transformDirection(this.shake);
+    let n = 0; if (mates) { const f = rider.matrixWorld.elements, h = Math.atan2(f[8], f[10]); for (const m of mates) { if (n >= MATES) break; this.v.set(m.x, m.y, m.z).applyMatrix4(this.shake); const d = this.v.length(); if (d > 24) continue; u.uMate.value[n].set(this.v.x, this.v.y, this.v.z, 0.82 * Math.min(1, Math.max(0, (16 - d) / 11))); u.uMateT.value[n++].set(Math.sin(m.hdg - h), Math.cos(m.hdg - h)); } } u.uMates.value = n;
     const e = cw.elements; this.v.copy(this.r1); this.v.y += 0.9; this.v.sub(this.c1); const focus = Math.max(0.6, -(this.v.x * e[8] + this.v.y * e[9] + this.v.z * e[10]));
     // focused far away the same lens blurs less behind the subject
     const f = Math.min(1, Math.sqrt(6 / Math.max(6, focus)) * 1.05); u.uLens.value.set(coc * H * f, focus, shot.near * k * H, 0.35);

@@ -37,6 +37,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(0, 0, 0, 'YXZ'), _ps = new THREE.Vector3(), _pp = new THREE.Vector3();
   const nodeRes = new Map();          // junction node -> { id: vehicle index, t: seconds left }
   let blinkT = 0, darkK = 0, lightsWanted = false;
+  const AHEAD = 0.6;   // seconds: how long before a touch that nobody can avoid a vehicle turns see-through
   // rider interaction output, read by main.js each frame: lateral shift (m, negative = towards the road centre) and a speed cap (m/s)
   const riderCtl = { shift: 0, cap: Infinity, passing: null, blockedT: 0, applied: 0 };
 
@@ -119,7 +120,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     v.on = true; v.e = e; v.dir = dir; v.s = s;
     v.off = laneOff(e); v.offT = v.off; v.offV = 0; v.sqT = 0; v.yaw = undefined; v.v = quiet ? e.lim * 0.8 : Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
     v.stall = 0; v.ghost = 0; v.stop = 0; v.overtaking = false; v.lastStopE = -1; v.yieldR = 0;
-    v.next = null; v.nextFor = null; v.turn = 0; v.indT = 0; v.brakeT = 0; v.prevV = v.v; v.res = -1; v.lights = lightsWanted; v.lightsT = 0; v.wasStopped = false; v.ghostR = 0;
+    v.next = null; v.nextFor = null; v.turn = 0; v.indT = 0; v.brakeT = 0; v.prevV = v.v; v.res = -1; v.lights = lightsWanted; v.lightsT = 0; v.wasStopped = false; v.ghostR = 0; v.w = 0;
     const p = fleet.pick(rnd, v.bus ? 'bus' : 'moving'); v.type = p.type; v.c = p.c; v.c2 = p.c2; v.seed = p.seed; v.len = p.len; v.half = v.hw = p.half; v.high = p.high; v.vf = v.bus ? 0.9 : 0.82 + rnd() * 0.3; v.steer = 0; v.lod = 2;
     v.px = undefined;
     place(v, 0, true);
@@ -146,7 +147,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     v.x = out.x + lx * o + v.bx; v.z = out.z + lz * o + v.bz;
     // the front wheels point where the car is going
     if (snap || v.lastYaw === undefined) v.lastYaw = v.yaw;
-    if (dt > 0) { const w = types[v.type].wheel, t = Math.atan((v.yaw - v.lastYaw + (v.offV || 0) * dt / 6) / dt * (w[1] - w[2]) / Math.max(1.5, v.v)); v.steer += (Math.max(-0.55, Math.min(0.55, t)) - v.steer) * Math.min(1, dt * 5); v.lastYaw = v.yaw; }
+    if (dt > 0) { const w = types[v.type].wheel, t = Math.atan((v.yaw - v.lastYaw + (v.offV || 0) * dt / 6) / dt * (w[1] - w[2]) / Math.max(1.5, v.v)); v.steer += (Math.max(-0.55, Math.min(0.55, t)) - v.steer) * Math.min(1, dt * 5); v.w += (Math.max(-1.5, Math.min(1.5, (v.yaw - v.lastYaw) / dt)) - v.w) * Math.min(1, dt * 6); v.lastYaw = v.yaw; }
     v.tx = out.tx; v.tz = out.tz;
   }
 
@@ -325,14 +326,18 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     target = Math.max(target, oncLim);
     riderCtl.shift = target;
     riderCtl.cap = Infinity;
-    // last resort (no room to steer round, rider speed is fixed): the vehicle turns see-through and the rider rides through it
+    // last resort (no room to steer round, rider speed is fixed): the vehicle turns see-through and the rider rides through it. Looked at for the
+    // next moment with both going on round their own bend: where the road turns, the oncoming lane lies straight in front of a rider, and still nobody is in the way
+    const dy = rider.yaw - (riderCtl.yaw ?? rider.yaw), w = Math.atan2(Math.sin(dy), Math.cos(dy)) / dt; riderCtl.yaw = rider.yaw; riderCtl.w = (riderCtl.w || 0) + (Math.max(-1.5, Math.min(1.5, w)) - (riderCtl.w || 0)) * Math.min(1, dt * 6);
     for (const v of veh) {
       if (!v.on) continue;
       if (v.ghostR > 0) v.ghostR -= dt;
-      const al = alo(v), la = lat(v), c = Math.abs(v.tx * fx + v.tz * fz);
-      const sn = Math.sqrt(Math.max(0, 1 - c * c));   // true extents of the (possibly angled) vehicle box along / across the rider
-      const hl = v.len * 0.5 * c + v.hw * sn + 0.95, hw = v.hw * c + v.len * 0.5 * sn + 0.45;
-      if (al > -hl && al < hl + rider.v * 0.6 && Math.abs(la) < hw) v.ghostR = 1.2;
+      const dx = v.x - rider.x, dz = v.z - rider.z, far = v.len * 0.5 + 2 + (rider.v + v.v) * AHEAD; if (dx * dx + dz * dz > far * far) continue;
+      for (let t = 0; t <= AHEAD + 0.01; t += 0.1) {
+        const a = rider.yaw + riderCtl.w * t * 0.5, b = v.yaw + (v.w || 0) * t * 0.5, y = v.yaw + (v.w || 0) * t, r = rider.yaw + riderCtl.w * t - y, sn = Math.abs(Math.sin(r)), cs = Math.abs(Math.cos(r));
+        const ox = Math.sin(a) * rider.v * t - dx - Math.sin(b) * v.v * t, oz = Math.cos(a) * rider.v * t - dz - Math.cos(b) * v.v * t;   // the rider as seen from the vehicle, t seconds from now
+        if (Math.abs(ox * Math.sin(y) + oz * Math.cos(y)) < v.len * 0.5 + 0.95 * cs + 0.45 * sn && Math.abs(ox * Math.cos(y) - oz * Math.sin(y)) < v.hw + 0.45 * cs + 0.95 * sn) { v.ghostR = 1.2; break; }
+      }
     }
   }
 

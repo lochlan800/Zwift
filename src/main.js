@@ -74,7 +74,9 @@ import { createStatsStore, renderHome, renderStats, drawRoutePreview, esc, fmtDu
 import { badgesOf, medal } from './ui/badges.js';
 import { readGoals, setGoal } from './ui/goals.js';
 import { createNews } from './ui/news.js';
-import { Board, Tags, ordinal } from './ui/board.js';
+import { Board, Tags } from './ui/board.js';
+import { keepStanding, ordinal } from './ui/placing.js';
+import { lapLine, lapSheet } from './ui/leaders.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
@@ -247,7 +249,15 @@ const homeEl = {
 };
 let otherWay = false;   // the course is to be ridden the other way round (chosen on the home page)
 let goalOpen = false;   // the goal for the week is being chosen
-function homeRefresh() { if (rec) return; try { renderHome(homeEl, statsStore.all(), REG, COURSE, otherWay, goalOpen); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
+let homeSums = null;    // what the home page was last filled with (stats.js summarize)
+function homeRefresh() { if (rec) return; try { homeSums = renderHome(homeEl, statsStore.all(), REG, COURSE, otherWay, goalOpen); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } leadCard(); }
+// the course's leaderboard: everybody's best lap with yours among them, one line on its card and all of it when that is tapped (ui/leaders.js)
+let leadTurn = 0; const ownLap = (way) => { const b = homeSums && (way ? homeSums.R.bestBackBy : homeSums.R.bestLapBy)[C.id]; return b ? b.v : null; };
+async function leadCard() {
+  const b = $('rcLead'), O = world.others, way = otherWay, mine = ++leadTurn; if (!O || !world.route || !world.route.closed) { b.classList.add('hidden'); return; } if (state.mode === 'loading') return;   // (it takes a moment to work out: not while the ride is still being built)
+  try { const laps = await O.laps(way); if (mine !== leadTurn) return; if (laps.length) b.innerHTML = lapLine(laps, ownLap(way)); b.classList.toggle('hidden', !laps.length); } catch (e) { console.error('leaderboard', e); b.classList.add('hidden'); }
+}
+$('rcLead').addEventListener('click', () => { const O = world.others; if (O) lapSheet({ name: C.name, back: otherWay, both: !!world.route.back, get: async (way) => ({ laps: await O.laps(way), own: ownLap(way), need: bodyKg == null ? null : (time) => O.watts(way, riderMass(), time) }) }); });
 let rec = null;            // the ride being recorded (the home page is not kept up while it lasts)
 const statsStore = createStatsStore(() => homeRefresh());
 $('hsGoal').addEventListener('click', (e) => { const n = e.target.closest('[data-goal]'), c = e.target.closest('[data-change]'); if (!n && !c) return; if (n) setGoal(+n.dataset.goal); goalOpen = !n; homeRefresh(); const f = $('hsGoal').querySelector(n ? '[data-change]' : '[aria-pressed="true"], [data-goal]'); if (f && e.detail === 0) f.focus(); });
@@ -350,11 +360,12 @@ function toTape(r, W) {
 }
 // (the calories are the measured work, burn.js; a ride only keeps a number of its own where they are not: a trainer that knows only its speed)
 function saveRide() {
-  if (!rec) return; let more = {}; const t = rec._tape && rec._tape.n > 5 && rec.dist >= 100 ? rec._tape.pack() : null;
+  if (!rec) return; let more = {}; const O = others(), board = O ? { place: O.field.place, of: O.field.riders.length + 1 } : {}; if (rec._tape) rec._tape.info.field = O ? keepStanding(O.field) : undefined;   // (who was where, for the leaderboard on the page after the ride)
+  const t = rec._tape && rec._tape.n > 5 && rec.dist >= 100 ? rec._tape.pack() : null;
   const T = t && readTape(t); if (T) { try { more = digest(T); } catch (e) { console.error(e); } tapes.keep(t); if (!rec._map && world.places && world.places.map) { rec._map = true; tapes.keepMap(`${rec.course}:${rec.layout}`, world.places.map); } }
   const wx = Object.keys(rec._wx).filter((w) => rec._wx[w] >= 45);   // (three quarters of a minute, so that it was really there)
   const aim = heart && heart.steer.t > 0 ? { at: heart.steer.target, ...heart.steer.time, ...(heart.pretend ? { pretend: 1 } : {}) } : null;
-  statsStore.save({ ...rec, ...more, wx, ...(aim ? { aim } : {}), kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 });
+  statsStore.save({ ...rec, ...more, ...board, wx, ...(aim ? { aim } : {}), kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 });
 }
 // what has been burnt, for the pause and the finish card
 const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
@@ -825,7 +836,7 @@ async function build() {
   ui.ride.disabled = false;
   ui.ride.classList.add('ready'); sayGraphics();
   ui.loader.style.transition = 'opacity .5s'; ui.loader.style.opacity = '0'; setTimeout(() => ui.loader.classList.add('hidden'), 520);
-  state.mode = 'title';
+  state.mode = 'title'; leadCard();
 }
 
 // ---------------------------------------------------------------- ride logic
@@ -1244,7 +1255,7 @@ function frame(now, manual) {
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;
   }
-  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' && !state.trial ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1);
+  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' && !state.trial ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1, others() ? others().view.order : null);
   if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
   if (world.made) world.made.draw(camera, rider.root.position);
   if (manual) return;   // test hook: logic only, no drawing

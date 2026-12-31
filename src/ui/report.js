@@ -15,6 +15,8 @@ import { stravaSheet } from './sendoff.js';
 import { badgesOf, left, medal } from './badges.js';
 import { PARTS, counted, real as heartRide, share as perfectly } from '../made/aim.js';
 import { NEAR } from '../made/steer.js';
+import { ordinal, readStanding } from './placing.js';
+import { resultHtml, resultWords } from './leaders.js';
 import { readGoals } from './goals.js';
 
 const n0 = (v) => Math.round(v).toLocaleString(), kmh = (v) => (v * 3.6).toFixed(1), at2 = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -76,14 +78,15 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
   function draw(map) {
     const P = T ? part(T) : null, by = T ? whose(T) : R.by, real = T ? measured(T) >= 10 : !!R.pw, kg = T && T.kg, laps = T ? lapsOf(T) : [], kcal = burnt(R), wavg = T ? (real ? weighted(T) : null) : R.wavg, hr = P && P.hr ? [P.hr, P.hrMax] : R.hr, cad = P && P.cad ? [P.cad, P.cadMax] : R.cad;
     const w = by === FROM_SPEED && P ? P.w : R.avgW;   // (a trainer that knows only its speed: the watts worked out from it)
-    D = { P, by, real, kg, laps, wavg, hr, cad, w, old: alike() };
+    const board = T ? readStanding(T.field, R.dist) : null, place = board ? board.findIndex((x) => !x.who) + 1 : R.place, of = board ? board.length : R.of;
+    D = { P, by, real, kg, laps, wavg, hr, cad, w, old: alike(), board };
     const tile = (val, unit, name, more = '') => `<div class="tile"><b>${val}${unit ? `<em>${unit}</em>` : ''}</b><span>${name}${more ? `<small>${more}</small>` : ''}</span></div>`;
-    const tiles = [tile(fmtKm(R.dist, 2), 'km', 'Distance'), tile(clock(R.time), '', 'Riding time'), ...(R.aim && counted(R.aim) ? [tile(clock(R.aim.perfect), '', 'On “Perfect”', `${Math.round(perfectly(R.aim) * 100)} % of the time`)] : []), tile(kmh(R.time ? R.dist / R.time : 0), 'km/h', 'Average speed', R.maxV ? `top ${kmh(R.maxV)}` : ''), tile(n0(w), 'W', 'Average power', real && T ? `top ${n0(best(T, 1).w)}` : ''),
+    const tiles = [tile(fmtKm(R.dist, 2), 'km', 'Distance'), tile(clock(R.time), '', 'Riding time'), ...(place ? [tile(ordinal(place), '', 'Place', `of ${of} riders`)] : []), ...(R.aim && counted(R.aim) ? [tile(clock(R.aim.perfect), '', 'On “Perfect”', `${Math.round(perfectly(R.aim) * 100)} % of the time`)] : []), tile(kmh(R.time ? R.dist / R.time : 0), 'km/h', 'Average speed', R.maxV ? `top ${kmh(R.maxV)}` : ''), tile(n0(w), 'W', 'Average power', real && T ? `top ${n0(best(T, 1).w)}` : ''),
       ...(cad ? [tile(n0(cad[0]), '', 'Average RPM', `top ${n0(cad[1])}`)] : []), ...(hr ? [tile(n0(hr[0]), 'bpm', 'Heart rate', `top ${n0(hr[1])}`)] : wavg ? [tile(n0(wavg), 'W', 'Weighted average', 'hard parts count more')] : []), tile(n0(R.elev), 'm', 'Climbing'),
       tile(fmtKcal(kcal), '', 'Calories burnt'), tile(`<span class="nb">${fmtBars(kcal)}${chocolate()}</span>`, '', 'Chocolate bars'), ...(R.bestLap || R.bestBack ? [tile(clock(R.bestLap || R.bestBack), '', 'Best lap', R.bestLap ? `${R.laps} lap${R.laps === 1 ? '' : 's'}` : 'the other way round')] : R.maxV ? [tile(kmh(R.maxV), 'km/h', 'Top speed')] : [])];
     if (tiles.length % 2) tiles.push(P && P.turns ? tile(n0(P.turns), '', 'Turns of the pedals', by ? 'by your legs' : 'by the rider’s legs') : tile(n0(R.time ? kcal / R.time * 3600 : 0), '', 'Calories an hour'));   // (two full rows)
     const say = by === FROM_SPEED ? 'Your trainer sends its speed but not its watts, so the power on this page is worked out from the speed.' : by === MEASURED ? '' : T || R.by === 0 ? 'No trainer was connected on this ride, so the power and the RPM are the game rider’s own. Connect your trainer before a ride and this page shows your real power, how fast your legs went round, your best efforts and how hard you worked.' : '';
-    const tale = story({ R: { ...R, hr: hr && hr.map(Math.round) }, T, laps, old: D.old, kcal: fmtKcal(kcal), bars: fmtBars(kcal) });
+    const tale = story({ R: { ...R, hr: hr && hr.map(Math.round) }, T, laps, old: D.old, kcal: fmtKcal(kcal), bars: fmtBars(kcal), place: place ? resultWords(place, of, board) : '' });
     root.innerHTML = `<div class="st-wrap rp">${head()}${firsts()}
       <div class="rp-hero${T ? '' : ' alone'}">${T ? '<div class="st-sec rp-map"><div id="rpMap"></div></div>' : ''}<section class="st-sec rp-tale"><h3>Your ride in short</h3><ul>${tale.map((s) => `<li>${ic(s.k)}<span>${s.html}</span></li>`).join('')}</ul></section></div>
       <div class="tiles rp-tiles m${tiles.length % 3}" style="--c:${tiles.length / 2}">${tiles.join('')}</div>
@@ -104,10 +107,10 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     tab = tabs()[0][0]; fill(); wire();
   }
   // the buttons for the rest, only those that have something to show
-  const tabs = () => [...(R.aim && counted(R.aim) ? [['aim', 'heart', '“Perfect”']] : []), ...(T && (D.real || D.by) ? [['power', 'bolt', 'Power']] : []), ...(T && D.cad ? [['legs', 'legs', 'RPM']] : []), ...(T && D.hr ? [['heart', R.aim ? 'gauge' : 'heart', 'Heart rate']] : []), ...(D.laps.some((l) => l.done) ? [['laps', 'laps', 'Laps']] : []), ...(T && passes(T).length ? [['climbs', 'mtn', 'Climbs']] : []), ...(peers().length > 1 ? [['rides', 'rides', R.aim ? 'Your heart rate rides' : 'Your rides here']] : []), ['all', 'list', 'All numbers']];
+  const tabs = () => [...(D.board ? [['board', 'podium', 'Leaderboard']] : []), ...(R.aim && counted(R.aim) ? [['aim', 'heart', '“Perfect”']] : []), ...(T && (D.real || D.by) ? [['power', 'bolt', 'Power']] : []), ...(T && D.cad ? [['legs', 'legs', 'RPM']] : []), ...(T && D.hr ? [['heart', R.aim ? 'gauge' : 'heart', 'Heart rate']] : []), ...(D.laps.some((l) => l.done) ? [['laps', 'laps', 'Laps']] : []), ...(T && passes(T).length ? [['climbs', 'mtn', 'Climbs']] : []), ...(peers().length > 1 ? [['rides', 'rides', R.aim ? 'Your heart rate rides' : 'Your rides here']] : []), ['all', 'list', 'All numbers']];
   function fill() {
     const box = $('#rpMore'); root.querySelectorAll('[data-tab]').forEach((b) => { const me = b.dataset.tab === tab; b.setAttribute('aria-selected', String(me)); b.tabIndex = me ? 0 : -1; }); box.setAttribute('aria-labelledby', `tab-${tab}`);
-    box.innerHTML = { aim: aimed, power: () => power() + effortTime(), legs, heart, laps: lapTable, climbs, rides: () => '<section class="st-sec" id="rpOthers"></section>', all: () => numbers() + explained() }[tab]();
+    box.innerHTML = { board: () => `<section class="st-sec" id="rpBoard">${resultHtml({ list: D.board, time: R.time, watts: D.w, mine: D.by > 0, small: root.clientWidth < 620 })}</section>`, aim: aimed, power: () => power() + effortTime(), legs, heart, laps: lapTable, climbs, rides: () => '<section class="st-sec" id="rpOthers"></section>', all: () => numbers() + explained() }[tab]();
     if (tab === 'power') { pieces(); if (cv) curveTips($('.rp-curve'), cv, (q, o) => `${words(q.secs)}: ${n0(q.w)} W${o ? `, best before ${n0(o.w)} W` : ''}`); } if (tab === 'rides') others(); if (tab === 'climbs') bestClimbs(); tips(box);
   }
   const lead = (html) => (html ? `<p class="lead">${html}</p>` : '');
@@ -248,6 +251,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
       const d = e.target.closest('[data-do]'); if (d) {
         const k = d.dataset.do; if (k === 'whole') clear(); else if (k === 'closer' && lit) { const [a, b] = lit.at, m = Math.max(10, (b - a) * 0.2); chart.zoom(a - m, b + m); tell(); }
         else if (k === 'table') { const s = d.closest('.st-sec'), on = s.querySelector('.st-table').classList.toggle('hidden') === false; s.querySelector('.rp-cols').classList.toggle('hidden', on); d.setAttribute('aria-pressed', String(on)); d.textContent = on ? 'Graph' : 'Table'; }
+        else if (k === 'everybody') { const on = d.closest('.st-sec').querySelector('.ld').classList.toggle('all'); d.setAttribute('aria-pressed', String(on)); d.textContent = on ? 'Show fewer' : 'Show everybody'; }
         else if (k === 'ftp') { FTP.set(null); again('#rpPow', effortTime()); $('#rpPow input').focus({ preventScroll: true }); } else if (k === 'pulse') { PULSE.set(null); again('#rpHeart', heart()); $('#rpHeart input').focus({ preventScroll: true }); } else if (k === 'guess') { FTP.set(+d.dataset.v); again('#rpPow', effortTime()); }
         return; }
       const m = e.target.closest('[data-t]'); if (m) { lit = null; chart.light(null); rmap.light(null); chart.zoom(); chart.moveTo(+m.dataset.t); mark(m); $('#rpWhole').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }

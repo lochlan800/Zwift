@@ -8,6 +8,7 @@ import { moveHtml } from './moverides.js';
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 import { FAMILIES, WEATHERS, badgesOf, left, medal, stand, yours } from './badges.js';
 import { aimOf, real as heartRide } from '../made/aim.js';
+import { ordinal } from './placing.js';
 import { dayNo, mondayOf, readGoals, weekGoal, weekNo } from './goals.js';
 
 export { yours };
@@ -24,7 +25,8 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 const whole = (v, hi) => Math.max(0, Math.min(hi, Math.round(num(v)))), pair = (a, hi) => (Array.isArray(a) && a.length === 2 && num(a[1]) > 0 ? [whole(a[0], hi), whole(a[1], hi)] : null);
 function more(r) {
   const o = {}, hr = pair(r.hr, 255), cad = pair(r.cad, 254), aim = aimOf(r.aim); if (aim) o.aim = aim; if (r.by === 0 || r.by === 1 || r.by === 2) o.by = r.by; if (num(r.all) > 0) o.all = whole(r.all, 1e7);
-  if (Array.isArray(r.pw) && r.pw.length === 8) { o.pw = r.pw.map((v) => whole(v, 65535)); o.wmax = whole(r.wmax, 65535); } if (num(r.wavg) > 0) o.wavg = whole(r.wavg, 65535); if (hr) o.hr = hr; if (cad) o.cad = cad; if (Array.isArray(r.wx)) { const wx = WEATHERS.filter((w) => r.wx.includes(w)); if (wx.length) o.wx = wx; } return o;
+  if (Array.isArray(r.pw) && r.pw.length === 8) { o.pw = r.pw.map((v) => whole(v, 65535)); o.wmax = whole(r.wmax, 65535); } if (num(r.wavg) > 0) o.wavg = whole(r.wavg, 65535); if (hr) o.hr = hr; if (cad) o.cad = cad; if (Array.isArray(r.wx)) { const wx = WEATHERS.filter((w) => r.wx.includes(w)); if (wx.length) o.wx = wx; }
+  if (num(r.of) > 1 && num(r.place) >= 1 && num(r.place) <= num(r.of)) { o.place = whole(r.place, 999); o.of = whole(r.of, 999); } return o;   // (where you came among the riders of that day)
 }
 // records from storage are untrusted: keep only known numeric fields
 function clean(r) {
@@ -240,6 +242,7 @@ const ICON = {
   gauge: '<path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/>',
   fire: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 1 1 2 2 3 4 0-3-1-5 0-7z"/>',
   mtn: '<path d="M3 19l6-9 4 5 3-4 5 8z"/>',
+  podium: '<path d="M9 21V9.500h6V21M9 21H3v-7h6M15 21h6v-4.500h-6"/><path d="M12 2.700l1 2 2.200.300-1.600 1.500.400 2.200-2-1-2 1 .400-2.200L8.800 5l2.200-.300z"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   heart: '<path d="M12 20C5 15 3.5 11.5 3.5 8.7A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.5 1.7C20.5 11.5 19 15 12 20z"/>',
 };
@@ -334,8 +337,9 @@ export function renderStats(root, rides, reg, on = {}) {
   };
   const kmChart = weekly('far', (w) => w.dist / 1000, (w) => `${(w.dist / 1000).toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}`, 'Weekly distance in kilometres for the last 12 weeks');
   const barChart = weekly('sweet', (w) => bars(w.kcal), (w) => `${fmtBars(w.kcal)} chocolate bars, ${fmtKcal(w.kcal)} calories`, 'Chocolate bars burnt each week, for the last 12 weeks');
+  const placed = rides.some((r) => r.place);   // (rides from before there were other riders have none)
   const row = (r) => `<tr tabindex="0" data-ride="${esc(r.id)}"><td><i class="pick" aria-hidden="true"></i><span class="wd">${esc(fmtDate(r.start, { weekday: 'short' }))} </span>${esc(fmtDate(r.start))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
-    + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.avgW)}</td><td>${r.cad ? r.cad[0] : '–'}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : r.bestBack ? `<span title="the other way round">${fmtDur(r.bestBack)} ↺</span>` : '—'}</td></tr>`, recent = rides.slice(0, 25).map(row).join('');
+    + `<td>${fmtDur(r.time)}</td>${placed ? `<td>${r.place ? `${ordinal(r.place)} of ${r.of}` : '–'}</td>` : ''}<td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.avgW)}</td><td>${r.cad ? r.cad[0] : '–'}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : r.bestBack ? `<span title="the other way round">${fmtDur(r.bestBack)} ↺</span>` : '—'}</td></tr>`, recent = rides.slice(0, 25).map(row).join('');
   const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td><td>${fmtBars(w.kcal)}</td><td>${fmtKcal(w.kcal)}</td></tr>`).join('');
 
   root.innerHTML = `
@@ -374,7 +378,7 @@ export function renderStats(root, rides, reg, on = {}) {
       </section>
     </div>
     <section class="st-sec" id="stRides"><div class="sec-h"><h3>${rides.length > 25 ? 'Recent rides' : 'Your rides'} <small>tap one to see all of it</small></h3>${rides.length ? '<span class="ed"><button class="tbl-btn" data-ed="all">Pick all</button><button class="tbl-btn bad" data-ed="go">Delete</button><button class="tbl-btn" data-ed="mode">Delete rides</button></span>' : ''}</div>
-      ${rides.length ? `<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Watts</th><th>RPM</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>${rides.length > 25 ? `<button class="tbl-btn" id="stMore">Show all ${rides.length} rides</button>` : ''}`
+      ${rides.length ? `<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th>${placed ? '<th>Place</th>' : ''}<th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Watts</th><th>RPM</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>${rides.length > 25 ? `<button class="tbl-btn" id="stMore">Show all ${rides.length} rides</button>` : ''}`
         : '<p class="empty-s">Your rides will be listed here.</p>'}
     </section>
     ${moveHtml()}

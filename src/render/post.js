@@ -184,7 +184,7 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
     if (godrays) { godrays.hbOn = !!w.godrays; if (!w.godrays) godrays.blendMode.opacity.value = 0; }
   };
   const setSharpen = (on) => { if (cas) cas.uniforms.get('uOn').value = on ? 1 : 0; };
-  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1, airK = 1) => { if (wetPass) wetPass.track(wet); if (mist) mist.k = airK; if (temporal) temporal.follow(rider); if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
+  const trackLens = (dt, rider, lean, sun, shot, k, wet = 1, airK = 1, mates = null) => { if (wetPass) wetPass.track(wet); if (mist) mist.k = airK; if (temporal) temporal.follow(rider); if (!lensPass) return; lensPass.track(dt, rider, lean, sun, shot, k, mates); if (ao) { const l = lensPass.u.uLens.value; ao.uniforms.get('uSoft').value.set(lensPass.enabled ? l.x : 0, l.y); } };
   // for the picture that is only made to see which programs it needs (warmup.js): everything in it that may ever be switched on
   const dry = (on) => { if (temporal) temporal.all = on; if (lensPass) lensPass.dry = lensPass.enabled = on; if (wetPass) wetPass.enabled = on; };
   return { composer, bloom, tone, ao, godrays, lens: lensPass, wet: wetPass, air: mist, temporal, setSize, trackLens, setMul, setActive, setSharpen, dry };

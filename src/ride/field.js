@@ -33,14 +33,21 @@ export function effort(grade, v) { return (1 + 0.28 * clamp(grade / 0.06, 0, 1))
 
 const bodyOf = (who, crr) => { const p = new Physics(); p.m = who.kg + BIKE_KG; p.CdA = who.cda; p.Crr = crr; p.P = 0; p.v = 0; p.h = 1 / 40; return p; };
 
-/** the seconds somebody needs for one lap at their best: 3 % above their usual power, already rolling when it begins */
-export function bestLap(lane, who, crr) {
-  const p = bodyOf(who, crr), from = lane.lead, dt = 0.2; let s = Math.max(from, from + lane.lap - 400), d = s - from - lane.lap, t = 0; p.v = 5; p.P = who.w;
+/** the seconds one lap takes, already rolling when it begins. body: a Physics; push(grade, speed): the watts at every moment */
+export function lapTime(lane, body, push) {
+  const p = body, from = lane.lead, dt = 0.2; let s = Math.max(from, from + lane.lap - 400), d = s - from - lane.lap, t = 0; p.v = 5; p.P = push(0, 5);
   for (let n = 0; n < 60000; n++) {
-    const i = lane.i(s), g = lane.g[i]; p.P += (who.w * 1.03 * effort(g, p.v) - p.P) * ease(dt, 1.6); p.step(dt, g); if (p.v > lane.vm[i]) p.v = lane.vm[i];
+    const i = lane.i(s), g = lane.g[i]; p.P += (push(g, p.v) - p.P) * ease(dt, 1.6); p.step(dt, g); if (p.v > lane.vm[i]) p.v = lane.vm[i];
     const m = p.v * dt; if (d < 0 && d + m >= 0) t = d / p.v; if (d + m >= lane.lap) return t + (lane.lap - d) / p.v; t += dt; d += m; s = lane.line.wrapS(s + m);
   }
   return Infinity;
+}
+/** the seconds somebody needs for one lap at their best: 3 % above their usual power */
+export const bestLap = (lane, who, crr) => lapTime(lane, bodyOf(who, crr), (g, v) => who.w * 1.03 * effort(g, v));
+/** the steady watts that bring `body` round in that many seconds (in steps of 5), or null when 700 are not enough */
+export function wattsFor(lane, body, time) {
+  let lo = 30, hi = 700; if (lapTime(lane, body, () => hi) > time) return null;
+  while (hi - lo > 2) { const m = (lo + hi) / 2; if (lapTime(lane, body, () => m) > time) lo = m; else hi = m; } return Math.ceil(hi / 5) * 5;
 }
 
 export class Field {
@@ -50,7 +57,9 @@ export class Field {
     this.you = { you: true, rel: 0, o: 0, to: 0, v: 0, id: -1 };
     this.riders = who.map((w, n) => ({ n, who: w, body: bodyOf(w, crr), d: 0, s: 0, i: 0, rel: 0, off: true, o: 0, ov: 0, to: 0, side: 0, form: 1, wave: [0, 0, 60, 200], tired: 0.05, cap: Infinity, push: 0, show: 0, thin: 0, marks: [], slow: Infinity, least: -Infinity, hit: false, cars: [] }));
   }
-  get lane() { const k = this.turned ? 1 : 0; return this.lanes[k] || (this.lanes[k] = typeof this._back === 'function' ? this._back() : this._back) || this.lanes[0]; }
+  /** the line of a way round: 0 there, 1 back; null when it cannot be ridden that way */
+  way(k) { return this.lanes[k] || (this.lanes[k] = typeof this._back === 'function' ? this._back() : this._back) || null; }
+  get lane() { return this.way(this.turned ? 1 : 0) || this.lanes[0]; }
 
   /** Lined up for the start: two rows, left and right of you, the strong and the weak mixed, some in front of you and some behind. A ride that begins somewhere (it has a start section, or an end) has nothing behind its start: there they all stand in front.
    *  seed: another day, another order and other legs */

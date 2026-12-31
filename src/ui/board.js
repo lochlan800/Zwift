@@ -1,20 +1,7 @@
 // The other riders on the screen while you ride: your place among them with who is just in front and just behind (the board), and the names over those
 // who are near (the tags). Both only look at field.js; nothing in here changes where anybody is.
 import * as THREE from 'three';
-import { KITS } from '../ride/club.js';
-
-const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
-/** the two main colours of a kit, as the background of a small mark */
-export const kitMark = (who) => { const k = KITS[who.kit]; return `linear-gradient(115deg, ${hex(k.a)} 56%, ${hex(k.b)} 57%)`; };
-export const ordinal = (n) => { const t = n % 100, u = n % 10; return `${n}${t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`; };
-/** a gap in seconds, short enough to read while riding */
-export const fmtGap = (s) => { const n = Math.round(Math.abs(s)); return n < 60 ? `${n} s` : n < 3600 ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` : `${Math.floor(n / 3600)} h ${Math.floor(n % 3600 / 60)}`; };
-
-/** everybody in the order of the ride, you among them (who: null): [{ who, d, gap }], gap in seconds, + = ahead of you */
-export function standing(field) {
-  const all = field.riders.map((r) => ({ who: r.who, d: r.d, r })); all.push({ who: null, d: field.dist, r: null });
-  return all.sort((a, b) => b.d - a.d || (a.who ? 1 : -1));
-}
+import { fmtGap, kitMark, ordinal, standing } from './placing.js';
 
 // ---------------------------------------------------------------- the board
 const ROWS = 6, EVERY = 0.5;

@@ -23,13 +23,13 @@ export function mostly(T, of, by) {
 }
 
 /**
- * R: the saved ride; T: its record (or null); laps: lapsOf(T); old: the rides before it, newest first; kcal, bars: as text; where: the course's name
+ * R: the saved ride; T: its record (or null); laps: lapsOf(T); old: the rides before it, newest first; kcal, bars: as text; where: the course's name; place: where you came, in words (leaders.js)
  * gives [{ k: icon, html }], the most telling first
  */
-export function story({ R, T, laps = [], old = [], kcal, bars, where }) {
+export function story({ R, T, laps = [], old = [], kcal, bars, where, place = '' }) {
   const out = [], put = (k, html) => out.push({ k, html }), here = old.filter((r) => r.course === R.course), done = laps.filter((l) => l.done), real = T && measured(T) >= 60;
   put('dist', `You rode ${b(`${(R.dist / 1000).toFixed(R.dist < 10000 ? 2 : 1)} km`)} in ${b(rough(R.time))}, at ${b(`${(R.time ? R.dist / R.time * 3.6 : 0).toFixed(1)} km/h`)} on average.`);
-  if (R.aim && counted(R.aim) >= 30) put('heart', aimWords(R.aim));
+  if (place) put('podium', place); if (R.aim && counted(R.aim) >= 30) put('heart', aimWords(R.aim));
   if (T && T.turns && T.turns.some((q) => q[1] > 0)) { const n = T.turns.filter((q) => q[1] > 0); put('laps', `You turned round ${n.length === 1 ? 'once' : n.length === 2 ? 'twice' : `${n.length} times`}, ${n.length === 1 ? 'after' : 'the first time after'} ${b(`${(n[0][1] / 1000).toFixed(1)} km`)}, and rode ${n.length === 1 ? 'on the other way' : 'back and forth'}.`); }
   else if (T && T.turns && T.turns.length) put('laps', 'You rode this course the other way round.');
   if (R.bestLap) {

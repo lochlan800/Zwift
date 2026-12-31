@@ -251,7 +251,7 @@ void fRide(bool veil) {
   })();
 
   // ---- everybody, once a picture
-  const views = field.riders.map((r) => ({ r, seg: 0, line: null, x: 0, y: 0, z: 0, s: 0, on: false, how: 2, soft: 0, gap: 0, lift: 0, hdg: 0, steer: 0, tilt: 0, lean: 0, leanA: 0, look: 0, turn: r.who.id * 1.7 % TAU, idle: 0, fast: false, seen: false, had: false, d: 1e9, px: 0, level: 3, see: 1, legs: new Legs(), wheels: null, under: null, low: r.who.w >= 236 ? 1 : 0, row: new Float32Array(20), was: new Float32Array(20) }));
+  const views = field.riders.map((r) => ({ r, seg: 0, line: null, x: 0, y: 0, z: 0, s: 0, on: false, how: 2, soft: 0, gap: 0, lift: 0, hdg: 0, steer: 0, tilt: 0, lean: 0, leanA: 0, look: 0, turn: r.who.id * 1.7 % TAU, idle: 0, fast: false, seen: false, had: false, d: 1e9, px: 0, level: 3, see: 1, shut: false, veil: false, legs: new Legs(), wheels: null, under: null, low: r.who.w >= 236 ? 1 : 0, row: new Float32Array(20), was: new Float32Array(20) }));
   for (const v of views) v.legs.a = v.r.who.id * 2.399 % TAU;
   const P = new THREE.Vector3(), cam = new THREE.Vector3(), M = new THREE.Matrix4(), frustum = new THREE.Frustum(), ball = new THREE.Sphere(new THREE.Vector3(), 1.25), order = [], close = [], cl = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   let on = true; const stats = { shown: 0, near: 0, mid: 0, far: 0, cast: 0 };
@@ -281,9 +281,12 @@ void fRide(bool veil) {
           const push = r.body.P > 25 && vel > 0.6 && !(r.cap < vel + 0.05); v.idle = push ? 0 : v.idle + dt; v.legs.step(dt, v.idle > 0.4 ? 0 : easyCadence(vel, lane.g[r.i]) * r.who.legs, lane.g[r.i]); v.turn = (v.turn + vel * dt / R_WHEEL) % TAU; v.fast = v.fast ? vel > 2.3 : vel > 2.7;
           const k = lane.i(s + 9 + vel * 1.2), want = cl(turnBy(line.heading(line.wrapS(k * 2)) - h) * 0.55, -0.42, 0.42); v.look += (want - v.look) * Math.min(1, dt * 2.2);
         }
-        // ---- how much of them there is to see: nothing right in front of the camera, little of whoever is between the camera and you
-        let see = r.show * (1 - 0.6 * r.thin); const fx = Math.sin(h), fz = Math.cos(h), t = cl((cam.x - x) * fx + (cam.z - z) * fz, -0.8, 0.8); see *= smooth(0.55, 1.2, Math.hypot(cam.x - x - fx * t, Math.max(0, Math.abs(cam.y - v.y - 0.85) - 0.75), cam.z - z - fz * t));
-        if (you) { const ax = you.x - cam.x, ay = you.y + 0.9 - cam.y, az = you.z - cam.z, L = Math.hypot(ax, ay, az); if (L > 1.6) { const bx = x + fx * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.x, by = v.y + 0.9 - cam.y, bz = z + fz * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.z, k = (bx * ax + by * ay + bz * az) / L; if (k > 0 && k < L - 0.55) see *= 0.16 + 0.84 * smooth(0.45, 1.0, Math.hypot(bx - ax / L * k, (by - ay / L * k) * 0.7, bz - az / L * k)); } }
+        // ---- how much of them there is to see: nothing of whoever the camera is about to go through, little of whoever is between the camera and you.
+        // Either the one or the other, never half of somebody for long: that would be a figure made of dots
+        let see = r.show * (1 - 0.6 * r.thin), veil = false; const fx = Math.sin(h), fz = Math.cos(h), t = cl((cam.x - x) * fx + (cam.z - z) * fz, -0.8, 0.8), by = Math.hypot(cam.x - x - fx * t, Math.max(0, Math.abs(cam.y - v.y - 0.85) - 0.75), cam.z - z - fz * t);
+        if (now || by < 0.7 || by > 0.92) v.shut = by < 0.8; if (v.shut) see = 0;
+        if (you) { const ax = you.x - cam.x, ay = you.y + 0.9 - cam.y, az = you.z - cam.z, L = Math.hypot(ax, ay, az); if (L > 1.6) { const bx = x + fx * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.x, by = v.y + 0.9 - cam.y, bz = z + fz * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.z, k = (bx * ax + by * ay + bz * az) / L; if (k > 0 && k < L - 0.55) { const w = Math.hypot(bx - ax / L * k, (by - ay / L * k) * 0.7, bz - az / L * k); veil = w < (now ? 0.72 : v.veil ? 0.86 : 0.6); } } }
+        v.veil = veil; if (veil) see *= 0.18;
         v.see = now ? see : v.see + (see - v.see) * Math.min(1, dt * 9); if (v.see > 0.96) v.see = 1; if (v.see < 0.02) continue;
         // ---- the five fours
         const w = r.who, R = v.row, size = w.size, a = -Math.atan(v.tilt), b = -v.leanA, c = Math.cos(v.hdg + v.steer), n = Math.sin(v.hdg + v.steer), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);

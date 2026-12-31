@@ -1,6 +1,7 @@
 // The other riders as the game uses them: who takes part in a ride, where they are (field.js), how they are drawn (fieldview.js), and the switch that sends them home.
 import { CLUB } from './club.js';
-import { Field, Lane } from './field.js';
+import { Field, Lane, bestLap, wattsFor } from './field.js';
+import { Physics } from './route.js';
 import { roomBeside } from './room.js';
 import { createFieldView } from './fieldview.js';
 
@@ -12,7 +13,7 @@ export async function createOthers({ scene, cfg, course, route, back, roads, fig
   // in the parks the lap is short: two thirds of them are enough there
   const trail = !!course.surface.cornerMu, who = trail ? CLUB.filter((_, i) => i % 3 !== 1) : CLUB, lane = (line) => new Lane(line, roomBeside(line, roads, trail));
   const field = new Field({ there: lane(route), back: back ? () => lane(back) : null, who, crr: course.surface.crr }), view = await createFieldView({ scene, cfg, field, figure, surface, leanFor });
-  let on = wanted(), turned = false; const day = () => (seed ? seed : Math.floor(Math.random() * 1e9)), near = [], O = {
+  let on = wanted(), turned = false; const day = () => (seed ? seed : Math.floor(Math.random() * 1e9)), near = [], best = [], O = {
     field, view,
     get on() { return on; },
     set on(v) { on = view.on = !!v; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* storage unavailable */ } },
@@ -22,6 +23,14 @@ export async function createOthers({ scene, cfg, course, route, back, roads, fig
     step(dt, me, cars) { if (cars && on && dt > 0) watch(cars); field.step(dt, me); },
     /** once a picture. you: where you are; still: a pause */
     draw(dt, camera, you, still) { view.update(dt, camera, you, still); },
+    /** everybody's best lap round the course one way or the other, the quickest first: [{ who, time }]. Worked out when somebody first asks, a few of them at a time so that nothing stops for it */
+    laps(way = false) {
+      const k = way ? 1 : 0; return best[k] || (best[k] = (async () => {
+        const lane = field.way(k), all = []; if (!lane) return all; for (const [i, w] of who.entries()) { if (i % 4 === 3) await new Promise((ok) => setTimeout(ok)); const time = bestLap(lane, w, course.surface.crr); if (time < Infinity) all.push({ who: w, time }); } return all.sort((a, b) => a.time - b.time);
+      })());
+    },
+    /** the steady watts somebody of so many kilos (with the bike) needs for a lap in that time, or null */
+    watts(way, kg, time) { const lane = field.way(way ? 1 : 0), p = new Physics(); p.m = kg; p.Crr = course.surface.crr; p.h = 1 / 40; return lane ? wattsFor(lane, p, time) : null; },
     /** who is near you: { x, z, tx, tz, v, r } each, for the drivers and for whoever wants to cross the road */
     near(within = 120) { near.length = 0; if (on) for (const v of view.views) if (v.on && !v.r.off && v.r.show > 0.5 && Math.abs(v.r.rel) < within) { v.tx = Math.sin(v.hdg); v.tz = Math.cos(v.hdg); v.v = v.r.body.v; near.push(v); } return near; },
   };
