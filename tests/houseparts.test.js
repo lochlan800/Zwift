@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { partsOf, Houses } from '../src/world/houses.js';
 import { PolygonIndex } from '../src/world/heightfield.js';
+import { backSlopes, roofAt } from '../src/world/backslope.js';
 import { polyArea, clipHalfB, shapeOf, S_ROOF, S_PLAN, S_CHIM, S_RIDGE } from '../src/world/bldgeo.js';
 
 const F = JSON.parse(readFileSync(new URL('../src/data/features.json', import.meta.url))), measured = F.buildings.filter((b) => b.q);
+const idx = new PolygonIndex(24); for (const b of F.buildings) if (b.p && b.p.length > 2) idx.add(b.p, b); const turned = backSlopes(F.buildings, idx);   // (as main.js does it)
 const convex = (P) => { const s = Math.sign(polyArea(P)); return P.every((a, i) => { const b = P[(i + 1) % P.length], c = P[(i + 2) % P.length]; return ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) * s > -0.02; }); };
 const shared = (A, B) => { let p = A; const s = Math.sign(polyArea(B)); for (let i = 0; i < B.length && p.length; i++) { const a = B[i], b = B[(i + 1) % B.length], nx = -(b[1] - a[1]) * s, nz = (b[0] - a[0]) * s; p = clipHalfB(p, nx, nz, a[0] * nx + a[1] * nz); } return p.length > 2 ? Math.abs(polyArea(p)) : 0; };
 
@@ -36,9 +38,9 @@ test('a roof is highest at its ridge and as high as the walls at its edges', () 
 
 // ---- the houses as they are built: every block with its slates, its walls and the boards, gutters and so on of its roof, on level ground without streets
 const WAY = { era: 0, old: true, c: 4, side: 4, look: 0, stone: true, rend: false, trim: 0, head: 0, win: 0, pair: false, bay: 0, eaves: 0, roof: 0, pots: 0, hood: 0 };
-function build(list) {
+function build(list, hill = 0) {   // hill: how much the ground rises a metre
   const bIdx = new PolygonIndex(24), blocks = []; let ground = 0; for (const b of list) bIdx.add(b.p, b);
-  const H = new Houses({ roadIdx: { query: () => null }, tcIdx: null, bIdx, hf: { sample: () => ground }, level: 0, shops: [], pubs: [] }), body = H.body, over = H.roofOver; let was, on;
+  const H = new Houses({ roadIdx: { query: () => null }, tcIdx: null, bIdx, hf: { sample: (x) => ground + (hill ? hill * x : 0) }, level: 0, shops: [], pubs: [] }), body = H.body, over = H.roofOver; let was, on;
   H.roofOver = function (...a) { was = new Map([...this.trims.values()].map((J) => [J, J.n])); on = new Map([...this.cells.values()].map((c) => [c.G, c.G.n])); over.apply(this, a); };
   H.body = function (b, ...rest) {
     const from = new Map([...this.cells.values()].map((c) => [c.G, c.G.n])); body.call(this, b, ...rest); const slates = [], walls = [], tops = [], trims = [];
@@ -87,4 +89,25 @@ test('eaves over a flat part of the house stay eaves: they end at the wall, and 
   const low = build([{ p: [[0, 0], [10, 0], [10, 12], [0, 12]], k: 'house', b: 40, e: 5, h: 8, r: 'gabled', _way: WAY, q: [{ v: [0, 0, 10, 0, 10, 8, 0, 8, 6.2, 7.4, 1, 0, 0] }, { v: [0, 8, 10, 8, 10, 12, 0, 12, 5.85, 5.85, 0, 0, 0] }] }])[0];
   for (const m of [main, low]) assert.ok(Math.max(...m.slates.map((q) => q.z)) < 8.75, `slates to ${Math.max(...m.slates.map((q) => q.z))}`);
   const strip = low.walls.filter((q) => Math.abs(q.z - 8) < 0.05 && q.nz > 0.9); assert.ok(strip.length && highest(strip) > 6.1 && Math.min(...strip.map((q) => q.y)) < 5.9, 'a flat roof, then a strip of wall, then the eaves');
+});
+
+test('no house looks sawn in half: a one-slope roof whose high wall stood free has a ridge now and a short slope behind it', () => {
+  assert.ok(turned > 200 && turned < 320, String(turned)); let n = 0, strips = 0;
+  for (const b of measured) for (const q of b.q) if (q.behind) {
+    n++; const [e, h, kind, across, , rp = 0.5, e0 = e, e1 = e] = q.v.slice(8), D = across ? Math.hypot(q.v[2] - q.v[0], q.v[3] - q.v[1]) : Math.hypot(q.v[6] - q.v[0], q.v[7] - q.v[1]), w = Math.min(rp, 1 - rp) * D; if (kind === 3) { assert.ok(D < 3.2 && h - e > 0.15 * D && h - e < 0.9 * D, `a strip ${e} ${h} over ${D} m`); strips++; continue; } assert.equal(kind, 1); assert.ok(w > 0.95 && w < 2.45, `the slope behind is ${w} m wide`); assert.ok(Math.min(e0, e1) >= e - 0.01 && Math.max(e0, e1) <= h - 0.29, `walls ${e0} ${e1}, ridge ${h}`);
+    const mid = [(q.v[0] + q.v[4]) / 2, (q.v[1] + q.v[5]) / 2], y = roofAt(q, ...mid); assert.ok(y > e && y < h + 0.01, `${y}`);
+  }
+  assert.equal(n, turned); assert.ok(strips > 30, `${strips} strips end under the eaves`); assert.equal(backSlopes(F.buildings, idx), 0, 'and it is done once');
+  // a strip in front of a house: its slates end where those of the house begin
+  { const b = { p: [[0, 0], [10, 0], [10, 10], [0, 10]], k: 'house', b: 0, q: [{ v: [0, 0, 10, 0, 10, 8, 0, 8, 5, 8, 1, 0, 0] }, { v: [0, 8, 10, 8, 10, 10, 0, 10, 4.6, 6, 3, 0, 2] }] }, i = new PolygonIndex(24); i.add(b.p, b); assert.equal(backSlopes([b], i), 1); const at = (z) => Math.max(...b.q.map((q) => roofAt(q, 5, z) ?? -9)); assert.ok(Math.abs(at(7.99) - at(8.01)) < 0.35, `${at(7.99)} and ${at(8.01)}`); assert.ok(at(9.9) < at(8.1)); }
+  // two halves of one roof stay what they are, and so does a shed
+  const half = (h2) => { const b = { p: [[0, 0], [10, 0], [10, 8], [0, 8]], k: 'house', b: 0, q: [{ v: [0, 0, 10, 0, 10, 4, 0, 4, 5, 8, 3, 0, 1] }, { v: [0, 4, 10, 4, 10, 8, 0, 8, 5, h2, 3, 0, 2] }] }, i = new PolygonIndex(24); i.add(b.p, b); return backSlopes([b], i); };
+  assert.equal(half(8), 0); assert.equal(half(7.8), 0); assert.equal(half(6), 1); const shed = { p: [[0, 0], [3, 0], [3, 2.5], [0, 2.5]], k: 'house', b: 0, q: [{ v: [0, 0, 3, 0, 3, 2.5, 0, 2.5, 2.1, 3, 3, 0, 1] }] }, i = new PolygonIndex(24); i.add(shed.p, shed); assert.equal(backSlopes([shed], i), 0);
+});
+
+test('what is built on to a row that goes down a hill in steps goes down with it', () => {
+  const row = () => ({ p: [[0, 0], [20, 0], [20, 10], [0, 10]], k: 'terrace', r: 'gabled', b: 0, h: 7.4, e: 5.2, _way: WAY, q: [{ v: [0, 0, 20, 0, 20, 8, 0, 8, 5.2, 7.4, 1, 0, 0] }, { v: [0, 8, 6, 8, 6, 10, 0, 10, 4.4, 5.2, 3, 0, 2] }] });
+  const flat = build([row()]), hill = build([row()], 0.08), wing = (B) => B.find((q) => q.b._part && !q.b._part.main), top = (l, y = 0) => highest(l) + y;
+  assert.equal(flat.length, 2); assert.ok(hill.length > 3, 'on the hill it stands in steps'); const low = hill.filter((q) => q.b._part.main).sort((p, q) => p.b.p[0][0] - q.b.p[0][0])[0];
+  const over = (B, m) => top(wing(B).slates, wing(B).b.b) - (m.b.b + m.b.e); assert.ok(Math.abs(over(flat, flat[0])) < 0.1, `${over(flat, flat[0])}`); assert.ok(over(hill, low) < 0.1, `it stands ${over(hill, low)} m above the eaves beside it`); assert.ok(highest(wing(hill).slates) > 2.3, 'and it is still a room high');
 });

@@ -25,6 +25,7 @@ import { createWalls } from './world/walls.js';
 import { bakeShadows } from './world/shadowbake.js';
 import { generateHedgerows, createStreetLife, NearSet } from './world/streetlife.js';
 import { createPosts } from './world/posts.js';
+import { backSlopes } from './world/backslope.js';
 import { markTownCentre, townYards, markQuarryHill, quarryTrees, quarryPub, markStorrs, storrsTrees, storrsThicket, storrsVerge, classifyAges, schoolGrounds } from './world/towncentre.js';
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
@@ -553,6 +554,7 @@ async function build() {
   carveWater(hf, features, whole.pts, roadIdx); layWorn(features.roads, hf, roadIdx);
   const bIdx = new PolygonIndex(24);
   for (const b of features.buildings) if (b.p && b.p.length >= 3) bIdx.add(b.p, b);
+  backSlopes(features.buildings, bIdx);
   world.hf = hf; world.roadIdx = roadIdx; world.bIdx = bIdx; world.features = features;
   const hedgerows = generateHedgerows(features, hf, data.landcover, roadIdx, bIdx);
   for (const w of hedgerows.walls) features.walls.push(w);

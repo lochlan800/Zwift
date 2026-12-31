@@ -29,6 +29,16 @@ function pushOut(poly, d, sg) {
 const old0 = (way) => way.old, inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
 // another part of the same house at a place
 const partAt = (b, x, z) => { for (const t of b._parts) if (t !== b._part && inPoly(t.p, x, z)) return t; return null; };
+// What is built on to a row that goes down a hill in steps (piece) goes down with the lowest step it leans on, but stays a room high
+function sink(b, hf) {
+  for (const t of b._parts) {
+    if (t.main || t.sunk) continue; let by = 0, g = -1e9; t.p.forEach((P, i) => {
+      const Q = t.p[(i + 1) % t.p.length], x = Q[0] - P[0], z = Q[1] - P[1], l = Math.hypot(x, z) || 1; g = Math.max(g, hf.sample(P[0], P[1]));
+      for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const k of [0.3, -0.3]) { const at = [P[0] + x * f + z / l * k, P[1] + z * f - x / l * k]; for (const q of b._part.steps) if (inPoly(q.p, ...at)) by = Math.max(by, b.b + b.e - q.b - q.e); }
+    });
+    by = Math.min(by, t.e + b.b - g - 1.9); if (by < 0.08) continue; t.sunk = by; t.e -= by; t.h -= by; t.off = t.off && [t.off[0], t.off[1] - by, t.off[2] - by, t.off[3]]; t.built = null;
+  }
+}
 // the parts of a house as the survey has them (features.json "q": four corners, walls, ridge, roof, axis, side it leans from, ridge's
 // place and the walls on either side of it, how uneven the ridge is), cut out of the outline so that neighbours still touch
 export function partsOf(b, poly) {
@@ -48,7 +58,7 @@ export function partsOf(b, poly) {
       let best = null, area = 0; for (const [n, d] of t.sides) { const o = clipHalf(p, n[0], n[1], d); if (o.length < 3) continue; const k = Math.abs(polyArea(o)); if (k > area) { area = k; best = o; } } p = best || [];
     }
     p = p.filter((r, k) => { const s = p[(k + 1) % p.length]; return Math.hypot(r[0] - s[0], r[1] - s[1]) > 0.05; }); if (p.length < 3 || Math.abs(polyArea(p)) < 3) return; if (Math.sign(polyArea(p)) !== sg) p.reverse();
-    const main = i === 0 || (whole > 220 && Math.abs(polyArea(p)) > 26 && kind !== 3 && e > 4.1), t = { p, e, h, main, sides: [[[-c[0], -c[1]], C[0]], [a, C[1]], [c, C[2]], [[-a[0], -a[1]], C[3]]].map(([n, q]) => [n, n[0] * q[0] + n[1] * q[1]]), area: Math.abs(polyArea(p)), axis: across ? c : a, r: ['flat', 'gabled', 'hipped', 'lean'][kind], lean: side === 1 ? [-c[0], -c[1]] : side === 2 ? c : side === 3 ? [-a[0], -a[1]] : a, y: q.y || null, off: rp !== 0.5 || e0 !== e1 ? [rp, e0, e1, !!across] : null };
+    const main = i === 0 || (whole > 220 && Math.abs(polyArea(p)) > 26 && kind !== 3 && !q.behind && e > 4.1), t = { p, e, h, main, sides: [[[-c[0], -c[1]], C[0]], [a, C[1]], [c, C[2]], [[-a[0], -a[1]], C[3]]].map(([n, q]) => [n, n[0] * q[0] + n[1] * q[1]]), area: Math.abs(polyArea(p)), axis: across ? c : a, r: ['flat', 'gabled', 'hipped', 'lean'][kind], lean: side === 1 ? [-c[0], -c[1]] : side === 2 ? c : side === 3 ? [-a[0], -a[1]] : a, y: q.y || null, off: rp !== 0.5 || e0 !== e1 ? [rp, e0, e1, !!across] : null };
     // the survey sees one height every metre: a low roof can look flat. The map's own word for a house then
     if (main && t.r === 'flat' && homes && (b.r || 'flat') !== 'flat' && h > 3.6) { const O = obbAxis(p, ...(b._axis || t.axis)); if (O.hw > 1.6 && O.hw < 7) { t.r = 'gabled'; t.axis = b._axis || t.axis; const rise = Math.min(O.hw * 0.42, 2.2); t.h = h + rise * 0.45; t.e = t.h - rise; } }
     out.push(t);
@@ -136,7 +146,7 @@ export class Houses {
         const p = pc.map(([u, v]) => [O.cx + u * O.ux + v * O.vx, O.cz + u * O.uz + v * O.vz]); let base = 1e9; for (const q of p) base = Math.min(base, this.hf.sample(q[0], q[1]));
         const e = Math.max(Math.min(b.e, 4.6), b.e - Math.abs(dh) * 0.85); if (Math.abs(polyArea(p)) > 8) steps.push([{ ...b, p, b: base, e, h: e + b.h - b.e, r: 'gabled', _axis: [O.ux, O.uz], _wave: null }, k]);
       }
-      if (b._part) b._part.steps = steps.map((q) => q[0]); for (const [q, k] of steps) this.body(q, front, Math.min(step, n - k), k, [k > 0, k + step < n]);
+      if (b._part) { b._part.steps = steps.map((q) => q[0]); sink(b, this.hf); } for (const [q, k] of steps) this.body(q, front, Math.min(step, n - k), k, [k > 0, k + step < n]);
     } else this.body(b, front, n, 0, [false, false]);
     return true;
   }
