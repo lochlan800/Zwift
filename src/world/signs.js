@@ -88,6 +88,7 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
   const note = (kind, x, y, z) => { count[kind] = (count[kind] || 0) + 1; dots.push(x, y, z, 0, 1, 1, 1, 1, 1, 1); };
 
   const { far, here, paved, ground, clear, beside } = kerbside({ route, roadIdx, bIdx, hf, pave, trees, edges, dots });
+  const onRoad = (x, z, m) => !!roadIdx.query(x, z, 0.12, (g) => g.ref.k !== 'footway' && g.ref.k !== 'path' && far(g, x, z) < g.ref._w / 2 + m, tmp);   // on the carriageway itself, or nearer to it than m metres
 
   const single = (kind, shape, r, w, h, p, yaw, low = 2.1) => { if (!p || !r) return; const q = at(p.x, p.y, p.z, yaw); q.post(0, 0, -0.5, low + h - 0.05, 0.038, GREY); q.face(shape, r, w, h, 0, low + h / 2, 0.048); q.face(shape, BACK, w, h, 0, low + h / 2, 0.044, -1); for (const k of [0.3, 0.7]) q.box(shape === S.disc ? w * 0.7 : w * 0.42, 0.035, 0.018, 0, low + h * k, 0.033, GREY); note(kind, p.x, p.y, p.z); };
   // two posts and a board between them
@@ -120,14 +121,14 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
       let best = null, bs = -1e9; if (pave) for (const c of pave.patches) { if (!c.roads || !c.roads.includes(r)) continue; const k = c.K[c.K.length >> 1], w = c.O[c.O.length >> 1], ex = k.x - p[0], ez = k.z - p[2]; if (ex * ex + ez * ez > 260) continue; const a = ex * o.tx + ez * o.tz; if ((ex * o.lx + ez * o.lz) * sd > 0.5 && a > bs) { bs = a; best = [k, w]; } }
       if (best) { const [k, w] = best, d = Math.hypot(k.x - w.x, k.z - w.z) || 1, nx = (k.x - w.x) / d, nz = (k.z - w.z) / d, f = bs > 0 ? 0.55 : 0; let vx = nx - o.tx * f - o.lx * sd * f * 0.4, vz = nz - o.tz * f - o.lz * sd * f * 0.4; const v = Math.hypot(vx, vz); vx /= v; vz /= v; const wall = wallAt(w.x, w.z, nx, nz); spot = wall ? { wall, x: wall.x, z: wall.z } : { x: w.x + nx * 0.16, z: w.z + nz * 0.16, vx, vz }; }
       else { const hw = r._w / 2 + (r._pave || 0) + 0.55, k = o.hw + (paved(o, sd) ? o.pv + 0.1 : 1.0), x = p[0] + o.tx * hw + (o.lx * sd) * k, z = p[2] + o.tz * hw + (o.lz * sd) * k; if (!bIdx.find(x, z, 0.3) && !roadIdx.query(x, z, 0.1, drive, tmp)) { const vx = -o.tx * 0.75 - o.lx * sd * 0.66, vz = -o.tz * 0.75 - o.lz * sd * 0.66; spot = { x, z, vx, vz }; } }
-      if (!spot) continue; done.push([r.n, s]); const w = m[2] * W / 195, h = 0.256; if (!spot.wall) spot = stepAside(spot, w, s); const y = ground(spot.x, spot.z);
+      if (!spot) continue; done.push([r.n, s]); const w = m[2] * W / 195, h = 0.256; if (!spot.wall) { spot = stepAside(spot, w, s); for (let k = 0; k < 9 && onRoad(spot.x, spot.z, 0.25); k++) spot = { ...spot, x: spot.x - spot.vx * 0.3, z: spot.z - spot.vz * 0.3 }; if (onRoad(spot.x, spot.z, 0.1) || bIdx.find(spot.x, spot.z)) continue; } const y = ground(spot.x, spot.z);
       if (spot.wall) { const a = spot.wall, yy = Math.max(y, hf.sample(a.x + a.nx * 0.6, a.z + a.nz * 0.6)) + 2.72, g = at(a.x, yy, a.z, Math.atan2(a.nx, a.nz)); g.box(w, h, 0.02, 0, 0, 0.022, DARK); g.face(S.box, m, w, h, 0, 0, 0.0335); count.names = (count.names || 0) + 1; }
       else board('names', m, w, h, { x: spot.x, y, z: spot.z }, Math.atan2(spot.vx, spot.vz), 0.44, DARK);
     }
   }
 
-  // ---- where a side street must give way
-  if (!off) { const G = art('give'); for (const g of giveWays) { const o = g.hw + 0.5, x = g.x + g.nx * g.dir * o, z = g.z + g.nz * g.dir * o; let d = 1e9; for (let i = 0; i < pts.length; i += 6) d = Math.min(d, (pts[i] - x) ** 2 + (pts[i + 1] - z) ** 2); if (d > 8100 || bIdx.find(x, z)) continue; const tx = -g.nz, tz = g.nx; single('give', S.down, G, 0.75, 0.65, { x, y: ground(x, z), z }, Math.atan2(tx * -g.dir, tz * -g.dir)); } }
+  // ---- where a side street must give way. Where two roads meet at a sharp angle the corner lies on the other road: the sign moves back along its own street until it stands beside both
+  if (!off) { const G = art('give'); for (const g of giveWays) { const o = g.hw + 0.5, bx = g.nz * g.dir, bz = -g.nx * g.dir; let x = 0, z = 0, k = 0; for (; k <= 12; k += 0.5) { x = g.x + g.nx * g.dir * o + bx * k; z = g.z + g.nz * g.dir * o + bz * k; if (!onRoad(x, z, 0.2) && !bIdx.find(x, z)) break; } if (k > 12) continue; let d = 1e9; for (let i = 0; i < pts.length; i += 6) d = Math.min(d, (pts[i] - x) ** 2 + (pts[i + 1] - z) ** 2); if (d < 8100) single('give', S.down, G, 0.75, 0.65, { x, y: ground(x, z), z }, Math.atan2(bx, bz)); } }
 
   // ---- the ride's own arrows before each turn, and on the road a board for every kilometre
   const turnAt = (s, d) => { let a = route.heading(s + d) - route.heading(s - d); while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return -a; };   // to the right: more than 0

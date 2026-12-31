@@ -238,7 +238,7 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
   // ---- parked vehicles, in squares of 96 m
   const C = 96, cells = new Map(), key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C), parked = []; let R = cfg.propRadius * 0.9, scale = 1, near = [], lastX = 1e9, lastZ = 0;
   const car = (p, o) => Object.assign({ on: true, spin: 0, steer: 0, flags: 0, roll: 0, lod: 2 }, p, { half: types[p.type].half, len: types[p.type].L, high: types[p.type].H }, o);
-  function park(x, y, z, yaw, pitch, r) { const v = car(pickCar(types, r, 'parked'), { x, y, z, yaw, pitch, steer: r() < 0.3 ? (r() - 0.5) * 0.7 : (r() - 0.5) * 0.06, spin: r() * 6.28 }); parked.push(v); const k = key(x, z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(v); return v; }
+  function park(x, y, z, yaw, pitch, r) { const v = car(pickCar(types, r, 'parked'), { x, y, z, yaw, pitch, steer: r() < 0.3 ? (r() - 0.5) * 0.7 : (r() - 0.5) * 0.06, spin: r() * 6.28 }); if (fleet.free && !fleet.free(v)) return null; parked.push(v); const k = key(x, z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(v); return v; }
   function around(p) {
     if ((p.x - lastX) ** 2 + (p.z - lastZ) ** 2 < 64) return; lastX = p.x; lastZ = p.z; near = []; const r = R * scale + 10;
     for (let a = Math.floor((p.x - r) / C); a <= Math.floor((p.x + r) / C); a++) for (let b = Math.floor((p.z - r) / C); b <= Math.floor((p.z + r) / C); b++) for (const v of cells.get(a * 100003 + b) || []) if ((v.x - p.x) ** 2 + (v.z - p.z) ** 2 < r * r) near.push(v);
@@ -272,5 +272,6 @@ export async function createFleet({ scene, cfg, bytes, hf, pause = null }) {
     }
     glare.done(); pads.mesh.count = pc; pads.mesh.visible = pc > 0; if (pc) { send(pads.mesh.instanceMatrix, pc); send(pads.at, pc); send(pads.wh, pc); }
   }
-  return { types, group, parked, moving, park, update, pick: (r, use) => car(pickCar(types, r, use), {}), setRadiusScale(k) { scale = k; lastX = 1e9; }, count: () => sets.map((s) => s.map((S) => S.own)) };
+  // free(v): may a car stand there? (null: anywhere the street allows it)
+  const fleet = { free: null, types, group, parked, moving, park, update, pick: (r, use) => car(pickCar(types, r, use), {}), setRadiusScale(k) { scale = k; lastX = 1e9; }, count: () => sets.map((s) => s.map((S) => S.own)) }; return fleet;
 }

@@ -634,6 +634,10 @@ async function build() {
   world.buildings = buildings;
   try { world.fleet = await createFleet({ scene, cfg, bytes: await carBytes, pause: () => slicer.tick() }); } catch (e) { console.error('cars failed', e); }
   if (C.id === 'horbury') try { world.cafes = createCafes({ route, hf, bIdx, roadIdx, shopUnits, pubFronts, trees: eachTree, cfg, scene }); console.info('cafes', JSON.stringify(world.cafes.count())); } catch (e) { console.error('cafes failed', e); }
+  if (world.fleet && route.closed && !C.surface.cornerMu) {   // nobody parks in the lane that the way back takes (wayback.js)
+    const o = otherLane(route, roadIdx), lane = new SegmentIndex(24), at = (i) => [route.x[i] - route.tz[i] * o[i], route.y[i], route.z[i] + route.tx[i] * o[i]], q = {}; for (let i = 0; i < route.n; i++) { const j = (i + 1) % route.n; if (o[i] > 0.4 && Math.hypot(route.x[j] - route.x[i], route.z[j] - route.z[i]) < 8) lane.add(...at(i), ...at(j), 2.4, null); }
+    world.fleet.free = (v) => ![-1, 0, 1].some((k) => { const l = k * Math.max(0, v.len / 2 - v.half); const hit = lane.query(v.x + Math.sin(v.yaw) * l, v.z + Math.cos(v.yaw) * l, 0, null, q); return hit && hit.d < v.half + 0.8; });
+  }
   const street = createStreetLife(features, hf, data.landcover, roadIdx, bIdx, routeIdx, cfg, tc, shopUnits, pubFronts, qh, st, world.fleet, gardens.drives, yard, world.cafes ? world.cafes.taken : null);
   if (world.cafes) street.edges.dots.push(world.cafes.dots);
   // flags and a banner across the street, benches, post boxes and bins, the painted start line (the park rides have their own gates)

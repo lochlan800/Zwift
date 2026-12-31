@@ -66,13 +66,15 @@ export class Flight {
     const ax = this.t2.x - this.fz * this.off, az = this.t2.z + this.fx * this.off, ay = this.y;
     // where the camera is to be: beside the line, over the ground there and a little further on
     const c = this._beside(s + u, this.off + w, this.t2), cx = c.x, cz = c.z; let y = ay * 0.6 + (c.y + (ay - this.route.groundY(s))) * 0.4 + at.h; for (const d of [0, v * 0.6, v * 1.3]) { this._beside(s + u + d, this.off + w, this.t2); y = Math.max(y, hf.sample(this.t2.x, this.t2.z) + 0.6); }
-    this._beside(s + at.ahead, this.off, this.t2); const lx = this.t2.x, lz = this.t2.z, ly = ay + at.ty + 0.35 * (this.route.groundY(s + at.ahead) - this.route.groundY(s));
+    // the picture at the rider: metres from top to bottom, and how far ahead of the rider it may look before the wheels leave it at the side (a phone held upright is narrow)
+    const across = Math.abs(w) / Math.max(0.5, Math.hypot(u, w)), tall = Math.max(at.tall, (1.75 + 1.05 * across * across) / aspect), ahead = Math.min(at.ahead, Math.max(0, tall * aspect / 2 - 0.9 * across - 0.35) / Math.max(0.2, across));
+    this._beside(s + ahead, this.off, this.t2); const lx = this.t2.x, lz = this.t2.z, ly = ay + at.ty + 0.35 * (this.route.groundY(s + ahead) - this.route.groundY(s));
     if (this.fresh) { this.rel.set(cx - ax, y - ay, cz - az); this.relV.set(0, 0, 0); this.aim.set(lx - ax, ly - ay, lz - az); this.aimV.set(0, 0, 0); }
     { const n = Math.max(1, Math.ceil(dt / 0.04)), d = dt / n; for (let i = 0; i < n; i++) { this._spring(this.rel, this.relV, cx - ax, y - ay, cz - az, 2.6, d); this._spring(this.aim, this.aimV, lx - ax, ly - ay, lz - az, 3.0, d); } }
     const p = this.pos.set(ax + this.rel.x, ay + this.rel.y, az + this.rel.z); this.look.set(ax + this.aim.x, ay + this.aim.y, az + this.aim.z);
     const g = hf.sample(p.x, p.z) + 0.4; if (p.y < g) p.y = g; const b = this.bi && this.bi.find(p.x, p.z); if (b && p.y < b.b + b.h + 0.8) p.y = b.b + b.h + 0.8;
     // the lens: the rider stays about the same size, however far away the camera has to be
-    const D = Math.hypot(p.x - ax, p.y - ay - 1, p.z - az), across = Math.abs(w) / Math.max(0.5, Math.hypot(u, w)), tall = Math.max(at.tall, (1.5 + 0.95 * across * across) / aspect), fov = Math.min(74, Math.max(26, 2 * Math.atan(tall / 2 / Math.max(1.5, D)) * 180 / Math.PI)); this.fov = this.fresh ? fov : this.fov + (fov - this.fov) * ease(dt, 0.8); this.across = across; this.fresh = false;
+    const D = Math.hypot(p.x - ax, p.y - ay - 1, p.z - az), fov = Math.min(74, Math.max(26, 2 * Math.atan(tall / 2 / Math.max(1.5, D)) * 180 / Math.PI)); this.fov = this.fresh ? fov : this.fov + (fov - this.fov) * ease(dt, 0.8); this.across = across; this.fresh = false;
   }
 }
 export { VIEWS };
