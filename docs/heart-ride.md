@@ -19,5 +19,8 @@ Rules: nobody's heart rate or age is guessed or kept without being entered; with
 too fast and it never goes uphill; the pretend heart never counts for badges or records and is never written into a ride file. The ride file for
 Strava has no places in it, because the road is nowhere on earth (`src/ride/fitfile.js`).
 
-Tests: `tests/made.test.js` (land, hills, steering with different kinds of riders), `page/test/heart.cjs <address> pretend <quality> laptop|phone`, and
+Cars: this ride has one road and nothing else, so `createTraffic(…, { quiet: true })` keeps it lonely: five cars at most, at the road's own `pace`, which appear out
+of sight and pass the rider only when they can see far enough. The rider never has to leave their side of the road.
+
+Tests: `tests/made.test.js` (land, hills, steering with different kinds of riders, cars), `page/test/heart.cjs <address> pretend <quality> laptop|phone`, and
 `xvfb-run node page/test/heart.cjs <address> strap <quality> laptop` with a made-up strap and trainer over Bluetooth. `?dev=1&seed=22` gives a certain land.
