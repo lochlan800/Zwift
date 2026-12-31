@@ -120,7 +120,7 @@ export function makeLand(seed) {
   // ---- woods: some that the road goes through, some that lie on the hillsides
   const woods = []; { const n = 4, a = rnd() * L; for (let i = 0; i < n; i++) { const s = a + (i + pick(-0.18, 0.18)) * L / n, p = ring.place(s, pick(-60, 60)); woods.push({ x: p[0], z: p[1], tx: p[2], tz: p[3], a: pick(110, 210), b: pick(60, 115) }); } }
   for (let i = 0; i < 9; i++) { const a = rnd() * TAU, r = rnd() < 0.5 ? pick(420, 850) : pick(1380, 1740), t = rnd() * TAU; woods.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, tx: Math.cos(t), tz: Math.sin(t), a: pick(80, 210), b: pick(55, 120) }); }
-  const wood = (x, z) => { let m = -1; for (const w of woods) { const dx = x - w.x, dz = z - w.z, u = (dx * w.tx + dz * w.tz) / w.a, v = (dx * w.tz - dz * w.tx) / w.b, d = 1 - Math.sqrt(u * u + v * v); if (d > m) m = d; } return m + 0.24 * nz(x / 46 + ro[5], z / 46) + 0.12 * nz(x / 17, z / 17); };   // > 0: in one
+  const wood = (x, z) => { let m = -1; for (const w of woods) { const dx = x - w.x, dz = z - w.z, u = (dx * w.tx + dz * w.tz) / w.a, v = (dx * w.tz - dz * w.tx) / w.b, d = 1 - Math.sqrt(u * u + v * v); if (d > m) m = d; } return m + 0.42 * nz(x / 92 + ro[1], z / 92 + ro[2]) + 0.26 * nz(x / 41 + ro[5], z / 41) + 0.12 * nz(x / 17, z / 17); };   // > 0: in one
 
   // ---- farms: a house, barns round a yard, a track to the road
   const farms = [], buildings = [], roads = [], walls = [], trees = [], open = [];   // open: stretches of the road where nothing may stand at its side (gates)
@@ -145,9 +145,9 @@ export function makeLand(seed) {
     for (let j = -4; j <= 4; j++) for (let i = -5; i <= 5; i++) { const [x, z] = up(i * 3, 1 + j * 2); lc[cell(x, z)] = 5; }
     // the track: from the road, square to it at first
     const s0 = f.s + pick(8, 16) * (rnd() < 0.5 ? 1 : -1), P = [], A = ring.place(s0, f.side * (WIDE / 2 - 0.3)), B = ring.place(s0, f.side * 14), D = up(pick(4, 7) * Math.sign(s0 - f.s), 0), m = 14; open.push([s0, 4.2, f.side]);
-    for (let i = 0; i <= m; i++) { const t = i / m, q = 1 - t; const [x, z] = [0, 1].map((k) => q * q * A[k] + 2 * q * t * B[k] + t * t * D[k]); P.push([x, H(x, z), z]); } P[0][1] = LEVEL; roads.push({ k: 'track', w: 3, p: P });
+    for (let i = 0; i <= m; i++) { const t = i / m, q = 1 - t; const [x, z] = [0, 1].map((k) => q * q * A[k] + 2 * q * t * B[k] + t * t * D[k]); P.push([x, H(x, z), z]); } P[0][1] = LEVEL; roads.push({ k: 'track', w: 3, open: 1, p: P });
   }
-  const near = (x, z, d) => farms.some((f) => Math.hypot(f.x - x, f.z - z) < d);
+  const near = (x, z, d) => farms.some((f) => Math.hypot(f.x - x, f.z - z) < d), gap = (s, a) => Math.abs(turn((s - a) / L * TAU)) / TAU * L;   // gap: metres along the road from one place to another
   // field barns: small, of stone, alone in a field
   for (let i = 0, t = 0; i < 16 && t < 200; t++) { const s = rnd() * L, o = pick(38, 330) * (rnd() < 0.5 ? 1 : -1), p = ring.place(s, o); if (Math.abs(ring.off(p[0], p[1])) < 34 || wood(p[0], p[1]) > -0.15 || near(p[0], p[1], 90)) continue; i++; const a = rnd() * TAU; put(box(p[0], p[1], Math.cos(a), Math.sin(a), pick(7.5, 11), pick(5.2, 6.4)), pick(5.4, 6.4), pick(3.4, 4), { k: 'shed', c: rnd() < 0.75 ? 4 : 5, _made: 2 }); }
 
@@ -155,12 +155,30 @@ export function makeLand(seed) {
   const road = ring.P.map(([x, z]) => [x, LEVEL, z]), n = road.length, parts = Math.round(L / 190);
   for (let i = 0; i < parts; i++) { const a = Math.round(i * n / parts), b = Math.round((i + 1) * n / parts), p = []; for (let k = a; k <= b; k += 2) p.push(road[k % n].slice()); if ((b - a) % 2) p.push(road[b % n].slice()); roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, p }); }
 
+  // ---- animals: in fields one can look into from the road (a fence there, no wall); squirrels where it goes through a wood
+  const herds = []; { const kinds = [['sheep', 16, 15, 21], ['cow', 8, 12, 17, 'red'], ['sheep', 13, 13, 18], ['horse', 4, 9, 14], ['cow', 9, 13, 18, 'pied'], ['sheep', 15, 14, 20], ['cow', 7, 11, 17, 'red'], ['sheep', 12, 12, 18]], a = rnd() * L;
+    kinds.forEach(([k, n, r, o, coat], i) => { for (let t = 0; t < 40; t++) { const s = a + (i + pick(-0.4, 0.4)) * L / kinds.length, side = rnd() < 0.5 ? 1 : -1, p = ring.place(s, o * side), q = ring.place(s, (o + r) * side), y = H(p[0], p[1]) - LEVEL, y2 = H(q[0], q[1]) - LEVEL; if (wood(p[0], p[1]) > -0.3 || wood(q[0], q[1]) > -0.15 || near(p[0], p[1], 62) || y < -2.2 || y2 < -3.5 || y > 7 || open.some(([b, w, sd]) => sd === side && gap(s, b) < r + 14)) continue; herds.push({ k, s: ((s % L) + L) % L, o: o * side, r, n, coat, x: p[0], z: p[1] }); break; } });
+    for (const h of herds) { const R = h.r + 66, side = Math.sign(h.o), deep = Math.abs(h.o) + h.r + 9; for (let z = h.z - R; z < h.z + R; z += RES) for (let x = h.x - R; x < h.x + R; x += RES) { const k = cell(x, z), o = ring.off(x, z) * side + 5 * nz(x / 23, z / 23); if (lc[k] !== 2 && o > -4 && o < deep && gap(ring.along(x, z), h.s) < h.r + 58) lc[k] = 0; } } }   // (their field is one piece: no hedge across it)
+  const field = (s, side) => herds.some((h) => Math.sign(h.o) === side && gap(s, h.s) < h.r + 32), amid = (x, z) => herds.some((h) => Math.hypot(h.x - x, h.z - z) < h.r + 5), squirrels = woods.filter((w) => Math.abs(ring.off(w.x, w.z)) < 50).map((w) => ({ k: 'squirrel', s: ring.along(w.x, w.z) }));
+
   // ---- beside the road: dry-stone walls, hedges, fences, or nothing, a stretch at a time; and gaps for the tracks
-  const gate = (s, side) => open.some(([a, w, sd]) => sd === side && Math.abs(turn((s - a) / L * TAU)) / TAU * L < w);
+  const gate = (s, side) => open.some(([a, w, sd]) => sd === side && gap(s, a) < w), foot = [];   // foot: where a wall stands beside the road
   for (const side of [1, -1]) {
     let s = 0; while (s < L - 30) {
-      const long = Math.min(L - s, pick(90, 420)), u = rnd(), kind = u < 0.50 ? 'wall' : u < 0.70 ? 'hedge' : u < 0.84 ? 'oldfence' : null, o = side * (WIDE / 2 + (kind === 'hedge' ? 2.5 : pick(1.9, 2.5))); let run = []; const end = () => { if (run.length > 2) walls.push({ k: kind, p: run }); run = []; };
-      if (kind) for (let d = 0; d <= long; d += 4) { const p = ring.place(s + d, o); if (gate(s + d, side) || wood(p[0], p[1]) > 0.12) { end(); continue; } run.push([p[0], H(p[0], p[1]), p[1]]); } end(); s += long + (kind ? 0 : 0) + 1;
+      const long = Math.min(L - s, pick(90, 420)), u = rnd(), kind = u < 0.50 ? 'wall' : u < 0.70 ? 'hedge' : u < 0.84 ? 'oldfence' : null, o = side * (WIDE / 2 + (kind === 'hedge' ? 2.5 : pick(1.9, 2.5))); let run = [], now = kind; const end = () => { if (run.length > 2) walls.push({ k: now, p: run }); run = []; };
+      for (let d = 0; d <= long; d += 4) { const p = ring.place(s + d, o), k = field(s + d, side) ? 'oldfence' : kind, q = [p[0], H(p[0], p[1]), p[1]]; if (k !== now) { if (run.length && k) run.push(q); end(); now = k; } if (!k || gate(s + d, side) || wood(p[0], p[1]) > 0.12) { end(); continue; } run.push(q); foot.push([s + d, side, o]); } end(); s += long + 1;
+    }
+  }
+
+  // ---- between the fields: walls and hedges that climb away from the road, some of them joined by one across
+  for (const side of [1, -1]) {
+    let last = null; for (let s = rnd() * 80; s < L - 20; s += pick(120, 330)) { if (field(s, side)) { last = null; continue; }
+      const by = foot.find((f) => f[1] === side && Math.abs(f[0] - s) < 5), kind = rnd() < 0.72 ? 'wall' : 'hedge', A = ring.place(s, by ? by[2] : side * 6.5), N = ring.place(s, side * 40), l = Math.hypot(N[0] - A[0], N[1] - A[1]), ux = (N[0] - A[0]) / l, uz = (N[1] - A[1]) / l, long = pick(80, 270), bend = pick(-0.16, 0.16), run = [];
+      const ok = (x, z, o) => wood(x, z) < -0.02 && !near(x, z, 34) && !amid(x, z) && ring.off(x, z) * side > o && !open.some(([b, w, sd]) => sd === side && gap(ring.along(x, z), b) < w + 5 && Math.abs(ring.off(x, z)) < 105);
+      for (let d = 0; d <= long; d += 5) { const u = bend * d * d / long, x = A[0] + ux * d - uz * u, z = A[1] + uz * d + ux * u; if (!ok(x, z, d * 0.55)) break; run.push([x, H(x, z), z]); }
+      if (run.length < 8) { last = null; continue; } walls.push({ k: kind, p: run });
+      if (last && rnd() < 0.62) { const P = last.p[Math.floor(last.p.length * pick(0.45, 0.98))], Q = run[Math.floor(run.length * pick(0.45, 0.98))], D = Math.hypot(P[0] - Q[0], P[2] - Q[2]), m = Math.round(D / 5), sag = pick(-0.06, 0.06) * D, X = []; let fine = D < 420; for (let i = 0; i <= m && fine; i++) { const t = i / m, b = sag * 4 * t * (1 - t), x = lerp(P[0], Q[0], t) - (Q[2] - P[2]) / D * b, z = lerp(P[2], Q[2], t) + (Q[0] - P[0]) / D * b; if (!ok(x, z, 24)) fine = false; X.push([x, H(x, z), z]); } if (fine) walls.push({ k: rnd() < 0.7 ? 'wall' : 'hedge', p: X }); }
+      last = { p: run };
     }
   }
 
@@ -182,6 +200,6 @@ export function makeLand(seed) {
   const line = Array.from({ length: n }, (_, i) => { const p = ring.place(L * i / n, 1.35); return [p[0], LEVEL, p[1]]; });
   let lo = 1e9, hi = -1e9; for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
   const meta = { E0, N0, Emin: E0 - HALF, Emax: E0 + HALF, Nmin: N0 - HALF, Nmax: N0 + HALF, res: RES, cols: COLS, rows: COLS, hMin: lo, hScale: 0.01, attribution: 'The land of this ride is made up by the game, a new one every time.' };
-  return { seed: seed >>> 0, ring, meta, height: h, landcover: lc, woods, farms,
+  return { seed: seed >>> 0, ring, meta, height: h, landcover: lc, woods, farms, herds: [...herds, ...squirrels],
     features: { buildings, roads, rail: [], water: [], waterways: [], trees, walls, courses: { heart: { name: 'Heart rate ride', len: L, side: 'left', surface: 'road', closed: true, pts: line } } } };
 }

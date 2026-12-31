@@ -718,7 +718,7 @@ async function build() {
   const ground = (x, z, y) => { const c = roads.pave.corner(x, z); if (c != null && Math.abs(c - y) < 1.5) return c; const q = roadIdx.query(x, z, 0, (s) => Math.abs((s.ay + s.by) * 0.5 - y) < 1.5, pq); return q ? q.y + lift(q.seg.ref) : hf.sample(x, z) + 0.02; };
   try { world.foot = createFootways(roads.pave, route); console.info('footways', world.foot.ways.length, 'crossing places', world.foot.crossings.length, 'where the ride goes over them', world.foot.gates); world.people = createPeople(scene, cfg, { traffic: world.traffic, humans: world.humans, crowd: world.crowd, dogs: world.dogs, ground, lift, route: ride, foot: world.foot }); } catch (e) { console.error('people failed', e); }
   try { world.birds = createBirds(scene, hf, data.landcover, features, cfg); } catch (e) { console.error('birds failed', e); }
-  try { world.animals = createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course: C.id }); if (world.animals) console.info('animals', world.animals.list.length); } catch (e) { console.error('animals failed', e); }
+  try { world.animals = createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course: C.id, herds: made?.land.herds }); if (world.animals) console.info('animals', world.animals.list.length); } catch (e) { console.error('animals failed', e); }
   const figure = await loadFigure(await riderBytes, cfg.tier, renderer), rider = createRider(cfg, figure);
   scene.add(rider.root);
   world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }

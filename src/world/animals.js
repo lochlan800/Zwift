@@ -52,8 +52,8 @@ const COATS = {
 const T_AT = TEXELS, T_DIR = TEXELS + 1, ROW = TEXELS + 2, STILL = [0, 0, 0, 0];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course }) {
-  const plan = HERDS[course]; if (!plan) return null;
+export function createAnimals({ scene, renderer, cfg, route, hf, roadIdx, bIdx, trees, features, course, herds = HERDS[course] }) {
+  const plan = herds; if (!plan) return null;
   const low = cfg.tier === 'low', few = low ? 0.55 : cfg.tier === 'medium' ? 0.8 : 1, rnd = mulberry32(90125), pt = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } }, q = {};
   const beside = (s, o) => { const w = route.wrapS(s); route.at(w, pt); const h = route.heading(w); return { x: pt.x + Math.cos(h) * o, y: pt.y, z: pt.z - Math.sin(h) * o, h, lx: Math.cos(h), lz: -Math.sin(h), cx: pt.x, cz: pt.z }; };
   const line = []; for (let s = 0; s < route.length; s += 3) { route.at(s, pt); line.push(pt.x, pt.z); } const lineAway = (x, z) => { let m = 1e9; for (let i = 0; i < line.length; i += 2) { const a = line[i] - x, b = line[i + 1] - z, d = a * a + b * b; if (d < m) m = d; } return Math.sqrt(m); };
