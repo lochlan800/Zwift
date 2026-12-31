@@ -323,7 +323,7 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
   .home-hero h1 { font-size: clamp(42px, 13vw, 60px); }
   .rc-body { grid-template-columns: 112px 1fr; gap: 10px; } .rc-map { height: 96px; }
   .rc-stats b { font-size: 17px; } .rc-stats div { padding: 7px 9px; }
-  .home-actions .ride-btn, .home-actions .stats-btn { flex: 1 1 100%; }
+  .home-actions .ride-btn { flex: 1 1 100%; } .home-actions .stats-btn { flex: 1 1 calc(50% - 6px); padding: 0 12px; }
   .stats-btn { height: 54px; justify-content: center; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile b { font-size: 21px; }
   .st-level small { display: none; }
@@ -606,3 +606,6 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 .news { gap: 14px; } .news .medal { width: 58px; } .news small { display: block; font-size: 13px; font-weight: 700; color: var(--accent2); } .news b { margin-top: 1px; } .nw-star { width: 40px; height: 40px; fill: #ffb547; }
 @media (max-width: 560px) { .bd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .news .medal { width: 48px; } .nw-star { width: 34px; height: 34px; } }
 @media (max-height: 480px) and (orientation: landscape) { .news .medal { width: 42px; } .nw-star { width: 30px; height: 30px; } }
+
+/* somebody's challenge for the kite game (play/play.js) */
+.dare { margin: 0 0 14px; padding: 12px 16px; max-width: 560px; border-radius: 14px; font-size: 14.5px; line-height: 1.45; color: #d5dcea; background: rgba(255, 158, 61, .16); border: 1px solid rgba(255, 180, 100, .4); } .dare b { color: var(--ink); }

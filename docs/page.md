@@ -32,3 +32,6 @@ Rides and settings are kept by the browser under the site's address, so the addr
 - `node page/test/offline.cjs <folder> <empty folder>`: can it be made an app, does it ride without internet, do newer versions come by themselves.
 - `xvfb-run node page/test/trainer.cjs <address> days|remember|ride`: a made-up trainer, picked in the browser's list, lost, found again, and the next day.
 - `node page/test/rides.cjs <address> <rides> <quality> laptop|phone`: every ride once.
+- `report.cjs`, `send.cjs`, `goals.cjs <address> …`: the page after a ride, the file for Strava, the goal for the week with badges and news.
+- `node page/test/kite.cjs <address> <quality> laptop|phone hand|legs`: a whole game of Chocolate Kite, the scores, a challenge in a link (`?kite=<day>.<score>.<h by hand / p pedalled>.<name>`), and that the ride underneath is saved as always.
+- `node page/test/monkey.cjs <address> <quality> laptop|phone <seed>`: presses everything at random and looks for mistakes.

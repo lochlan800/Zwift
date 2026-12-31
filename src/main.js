@@ -71,6 +71,7 @@ import { createStatsStore, renderHome, renderStats, drawRoutePreview, esc, fmtDu
 import { badgesOf, medal } from './ui/badges.js';
 import { readGoals, setGoal } from './ui/goals.js';
 import { createNews } from './ui/news.js';
+import { createPlay } from './play/play.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
@@ -288,7 +289,7 @@ function chooseCourse(id) {
   if (id === COURSE || (state.mode !== 'title' && state.mode !== 'loading')) return;
   // the world is built around one course, so switching reloads straight into the other ride
   for (const o of courseOpts) { o.disabled = true; o.setAttribute('aria-checked', String(o.dataset.course === id)); }
-  ui.ride.disabled = true; ui.ride.classList.remove('ready'); ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
+  ui.ride.disabled = $('playBtn').disabled = true; ui.ride.classList.remove('ready'); ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
   progress(0.02, `Loading ${pick.name}…`);
   let viaUrl = false;
   try { viaUrl = new URLSearchParams(location.search).has('course'); } catch (e) { /* ignore */ }
@@ -311,7 +312,7 @@ queueMicrotask(() => showWeight());
 homeRefresh();
 const PACER_W = 200; let pacerW = PACER_W;   // (for a rider with a trainer: what they usually ride at)
 let pacerTrace = null;
-const news = createNews($('hudNews'), () => world.audio?.treat(), () => !$('burnPop').classList.contains('hidden'));
+const news = createNews($('hudNews'), () => world.audio?.treat(), () => play.on || !$('burnPop').classList.contains('hidden'));
 const star = '<svg class="nw-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.300 6.800.8-5 4.700 1.300 6.800L12 17.700 6 21.100l1.300-6.800-5-4.700 6.800-.8z"/></svg>';
 // badges reached on the way, looked at whenever the ride is kept (every half minute, and at the end)
 function badgeNews() {
@@ -781,7 +782,7 @@ async function build() {
     lastT = performance.now(); state.mode = 'title'; frame(lastT, true); dynres.applyPending(); post.composer.render(0); if (gone()) return;
   }
   progress(1, 'Ready'); setTimeout(() => { if (!contextLost) safe(); }, 20000);   // (the first pictures of the ride still belong to the start)
-  ui.ride.disabled = false;
+  ui.ride.disabled = $('playBtn').disabled = false;
   ui.ride.classList.add('ready'); sayGraphics();
   ui.loader.style.transition = 'opacity .5s'; ui.loader.style.opacity = '0'; setTimeout(() => ui.loader.classList.add('hidden'), 520);
   state.mode = 'title';
@@ -868,7 +869,7 @@ function updateGhost(dt, moving) {
   const tr = rec && rec._ghost;
   const lapT = rec ? state.time - rec._lapT : 0;
   const waits = !!rec && !rec._onLap;   // the ghost waits at the lap line: for lap 1 after a start section, or for the first whole lap after turning round
-  const want = state.mode !== 'title' && ghostOn && tr && !waits && lapT < tr.lapTime + 2 ? 1 : 0;
+  const want = state.mode !== 'title' && ghostOn && !play.on && tr && !waits && lapT < tr.lapTime + 2 ? 1 : 0;
   g.setFade(g.fade + (want - g.fade) * Math.min(1, dt * (want ? 1.5 : waits ? 6 : 2.5)));
   if (tr && g.fade > 0.01) {
     const d = ghostDist(tr, lapT), rt = rec._line ? world.route.back : world.route.there, gs = rt.lead ? rt.lead + rt.lap + d : rt.wrapS(d);
@@ -990,6 +991,7 @@ function pauseRide() {
   state.mode = 'paused';
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
     + `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>` + burnRow();
+  $('pausePlay').querySelector('span').textContent = play.on ? 'Stop the game and ride on' : 'Play Chocolate Kite';
   ui.pause.classList.remove('hidden');
   saveRide();
   world.audio?.pause(); // [audio hook]
@@ -998,6 +1000,7 @@ function resumeRide() { opened(resumeRide, pauseRide); ui.pause.classList.add('h
 $('resumeBtn').addEventListener('click', resumeRide);
 // see: whether the page of the ride opens (it does when you end a ride, once it is longer than a few metres)
 function toTitle(see) {
+  play.stop();
   closed(pauseRide, resumeRide, goHome);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   saveRide(); news.clear(); const r = rec; rec = null; world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); turnButton();
@@ -1009,7 +1012,7 @@ $('exitBtn').addEventListener('click', () => toTitle(true));
 $('finSee').addEventListener('click', () => toTitle(true));
 // end of a point-to-point, or of a race's last lap: the clock stops, the ride is saved and you get your result
 function finishRide() {
-  if (state.mode !== 'ride' || !rec) return;
+  if (state.mode !== 'ride' || !rec) return; play.stop();
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
   world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: world.route.own(state.s), way: world.route.turned ? 1 : 0, from: state.from, kcal: rec.kcal });
   camMenu.close(); world.audio?.pause(); closed(pauseRide, resumeRide); opened(goHome);
@@ -1028,17 +1031,23 @@ function finishRide() {
 const goHome = () => toTitle();
 $('finHome').addEventListener('click', goHome);
 $('finAgain').addEventListener('click', () => { toTitle(); startRide(); });
+// ---- Chocolate Kite, the game to play while riding (play/): from the home page or in the middle of a ride
+const play = createPlay({ go: () => { startRide(); return state.mode === 'ride'; }, resume: resumeRide, leave: () => toTitle(true), done: () => { if (rec) { saveRide(); badgeNews(); } else homeRefresh(); }, ride: () => (rec ? rec.id : null) }, { world, state, devices, camera, setCam: setCamMode });
+for (const id of ['playBtn', 'pausePlay']) $(id).addEventListener('click', () => { if (play.on) { play.stop(); resumeRide(); } else if (state.mode === 'title' || state.mode === 'paused') play.open(); });
+if (play.dare) { const d = $('dare'); d.innerHTML = `<b>${esc(play.dare.n || 'Somebody')} scored ${play.dare.s.toLocaleString('en-GB')} in Chocolate Kite.</b> Can you beat it? Choose a ride and press Play.`; d.classList.remove('hidden'); }
 document.addEventListener('keydown', (e) => {
+  if (play.isOpen) { if (e.key === 'Escape') $('kiteCard').querySelector('[data-k="on"], [data-k="shut"]').click(); return; }
   if (devSheet.isOpen) { if (e.key === 'Escape') devSheet.close(); return; }
   if (report.isOpen()) { if (e.key === 'Escape') report.close(); return; }
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if (e.key === 'Escape' && (state.mode === 'title' || state.mode === 'loading') && inFull) { window.horbury.full(); return; }
-  if ((e.key === 'c' || e.key === 'v') && state.mode === 'ride') cycleCam();
-  if (e.key === 'u' && state.mode === 'ride') askTurn();
-  if (e.key === 'g' && (state.mode === 'ride' || state.mode === 'paused')) setGhostOn(!ghostOn);
+  if (e.ctrlKey || e.altKey || e.metaKey) return; const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;   // (with Caps Lock too, but not as part of a shortcut)
+  if ((key === 'c' || key === 'v') && state.mode === 'ride' && !play.on) cycleCam();
+  if (key === 'u' && state.mode === 'ride' && !play.on) askTurn();
+  if (key === 'g' && (state.mode === 'ride' || state.mode === 'paused')) setGhostOn(!ghostOn);
   if (e.key === 'Escape' && camMenu.isOpen()) { camMenu.close(); return; }
-  if (e.key === 'Escape' || e.key === 'p') { if (state.mode === 'ride') $('pauseBtn').click(); else if (state.mode === 'paused') $('resumeBtn').click(); }
+  if (key === 'Escape' || key === 'p') { if (state.mode === 'ride') $('pauseBtn').click(); else if (state.mode === 'paused') $('resumeBtn').click(); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state.mode === 'ride') $('pauseBtn').click(); });
 
@@ -1096,7 +1105,7 @@ function frame(now, manual) {
       else if (physics.v < 0.8) state.held = true;
       if (state.held) { physics.v = 0; v = 0; }
     } else state.held = false;
-    devices.updateGrade(state.grade);
+    devices.updateGrade(play.on ? 0.005 : state.grade);   // (in the kite game only you decide how hard it is, not the hills)
     state.speed = v;
     // the finish of a point-to-point or of a race's last lap: stop exactly on the line, with the clock at that instant
     let finished = false;
@@ -1117,7 +1126,7 @@ function frame(now, manual) {
     const sent = devices.driving ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
     const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.driving && glide) ? 0 : easyCadence(v, state.grade);
     rider.update(vdt, v, lean, rpm, state.grade, turn.phase === 2 ? -0.9 * Math.sin(Math.PI * Math.min(1, turn.at.u * 1.15)) : turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));   // (the last: where the rider looks)
-    chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.climbs = world.crowdSpans;
+    chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.climbs = world.crowdSpans; chase.sky = play.on ? 1 : 0;
     chase.update(vdt, rider.root.position, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
     if (!world.droneMark) {
@@ -1131,7 +1140,7 @@ function frame(now, manual) {
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
     world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: route.own(state.s), way: route.turned ? 1 : 0, from: state.from, kcal: rec ? rec.kcal : 0, ghost: gst.on });
-    news.update(vdt); if (finished) finishRide();
+    play.update(vdt, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P); news.update(vdt); if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;
@@ -1199,7 +1208,7 @@ function frame(now, manual) {
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();
   if (dynres) dynres.applyPending();   // resolution changes land before drawing, never between a draw and the display
-  post.composer.render(dt);
+  post.composer.render(dt); play.draw(vdt);
   if (dynres && state.mode !== 'title' && !NODYN) dynres.frame(dtMs);
 }
 
@@ -1211,7 +1220,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
 }, false);
 
 // testing hooks
-window.__hb = { state, world, camera, renderer, scene, U, asphalt: ASPHALT, breakdown() {
+window.__hb = { play, state, world, camera, renderer, scene, U, asphalt: ASPHALT, breakdown() {
   const out = {}; const meas = () => { renderer.info.reset(); post.composer.render(0); return [renderer.info.render.calls, renderer.info.render.triangles]; };
   const all = meas(); out.all = all;
   for (const c of scene.children) { const v = c.visible; c.visible = false; const m = meas(); out[c.name || c.type] = [all[0] - m[0], all[1] - m[1]]; c.visible = v; }

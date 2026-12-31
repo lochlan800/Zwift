@@ -314,6 +314,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
         </div>
 
         <div class="light-note hidden" id="lightNote"><span id="lightText">Light graphics are on, because the full ones stopped on this device. </span><button type="button" id="lightOff">Try the full ones</button> <button type="button" class="hidden" id="speedBtn">Speed check</button></div>
+        <p class="dare hidden" id="dare" role="status"></p>
         <div class="home-actions">
         <div class="loader hidden" id="loader">
           <div class="bar"><div class="fill" id="loadFill"></div></div>
@@ -322,6 +323,10 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <button id="rideBtn" class="ride-btn" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
             <span>Choose a ride</span>
+          </button>
+          <button id="playBtn" class="stats-btn play-btn" disabled>
+            <svg class="kite-ic" viewBox="0 0 64 64" aria-hidden="true"><path d="M36 4L54 24 30 50 16 20z" fill="#ff8f2e"/><path d="M36 4L54 24 33.500 22.500z" fill="#fff0d2"/><path d="M54 24L30 50l3.500-27.500z" fill="#e65a12"/><path d="M30 50L16 20l17.500 2.500z" fill="#33589c"/><path d="M36 4L54 24 30 50 16 20zM36 4l-6 46M16 20l38 4" fill="none" stroke="#3a1c0c" stroke-width="2" stroke-linejoin="round"/><path d="M30 50c-7 1-4 7-10 7s-5-5-11-1" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round"/></svg>
+            <span>Play</span>
           </button>
           <button id="statsBtn" class="stats-btn">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
@@ -498,6 +503,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       <h2>Paused</h2>
       <div class="pause-stats" id="pauseStats"></div>
       <button id="resumeBtn" class="ride-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>Resume</span></button>
+      <button id="pausePlay" class="ghost-btn"><span>Play Chocolate Kite</span></button>
       <button id="ghostBtn" class="ghost-btn ghost-toggle" aria-pressed="true"><i aria-hidden="true"></i><span>Ghost rider: on</span></button>
       <button id="exitBtn" class="ghost-btn">End ride &amp; save</button>
     </div>

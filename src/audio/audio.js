@@ -79,6 +79,8 @@ export function createAudio() {
 
   function lightning(distance) { if (sc) sc.lightning(distance); }
   function treat() { if (sc && active) sc.treat(); }
+  // the kite game's sounds (play/play.js)
+  const game = {}; for (const k of ['catch', 'splash', 'count', 'fanfare']) game[k] = (...a) => { if (sc && active) sc[k](...a); };
 
   // Adapter for the weather module: pass its API object ({ onWeatherEvent }) once it exists.
   // Lightning events are {distance} in metres.
@@ -90,7 +92,7 @@ export function createAudio() {
   }
 
   // test hooks (used by the headless checks; harmless in the game)
-  const api = { start, pause, resume, update, lightning, treat, bindWeather, addLayer, setMuted, isMuted: () => muted,
+  const api = { start, pause, resume, update, lightning, treat, game, bindWeather, addLayer, setMuted, isMuted: () => muted,
     debug: () => ({ state: ctx ? ctx.state : 'none', nodes: sc ? sc.levels() : null, muted, active }),
     getContext: () => ctx, renderOffline };
   window.__audio = api;

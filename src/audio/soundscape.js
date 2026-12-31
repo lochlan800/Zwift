@@ -22,6 +22,15 @@ export class Soundscape {
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.start(t); o.stop(t + len + 0.05); o.onended = () => g.disconnect();
     }));
   }
+  // the kite game (play/play.js): eight squares are eight steps up a scale and the whole bar a chord; a shower is a splash and a sigh; the end a few notes
+  _note(f, t, a, len, type = 'sine') { const { ctx } = this, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.connect(g).connect(this.master); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.start(t); o.stop(t + len + 0.05); o.onended = () => g.disconnect(); return o; }
+  catch(piece, gold, whole) {
+    const t = this.ctx.currentTime + 0.01, f = [523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5][piece & 7]; this._note(f, t, 0.075, 0.26); this._note(f * 2, t, 0.022, 0.16);
+    if (gold) [1568, 2093, 2637].forEach((g, i) => this._note(g, t + 0.05 + i * 0.06, 0.03, 0.5)); if (whole) [523.3, 659.3, 784, 1046.5].forEach((g, i) => this._note(g, t + 0.1 + i * 0.03, 0.05, 0.8));
+  }
+  splash() { const { ctx } = this, t = ctx.currentTime + 0.01, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = this.buf.white; f.type = 'lowpass'; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(350, t + 0.45); g.gain.setValueAtTime(0.11, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5); s.connect(f).connect(g).connect(this.master); s.start(t, 0, 0.55); s.onended = () => g.disconnect(); this._note(330, t, 0.05, 0.5).frequency.exponentialRampToValueAtTime(165, t + 0.45); }
+  count(go) { const t = this.ctx.currentTime + 0.01; this._note(go ? 1046.5 : 523.3, t, 0.08, go ? 0.5 : 0.18); }
+  fanfare(stars) { const t = this.ctx.currentTime + 0.05; [523.3, 659.3, 784, 1046.5, 1318.5].slice(0, 2 + stars).forEach((f, i) => { this._note(f, t + i * 0.13, 0.07, 0.7); this._note(f / 2, t + i * 0.13, 0.03, 0.7); }); }
   constructor(ctx, dest) {
     this.ctx = ctx;
     const sr = ctx.sampleRate;
