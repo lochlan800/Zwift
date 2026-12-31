@@ -3,6 +3,7 @@
 //
 // Only what the rider pedalled goes in. Seconds that the game's own rider rode (no trainer connected) are left out, with their metres.
 // It says that it is a virtual ride (sub-sport 58) and that it comes from this game: maker 255, the number for makers without one of their own.
+// A ride through a made-up land is no place on earth: its file has no places in it, and says that it is an indoor ride (sub-sport 6).
 import { GAME, NO_CAD } from './tape.js';
 import { measured, weighted } from './sums.js';
 
@@ -57,7 +58,7 @@ class Fit {
 const EPOCH = 631065600, HALF = 2 ** 31 / 180;   // FIT counts seconds from the last day of 1989, and half a turn of the earth as 2^31
 // how many seconds of a ride the rider pedalled
 export const own = (T) => { let n = 0; for (let i = 0; i < T.n; i++) if (T.src[i] !== GAME) n++; return n; };
-// T: the ride as tape.js reads it; grid: where the map's metres begin; kcal: what it burnt (or null); zone: minutes from UTC, east is more
+// T: the ride as tape.js reads it; grid: where the map's metres begin (null: a made-up land); kcal: what it burnt (or null); zone: minutes from UTC, east is more
 export function fitFile(T, { grid, kcal = null, zone = -new Date(T.start).getTimezoneOffset() }) {
   const mine = (i) => T.src[i] !== GAME, F = new Fit(), step = (i) => Math.max(0, T.d[i] - (i ? T.d[i - 1] : 0));
   if (!own(T)) throw new Error('nobody pedalled on this ride');
@@ -73,11 +74,11 @@ export function fitFile(T, { grid, kcal = null, zone = -new Date(T.start).getTim
     }
     return s;
   };
-  const place = (i) => { const [la, lo] = earth(grid[0] + T.x[i], grid[1] - T.z[i]); return [la * HALF, lo * HALF]; }, S = sum(0, T.n), from = day[S.first] - 1, end = day[S.last];
+  const kind = grid ? 58 : 6, place = (i) => { if (!grid) return [null, null]; const [la, lo] = earth(grid[0] + T.x[i], grid[1] - T.z[i]); return [la * HALF, lo * HALF]; }, S = sum(0, T.n), from = day[S.first] - 1, end = day[S.last];
   F.message(0, [[0, 'enum'], [1, 'u16'], [2, 'u16'], [3, 'id'], [4, 'u32'], [8, 'text']])(4, 255, 1, 1, from, 'Horbury Ride');
   F.message(23, [[253, 'u32'], [0, 'u8'], [2, 'u16'], [4, 'u16'], [27, 'text']])(from, 0, 255, 1, 'Horbury Ride');
   const event = F.message(21, [[253, 'u32'], [0, 'enum'], [1, 'enum']]);
-  const row = F.message(20, [[253, 'u32'], [0, 'i32'], [1, 'i32'], [2, 'u16', 5], [5, 'u32', 100], [6, 'u16', 1000], [7, 'u16'], ...(S.hrN ? [[3, 'u8']] : []), ...(S.cadN ? [[4, 'u8']] : [])]);
+  const row = F.message(20, [[253, 'u32'], ...(grid ? [[0, 'i32'], [1, 'i32']] : []), [2, 'u16', 5], [5, 'u32', 100], [6, 'u16', 1000], [7, 'u16'], ...(S.hrN ? [[3, 'u8']] : []), ...(S.cadN ? [[4, 'u8']] : [])]);
   const lap = F.message(19, [[254, 'u16'], [253, 'u32'], [0, 'enum'], [1, 'enum'], [2, 'u32'], [3, 'i32'], [4, 'i32'], [5, 'i32'], [6, 'i32'], [7, 'u32', 1000], [8, 'u32', 1000], [9, 'u32', 100], [13, 'u16', 1000], [14, 'u16', 1000],
     [15, 'u8'], [16, 'u8'], [17, 'u8'], [18, 'u8'], [19, 'u16'], [20, 'u16'], [21, 'u16'], [22, 'u16'], [24, 'enum'], [25, 'enum'], [39, 'enum'], [41, 'u32']]);
   const mean = (a, n) => (n ? a / n : null), top = (a, n) => (n ? a : null);
@@ -85,22 +86,22 @@ export function fitFile(T, { grid, kcal = null, zone = -new Date(T.start).getTim
   const cuts = [0, ...[...(T.from ? [T.from[0]] : []), ...T.laps.map((l) => l[0])].map(Math.round).filter((c) => c > 5 && c < T.n - 5).sort((a, b) => a - b).filter((c, i, L) => !i || c - L[i - 1] > 5), T.n]; let laps = 0, began = from;
   const closeLap = (a, b) => {
     const s = sum(a, b); if (!s.time) return; const p = place(s.first), q = place(s.last), t = day[s.last];
-    lap(laps++, t, 9, 1, began, p[0], p[1], q[0], q[1], t - began, s.time, s.dist, s.dist / s.time, s.v, mean(s.hr, s.hrN), top(s.hrTop, s.hrN), mean(s.cad, s.cadN), top(s.cadTop, s.cadN), s.work / s.time, s.w, s.up, s.down, b < T.n ? 4 : 7, 2, 58, s.work); began = t;
+    lap(laps++, t, 9, 1, began, p[0], p[1], q[0], q[1], t - began, s.time, s.dist, s.dist / s.time, s.v, mean(s.hr, s.hrN), top(s.hrTop, s.hrN), mean(s.cad, s.cadN), top(s.cadTop, s.cadN), s.work / s.time, s.w, s.up, s.down, b < T.n ? 4 : 7, 2, kind, s.work); began = t;
   };
   let dist = 0, running = false, c = 1;
   for (let i = 0; i < T.n; i++) {
     if (mine(i)) {
       const gap = running && day[i] - day[i - 1] > 1; if (gap) event(day[i - 1], 0, 4); if (!running || gap) event(day[i] - 1, 0, 0);
-      const [la, lo] = place(i), rest = [step(i), T.w[i], ...(S.hrN ? [T.hr[i] || null] : []), ...(S.cadN ? [T.cad[i] === NO_CAD ? null : T.cad[i]] : [])];
-      if (!running && !dist) row(day[i] - 1, la, lo, T.y[i] + 500, 0, ...rest);
-      dist += step(i); row(day[i], la, lo, T.y[i] + 500, dist, ...rest); running = true;
+      const at = grid ? place(i) : [], rest = [step(i), T.w[i], ...(S.hrN ? [T.hr[i] || null] : []), ...(S.cadN ? [T.cad[i] === NO_CAD ? null : T.cad[i]] : [])];
+      if (!running && !dist) row(day[i] - 1, ...at, T.y[i] + 500, 0, ...rest);
+      dist += step(i); row(day[i], ...at, T.y[i] + 500, dist, ...rest); running = true;
     } else if (running) { event(day[i - 1], 0, 4); running = false; }
     if (i + 1 === cuts[c]) { closeLap(cuts[c - 1], cuts[c]); c++; }
   }
   if (running) event(end, 0, 4);
   const p = place(S.first), np = measured(T) > 0.98 * T.n ? weighted(T) : null;
   F.message(18, [[254, 'u16'], [253, 'u32'], [0, 'enum'], [1, 'enum'], [2, 'u32'], [3, 'i32'], [4, 'i32'], [5, 'enum'], [6, 'enum'], [7, 'u32', 1000], [8, 'u32', 1000], [9, 'u32', 100], [11, 'u16'], [14, 'u16', 1000], [15, 'u16', 1000],
-    [16, 'u8'], [17, 'u8'], [18, 'u8'], [19, 'u8'], [20, 'u16'], [21, 'u16'], [22, 'u16'], [23, 'u16'], [25, 'u16'], [26, 'u16'], [28, 'enum'], [34, 'u16'], [48, 'u32']])(0, end, 8, 1, from, p[0], p[1], 2, 58, end - from, S.time, S.dist, kcal,
+    [16, 'u8'], [17, 'u8'], [18, 'u8'], [19, 'u8'], [20, 'u16'], [21, 'u16'], [22, 'u16'], [23, 'u16'], [25, 'u16'], [26, 'u16'], [28, 'enum'], [34, 'u16'], [48, 'u32']])(0, end, 8, 1, from, p[0], p[1], 2, kind, end - from, S.time, S.dist, kcal,
     S.dist / S.time, S.v, mean(S.hr, S.hrN), top(S.hrTop, S.hrN), mean(S.cad, S.cadN), top(S.cadTop, S.cadN), S.work / S.time, S.w, S.up, S.down, 0, laps, 0, np, S.work);
   F.message(34, [[253, 'u32'], [0, 'u32', 1000], [1, 'u16'], [2, 'enum'], [3, 'enum'], [4, 'enum'], [5, 'u32']])(end, S.time, 1, 0, 26, 1, end + zone * 60);
   return F.done();

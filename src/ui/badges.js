@@ -3,6 +3,7 @@
 // riding: none asks for so many watts or for a certain speed, and none can be lost (a deleted ride takes its share with it).
 import { bars, burnt } from './burn.js';
 import { COUNTS, weekCounter } from './goals.js';
+import { real as heartRide } from '../made/aim.js';
 
 /** whose ride it was: true when the rider pedalled it (the watts came from a trainer). Rides from before the game noted that are told apart by
  *  their watts: the game's own rider holds 220 W all the way */
@@ -39,10 +40,13 @@ const ART = {
   legs: '<circle cx="8" cy="16" r="4"/><path d="M8 16l5-8.500h4M12.500 8.500l3 8h4.500M14.500 4h3"/>',
   ghost: '<path d="M5.500 20V11a6.500 6.500 0 0 1 13 0v9l-2.200-1.800L14.200 20 12 18.200 9.800 20l-2.100-1.800z"/><path d="M9.700 11v.6M14.300 11v.6"/>',
   up: '<path d="M4 18l5.500-6 3.500 3.500L20 7M15 7h5v5"/>',
+  heart: '<path d="M12 20C5 15 3.500 11.500 3.500 8.700A4.400 4.400 0 0 1 12 7a4.400 4.400 0 0 1 8.500 1.700C20.500 11.500 19 15 12 20z"/>',
+  spot: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.200"/><circle cx="12" cy="12" r="1.300"/>',
+  pulse: '<path d="M2.500 12.500h4.500l2-5.500 3.500 11 2.800-8 1.200 2.500h5"/>',
 };
 // the colour of each family; they are told apart by picture and name as well
-const COLOUR = { places: '#3c9a62', far: '#d9731a', high: '#4f78d8', long: '#c4527f', choc: '#8a5229', weeks: '#c8930f', sky: '#3a8ba6', self: '#8560cf', play: '#cf4b4b' };
-export const FAMILIES = [['places', 'Places'], ['far', 'All your kilometres together'], ['high', 'All your climbing together'], ['long', 'In one ride'], ['weeks', 'Coming back'], ['self', 'Better than yourself'], ['sky', 'Weather and time of day'], ['choc', 'Chocolate'], ['play', 'Games']];
+const COLOUR = { places: '#3c9a62', far: '#d9731a', high: '#4f78d8', long: '#c4527f', choc: '#8a5229', weeks: '#c8930f', sky: '#3a8ba6', self: '#8560cf', heart: '#cf4b4b' };
+export const FAMILIES = [['places', 'Places'], ['far', 'All your kilometres together'], ['high', 'All your climbing together'], ['long', 'In one ride'], ['weeks', 'Coming back'], ['self', 'Better than yourself'], ['sky', 'Weather and time of day'], ['heart', 'Heart rate ride'], ['choc', 'Chocolate']];
 // a round medal with a soft wavy edge
 const EDGE = (() => { let d = ''; for (let i = 0; i < 96; i++) { const a = i / 96 * 2 * Math.PI, r = 29.6 + 1.5 * Math.cos(a * 12); d += `${i ? 'L' : 'M'}${(32 + r * Math.sin(a)).toFixed(1)} ${(32 - r * Math.cos(a)).toFixed(1)}`; } return d + 'z'; })();
 /** the medal: in its colour when it is yours; before that grey, with a ring that closes */
@@ -77,6 +81,10 @@ export function badgeList(reg) {
   for (const [n, name, how] of [[1, 'A good week', 'Reach your goal for the week'], [4, 'A good month', 'Reach your goal 4 weeks in a row'], [12, 'A whole season', 'Reach your goal 12 weeks in a row'], [26, 'Half a year', 'Reach your goal 26 weeks in a row']]) add('weeks', `week-${n}`, n > 1 ? 'fire' : 'week', name, how, n, (S) => S.run, times);
   add('self', 'legs', 'legs', 'Your own legs', 'Ride with your trainer connected', 1, (S) => S.own);
   for (const [n, name, how, art] of [[1, 'Ghost hunter', 'Beat your own best lap', 'ghost'], [5, 'Getting faster', 'Beat your own best lap 5 times', 'up'], [20, 'Faster and faster', 'Beat your own best lap 20 times', 'up']]) add('self', `beat-${n}`, art, name, how, n, (S) => S.beat, times);
+  if (reg.made && reg.made().length) {
+    add('heart', 'heart', 'heart', 'By heart', 'Finish a heart rate ride with your own strap or watch', 1, (S) => S.hearts);
+    for (const [n, name, art] of [[10, 'Spot on', 'spot'], [30, 'Steady heart', 'pulse']]) add('heart', `perfect-${n}`, art, name, `${n} minutes of “Perfect” in one heart rate ride`, n, (S) => S.perfect / 60, (v) => `${n0(v)} minutes`);
+  }
   add('sky', 'wet', 'rain', 'Wet socks', 'Ride through rain', 1, (S) => (S.sky.has('rain') || S.sky.has('storm') ? 1 : 0));
   add('sky', 'thunder', 'bolt', 'Into the storm', 'Ride through a storm', 1, (S) => (S.sky.has('storm') ? 1 : 0));
   add('sky', 'skies', 'sky', 'Every kind of weather', 'Ride in all six kinds of weather', WEATHERS.length, (S) => S.sky.size, times);
@@ -93,13 +101,13 @@ export function badgeList(reg) {
  * got: those reached, the newest first · next: up to four that are nearest, each of another family
  */
 export function badgesOf(rides, reg, goals = []) {
-  const S = { rides: 0, km: 0, up: 0, bars: 0, most: 0, long: 0, time: 0, laps: new Set(), backs: new Set(), run: 0, own: 0, beat: 0, sky: new Set(), early: 0, late: 0 }, weeks = weekCounter(goals), best = new Map();
+  const S = { rides: 0, km: 0, up: 0, bars: 0, most: 0, long: 0, time: 0, laps: new Set(), backs: new Set(), run: 0, own: 0, beat: 0, hearts: 0, perfect: 0, sky: new Set(), early: 0, late: 0 }, weeks = weekCounter(goals), best = new Map();
   const all = badgeList(reg).map((b) => ({ ...b, at: null, ride: null })), open = new Set(all);
   for (const r of [...rides].sort((a, b) => a.start - b.start)) {
     S.km += r.dist / 1000; S.up += r.elev; S.bars += bars(burnt(r));
     if (r.dist >= COUNTS) {
       S.rides++; S.most = Math.max(S.most, bars(burnt(r))); S.long = Math.max(S.long, r.dist); S.time = Math.max(S.time, r.time); S.run = Math.max(S.run, weeks.step(r)); const h = new Date(r.start).getHours(); if (h >= 4 && h < 8) S.early = 1; if (h >= 21 || h < 4) S.late = 1;
-      if (yours(r)) S.own++;
+      if (yours(r)) S.own++; if (heartRide(r)) { S.hearts++; S.perfect = Math.max(S.perfect, r.aim.perfect); }
     }
     if (r.bestLap) S.laps.add(r.course); if (r.bestBack) S.backs.add(r.course); for (const w of r.wx || []) S.sky.add(w);
     if (yours(r)) for (const k of ['bestLap', 'bestBack']) if (r[k]) { const key = `${r.course} ${r.layout} ${k}`, was = best.get(key); if (was && r[k] < was - 0.05) S.beat++; if (!was || r[k] < was) best.set(key, r[k]); }

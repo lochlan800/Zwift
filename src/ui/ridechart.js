@@ -24,9 +24,10 @@ const word = (x, y, s, at = {}) => { const t = el('text', { x: f1(x), y: f1(y), 
 
 /**
  * box: an empty element; T: the ride (tape.js read); marks: [{ t, name }] lap lines and breaks
+ * aim: { at, near } the heart rate that was asked for: a band in the heart's lane
  * on.move(t | null): the line was moved (null: it left), on.pick(a, b | null): a part was picked with the mouse, on.zoom()
  */
-export function createRideChart({ box, T, on = {} }) {
+export function createRideChart({ box, T, aim = null, on = {} }) {
   const lanes = LANES.filter((l) => (l.id === 'hr' ? T.hr.some((v) => v > 0) : l.id === 'cad' ? T.cad.some((v) => v !== NO_CAD && v > 0) : true));
   let by = 'time', view = [0, T.n], lit = null, at = null, W = 0, PW = 0, small = false, drawn = [], raf = 0, drag = null;
   box.classList.add('rc'); box.textContent = '';
@@ -44,11 +45,13 @@ export function createRideChart({ box, T, on = {} }) {
       const H = small ? l.small : l.tall, m = l.by || 1, v = thin(T, l.id, ts, Math.max(l.least || 1, l.id === 'w' ? (b - a) / 420 : 0)); let lo = Infinity, hi = -Infinity;
       for (let k = 0; k <= N; k++) { v[k] *= m; if (v[k] < lo) lo = v[k]; if (v[k] > hi) hi = v[k]; }
       if (!(hi >= lo)) { lo = 0; hi = 1; }
+      const keep = l.id === 'hr' && aim; if (keep) { lo = Math.min(lo, aim.at - aim.near - 3); hi = Math.max(hi, aim.at + aim.near + 3); }
       if (l.floor != null) lo = l.floor; if (hi - lo < (l.id === 'y' ? 12 : 10)) { const c = (hi + lo) / 2; if (l.floor == null) lo = c - (l.id === 'y' ? 6 : 10); hi = Math.max(hi, lo + (l.id === 'y' ? 12 : 20)); }
       const tick = steps(lo, hi, H > 100 ? 4 : 3, l.id === 'cad' ? [1, 3, 5, 10] : l.id === 'hr' ? [1, 2, 3, 5, 10] : undefined); hi += (hi - lo) * 0.08; if (l.floor == null) lo -= (hi - lo) * 0.08;
       const top = y, bottom = y + H, Y = (q) => bottom - (q - lo) / (hi - lo) * H, g = el('g');
       for (const q of tick) { const yy = Math.round(Y(q)) + 0.5; g.append(el('line', { x1: PAD, x2: PAD + PW, y1: yy, y2: yy, class: 'gl' + (q === l.floor ? ' base' : '') }), word(PAD - 6, yy + 3.5, String(q), { class: 'ax', 'text-anchor': 'end' })); }
       if (l.floor == null) g.append(el('line', { x1: PAD, x2: PAD + PW, y1: bottom + 0.5, y2: bottom + 0.5, class: 'gl base' }));
+      if (keep) g.append(el('rect', { x: PAD, y: f1(Y(aim.at + aim.near)), width: PW, height: f1(Y(aim.at - aim.near) - Y(aim.at + aim.near)), class: 'keep' }), word(PAD + PW, top - 6, `“Perfect”: ${aim.at - aim.near} to ${aim.at + aim.near}`, { class: 'avg-t', 'text-anchor': 'end' }));
       let d = '', area = '', open = -1; const close = (k) => { if (open >= 0 && l.fill) area += `L${f1(X(ts[k]))},${f1(bottom)}L${f1(X(ts[open]))},${f1(bottom)}Z`; open = -1; };
       for (let k = 0; k <= N; k++) { if (Number.isNaN(v[k])) { if (k) close(k - 1); continue; } const p = `${f1(PAD + k / N * PW)},${f1(Y(v[k]))}`; if (open < 0) { open = k; d += 'M' + p; area += 'M' + p; } else { d += 'L' + p; area += 'L' + p; } }
       close(N); if (l.fill) g.append(el('path', { d: area, fill: l.colour, 'fill-opacity': l.fill })); g.append(el('path', { d, class: 'ln', stroke: l.colour, 'stroke-width': l.id === 'w' && !small ? 1.6 : 1.8 }));

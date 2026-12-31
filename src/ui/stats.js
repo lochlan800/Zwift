@@ -7,6 +7,7 @@ import { ID_RE } from '../courses/registry.js';
 import { moveHtml } from './moverides.js';
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 import { FAMILIES, WEATHERS, badgesOf, left, medal, stand, yours } from './badges.js';
+import { aimOf, real as heartRide } from '../made/aim.js';
 import { dayNo, mondayOf, readGoals, weekGoal, weekNo } from './goals.js';
 
 export { yours };
@@ -22,7 +23,7 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 // what a ride has kept since the game records every second (ride/sums.js digest): whose watts, the time with breaks, best efforts, heart and legs
 const whole = (v, hi) => Math.max(0, Math.min(hi, Math.round(num(v)))), pair = (a, hi) => (Array.isArray(a) && a.length === 2 && num(a[1]) > 0 ? [whole(a[0], hi), whole(a[1], hi)] : null);
 function more(r) {
-  const o = {}, hr = pair(r.hr, 255), cad = pair(r.cad, 254); if (r.by === 0 || r.by === 1 || r.by === 2) o.by = r.by; if (num(r.all) > 0) o.all = whole(r.all, 1e7);
+  const o = {}, hr = pair(r.hr, 255), cad = pair(r.cad, 254), aim = aimOf(r.aim); if (aim) o.aim = aim; if (r.by === 0 || r.by === 1 || r.by === 2) o.by = r.by; if (num(r.all) > 0) o.all = whole(r.all, 1e7);
   if (Array.isArray(r.pw) && r.pw.length === 8) { o.pw = r.pw.map((v) => whole(v, 65535)); o.wmax = whole(r.wmax, 65535); } if (num(r.wavg) > 0) o.wavg = whole(r.wavg, 65535); if (hr) o.hr = hr; if (cad) o.cad = cad; if (Array.isArray(r.wx)) { const wx = WEATHERS.filter((w) => r.wx.includes(w)); if (wx.length) o.wx = wx; } return o;
 }
 // records from storage are untrusted: keep only known numeric fields
@@ -187,8 +188,8 @@ export function createStatsStore(onChange) {
 // ------------------------------------------------------------------ aggregation
 export function summarize(rides, reg, goals = []) {
   const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, kcal: 0, laps: 0 };
-  const R = { bestLapBy: Object.create(null), bestBackBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null };
-  for (const r of rides) { T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps; }
+  const R = { bestLapBy: Object.create(null), bestBackBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null, perfect: null };
+  for (const r of rides) { T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps; if (heartRide(r) && r.aim.perfect > (R.perfect ? R.perfect.v : 0)) R.perfect = { v: r.aim.perfect, r }; }
   // records are from the rides the rider pedalled, once there are any; laps from the game's own rider only stand where there is no other yet
   const own = rides.filter(yours); for (const r of own.length ? own : rides) {
     // laps only compare within the same course, on its current line
@@ -308,7 +309,7 @@ export function renderStats(root, rides, reg, on = {}) {
     ['dist', fmtKm(T.dist), 'km', 'Distance'], ['time', fmtHours(T.time), '', 'Ride time'], ['elev', Math.round(T.elev).toLocaleString(), 'm', 'Climbing'],
     ['rides', T.rides, '', 'Rides'], ['fire', fmtKcal(T.kcal), '', 'Calories burnt'], ['choc', fmtBars(T.kcal), '', 'Chocolate bars burnt'], ['laps', T.laps, '', 'Laps'], ['gauge', avgSpd.toFixed(1), 'km/h', 'Average speed'],
   ];
-  const courseRecs = reg ? reg.list.filter((c) => !c.picker.hidden || S.R.bestLapBy[c.id]) : [];
+  const courseRecs = reg ? reg.list.filter((c) => (!c.picker.hidden && !c.made) || S.R.bestLapBy[c.id]) : [];
   const cname = (id) => { const c = reg && reg.get(id); return c ? c.name : id; };
   const rec = (k, label, val, r, more = '') => `<div class="pr${val ? '' : ' none'}">${ic(k)}<div class="pr-t"><span>${label}</span><b>${val || '—'}</b>`
     + `${r ? `<small>${esc(fmtDate(r.start, { day: 'numeric', month: 'short', year: 'numeric' }))}${more}</small>` : '<small>Not set yet</small>'}</div></div>`;
@@ -355,6 +356,7 @@ export function renderStats(root, rides, reg, on = {}) {
           ${rec('gauge', 'Fastest average', S.R.fastest && `${(S.R.fastest.v * 3.6).toFixed(1)} km/h`, S.R.fastest && S.R.fastest.r)}
           ${rec('bolt', 'Top speed', S.R.topSpeed && S.R.topSpeed.v > 0 && `${(S.R.topSpeed.v * 3.6).toFixed(1)} km/h`, S.R.topSpeed && S.R.topSpeed.v > 0 && S.R.topSpeed.r)}
           ${rec('mtn', 'Most climbing in a ride', S.R.climb && S.R.climb.v > 0 && `${Math.round(S.R.climb.v)} m`, S.R.climb && S.R.climb.v > 0 && S.R.climb.r)}
+          ${S.R.perfect ? rec('heart', 'Longest on “Perfect” in a heart rate ride', fmtDur(S.R.perfect.v), S.R.perfect.r, ` · at ${S.R.perfect.r.aim.at} beats a minute`) : ''}
           ${rec('choc', 'Most chocolate bars in a ride', S.R.burn && fmtBars(S.R.burn.v), S.R.burn && S.R.burn.r, S.R.burn ? ` · ${fmtKcal(S.R.burn.v)} calories` : '')}
         </div>
       </section>

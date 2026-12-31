@@ -50,4 +50,10 @@ test('what the game’s own rider rode is left out', () => {
   assert.throws(() => fitFile(ride(60, () => ({ w: 200, src: GAME })), { grid: GRID.middleton }));
 });
 
+test('a road that is made up is no place on earth: the file has no places, and says it was ridden indoors', () => {
+  const T = ride(200, (t) => ({ w: 180, hr: 140, cad: 85, y: 200 + t / 10 })), F = open(fitFile(T, { grid: null, kcal: 40 })), R = F.of(20), S = F.of(18)[0], L = F.of(19)[0];
+  assert.equal(R.length, 201); assert.ok(R.every((r) => !(0 in r) && !(1 in r)), 'no places'); near(R[200][2] / 5 - 500, T.y[199], 0.11, 'height'); assert.equal(R[100][3], 140); assert.equal(R[100][7], 180);
+  assert.equal(S[3], null); assert.equal(S[4], null); assert.equal(L[3], null); assert.equal(L[6], null); assert.deepEqual([S[5], S[6], L[39]], [2, 6, 6]); near(S[9] / 100, 1600, 1);
+});
+
 test('its name', () => { assert.match(fitName('Horbury Loop', new Date(2026, 11, 31, 18, 5).getTime()), /^Horbury-Loop-2026-12-31-1805\.fit$/); assert.match(fitName('  é/..\\', 0), /^Ride-\d{4}-\d\d-\d\d-\d{4}\.fit$/); });

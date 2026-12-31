@@ -55,11 +55,11 @@ export class Steer {
   get why() {
     const { word, trend, fast, target } = this, soon = fast == null ? 0 : fast + trend * 25;
     switch (word) {
-      case 'faster': return trend > 0.08 && soon > target - NEAR ? 'Nearly there, keep going' : this.want > 0.025 ? 'A hill is growing to help you' : 'Push a little harder';
-      case 'slower': return trend < -0.08 && soon < target + NEAR ? 'Nearly there, stay easy' : 'The road gets easier for you';
+      case 'faster': return trend > 0.08 && soon > target - NEAR ? 'Nearly there, keep going' : this.want > 0.025 ? 'A hill is growing' : 'Push a little harder';
+      case 'slower': return trend < -0.08 && soon < target + NEAR ? 'Nearly there, stay easy' : 'The road gets easier';
       case 'perfect': return 'Keep it just like this';
-      case 'warm': return 'Pedal gently, the hills start soon';
-      case 'lost': return 'Check your strap or watch. The road stays flat until it is back';
+      case 'warm': return 'Easy now, the hills come soon';
+      case 'lost': return 'Check your strap or watch';
       default: return '';
     }
   }

@@ -1,6 +1,7 @@
 // The ride in plain words (ui/report.js): short sentences anyone understands, made from the ride's own numbers. Every part of the page
 // opens with one of them, so that the answer comes first and the graph after it. The text is html: numbers in <b>, names made safe.
 import { bands, best, measured, moments, passes, streetOf } from '../ride/sums.js';
+import { counted, share } from '../made/aim.js';
 
 const safe = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), b = (s) => `<b>${s}</b>`, n0 = (v) => Math.round(v).toLocaleString();
 export const clock = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
@@ -28,6 +29,7 @@ export function mostly(T, of, by) {
 export function story({ R, T, laps = [], old = [], kcal, bars, where }) {
   const out = [], put = (k, html) => out.push({ k, html }), here = old.filter((r) => r.course === R.course), done = laps.filter((l) => l.done), real = T && measured(T) >= 60;
   put('dist', `You rode ${b(`${(R.dist / 1000).toFixed(R.dist < 10000 ? 2 : 1)} km`)} in ${b(rough(R.time))}, at ${b(`${(R.time ? R.dist / R.time * 3.6 : 0).toFixed(1)} km/h`)} on average.`);
+  if (R.aim && counted(R.aim) >= 30) put('heart', aimWords(R.aim));
   if (T && T.turns && T.turns.some((q) => q[1] > 0)) { const n = T.turns.filter((q) => q[1] > 0); put('laps', `You turned round ${n.length === 1 ? 'once' : n.length === 2 ? 'twice' : `${n.length} times`}, ${n.length === 1 ? 'after' : 'the first time after'} ${b(`${(n[0][1] / 1000).toFixed(1)} km`)}, and rode ${n.length === 1 ? 'on the other way' : 'back and forth'}.`); }
   else if (T && T.turns && T.turns.length) put('laps', 'You rode this course the other way round.');
   if (R.bestLap) {
@@ -44,6 +46,12 @@ export function story({ R, T, laps = [], old = [], kcal, bars, where }) {
   void where; return out;
 }
 
+/** the heart rate ride in words: how long the heart was where it was meant to be, and what it was the rest of the time */
+export function aimWords(a) {
+  const p = share(a), n = Math.round(p * 100), rest = a.faster > a.slower * 1.5 ? 'too slow' : a.slower > a.faster * 1.5 ? 'too fast' : '', who = a.pretend ? 'The pretend heart' : 'Your heart';
+  if (a.perfect < 5) return `${who} did not get to ${b(a.at)} this time: it was ${rest || 'too fast or too slow'}. ${a.pretend ? '' : rest === 'too fast' ? 'Try a higher number next time.' : rest === 'too slow' ? 'Give it a little longer, or try a lower number.' : ''}`.trim();
+  return `${who} was ${b('“Perfect”')} for ${b(rough(a.perfect))}: close to ${b(a.at)} for ${b(`${n}\u00a0%`)} of the time after the warm-up.${rest && p < 0.75 ? ` The rest of the time it was mostly ${rest}.` : ''}`;
+}
 export function powerWords(T) {
   const m = mostly(T, 'w', 25), h = best(T, 60) || best(T, 5); return `${m ? `Most of the time you pushed between ${b(m.from)} and ${b(`${m.to} watts`)}.` : ''}${h ? ` Your strongest ${h.secs === 60 ? 'minute' : '5 seconds'} was ${b(`${n0(h.w)} watts`)} at ${clock(h.a)}${at(T, h.a + h.secs / 2)}.` : ''}`.trim();
 }
@@ -58,9 +66,9 @@ export function climbWords(T, name) {
 }
 /** kind: 'lap' | 'speed' | 'power'; f: the ride's number; u: that number as text; list: all rides here, oldest first, this one included */
 export function placeWords(R, list, kind, f, u) {
-  const v = f(R), rest = list.filter((r) => r.id !== R.id && f(r) > 0), low = kind === 'lap', what = { lap: 'best lap', speed: 'average speed', power: 'average power' }[kind], n = list.filter((r) => r.start <= R.start).length;
-  const nth = `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`; if (!v || !rest.length) return `This was your ${b(nth)} ride here.`; const top = rest.reduce((m, r) => (low ? Math.min(m, f(r)) : Math.max(m, f(r))), low ? Infinity : 0), better = low ? v < top - 0.05 : v > top + 1e-6;
-  return `This was your ${b(nth)} ride here. Your ${what} was ${b(u(v))}${better ? ', the best you have ever done here.' : `. Your best here is ${b(u(top))}.`}`;
+  const here = R.aim ? 'heart rate ride' : 'ride here', best1 = R.aim ? 'best so far' : 'best here', ever = R.aim ? 'the best you have done' : 'the best you have ever done here', v = f(R), rest = list.filter((r) => r.id !== R.id && f(r) > 0), low = kind === 'lap', what = { lap: 'best lap', speed: 'average speed', power: 'average power', perfect: 'share of “Perfect”' }[kind], n = list.filter((r) => r.start <= R.start).length;
+  const nth = `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`; if (!v || !rest.length) return `This was your ${b(nth)} ${here}.`; const top = rest.reduce((m, r) => (low ? Math.min(m, f(r)) : Math.max(m, f(r))), low ? Infinity : 0), better = low ? v < top - 0.05 : v > top + 1e-6;
+  return `This was your ${b(nth)} ${here}. Your ${what} was ${b(u(v))}${better ? `, ${ever}.` : `. Your ${best1} is ${b(u(top))}.`}`;
 }
 
 /** the words on the page, explained */

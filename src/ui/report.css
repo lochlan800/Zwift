@@ -75,3 +75,4 @@
 .rp-next { margin: 0; font-size: 13.5px; line-height: 1.5; color: #cfd7e4; } .rp-next b { color: var(--ink); } .rp-got + .rp-next { margin-top: 13px; }
 @media (max-width: 560px) { .rp-got > div { flex: 1 1 calc(50% - 5px); min-width: 0; } }
 @media (prefers-reduced-motion: reduce) { .rp-got .medal { animation: none; } }
+.rc .keep { fill: #2fae6b; fill-opacity: .22; }   /* the heart rate that was asked for */
