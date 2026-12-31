@@ -78,7 +78,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
   function draw(map) {
     const P = T ? part(T) : null, by = T ? whose(T) : R.by, real = T ? measured(T) >= 10 : !!R.pw, kg = T && T.kg, laps = T ? lapsOf(T) : [], kcal = burnt(R), wavg = T ? (real ? weighted(T) : null) : R.wavg, hr = P && P.hr ? [P.hr, P.hrMax] : R.hr, cad = P && P.cad ? [P.cad, P.cadMax] : R.cad;
     const w = by === FROM_SPEED && P ? P.w : R.avgW;   // (a trainer that knows only its speed: the watts worked out from it)
-    const board = T ? readStanding(T.field, R.dist) : null, place = board ? board.findIndex((x) => !x.who) + 1 : R.place, of = board ? board.length : R.of;
+    const board = T ? readStanding(T.field, R.dist, R.place) : null, place = board ? board.findIndex((x) => !x.who) + 1 : R.place, of = board ? board.length : R.of;
     D = { P, by, real, kg, laps, wavg, hr, cad, w, old: alike(), board };
     const tile = (val, unit, name, more = '') => `<div class="tile"><b>${val}${unit ? `<em>${unit}</em>` : ''}</b><span>${name}${more ? `<small>${more}</small>` : ''}</span></div>`;
     const tiles = [tile(fmtKm(R.dist, 2), 'km', 'Distance'), tile(clock(R.time), '', 'Riding time'), ...(place ? [tile(ordinal(place), '', 'Place', `of ${of} riders`)] : []), ...(R.aim && counted(R.aim) ? [tile(clock(R.aim.perfect), '', 'On “Perfect”', `${Math.round(perfectly(R.aim) * 100)} % of the time`)] : []), tile(kmh(R.time ? R.dist / R.time : 0), 'km/h', 'Average speed', R.maxV ? `top ${kmh(R.maxV)}` : ''), tile(n0(w), 'W', 'Average power', real && T ? `top ${n0(best(T, 1).w)}` : ''),

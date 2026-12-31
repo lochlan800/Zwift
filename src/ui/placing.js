@@ -16,9 +16,9 @@ export function standing(field) {
 }
 /** the same, small enough to be kept with a ride: [[number of the rider, metres, seconds ahead of you (+) or behind (-)], …] */
 export const keepStanding = (field) => standing(field).filter((x) => x.who).map((x) => [x.who.id, Math.round(x.d), Math.round(field.gap(x.r) * 10) / 10]);
-/** and back again: [{ who, d, gap }], you at `dist`; null when there was nobody else, or the list is not whole */
-export function readStanding(kept, dist) {
-  if (!Array.isArray(kept) || !kept.length) return null; const seen = new Set(), all = [{ who: null, d: dist, gap: 0 }];
+/** and back again: [{ who, d, gap }], you at `dist` and in the place that was noted (within half a metre the distances alone cannot tell); null when there was nobody else, or the list is not whole */
+export function readStanding(kept, dist, place) {
+  if (!Array.isArray(kept) || !kept.length) return null; const seen = new Set(), all = [];
   for (const q of kept) { const who = Array.isArray(q) ? BY.get(q[0]) : null; if (!who || seen.has(who) || !Number.isFinite(q[1]) || !Number.isFinite(q[2])) return null; seen.add(who); all.push({ who, d: q[1], gap: q[2] }); }
-  return all.sort((a, b) => b.d - a.d || (a.who ? 1 : -1));
+  all.sort((a, b) => b.d - a.d); all.splice(place >= 1 && place <= all.length + 1 ? place - 1 : all.filter((x) => x.d > dist).length, 0, { who: null, d: dist, gap: 0 }); return all;
 }
