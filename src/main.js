@@ -717,7 +717,7 @@ async function build() {
   // along it was built and is asked for; `ride` is the one being ridden, which changes when the rider turns round (ride.own(s): the same place on the way there)
   const back = route.closed && !world.raceLen && !made ? wayBack(route, mu ? null : otherLane(route, roadIdx), mu ? null : (P) => smoothCourse({ pts: P, lead: 0 }, { closed: true, reach: 0.5, tight: 0.7 }).pts) : null; if (back && mu) back.buildCornerLimits(mu);
   const ride = world.route = bothWays(route, back); world.turn = new UTurn(ride);
-  try { world.traffic = createTraffic(scene, features, hf, cfg, { tc, fleet: world.fleet, quiet: !!made }); } catch (e) { console.error('traffic failed', e); }
+  try { world.traffic = createTraffic(scene, features, hf, cfg, { tc, fleet: world.fleet, quiet: !!made, race: C.dressing.riderAvoidsTraffic && !made ? { line: route, on: () => !!others(), back: () => ride.turned } : null }); } catch (e) { console.error('traffic failed', e); }
   progress(0.95, 'Inviting the crowd');
   await nextFrame();
   try {
@@ -1155,7 +1155,7 @@ function frame(now, manual) {
     if (turn.busy || turn.done) turning(v);
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
-    const lean = placeRider(vdt, v); if (world.others) world.others.step(rdt, { s: state.s, dist: state.dist, v, off: state.off + state.offX, to: state.offTo, turned: route.turned, busy: turn.busy });
+    const lean = placeRider(vdt, v); if (world.others) world.others.step(rdt, { s: state.s, dist: state.dist, v, off: state.off + state.offX, to: state.offTo, turned: route.turned, busy: turn.busy }, world.traffic && C.dressing.riderAvoidsTraffic ? world.traffic.vehicles : null);
     trackRide(rdt, v, physics.P, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P);
     { const lapNo = !rec ? shownLap : !rec._onLap ? (rec._turned || route.turned ? -1 : 0) : rec.laps + 1;   // 0 = still on the start section, -1 = turned round, not at the lap line yet
       if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : lapNo < 0 ? '–' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
@@ -1207,8 +1207,9 @@ function frame(now, manual) {
   if (world.climb && state.mode !== 'loading') world.climb.update(dt, state.mode === 'paused', rider.root.position, place, world.peopleClock); // CLIMBFEST
   { const ps = state.mode === 'paused', rp = rider.root.position;
     // on a slow device the traffic takes several small steps a frame: were it slower than the rider, they would ride into cars that should have pulled away
-    if (world.traffic) { const n = Math.max(1, Math.min(6, Math.ceil(rawDt / 0.05 - 1e-6))), d = Math.min(0.05, rawDt / n); for (let i = 0; i < n; i++) world.traffic.update(d, camera.position, rp, state.heading, state.speed, ps); }
-    if (world.people) world.people.update(dt, camera.position, state.s, state.speed, ps, world.peopleClock);
+    const riders = others() ? others().near(125) : [], pack = C.dressing.riderAvoidsTraffic ? riders : [];
+    if (world.traffic) { const n = Math.max(1, Math.min(6, Math.ceil(rawDt / 0.05 - 1e-6))), d = Math.min(0.05, rawDt / n); for (let i = 0; i < n; i++) world.traffic.update(d, camera.position, rp, state.heading, state.speed, ps, pack); }
+    if (world.people) world.people.update(dt, camera.position, state.s, state.speed, ps, world.peopleClock, riders);
     if (world.humans) world.humans.update(world.peopleClock, camera);
     if (world.dogs) { world.dogs.update(world.peopleClock, ps ? 0 : Math.min(dt, 0.1), camera); if (world.people && world.humans) world.people.leads(); }
     if (world.birds) world.birds.update(dt, camera.position, rp, state.heading, state.speed, ps, camera);

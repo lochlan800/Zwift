@@ -42,9 +42,11 @@ export function createPeople(scene, cfg, ctx = {}) {
 
   // ---- the rider: the line they are about to ride. Nobody steps off a kerb near it until they have gone past
   const ahead = [], A3 = new THREE.Vector3(); let nAhead = 0, still = 0;
-  function lookAhead(s, v, dt) {
+  function lookAhead(s, v, dt, riders) {
     nAhead = 0; if (!route || !(s >= 0)) return; still = v < 0.5 ? still + dt : 0; const far = still > 4 ? 28 : clamp(50 + v * 12, 100, 200);
     for (let d = -9; d <= far; d += 7) { route.at(s + d, A3); const o = ahead[nAhead] || (ahead[nAhead] = { x: 0, z: 0 }); o.x = A3.x; o.z = A3.z; nAhead++; }
+    // and the same for the other riders near you, those who are not on that stretch of the line already
+    for (const q of riders) { const r = q.r.rel; if (r > -5 && r < far - 25) continue; for (let d = -3; d <= 32; d += 7) { route.at(s + r + d, A3); const o = ahead[nAhead] || (ahead[nAhead] = { x: 0, z: 0 }); o.x = A3.x; o.z = A3.z; nAhead++; } }
   }
   const coming = (x, z, r) => { for (let i = 0; i < nAhead; i++) { const dx = ahead[i].x - x, dz = ahead[i].z - z; if (dx * dx + dz * dz < r * r) return true; } return false; };
 
@@ -168,8 +170,8 @@ export function createPeople(scene, cfg, ctx = {}) {
   const camP = new THREE.Vector3();
   let spawnT = 0, live = 0;
   const hand = new THREE.Vector3();
-  function update(dt, camPos, riderS, riderSpeed, paused, people = 0) {      // riderS: metres along the ride; people: the clock everybody moves by (main.js)
-    clock = people; if (!paused) lookAhead(riderS, riderSpeed, Math.min(dt, 0.1));
+  function update(dt, camPos, riderS, riderSpeed, paused, people = 0, riders = []) {      // riderS: metres along the ride; people: the clock everybody moves by (main.js); riders: the other riders near you
+    clock = people; if (!paused) lookAhead(riderS, riderSpeed, Math.min(dt, 0.1), riders);
     // (re)seed the crowd near the camera on first frame or after a teleport (route jump)
     const jumped = !lastCam.initd || lastCam.distanceTo(camPos) > 150;
     lastCam.copy(camPos); lastCam.initd = true;

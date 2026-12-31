@@ -61,6 +61,26 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const rider = { x: 0, z: 0, yaw: 0, v: 0, hw: 0.3, len: 1.8 };
   let timeSpawn = 0;
 
+  // The other riders (src/ride/others.js). pack: those near you, { x, z, tx, tz, v }. While they are about, the side of the road they ride on is kept free of
+  // cars, as at a race: nobody starts on it and nobody turns into it. race: { line: the way there, on(): whether that holds now, back(): whether it is ridden the other way }
+  let pack = [], ways = null; const race = ctx.race || null, WALKED = 1, BACK = 2;
+  /** which way the ride goes along every street: 1 from a to b, 2 from b to a, 3 both */
+  function waysOf(line) {
+    const to = new Uint8Array(graph.edges.length), G = 12, grid = new Map(), key = (x, z) => Math.round(x / G) * 100003 + Math.round(z / G), p = new THREE.Vector3(), o = { x: 0, y: 0, z: 0, tx: 0, tz: 1, sl: 0, cap: 99 };
+    for (let s = 0; s < line.length; s += 4) { line.at(s, p); const h = line.heading(s), k = key(p.x, p.z), c = grid.get(k), q = { x: p.x, y: p.y, z: p.z, tx: Math.sin(h), tz: Math.cos(h) }; if (c) c.push(q); else grid.set(k, [q]); }
+    graph.edges.forEach((e, i) => {
+      let there = 0, back = 0; const reach = Math.max(4, e.w * 0.5 + 1);
+      for (const f of [0.2, 0.5, 0.8]) {
+        edgeAt(e, 1, e.len * f, o); let a = 0, b = 0;
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = grid.get(key(o.x + i * G, o.z + j * G)); if (c) for (const q of c) { if (Math.abs(q.y - o.y) > 3 || Math.hypot(q.x - o.x, q.z - o.z) > reach) continue; const d = q.tx * o.tx + q.tz * o.tz; if (d > 0.8) a = 1; else if (d < -0.8) b = 1; } }
+        there += a; back += b;
+      }
+      to[i] = (there > 1 ? WALKED : 0) | (back > 1 ? BACK : 0);
+    });
+    return to;
+  }
+  function closed(e, dir) { if (!race || !race.on()) return false; if (!ways) ways = waysOf(race.line); return !!(ways[e.id] & ((dir > 0) !== race.back() ? WALKED : BACK)); }
+
   function pickEdge(map, cx, cz) {
     const G = graph.G;
     for (let t = 0; t < 10; t++) {
@@ -90,7 +110,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     const ahead = !quiet && rnd() < 0.55 && rider.v >= 0;
     const e = (ahead && pickAhead(v.bus ? graph.busGrid : graph.grid)) || pickEdge(v.bus ? graph.busGrid : graph.grid, cx, cz);
     if (!e) return false;
-    const dir = rnd() < 0.5 ? 1 : -1, s = rnd() * e.len;
+    const dir = rnd() < 0.5 ? 1 : -1, s = rnd() * e.len; if (closed(e, dir)) return false;
     edgeAt(e, dir, s, out);
     const dc = Math.hypot(out.x - cx, out.z - cz);
     // never pop in right in front of the camera; ahead spawns may be much closer than the general ring
@@ -148,7 +168,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       const c = cand[i];
       if (c.e === e && cand.length > 1) continue;
       if (v.bus && !c.e.bus) continue;
-      const w = (c.e.name && c.e.name === e.name ? 2.2 : 1) * (0.6 + c.e.rank * 0.25) * (v.bus ? 1.5 : 1);
+      const w = (c.e.name && c.e.name === e.name ? 2.2 : 1) * (0.6 + c.e.rank * 0.25) * (v.bus ? 1.5 : 1) * (closed(c.e, c.dir) ? 0.002 : 1);
       tot += w; cand[i]._w = w;
     }
     let r = rnd() * tot;
@@ -161,8 +181,9 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     return best;
   }
 
-  function update(dt, camPos, riderPos, riderYaw, riderSpeed, paused) {
-    camP.copy(camPos);
+  /** near: the other riders near you, { x, z, tx, tz, v } each */
+  function update(dt, camPos, riderPos, riderYaw, riderSpeed, paused, near = []) {
+    camP.copy(camPos); pack = near;
     rider.x = riderPos.x; rider.z = riderPos.z; rider.yaw = riderYaw; rider.v = riderSpeed;
     if (dt > 0.1) dt = 0.1;
     if (paused) dt = 0;
@@ -186,6 +207,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       }
       if (dt > 0) step(v, dt);
       if (!v.on) { despawn(v); continue; }
+      if (race && closed(v.e, v.dir) && Math.hypot(v.x - camP.x, v.z - camP.z) > 150) { despawn(v); continue; }      // (still on their side of the road from before, and too far off for anybody to see it go)
       if (Math.hypot(v.x - camP.x, v.z - camP.z) > R_DESPAWN) { despawn(v); continue; }
       // lamps: each driver switches on/off a moment apart
       if (v.lights !== lightsWanted) { v.lightsT += dt; if (v.lightsT > 0.4 + (v.idx * 0.37 % 1) * 3) { v.lights = lightsWanted; v.lightsT = 0; } } else v.lightsT = 0;
@@ -389,6 +411,13 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
         if (g < gap) { gap = g; bv = ov; blockRider = sameR; }
         if (!isRider && n >= 0 && g < gapO) { gapO = g; bvO = ov; }
       }
+      // the other riders: follow whoever is in front, stop for whoever crosses, and keep to the kerb for those who come the other way
+      for (const q of pack) {
+        const dx = q.x - v.x, dz = q.z - v.z; if (dx > 60 || dx < -60 || dz > 60 || dz < -60) continue; const along = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx), way = q.tx * fx + q.tz * fz; if (along < 0.5) continue;
+        if (way < -0.3 && along < Math.max(45, (v.v + q.v) * 3.2) && lat < v.hw + 1.9) squeeze = true;
+        if (lat > v.hw + (way < -0.3 ? 0.42 : 0.65) || along > (way < -0.3 ? Math.max(lookRange, (v.v + q.v) * 2 + 8) : lookRange) + 1.8) continue;
+        const g = along - (v.len + 1.8) * 0.5 - (way < -0.3 ? 3 + q.v : 3.5), b = way > 0.3 ? q.v : 0; if (g < gap) { gap = g; bv = b; blockRider = false; } if (g < gapO) { gapO = g; bvO = b; }
+      }
       // round the corner: vehicles just onto the edge we are about to take
       let exitBlocked = false;
       if (remain < 30 && v.next && v.nextFor === e && v.next.e !== e) {
@@ -410,7 +439,8 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
         const rl = (v.x - rider.x) * rFz - (v.z - rider.z) * rFx;
         const riderBehindSameWay = ((v.tx * rFx + v.tz * rFz) > 0.6 && ra > 0) || (ra > 0 && Math.abs(rl) < 3.2);   // already in front of the rider: go
         const riderComing = !riderBehindSameWay && (rd < 9 || (toward && rd < 14 + rider.v * 2.6));
-        if ((!r || r.id === v.idx) && !riderComing && !exitBlocked) { release(v); nodeRes.set(nId, { id: v.idx, t: 9 }); v.res = nId; }
+        let packComing = false; for (const q of pack) { const px = q.x - node.x, pz = q.z - node.z, d = Math.hypot(px, pz); if (d > 60) continue; const ax = v.x - q.x, az = v.z - q.z, a = ax * q.tx + az * q.tz, behind = a > 0 && (v.tx * q.tx + v.tz * q.tz > 0.6 || Math.abs(ax * q.tz - az * q.tx) < 1.6); if (!behind && (d < 7 || (px * q.tx + pz * q.tz < 0 && d < 9 + q.v * 2.4))) { packComing = true; break; } }
+        if ((!r || r.id === v.idx) && !riderComing && !packComing && !exitBlocked) { release(v); nodeRes.set(nId, { id: v.idx, t: 9 }); v.res = nId; }
         else {
           if (node.hw === undefined) { node.hw = 0; for (const c of node.out) node.hw = Math.max(node.hw, (c.e.w || 7) * 0.5); }
           const g = remain - v.len * 0.5 - (node.hw + 2.2);

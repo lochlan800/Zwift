@@ -48,7 +48,7 @@ export class Field {
   constructor({ there, back = null, who = CLUB, crr = 0.004 }) {
     this.lanes = [there, null]; this._back = back; this.crr = crr; this.on = true; this.t = 0; this.going = false; this.turned = false; this.mine = []; this.dist = 0; this._near = []; this._who = []; this._gap = [];
     this.you = { you: true, rel: 0, o: 0, to: 0, v: 0, id: -1 };
-    this.riders = who.map((w, n) => ({ n, who: w, body: bodyOf(w, crr), d: 0, s: 0, i: 0, rel: 0, off: true, o: 0, ov: 0, to: 0, side: 0, form: 1, wave: [0, 0, 60, 200], tired: 0.05, cap: Infinity, push: 0, show: 0, thin: 0, marks: [] }));
+    this.riders = who.map((w, n) => ({ n, who: w, body: bodyOf(w, crr), d: 0, s: 0, i: 0, rel: 0, off: true, o: 0, ov: 0, to: 0, side: 0, form: 1, wave: [0, 0, 60, 200], tired: 0.05, cap: Infinity, push: 0, show: 0, thin: 0, marks: [], slow: Infinity, least: -Infinity, hit: false, cars: [] }));
   }
   get lane() { const k = this.turned ? 1 : 0; return this.lanes[k] || (this.lanes[k] = typeof this._back === 'function' ? this._back() : this._back) || this.lanes[0]; }
 
@@ -122,23 +122,26 @@ export class Field {
       const r = near[i]; if (r === U) continue; const v = r.body.v, who = this._who, gaps = this._gap; let n = 0, hurry = false;
       for (let j = i - 1; j >= 0; j--) { const a = near[j], g = a.rel - r.rel; if (g > 40) break; const av = a === U ? U.v : a.body.v; if (g < 3.4 + Math.max(0, v - av) * (a === U ? 3 : 2.5)) { who[n] = a; gaps[n++] = g; } }
       for (let j = i + 1; j < near.length; j++) { const a = near[j], g = a.rel - r.rel; if (g < -40) break; const av = a === U ? U.v : a.body.v; if (-g < 2.4 + Math.max(0, av - v) * (a === U ? 3.2 : 1)) { who[n] = a; gaps[n++] = g; if (a === U) hurry = av - v > 1.5; } }
-      const L = Math.max(0.2, lane.left[r.i]), R = Math.max(0.2, lane.right[r.i]), like = this._likes(r), soon = LONG + 2.2 * Math.abs(U.v - v); let best = r.to, least = Infinity;
+      const L = Math.max(0.2, lane.left[r.i]), beside = Math.abs(r.rel) < LONG + 1.4, R = Math.min(Math.max(0.2, lane.right[r.i]), beside ? Infinity : Math.max(-L + 0.1, -r.least)), like = this._likes(r), soon = LONG + 2.2 * Math.abs(U.v - v); let best = r.to, least = Infinity;   // (least: how far to the right they may go while a car is coming. Those who are next to you already stay there: the driver makes room)
       for (let c = -R, end = L + 0.3; ; c = Math.min(end, c + 0.1)) {                                                          // (to let you past they go right up to the kerb)
-        let cost = 0.45 * Math.abs(c - like) + 0.8 * Math.abs(c - r.to) + 8 * Math.max(0, c - L); const mine = Math.min(Math.abs(c - U.o), Math.abs(c - U.to));
+        let cost = 0.45 * Math.abs(c - like) + 0.8 * Math.abs(c - r.to) + 8 * Math.max(0, c - L) + (beside && c < r.least ? 20 + 30 * (r.least - c) : 0); const mine = Math.min(Math.abs(c - U.o), Math.abs(c - U.to));
         if (mine < YOU_WIDE && r.rel > 0 && r.rel < 30 && U.v > v - 0.7) cost += 0.6 + 1.6 * (YOU_WIDE - mine);                  // the road in front of you is left free, if there is anywhere else to go
         for (let k = 0; k < n; k++) {
-          const a = who[k], g = gaps[k], you = a === U, need = you ? YOU_WIDE : WIDE, free = Math.min(Math.abs(c - a.o), Math.abs(c - a.to)), beside = Math.abs(g) < LONG;
-          if (free < need) cost += (you ? 150 * (need - free) / need + (free < 0.7 ? 50 : 0) : g > -LONG ? 12 + 40 * (need - free) / need : 2 + 6 * (need - free) / need) * (beside ? 1.6 : 1);
-          if ((beside || (you && Math.abs(g) < soon)) && (r.o - a.o) * (c - a.o) < 0) cost += 90;                                // nobody goes through somebody next to them, or across in front of you when you are about to come past
+          const a = who[k], g = gaps[k], you = a === U, need = you ? YOU_WIDE : WIDE, free = Math.min(Math.abs(c - a.o), Math.abs(c - a.to)), level = Math.abs(g) < LONG;
+          if (free < need) cost += (you ? 150 * (need - free) / need + (free < 0.7 ? 50 : 0) : g > -LONG ? 12 + 40 * (need - free) / need : 2 + 6 * (need - free) / need) * (level ? 1.6 : 1);
+          if ((level || (you && Math.abs(g) < soon)) && (r.o - a.o) * (c - a.o) < 0) cost += 90;                                // nobody goes through somebody next to them, or across in front of you when you are about to come past
           if (you) { if (g < 0 ? c < a.o : c > a.o) cost += 0.8; } else if (g > 0 && c > a.o) cost += 0.25;                    // you go past on their right, they go past on yours
         }
+        for (const a of r.cars) { const free = Math.abs(c - a.o); if (free < a.wide) cost += 26 + 60 * (a.wide - free) / a.wide; if (Math.abs(a.rel) < a.long + 0.6 && (r.o - a.o) * (c - a.o) < 0) cost += 90; }      // a car in front of them: past it if there is room, on the side they are on
         if (cost < least - 1e-6) { least = cost; best = c; } if (c >= end) break;
       }
       r.to = best;
       for (let k = 0; k < n; k++) { const a = who[k], g = gaps[k]; if (g > 0 && g < 16 && Math.abs(r.o - a.o) < (a === U ? 0.7 : 0.62)) r.cap = Math.min(r.cap, Math.max(0, (a === U ? U.v : a.body.v) + (g - LONG - 0.4) * 0.8)); }
+      for (const a of r.cars) if (a.rel > 0 && Math.abs(r.o - a.o) < a.wide - 0.12) r.cap = Math.min(r.cap, Math.max(0, a.v + (a.rel - a.long - 0.7) * 0.8)); r.cap = Math.min(r.cap, r.slow);
+      // (r.hit: somebody is in a car after all, see others.js)
       // you come over to their side while they are next to you: whoever is behind you brakes, whoever is ahead of you gets a move on. And if that was too late you see right through them
       if (r.o > from && r.o < upto && Math.abs(r.rel) < LONG + 0.6 && U.to !== U.o) { hurry = true; if (r.rel < 0.3) r.cap = Math.min(r.cap, Math.max(0, U.v - 3)); else r.push = U.v + 2.5; }
-      const hit = Math.abs(r.rel) < 2.1 && Math.abs(r.o - U.o) < 0.64; r.thin += ((hit ? 1 : 0) - r.thin) * ease(dt, hit ? 0.05 : 0.4); if (r.thin < 0.01) r.thin = 0;
+      const hit = r.hit || (Math.abs(r.rel) < 2.1 && Math.abs(r.o - U.o) < 0.64); r.thin += ((hit ? 1 : 0) - r.thin) * ease(dt, hit ? 0.05 : 0.4); if (r.thin < 0.01) r.thin = 0;
       this._steer(r, dt, hurry ? 1.15 : 0.75);
     }
   }
