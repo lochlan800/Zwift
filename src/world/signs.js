@@ -80,7 +80,7 @@ const DRAW = {
   times: [72, 104, (g, w, h) => { g.fillStyle = '#e8e8e4'; g.fillRect(-2, -2, w + 4, h + 4); g.fillStyle = '#c3161c'; g.fillRect(4, 4, w - 8, 14); g.fillStyle = '#3c3f42'; for (let r = 0; r < 11; r++) for (let c = 0; c < 5; c++) g.fillRect(6 + c * 12.4, 25 + r * 7, 8.5, 2.6); }],
 };
 
-export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays, cfg, course, trees, edges, renderer, off }) {
+export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays, cfg, course, trees, edges, renderer, off, boards = true }) {
   const A = sheet(cfg.mobile || cfg.tier === 'low' ? 0.5 : 1), group = new THREE.Group(); group.name = 'signs'; const cells = new Map(), dots = [], count = {}, tmp = { seg: null, d: 0, t: 0, y: 0 }, Q = new THREE.Vector3();
   const GREY = A.ink('#74787b'), BACK = A.ink('#84888b'), DARK = A.ink('#1d1f21'), WOOD = A.ink('#5d4630'), WHITE = A.ink('#e4e4e0'), CASE = A.ink('#33383c'), REFL = A.ink('#d11a1a'), art = (k, ...a) => { const d = typeof DRAW[k] === 'function' ? DRAW[k](...a) : DRAW[k]; return A.get(k + a.join(), d[0], d[1], d[2]); };
   const len = route.length;
@@ -137,7 +137,7 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
   else {
     const sign = (s, r, kind) => { const p = beside(s, 1, 0.06); if (!p || !r) return; const g = at(p.x, p.y, p.z, p.back + 0.12), sh = plate(0.56, 0.42); g.post(0, 0, -0.5, 2.28, 0.03, GREY); g.face(sh, r, 0.56, 0.42, 0, 2.0, 0.036); g.face(sh, WHITE, 0.56, 0.42, 0, 2.0, 0.031, -1); note(kind, p.x, p.y, p.z); };
     let last = -99; for (let s = 10; s < len - 10; s += 3) { const a = turnAt(s, 16); if (Math.abs(a) < 0.85 || s - last < 50) continue; last = s + 14; sign(s - 12, art('turn', Math.sign(a), 0), 'arrows'); }
-    for (let k = 1; k * 1000 < len - 300; k++) sign(k * 1000, art('km', k), 'km');
+    if (boards) for (let k = 1; k * 1000 < len - 300; k++) sign(k * 1000, art('km', k), 'km');   // (not on a road that never ends: they would come round again and again)
   }
 
   if (roadSide) {

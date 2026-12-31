@@ -19,11 +19,12 @@ export class Hud {
     this.bg = null;
     this.acc = 0;
     this.last = {};
-    this.map = new MiniMap(route);
+    this.map = new MiniMap(route); this.strip = null;   // strip: something else is drawn at the bottom, and there is no map
     this._resize = () => this.resize();
     window.addEventListener('resize', this._resize);
   }
   resize() {
+    if (this.strip) { this.strip.resize(); return; }   // (the road that makes itself: made/coach.js)
     const c = this.canvas, dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(10, c.clientWidth), h = Math.max(10, c.clientHeight);
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
@@ -98,7 +99,7 @@ export class Hud {
     if (st.way !== this.way) { this.way = this.map.way = st.way; this._lastS = st.s; this._from = st.from; this._prevS = null; this.map._from = st.from; if (this.bg) this.resize(); }   // turned round
     const ps = this._on(st.s), wrapped = this._prevS != null && Math.abs(ps - this._prevS) > this.route.lap / 2;
     this._prevS = ps;
-    this.acc += dt;
+    if (this.strip) this.strip.draw(dt); this.acc += dt;
     if (this.acc < 0.12 && !wrapped) return;
     this.acc = 0;
     // the speed in big figures, its tenths small beside them
@@ -109,7 +110,7 @@ export class Hud {
     { const g = Math.abs(gp).toFixed(1); this._set('grad', `${gp < 0 && g !== '0.0' ? '−' : ''}${g}%`); }   // never "−0.0%"
     this._set('elev', String(Math.round(st.elev)));
     this._set('time', fmtTime(st.time)); if (st.time >= 3600 !== !!this._long) { this._long = !this._long; this.el.time.closest('.hud-top').classList.toggle('long', this._long); }   // (an hour more needs room, on a phone)
-    this.burn(st.kcal);
+    this.burn(st.kcal); if (this.strip) return;
     this.drawMarker(st.s, st.ghost, st.from);
     this.map.draw(st.s, false, st.ghost, st.from);
   }

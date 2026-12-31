@@ -22,12 +22,11 @@
   },
   "picker": {
     "label": "Heart rate ride",
-    "sub": "Makes itself",
+    "sub": "Pick a heart rate, and the road makes itself",
     "badge": "Heart rate",
     "icon": "heart",
     "order": 90,
-    "hidden": true,
-    "desc": "Pick a heart rate and ride. The road makes itself while you are on it: hills grow when your heart is too slow and flatten when it is too fast.",
+    "desc": "Pick the heart rate you want to keep. The road makes itself while you ride: a hill grows when your heart is too slow, and it gets flat or goes down when it is too fast.",
     "blurb": ""
   },
   "stats": {

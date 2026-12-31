@@ -55,6 +55,7 @@ export function buildRegistry(specs) {
     get: (id) => (typeof id === 'string' && byId.has(id) ? byId.get(id) : null),   // own-key lookup: '__proto__' etc. are just unknown
     layout: (id) => (byId.has(id) ? byId.get(id).layout : null),
     visible: (dev = false) => list.filter((c) => !c.made && (dev || !c.picker.hidden)),
+    made: () => list.filter((c) => c.made && !c.picker.hidden),
   };
 }
 
