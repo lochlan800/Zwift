@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.dirname(HERE);
-const DEVICES = ['browser.js', 'line.js', 'sensor.js', 'profiles.js'], ICONS = ['icon-192.png', 'icon-512.png', 'icon-full-512.png'];
+const DEVICES = ['browser.js', 'line.js', 'sensor.js', 'trouble.js', 'profiles.js'], ICONS = ['icon-192.png', 'icon-512.png', 'icon-full-512.png'];
 const WIRE = '<script>try { if (parent !== window && parent.horburyPage) window.horbury = parent.horburyPage(window); } catch (e) { /* the game alone */ }</script>';
 const manifest = {
   id: './', name: 'Horbury Ride', short_name: 'Horbury Ride', description: 'Four real West Yorkshire rides in 3D, with your own turbo trainer.', lang: 'en-GB',

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.dirname(HERE);
-export const DEVICES = ['profiles.js', 'sensor.js', 'line.js', 'keeper.js'];
+export const DEVICES = ['profiles.js', 'sensor.js', 'trouble.js', 'line.js', 'keeper.js'];
 export function stage(game, out) {
   if (fs.existsSync(out) && fs.readdirSync(out).length) throw new Error(out + ' is not empty');
   if (!fs.existsSync(path.join(game, 'index.html'))) throw new Error('no built game in ' + game);
