@@ -2,8 +2,7 @@
 // was ridden before there were badges counts as well, and nothing has to be stored. Every badge can be reached by anybody who goes on
 // riding: none asks for so many watts or for a certain speed, and none can be lost (a deleted ride takes its share with it).
 import { bars, burnt } from './burn.js';
-import { COUNTS, weekCounter, dayNo } from './goals.js';
-import { readPlay } from '../play/scores.js';
+import { COUNTS, weekCounter } from './goals.js';
 
 /** whose ride it was: true when the rider pedalled it (the watts came from a trainer). Rides from before the game noted that are told apart by
  *  their watts: the game's own rider holds 220 W all the way */
@@ -40,8 +39,6 @@ const ART = {
   legs: '<circle cx="8" cy="16" r="4"/><path d="M8 16l5-8.500h4M12.500 8.500l3 8h4.500M14.500 4h3"/>',
   ghost: '<path d="M5.500 20V11a6.500 6.500 0 0 1 13 0v9l-2.200-1.800L14.200 20 12 18.200 9.800 20l-2.100-1.800z"/><path d="M9.700 11v.6M14.300 11v.6"/>',
   up: '<path d="M4 18l5.500-6 3.500 3.500L20 7M15 7h5v5"/>',
-  star: '<path d="M12.500 3.500l2.600 5.700 6.100.700-4.600 4.200 1.300 6.100-5.400-3.100-5.400 3.100 1.300-6.100-4.600-4.200 6.100-.700z"/>',
-  kite: '<path d="M12.500 2.500L19 9l-6.500 7L6 9zM12.500 2.500V16M6 9h13M12.500 16c-1 1.500 1 2.500 0 4s-2.500 1-3.500 2"/>',
 };
 // the colour of each family; they are told apart by picture and name as well
 const COLOUR = { places: '#3c9a62', far: '#d9731a', high: '#4f78d8', long: '#c4527f', choc: '#8a5229', weeks: '#c8930f', sky: '#3a8ba6', self: '#8560cf', play: '#cf4b4b' };
@@ -87,14 +84,6 @@ export function badgeList(reg) {
   add('sky', 'night', 'moon', 'Night rider', 'Set off after 9 in the evening', 1, (S) => S.late);
   add('choc', 'bar', 'bar', 'A whole bar', 'Burn a whole chocolate bar in one ride', 1, (S) => S.most, null, { half: true });
   for (const [n, name] of [[10, 'Ten bars'], [50, 'Fifty bars'], [100, 'A box of a hundred']]) add('choc', `bars-${n}`, 'bars', name, `Burn ${n} chocolate bars in all`, n, (S) => S.bars, (v) => (v < 10 ? (Math.floor(v * 10 + 1e-6) / 10).toFixed(1) : n0(v)));
-  // the kite game (play/): counted from its own scores, not from the rides
-  add('play', 'kite', 'kite', 'First flight', 'Play Chocolate Kite', 1, (S) => S.kite.n);
-  add('play', 'kite-bars', 'bars', 'A boxful', 'Catch 10 whole bars in one game', 10, (S) => S.kite.bars, times);
-  add('play', 'kite-stars', 'star', 'Three stars', 'Get all three stars in one game', 3, (S) => S.kite.stars, times);
-  add('play', 'kite-days', 'week', 'A week of kites', 'Play on 7 different days', 7, (S) => S.kite.days.size, times);
-  add('play', 'kite-all', 'bar', 'Sweet tooth', 'Catch 1,000 squares in all', 1000, (S) => S.kite.squares, times);
-  add('play', 'kite-legs', 'legs', 'Strong wind', 'Play it with your trainer connected', 1, (S) => S.kite.legs);
-  add('play', 'kite-dare', 'flag', 'Beat that!', 'Win a challenge somebody sent you', 1, (S) => S.kite.won);
   return B;
 }
 
@@ -103,8 +92,8 @@ export function badgeList(reg) {
  * all: every badge with v (how far), of, part (0 … 1), at (when it was reached, or null) and ride (the ride that did it)
  * got: those reached, the newest first · next: up to four that are nearest, each of another family
  */
-export function badgesOf(rides, reg, goals = [], games = readPlay()) {
-  const S = { rides: 0, km: 0, up: 0, bars: 0, most: 0, long: 0, time: 0, laps: new Set(), backs: new Set(), run: 0, own: 0, beat: 0, sky: new Set(), early: 0, late: 0, kite: { n: 0, bars: 0, stars: 0, days: new Set(), squares: games.old.squares, legs: 0, won: 0 } }, weeks = weekCounter(goals), best = new Map();
+export function badgesOf(rides, reg, goals = []) {
+  const S = { rides: 0, km: 0, up: 0, bars: 0, most: 0, long: 0, time: 0, laps: new Set(), backs: new Set(), run: 0, own: 0, beat: 0, sky: new Set(), early: 0, late: 0 }, weeks = weekCounter(goals), best = new Map();
   const all = badgeList(reg).map((b) => ({ ...b, at: null, ride: null })), open = new Set(all);
   for (const r of [...rides].sort((a, b) => a.start - b.start)) {
     S.km += r.dist / 1000; S.up += r.elev; S.bars += bars(burnt(r));
@@ -115,10 +104,6 @@ export function badgesOf(rides, reg, goals = [], games = readPlay()) {
     if (r.bestLap) S.laps.add(r.course); if (r.bestBack) S.backs.add(r.course); for (const w of r.wx || []) S.sky.add(w);
     if (yours(r)) for (const k of ['bestLap', 'bestBack']) if (r[k]) { const key = `${r.course} ${r.layout} ${k}`, was = best.get(key); if (was && r[k] < was - 0.05) S.beat++; if (!was || r[k] < was) best.set(key, r[k]); }
     for (const b of open) if (b.v(S) >= b.of - 1e-9) { b.at = r.start; b.ride = r.id; open.delete(b); }
-  }
-  for (const g of [...games.rounds].sort((a, b) => a.t - b.t)) {
-    const k = S.kite; k.n++; k.squares += g.q; k.bars = Math.max(k.bars, Math.floor(g.q / 8)); k.stars = Math.max(k.stars, g.p); k.days.add(dayNo(g.t)); if (g.m) k.legs = 1; if (g.b) k.won = 1;
-    for (const b of open) if (b.family === 'play' && b.v(S) >= b.of - 1e-9) { b.at = g.t; b.ride = g.i || null; open.delete(b); }
   }
   for (const b of all) { b.now = b.v(S); b.part = Math.max(0, Math.min(1, b.now / b.of)); if (b.at == null) b.part = Math.min(b.part, 0.995); }
   const got = all.filter((b) => b.at != null).sort((a, b) => b.at - a.at), next = [], had = new Set();

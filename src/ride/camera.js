@@ -31,7 +31,7 @@ export class ChaseCamera {
     this.desired = new THREE.Vector3(); this.target = new THREE.Vector3();
     this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3(); this.fwd = new THREE.Vector3();
     this.rLine = new THREE.Vector3(); this.rOffX = 0; this.rOffZ = 0;
-    this.sky = 0; this.skyK = 0; this.dist = 3.4; this.height = 1.6; this.curDist = 3.4;   // close, low chase so the rider is big on screen
+    this.dist = 3.4; this.height = 1.6; this.curDist = 3.4;   // close, low chase so the rider is big on screen
     this.initialized = false;
     this.orbit = 0;
     // drone mode
@@ -128,7 +128,6 @@ export class ChaseCamera {
     this.fwd.subVectors(this.tmp, this.tmp2); this.fwd.y = 0; this.fwd.normalize();
     // camera sits behind along the route path (follows the road around corners)
     this.dist = this.cam.aspect < 1 ? 3.0 : 3.4;   // portrait phones sit a little closer
-    this.skyK += ((this.sky || 0) - this.skyK) * (this.initialized ? 1 - Math.exp(-dt * 1.8) : 1); if (this.skyK > 0.001) this.dist += (this.cam.aspect < 1 ? 2.1 : 1.9) * this.skyK;   // the kite game (play/): further back, and more sky over the road
     // back vector from the route line itself (route(s - d) - route(s)), not from the rider: when the rider swings out to
     // pass a car the camera then moves across with them, staying straight behind, instead of aiming back at the normal
     // riding line from a diagonal (which put the rider off the side of a portrait phone screen)
@@ -151,7 +150,7 @@ export class ChaseCamera {
     route.at(s + 10 + speed * 0.4, this.target);
     this.target.x += this.rOffX; this.target.z += this.rOffZ;   // look ahead along the rider's own line
     this.target.y = this.target.y * 0.35 + (riderPos.y + 1.1) * 0.65;
-    this.target.lerp(this.tmp2.copy(riderPos).setY(riderPos.y + 1.2), 0.6 + 0.3 * (this.turn || 0)); if (this.skyK > 0.001) this.target.y += this.skyK * 0.175 * Math.hypot(this.target.x - this.desired.x, this.target.z - this.desired.z);
+    this.target.lerp(this.tmp2.copy(riderPos).setY(riderPos.y + 1.2), 0.6 + 0.3 * (this.turn || 0));
     // drone: over the ride behind the rider, looking ahead of them (drone.js: as high as the view needs it)
     const flies = this.shot === SH.DRONE || (this.prevShot === SH.DRONE && this.blendT < 1) || (!this.initialized && this.mode === SH.DRONE); if (flies && !this.hold) {
       if (!this.drone || this.drone.track !== this.track) this.drone = new Drone({ route, hf: this.hf, bi: this.bi, track: this.track }); const k = this.drone.plan(s, speed), first = !this.initialized || !(this.clk - this.dT < 0.5); this.dK = first ? k : this.dK + (k - this.dK) * (1 - Math.exp(-dt * 1.5));
