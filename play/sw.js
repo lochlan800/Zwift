@@ -1,12 +1,12 @@
 // Keeps the game's files on this device, so that it opens at once and without internet. stage.mjs writes the list: every file of this
 // version with the fingerprint of what is in it, and which ones are needed to open the game at all.
-const VERSION = '00f880a806d5', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","devices/trouble.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
+const VERSION = '466fdf132942', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","devices/trouble.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
 const FILES = {
  "devices/browser.js": "b9392167b2523b15",
- "devices/line.js": "dd4f27f341b4553e",
+ "devices/line.js": "6b63172f69f565f1",
  "devices/profiles.js": "2017e8aa4f81f064",
- "devices/sensor.js": "7203714a3480e477",
- "devices/trouble.js": "7177ca1504b214c6",
+ "devices/sensor.js": "4b26a9cb3e90ba82",
+ "devices/trouble.js": "225bd9fb21ed7daf",
  "game/data/cars.9462cdd6e1.json": "9462cdd6e1d4a8bc",
  "game/data/dogs.3ffaad47c0.json": "3ffaad47c0c6e680",
  "game/data/map-middleton.e41ff29efc.json": "e41ff29efcae58b2",
@@ -65,7 +65,7 @@ const FILES = {
  "game/hd/wall_sooty_s.webp": "908a7da59a104b39",
  "game/hd/wall_stock.webp": "386b1e133a5c097c",
  "game/hd/wall_stock_s.webp": "51d39b7ac95bd93b",
- "game/index.html": "4af0226ac5d6fa51",
+ "game/index.html": "f146ef5e0036682b",
  "icon-192.png": "387200c09431b8e3",
  "icon-512.png": "de2d5687f8e0dda5",
  "icon-full-512.png": "a20580b2dac8dcd9",
