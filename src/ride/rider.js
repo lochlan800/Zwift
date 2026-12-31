@@ -124,17 +124,18 @@ function solvePose(crankA, opt) {
 let HEAD_YAW = 0, HEAD_NOD = 0, HEAD_ROLL = 0;
 
 /** The same pedalling for everybody else on the course (fieldview.js), worked out once: `n` places of the pedals, one row each, and in it every bone as three rows of
- *  four numbers that take a point of the resting body to where it is then. out: room for n * BONES * 12 numbers from `from` on. -> where the neck is, for heads that turn */
+ *  four numbers that take a point of the resting body to where it is then. out: room for n * BONES * 12 numbers from `from` on.
+ *  -> { neck: where the neck is, for heads that turn; shoulder, arm: the left shoulder at rest and the way the upper arm goes from it, for the ends of sleeves } */
 export const BONES = NB, BONE = B;
 export function bakePose(n, low, out, from = 0) {
   const was = { ...MOVE }, look = [HEAD_YAW, HEAD_NOD, HEAD_ROLL], rest = new Array(NB), neck = new THREE.Vector3(), m = new THREE.Matrix4();
-  solvePose(0, { legPhase: Math.PI / 2 }); for (let b = 0; b < NB; b++) rest[b] = W[b].clone().invert();
+  solvePose(0, { legPhase: Math.PI / 2 }); for (let b = 0; b < NB; b++) rest[b] = W[b].clone().invert(); const u = [...W[B.UA[1]].elements], shoulder = [u[12], u[13], u[14]], arm = [u[4], u[5], u[6]];
   Object.assign(MOVE, { drive: 1, beat: 0.8, hill: 0.2, low }); HEAD_YAW = HEAD_NOD = HEAD_ROLL = 0;
   for (let i = 0, o = from; i < n; i++) {
     solvePose(i / n * TAU); for (let b = 0; b < NB; b++) { const e = m.multiplyMatrices(W[b], rest[b]).elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[o++] = e[c * 4 + r]; }
     neck.x += W[B.HEAD].elements[12] / n; neck.y += W[B.HEAD].elements[13] / n; neck.z += W[B.HEAD].elements[14] / n;
   }
-  Object.assign(MOVE, was); [HEAD_YAW, HEAD_NOD, HEAD_ROLL] = look; return neck;
+  Object.assign(MOVE, was); [HEAD_YAW, HEAD_NOD, HEAD_ROLL] = look; return { neck, shoulder, arm };
 }
 
 // ---------------------------------------------------------------- shade

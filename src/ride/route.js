@@ -115,6 +115,11 @@ export class Route {
     out.set(this.x[i] + (this.x[j] - this.x[i]) * t, this.y[i] + (this.y[j] - this.y[i]) * t, this.z[i] + (this.z[j] - this.z[i]) * t);
     return i;
   }
+  // the place d metres before s -> out. A ride that begins with a start section has nothing behind its first metre: there the line is carried on straight backwards
+  before(s, d, out) {
+    const b = s - d; if ((this.closed && !this.lead) || b >= 0) { this.at(b, out); return out; }
+    this.at(0, out); const h = this.heading(0); out.x += Math.sin(h) * b; out.z += Math.cos(h) * b; return out;
+  }
   // the direction of the line at s (radians, 0 = +z, + = to the left) and its bend (1 / radius, + = to the left)
   heading(s) { const [i, j, t] = this._part(s); return Math.atan2(this.tx[i] + (this.tx[j] - this.tx[i]) * t, this.tz[i] + (this.tz[j] - this.tz[i]) * t); }
   bend(s) { const [i, j, t] = this._part(s); return this.k[i] + (this.k[j] - this.k[i]) * t; }

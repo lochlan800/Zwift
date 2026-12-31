@@ -95,8 +95,10 @@ function addMuscles(geo, Bm, B, { thigh, shin }) {
 function figureMaterial(uniforms, bumps) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
   if (bumps) m.defines = { ...m.defines, RD_BUMPS: 1 };
-  return patchMaterial(m, {
-    key: 'riderFigure' + (bumps ? 'B' : ''), uniforms,
+  return patchMaterial(m, { key: 'riderFigure' + (bumps ? 'B' : ''), uniforms, ...figureHooks('diffuseColor.rgb = plain ? vTint.rgb * vTint.rgb : texture(uCol, vRUv, uFine.y).rgb;') });
+}
+/** how skin, cloth, helmet and glasses take the light (hooks for patchMaterial). colour: what gives a dot its colour: the other riders (fieldview.js) wear kits of their own */
+export const figureHooks = (colour) => ({
     vertexPars: 'attribute vec4 aTint; attribute vec4 aMat; varying vec2 vRUv; varying vec4 vTint; flat varying vec3 vKind;',
     vertex: { begin_vertex: '$\n vRUv = uv; vTint = aTint; vKind = aMat.xyz;' },
     fragmentPars: /* glsl */`
@@ -108,7 +110,7 @@ function figureMaterial(uniforms, bumps) {
         {
           // 0 skin, 1 cloth, 2 glossy, 3 metal, 4 mirror lens
           bool plain = vKind.y > 0.5; rdK = int(vKind.x + 0.5); rdD = texture(uDet, vRUv, uFine.y);
-          diffuseColor.rgb = plain ? vTint.rgb * vTint.rgb : texture(uCol, vRUv, uFine.y).rgb; rdAo = plain ? vTint.a : rdD.z; rdRough = plain ? vKind.z / 255.0 : rdD.w;
+          ${colour} rdAo = plain ? vTint.a : rdD.z; rdRough = plain ? vKind.z / 255.0 : rdD.w;
           rdIn = !gl_FrontFacing && rdK != 0;                                                                                // skin is never seen from inside: where a bent knee folds it over, it is still skin
           if (rdIn) { if (rdK == 4) rdK = 2; diffuseColor.rgb *= 0.30; rdAo *= 0.35; rdRough = 0.9; }                                   // looking into a sleeve, a collar or the helmet
           if (rdK == 0) diffuseColor.rgb *= vec3(0.76, 0.65, 0.74);                                                          // the photographs are taken bright: in full sun the skin went cream
@@ -153,5 +155,4 @@ function figureMaterial(uniforms, bumps) {
           reflectedLight.indirectSpecular *= clamp(pow(nv + rdAo, exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + rdAo, 0.0, 1.0);
         }`,
     },
-  });
-}
+});

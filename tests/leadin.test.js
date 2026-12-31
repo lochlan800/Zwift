@@ -54,3 +54,10 @@ test('plain loops and open lines are untouched', () => {
   assert.equal(b.lead, 0); assert.equal(b.lap, b.length); assert.ok(b.wrapS(1e6) < b.length);
   assert.equal(sliceLine(def, 10, 100).lead, undefined);
 });
+
+test('the camera behind the rider has somewhere to stand at the very start', () => {
+  for (const [route, name] of [[new Route(def, { closed: true }), 'with a start section'], [new Route({ pts: P3(loop) }, { closed: true }), 'a plain lap'], [new Route({ pts: P3(lead) }, { closed: false }), 'from A to B']]) for (const s of [0, 0.5, 2, 3.4, 10]) {
+    const at = { set(x, y, z) { this.x = x; this.y = y; this.z = z; } }, you = { set: at.set }; route.before(s, 3.4, at); route.at(s, you);
+    const d = Math.hypot(at.x - you.x, at.z - you.z); assert.ok(d > 3.2 && d < 3.5, `${name}, ${s} m from the start: ${d.toFixed(2)} m behind`);
+  }
+});

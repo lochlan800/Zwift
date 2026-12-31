@@ -30,6 +30,7 @@ import { markTownCentre, townYards, markQuarryHill, quarryTrees, quarryPub, mark
 import { SegmentIndex, distanceCull } from './world/heightfield.js';
 import { createRider } from './ride/rider.js';
 import { createGhost } from './ride/ghost.js';
+import { createOthers } from './ride/others.js'; // made-up riders of all strengths
 import { ghostDist, ghostTime, LapTrace } from './ride/trace.js';
 import { createAudio } from './audio/audio.js'; // [audio hook] procedural sound, see src/audio
 import { createPeople, WALKERS, DOGS } from './world/people.js';
@@ -732,6 +733,7 @@ async function build() {
   scene.add(rider.root);
   world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }
   try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root, world.ghost.mark); } catch (e) { console.error('ghost failed', e); }
+  if (!made) try { world.others = await createOthers({ scene, cfg, course: C, route, back, roads: roadIdx, figure, surface: besideLine, leanFor, seed: DEV && +new URLSearchParams(location.search).get('seed') }); } catch (e) { console.error('other riders failed', e); }
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, ride);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
@@ -862,7 +864,7 @@ function placeRider(dt, speed) {
     state.offX = (state.offX || 0) + state.offV * dt;
   } else { state.offV = 0; state.offX = state.offX || 0; }
   if (tc) tc.applied = state.offX;
-  const off = state.off + state.offX;
+  const off = state.off + state.offX; state.offTo = state.off + shiftT;
   if (bend) { P.x = bend.x; P.z = bend.z; } else { P.x += lx * off; P.z += lz * off; }
   // ground: each wheel stands on what is drawn under it (wheels.js). Every road the ride passes over was brought to its height (crossings.js)
   const ry = P.y; if (wheels.way !== route.turned) { wheels.way = route.turned; wheels.reset(); }
@@ -954,7 +956,7 @@ function startRide() {
   world.hud.reset(otherWay ? 1 : 0); world.hud.resize(); turnButton();
   state.mode = 'ride';
   world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0);
-  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0);
+  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay);
   world.physics.v = devices.driving ? 0 : 2.5;
   state.held = devices.driving;
   rideClockFrom = performance.now();
@@ -990,7 +992,7 @@ function showWay() {
   const r = world.route, b = $('wayBtn'); b.classList.toggle('hidden', !r.back); b.setAttribute('aria-pressed', String(otherWay)); $('rcLabel').textContent = otherWay ? 'Your course, the other way round' : 'Your course';
   routeEstimates(); drawRoutePreview($('rcMap'), $('rcProfile'), otherWay ? r.back : r.there);
 }
-$('wayBtn').addEventListener('click', () => { if (!world.route || !world.route.back || state.mode !== 'title') return; otherWay = !otherWay; world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); state.s = 0; state.offX = 0; placeRider(0, 0); if (world.chase) world.chase.initialized = false; showWay(); homeRefresh(); });
+$('wayBtn').addEventListener('click', () => { if (!world.route || !world.route.back || state.mode !== 'title') return; otherWay = !otherWay; world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); state.s = 0; state.offX = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay); if (world.chase) world.chase.initialized = false; showWay(); homeRefresh(); });
 $('turnBtn').addEventListener('click', (e) => { askTurn(); e.currentTarget.blur(); });
 // ranges suited to a high viewpoint (drone only)
 function applyRanges(high) {
@@ -1040,7 +1042,7 @@ function toTitle(see) {
   closed(pauseRide, resumeRide, goHome);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   saveRide(); news.clear(); if (heart) { heart = null; coach.show(null); world.made.reset(); } const r = rec; rec = null; world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); turnButton();
-  state.mode = 'title'; state.s = 0; state.offX = 0; placeRider(0, 0); camMenu.close(); updateCineClass(); homeRefresh();
+  state.mode = 'title'; state.s = 0; state.offX = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay); camMenu.close(); updateCineClass(); homeRefresh();
   state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
   if (see === true && r && r.dist >= 100) showReport(statsStore.all().find((x) => x.id === r.id) || r, { tape: r._tape, map: world.places && world.places.map, fresh: true });
 }
@@ -1147,7 +1149,7 @@ function frame(now, manual) {
     if (turn.busy || turn.done) turning(v);
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
-    const lean = placeRider(vdt, v);
+    const lean = placeRider(vdt, v); if (world.others) world.others.step(rdt, { s: state.s, dist: state.dist, v, off: state.off + state.offX, to: state.offTo, turned: route.turned, busy: turn.busy });
     trackRide(rdt, v, physics.P, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P);
     { const lapNo = !rec ? shownLap : !rec._onLap ? (rec._turned || route.turned ? -1 : 0) : rec.laps + 1;   // 0 = still on the start section, -1 = turned round, not at the lap line yet
       if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : lapNo < 0 ? '–' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
@@ -1191,6 +1193,7 @@ function frame(now, manual) {
     rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
+  if (world.others) world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride');
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
   const place = world.route.there.wrapS(world.route.own(state.s));   // where on the way there the rider is, whichever way they ride
   if (world.air) world.air.step(dt, place, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly

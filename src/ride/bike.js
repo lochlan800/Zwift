@@ -243,7 +243,7 @@ export function fieldBike() {
   const G = [], put = (list, part, at) => { for (const g of list) { if (at) g.translate(...at); g.setAttribute('aPart', new THREE.BufferAttribute(new Uint8Array(g.attributes.position.count).fill(part), 1)); G.push(g); } };
   put(bikeParts('field'), 0); for (const [rear, at, k] of [[true, RA, 1], [false, FA, 2]]) { const [still, turns] = wheelParts(rear, 'field'); put(still, k, at); put(turns, k + 2, at); } return weld(mergeGeometries(G));
 }
-/** One of them from further off, as few lines: { p, n: corners and directions, c: shares of the three team colours or a colour of its own, m: 1 paint, 0 not }. far: from so far that a wheel is a ring and the frame a few sticks */
+/** One of them from further off, with few corners: color = shares of the three team colours where aPaint is 1, else a colour of its own. far: from so far that a wheel is a ring and the frame a few sticks */
 export function sketchBike(far) {
   const o = { p: [], n: [], c: [], m: [] }, put = (g, col) => { if (g.index) g = g.toNonIndexed(); const [c, f] = STUFF[col], own = c.isColor ? [c.r, c.g, c.b] : c; o.p.push(...g.attributes.position.array); o.n.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) { o.c.push(...own); o.m.push(f === 'PAINT' ? 1 : 0); } };
   // a tube from a to b, `thin` times as wide as it is deep
@@ -265,7 +265,8 @@ export function sketchBike(far) {
   }
   // the wheels: tyre and rim in one ring
   const R = R_WHEEL, ring = far ? [[0.004, R - 0.078], [0.016, R - 0.020], [0, R], [-0.016, R - 0.020], [-0.004, R - 0.078]].filter((_, i) => i % 2 === 0) : [[0.004, R - 0.082], [0.0152, R - 0.034], [0.0135, R - 0.009], [0, R], [-0.0135, R - 0.009], [-0.0152, R - 0.034], [-0.004, R - 0.082]];
-  for (const at of [RA, FA]) put(turned(ring, far ? 10 : 18).translate(...at), 'rubber'); return o;
+  for (const at of [RA, FA]) put(turned(ring, far ? 10 : 18).translate(...at), 'rubber');
+  const g = new THREE.BufferGeometry(), f = (a, k) => new THREE.BufferAttribute(new Float32Array(a), k); g.setAttribute('position', f(o.p, 3)); g.setAttribute('normal', f(o.n, 3)); g.setAttribute('color', f(o.c, 3)); g.setAttribute('aPaint', f(o.m, 1)); return weld(g);
 }
 
 // ---------------------------------------------------------------- the picture: lettering and paint, as shares of the three team colours
@@ -313,9 +314,9 @@ export function paintBike(c, { number = '21', name = 'HORBURY' } = {}) {
   S('screen', (x, w) => { c.fillStyle = K; c.fillRect(x, y0, w, h); c.fillStyle = C; c.fillRect(x + 8, y0 + 8, w * 0.55, 14); c.fillStyle = B; for (let i = 0; i < 7; i++) c.fillRect(x + 8 + i * 7, y0 + 54 - [10, 16, 12, 22, 18, 26, 20][i], 5, [10, 16, 12, 22, 18, 26, 20][i]); });
   c.fillStyle = '#ffffff'; c.fillRect(0, 448, W, 64);
 }
-function bikePicture(o) {
+export function bikePicture({ scale = 1, ...o } = {}) {
   if (typeof document === 'undefined') { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; }
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; paintBike(cv.getContext('2d'), o); const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return sent(t);
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = 1024 * scale; cv.height = 512 * scale; c.scale(scale, scale); paintBike(c, o); const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return sent(t);
 }
 
 // ---------------------------------------------------------------- the material
@@ -333,7 +334,7 @@ export const bikeHooks = {
   },
 };
 // in the light way of drawing the lacquer needs a mirror of its own: sky and dark ground, and the sun as a small bright spot, worked out for every dot (the bike covers only few of them)
-const SHINE = /* glsl */`{ vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ), rd = normalize( vAerialWorld - cameraPosition ), R = reflect( rd, wn ); float coat = bkSel < 0.2 || bkSel > 0.8 ? 0.0 : bkSel < 0.4 ? 0.35 : bkSel < 0.6 ? 1.0 : 0.8, F = 0.05 + 0.95 * pow( 1.0 - clamp( -dot( rd, wn ), 0.0, 1.0 ), 5.0 );
+export const SHINE = /* glsl */`{ vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ), rd = normalize( vAerialWorld - cameraPosition ), R = reflect( rd, wn ); float coat = bkSel < 0.2 || bkSel > 0.8 ? 0.0 : bkSel < 0.4 ? 0.35 : bkSel < 0.6 ? 1.0 : 0.8, F = 0.05 + 0.95 * pow( 1.0 - clamp( -dot( rd, wn ), 0.0, 1.0 ), 5.0 );
   roughnessFactor = mix( roughnessFactor, 0.75, coat ); totalEmissiveRadiance += coat * ( F * mix( uSkyAmb * vec3( 0.10, 0.11, 0.07 ), skyLUT( R ), smoothstep( -0.10, 0.18, R.y ) ) + uLSun * ( 0.35 * pow( max( dot( R, uSunDir ), 0.0 ), 180.0 ) * vLb.x ) ); }`;
 export function bikeMaterial(team = TEAM, o = {}) {
   const [a, b, c] = team.map((h) => new THREE.Color(h));

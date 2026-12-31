@@ -133,7 +133,7 @@ export class ChaseCamera {
     // riding line from a diagonal (which put the rider off the side of a portrait phone screen)
     route.at(s, this.rLine);
     this.rOffX = riderPos.x - this.rLine.x; this.rOffZ = riderPos.z - this.rLine.z;
-    route.at(s - this.dist, this.desired);
+    route.before(s, this.dist, this.desired);
     const back = this.tmp.subVectors(this.desired, this.rLine); back.y = 0;
     const bl = back.length() || 1; back.multiplyScalar(1 / bl);
     const maxD = this.dist + Math.min(0.55, speed * 0.04);
