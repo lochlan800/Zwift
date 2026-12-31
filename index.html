@@ -356,11 +356,16 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <p class="wt-hint" id="wtHint">Enter your body weight in kg before you ride. It sets how hard the hills are: heavier riders climb slower and roll faster downhill at the same watts.</p>
         </div>
         <div class="card">
-          <div class="card-h"><span>This week</span><span class="streak" id="hsStreak">Start a streak today</span></div>
+          <div class="card-h"><span>This week</span><span class="streak" id="hsStreak"></span></div>
           <div class="big-num"><b id="hsWeekKm">0.0</b><em>km</em></div>
           <div class="card-sub" id="hsWeekSub">0 rides · 0m</div>
           <div class="burn-line" id="hsWeekBurn"></div>
           <div class="week-bars" id="hsWeekBars"></div>
+          <div class="goal" id="hsGoal"></div>
+        </div>
+        <div class="card bd-card" id="bdCard" role="button" tabindex="0" aria-label="Your badges: see all of them">
+          <div class="card-h"><span>Badges</span><span class="bd-n" id="hsBadgeN"></span></div>
+          <div id="hsBadges"></div>
         </div>
         <div class="card">
           <div class="card-h"><span>Lifetime</span></div>
@@ -461,6 +466,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       </div>
     </div>
     <div class="burn-pop hidden" id="burnPop" role="status"></div>
+    <div class="burn-pop news hidden" id="hudNews" role="status"></div>
     <button id="btBtn" class="icon-btn bt-btn" aria-label="Bluetooth devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><i class="bt-dot"></i></button>
     <button id="pauseBtn" class="icon-btn" aria-label="Pause">
       <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>

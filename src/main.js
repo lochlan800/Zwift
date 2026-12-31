@@ -67,7 +67,10 @@ import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createDevices } from './devices/ble.js';
 import { deviceSheet } from './ui/devsheet.js';
-import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur, yours } from './ui/stats.js';
+import { createStatsStore, renderHome, renderStats, drawRoutePreview, esc, fmtDur, yours } from './ui/stats.js';
+import { badgesOf, medal } from './ui/badges.js';
+import { readGoals, setGoal } from './ui/goals.js';
+import { createNews } from './ui/news.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
@@ -231,12 +234,15 @@ resize();
 // ---------------------------------------------------------------- ride history / home page
 const homeEl = {
   level: $('pcLevel'), levelSub: $('pcSub'), ring: $('pcRing'), best: $('rcBest'), weekKm: $('hsWeekKm'), weekSub: $('hsWeekSub'),
-  weekBars: $('hsWeekBars'), streak: $('hsStreak'), lifeKm: $('hsLifeKm'), lifeTime: $('hsLifeTime'), lifeElev: $('hsLifeElev'),
+  weekBars: $('hsWeekBars'), streak: $('hsStreak'), goal: $('hsGoal'), badges: $('hsBadges'), badgeN: $('hsBadgeN'), lifeKm: $('hsLifeKm'), lifeTime: $('hsLifeTime'), lifeElev: $('hsLifeElev'),
   lifeRides: $('hsLifeRides'), last: $('hsLast'), weekBurn: $('hsWeekBurn'), lifeKcal: $('hsLifeKcal'), lifeBars: $('hsLifeBars'),
 };
 let otherWay = false;   // the course is to be ridden the other way round (chosen on the home page)
-function homeRefresh() { try { renderHome(homeEl, statsStore.all(), REG, COURSE, otherWay); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
+let goalOpen = false;   // the goal for the week is being chosen
+function homeRefresh() { if (rec) return; try { renderHome(homeEl, statsStore.all(), REG, COURSE, otherWay, goalOpen); if (!ui.stats.classList.contains('hidden')) openStats(); } catch (e) { console.error('home', e); } }
+let rec = null;            // the ride being recorded (the home page is not kept up while it lasts)
 const statsStore = createStatsStore(() => homeRefresh());
+$('hsGoal').addEventListener('click', (e) => { const n = e.target.closest('[data-goal]'), c = e.target.closest('[data-change]'); if (!n && !c) return; if (n) setGoal(+n.dataset.goal); goalOpen = !n; homeRefresh(); const f = $('hsGoal').querySelector(n ? '[data-change]' : '[aria-pressed="true"], [data-goal]'); if (f && e.detail === 0) f.focus(); });
 if (C) statsStore.setCourse(C);
 // course picker: you choose the ride each time; the world for it only starts loading once it's picked
 // (built from the registry; index.html carries the same buttons for the first paint)
@@ -303,10 +309,14 @@ showCourse();
 if (COURSE) ui.loader.classList.remove('hidden');
 queueMicrotask(() => showWeight());
 homeRefresh();
-let rec = null;            // the ride being recorded
 const PACER_W = 200; let pacerW = PACER_W;   // (for a rider with a trainer: what they usually ride at)
-let pacerTrace = null, ghostNote = null, ghostNoteT = 0;
-function showToast(msg) { ghostNote = msg; ghostNoteT = 6; }
+let pacerTrace = null;
+const news = createNews($('hudNews'), () => world.audio?.treat(), () => !$('burnPop').classList.contains('hidden'));
+const star = '<svg class="nw-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.300 6.800.8-5 4.700 1.300 6.800L12 17.700 6 21.100l1.300-6.800-5-4.700 6.800-.8z"/></svg>';
+// badges reached on the way, looked at whenever the ride is kept (every half minute, and at the end)
+function badgeNews() {
+  const got = badgesOf(statsStore.all(), REG, readGoals()).got; for (const b of got) if (rec._had && !rec._had.has(b.id)) news.tell(`${medal(b)}<div><small>New badge</small><b>${esc(b.name)}</b></div>`); rec._had = new Set(got.map((b) => b.id));
+}
 let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; } catch (e) { return true; } })();
 // the trace the ghost replays this lap: your best lap, or the pacer until you have one
 // (a stored lap must end at this lap's length: one ridden on an older line of the course is not raced)
@@ -314,7 +324,7 @@ let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; 
 function pickGhost() { statsStore.rider(devices.driving); const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace && pacerTrace[world.route && world.route.turned ? 1 : 0]; }
 function newRide() {
   return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, kcal: 0, maxV: 0, avgW: 0,
-    laps: 0, bestLap: null, bestBack: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _ghost: pickGhost(), _line: world.route && world.route.turned, _mine: devices.driving,   // (_mine: this lap is the rider's own, from the lap line on)
+    laps: 0, bestLap: null, bestBack: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _wx: {}, _had: new Set(badgesOf(statsStore.all(), REG, readGoals()).got.map((b) => b.id)), _ghost: pickGhost(), _line: world.route && world.route.turned, _mine: devices.driving,   // (_mine: this lap is the rider's own, from the lap line on)
     // laps: whether a whole one is being ridden, the metres ridden when it began, and when the lap line comes next (a start section comes before lap 1)
     _onLap: !(world.route && world.route.lead > 0), _lap0: 0, _next: world.route ? world.route.lead || world.route.lap : Infinity };
 }
@@ -328,13 +338,14 @@ function toTape(r, W) {
 function saveRide() {
   if (!rec) return; let more = {}; const t = rec._tape && rec._tape.n > 5 && rec.dist >= 100 ? rec._tape.pack() : null;
   const T = t && readTape(t); if (T) { try { more = digest(T); } catch (e) { console.error(e); } tapes.keep(t); if (!rec._map && world.places && world.places.map) { rec._map = true; tapes.keepMap(`${rec.course}:${rec.layout}`, world.places.map); } }
-  statsStore.save({ ...rec, ...more, kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 });
+  const wx = Object.keys(rec._wx).filter((w) => rec._wx[w] >= 45);   // (three quarters of a minute, so that it was really there)
+  statsStore.save({ ...rec, ...more, wx, kcal: Math.abs(rec.kcal - rec.kj) > 0.5 ? rec.kcal : 0, avgW: rec.time > 0 ? rec.kj * 1000 / rec.time : 0 });
 }
 // what has been burnt, for the pause and the finish card
 const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
 function trackRide(dt, v, P, W = P) {
   if (!rec) return;
-  if (rec._tape) toTape(rec, W); if (!devices.driving) rec._mine = false;
+  if (rec._tape) toTape(rec, W); if (!devices.driving) rec._mine = false; { const w = getWeather().name; if (!state.held) rec._wx[w] = (rec._wx[w] || 0) + dt; }
   rec.kcal += W * dt / 1000;
   rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
   const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
@@ -345,9 +356,9 @@ function trackRide(dt, v, P, W = P) {
     if (rec._onLap) {
       const lt = at - rec._lapT, pts = n === 1 ? rec._trace.end(lt, L) : null, k = world.route.turned ? 'bestBack' : 'bestLap';
       // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
-      statsStore.rider(rec._mine); if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt)); }
+      statsStore.rider(rec._mine); if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; news.tell(`${star}<div><small>New best ${lapWord()}</small><b>${fmtTime(lt)}</b></div>`); }
       if (rec._tape) rec._tape.lap(at, lt, line);
-      rec.laps += n; if (!rec[k] || lt < rec[k]) rec[k] = lt;
+      rec.laps += n; if (!rec[k] || lt < rec[k]) rec[k] = lt; rec._saveT = -Infinity;   // (kept at once: a lap may bring a badge)
     } else { rec._onLap = true; if (rec._tape && !rec._tape.from) rec._tape.begin(at, line); }
     rec._lapT = at; rec._lap0 = line; rec._next = line + L; state.from = world.route.turned ? world.route.there.length : null;
     rec._trace.start(n === 1); rec._mine = devices.driving; rec._ghost = pickGhost(); rec._line = world.route.turned;
@@ -357,7 +368,7 @@ function trackRide(dt, v, P, W = P) {
   saveNow();
 }
 // checkpoint, so a closed tab keeps the ride
-function saveNow() { if (state.time - rec._saveT > 30) { rec._saveT = state.time; saveRide(); } }
+function saveNow() { if (state.time - rec._saveT > 30) { rec._saveT = state.time; saveRide(); badgeNews(); } }
 // the page of a ride: straight after it (its seconds are still here), or later from the lists
 const report = createReport({ root: $('report'), reg: REG, rides: () => statsStore.all(), tapes, on: { again: () => startRide(), remove: async (r) => (await removeRides([r.id])).length > 0,
   close(fresh) { closed(report.close); if (!ui.stats.classList.contains('hidden')) fillStats(); else if (fresh) ui.ride.focus({ preventScroll: true }); else $('lastRide').focus({ preventScroll: true }); } } });
@@ -378,6 +389,7 @@ function fillStats() {
 function closeStats() { closed(closeStats); ui.stats.classList.add('hidden'); $('statsBtn').focus({ preventScroll: true }); }
 $('statsBtn').addEventListener('click', openStats);
 $('profileChip').addEventListener('click', openStats);
+for (const e of ['click', 'keydown']) $('bdCard').addEventListener(e, (ev) => { if (e === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return; ev.preventDefault(); ev.stopPropagation(); openStats(); $('stBadges').scrollIntoView(); });
 // what the laptop app, or the page around the game in a browser (page/shell.js), can do for it: fill the screen; get an icon and a window of its own
 let inFull = false; const around = window.horbury;
 if (around && around.full) { const b = $('fullBtn'); b.classList.remove('hidden'); b.addEventListener('click', () => { around.full(); b.blur(); }); }
@@ -867,7 +879,6 @@ function updateGhost(dt, moving) {
     if (moving) g.update(dt, gv, rec._line === world.route.turned ? leanAt(gs, gv) : 0, gv < 0.3 || lapT >= tr.lapTime ? 0 : easyCadence(gv, rt.gradient(gs)), rt.gradient(gs));
   } else gst.on = null;
   // HUD: time gap to the ghost at your current lap distance (negative = you're ahead)
-  if (ghostNoteT > 0) ghostNoteT -= dt;
   gst.chipT -= dt;
   const show = state.mode !== 'title' && ghostOn && !!tr;
   ghostEl.chip.classList.toggle('hidden', !show);
@@ -877,12 +888,11 @@ function updateGhost(dt, moving) {
     ghostEl.label.textContent = world.turn.busy ? 'Turning round' : `${rec._turned || rec._line ? 'Other way round' : 'Start section'} · lap ${rec.laps + 1} in`; ghostEl.gap.textContent = Number.isFinite(rec._next) ? `${Math.max(0, Math.round(rec._next - state.dist))} m` : '';
     ghostEl.chip.classList.remove('ahead', 'behind'); return;
   }
-  ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${pacerW} W` : `Best ${lapWord()} · ${fmtTime(tr.lapTime)}`;
+  ghostEl.label.textContent = tr.pacer ? `Pacer · ${pacerW} W` : `Best ${lapWord()} · ${fmtTime(tr.lapTime)}`;
   const lapD = state.dist - (rec ? rec._lap0 : 0);
   const tg = ghostTime(tr, lapD);
   let txt = '', cls = '';
-  if (ghostNoteT > 0) { txt = '★'; cls = 'ahead'; }
-  else if (tg == null) { txt = 'finished'; cls = 'behind'; }
+  if (tg == null) { txt = 'finished'; cls = 'behind'; }
   else if (lapT < 1 && lapD < 2) { txt = 'ready'; }
   else { const gap = lapT - tg, a = Math.abs(gap).toFixed(1); txt = a === '0.0' ? 'level' : `${a} s ${gap < 0 ? 'ahead' : 'behind'}`; cls = gap <= 0 ? 'ahead' : 'behind'; }   // (you, not the ghost)
   ghostEl.gap.textContent = txt;
@@ -920,7 +930,7 @@ ui.ride.addEventListener('click', startRide);
 const roadFree = (o) => !(world.traffic && world.traffic.vehicles.some((c) => { if (!c.on || c.ghostR > 0) return false; const dx = c.x - o.x, dz = c.z - o.z, f = Math.sin(o.yaw), g = Math.cos(o.yaw); return Math.abs(dx * f + dz * g) < c.len / 2 + 2 && Math.abs(dx * g - dz * f) < 5; }));
 function askTurn() {
   if (state.mode !== 'ride' || !rec) return; const t = world.turn; if (t.phase === 2) return;
-  if (t.phase === 1) t.drop(); else if (!t.ask(state.s, state.speed)) showToast('You can turn round after the start section'); turnButton();
+  if (t.phase === 1) t.drop(); else if (!t.ask(state.s, state.speed)) news.tell('<div><small>Turn round</small><b>Not on the start section</b></div>', { quiet: true }); turnButton();
 }
 // once a frame while it goes on
 let waitHere = null;
@@ -990,7 +1000,7 @@ $('resumeBtn').addEventListener('click', resumeRide);
 function toTitle(see) {
   closed(pauseRide, resumeRide, goHome);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
-  saveRide(); const r = rec; rec = null; world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); turnButton();
+  saveRide(); news.clear(); const r = rec; rec = null; world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); turnButton();
   state.mode = 'title'; state.s = 0; state.offX = 0; placeRider(0, 0); camMenu.close(); updateCineClass(); homeRefresh();
   state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
   if (see === true && r && r.dist >= 100) showReport(statsStore.all().find((x) => x.id === r.id) || r, { tape: r._tape, map: world.places && world.places.map, fresh: true });
@@ -1121,7 +1131,7 @@ function frame(now, manual) {
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
     world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: route.own(state.s), way: route.turned ? 1 : 0, from: state.from, kcal: rec ? rec.kcal : 0, ghost: gst.on });
-    if (finished) finishRide();
+    news.update(vdt); if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;

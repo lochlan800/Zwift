@@ -12,6 +12,8 @@ import { WORDS, climbWords, heartWords, lapWords, placeWords, powerWords, story 
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 import { esc, fmtDate, fmtKm, ic, summarize, yours } from './stats.js';
 import { stravaSheet } from './sendoff.js';
+import { badgesOf, left, medal } from './badges.js';
+import { readGoals } from './goals.js';
 
 const n0 = (v) => Math.round(v).toLocaleString(), kmh = (v) => (v * 3.6).toFixed(1), at2 = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const LONG = { 5: '5 seconds', 15: '15 seconds', 30: '30 seconds', 60: '1 minute', 300: '5 minutes', 600: '10 minutes', 1200: '20 minutes', 3600: '1 hour' };
@@ -60,6 +62,12 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     return out.length ? `<div class="badges">${out.slice(0, 7).join('')}</div>` : '';
   }
 
+  // the badges this ride brought, and straight after it what is nearest now
+  function medals() {
+    const B = badgesOf([...earlier(), R], reg, readGoals()), mine = B.got.filter((b) => b.ride === R.id), next = fresh ? B.next.slice(0, 2) : []; if (!mine.length && !next.length) return '';
+    return `<section class="st-sec rp-bd">${mine.length ? `<h3>${mine.length === 1 ? 'New badge' : `${mine.length} new badges`}</h3><div class="rp-got">${mine.map((b) => `<div>${medal(b)}<b>${esc(b.name)}</b><span>${esc(b.how)}</span></div>`).join('')}</div>` : ''}${next.length ? `<p class="rp-next"><b>Next:</b> ${next.map((b) => `${esc(b.name)}${left(b) ? ` (${esc(left(b))})` : ` (${esc(b.how.charAt(0).toLowerCase() + b.how.slice(1))})`}`).join(' or ')}</p>` : ''}</section>`;
+  }
+
   // ---- the page
   function draw(map) {
     const P = T ? part(T) : null, by = T ? whose(T) : R.by, real = T ? measured(T) >= 10 : !!R.pw, kg = T && T.kg, laps = T ? lapsOf(T) : [], kcal = burnt(R), wavg = T ? (real ? weighted(T) : null) : R.wavg, hr = P && P.hr ? [P.hr, P.hrMax] : R.hr, cad = P && P.cad ? [P.cad, P.cadMax] : R.cad;
@@ -74,7 +82,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     root.innerHTML = `<div class="st-wrap rp">${head()}${firsts()}
       <div class="rp-hero${T ? '' : ' alone'}">${T ? '<div class="st-sec rp-map"><div id="rpMap"></div></div>' : ''}<section class="st-sec rp-tale"><h3>Your ride in short</h3><ul>${tale.map((s) => `<li>${ic(s.k)}<span>${s.html}</span></li>`).join('')}</ul></section></div>
       <div class="tiles rp-tiles" style="--c:${tiles.length > 8 ? 5 : 4}">${tiles.join('')}</div>
-      ${say ? `<p class="rp-say">${ic('bolt')}<span>${say}</span></p>` : ''}
+      ${say ? `<p class="rp-say">${ic('bolt')}<span>${say}</span></p>` : ''}${medals()}
       ${T ? `<section class="st-sec rp-whole" id="rpWhole"><div class="sec-h"><h3>The whole ride</h3>${seg('rpAlong', [['time', 'Time'], ['dist', 'Distance']], 'time')}</div>
         <div class="ro" id="rpRead"></div><div id="rpChart"></div><p class="rp-hint">Move along the graph with your mouse or finger to see any moment. Drag the ends of the strip to look closer.</p></section>${moment()}`
         : `<section class="st-sec"><h3>The whole ride</h3><p class="empty-s">${R.by == null ? 'This ride is from before the game kept every second, so there is no graph of it. Your next rides have one.' : 'The second-by-second record of this ride is not on this device, so there is no graph of it. Its numbers are still here.'}</p></section>`}

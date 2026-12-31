@@ -6,9 +6,13 @@
 import { ID_RE } from '../courses/registry.js';
 import { moveHtml } from './moverides.js';
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
+import { FAMILIES, WEATHERS, badgesOf, left, medal, stand, yours } from './badges.js';
+import { dayNo, mondayOf, readGoals, weekGoal, weekNo } from './goals.js';
+
+export { yours };
 
 const LS_KEY = 'hb.rides.v1';
-const MAX_RIDES = 400;
+const MAX_RIDES = 4000, FAR = 400;   // so many rides are kept here (some 300 bytes each), and so many are looked for in the store of a claude.ai page
 
 // Each ride records its course id and that course's layout version (src/courses/<id>.json "layout"): bump the layout
 // when a course's line changes, so laps and ghosts ridden on the old line stop counting as bests (the rides
@@ -19,7 +23,7 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 const whole = (v, hi) => Math.max(0, Math.min(hi, Math.round(num(v)))), pair = (a, hi) => (Array.isArray(a) && a.length === 2 && num(a[1]) > 0 ? [whole(a[0], hi), whole(a[1], hi)] : null);
 function more(r) {
   const o = {}, hr = pair(r.hr, 255), cad = pair(r.cad, 254); if (r.by === 0 || r.by === 1 || r.by === 2) o.by = r.by; if (num(r.all) > 0) o.all = whole(r.all, 1e7);
-  if (Array.isArray(r.pw) && r.pw.length === 8) { o.pw = r.pw.map((v) => whole(v, 65535)); o.wmax = whole(r.wmax, 65535); } if (num(r.wavg) > 0) o.wavg = whole(r.wavg, 65535); if (hr) o.hr = hr; if (cad) o.cad = cad; return o;
+  if (Array.isArray(r.pw) && r.pw.length === 8) { o.pw = r.pw.map((v) => whole(v, 65535)); o.wmax = whole(r.wmax, 65535); } if (num(r.wavg) > 0) o.wavg = whole(r.wavg, 65535); if (hr) o.hr = hr; if (cad) o.cad = cad; if (Array.isArray(r.wx)) { const wx = WEATHERS.filter((w) => r.wx.includes(w)); if (wx.length) o.wx = wx; } return o;
 }
 // records from storage are untrusted: keep only known numeric fields
 function clean(r) {
@@ -52,10 +56,6 @@ function cleanGhost(g) {
   for (const p of g.pts) { const n = Math.round(num(p, NaN)); if (!Number.isFinite(n) || n < last) return null; pts.push(n); last = n; }
   return { lapTime, dt, pts, date: num(g.date) };
 }
-
-// Whose ride it was: true when the rider pedalled it (the watts came from a trainer). Rides from before the game noted that are told apart by their
-// watts: the game's own rider holds 220 W all the way
-export const yours = (r) => (r.by == null ? Math.abs(r.avgW - 220) > 2 : r.by > 0);
 
 // where the best laps of a course are kept: the way there and the other way round, ridden by the game's own rider or by you. (Among rides that go to
 // another place all but the first have a name with a tail, `<course>~back`, which an older version of the game passes over)
@@ -98,7 +98,7 @@ export function createStatsStore(onChange) {
       const uid = await user.id();
       if (!uid) return;
       col = db.collection('data/users/' + uid);
-      const snap = await col.orderBy('start', 'desc').limit(MAX_RIDES).get();
+      const snap = await col.orderBy('start', 'desc').limit(FAR).get();
       const remote = new Map();
       for (const d of snap.docs) { const r = clean(d.data()); if (r) remote.set(r.id, r); }
       // merge: keep whichever copy has ridden further (a checkpointed ride only grows); upload local-only rides
@@ -185,10 +185,7 @@ export function createStatsStore(onChange) {
 }
 
 // ------------------------------------------------------------------ aggregation
-const DAY = 86400000;
-function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }   // Monday
-
-export function summarize(rides, reg) {
+export function summarize(rides, reg, goals = []) {
   const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, kcal: 0, laps: 0 };
   const R = { bestLapBy: Object.create(null), bestBackBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null };
   for (const r of rides) { T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps; }
@@ -205,20 +202,17 @@ export function summarize(rides, reg) {
   }
   if (own.length) for (const [of, by] of [['bestLap', R.bestLapBy], ['bestBack', R.bestBackBy]]) { const seen = { ...by }; for (const r of rides) if (r[of] && !seen[r.course] && reg && r.layout === reg.layout(r.course) && (!by[r.course] || r[of] < by[r.course].v)) by[r.course] = { v: r[of], r }; }
   // weekly distance, last 12 weeks (oldest first)
-  const now = Date.now(), w0 = weekStart(now);
+  const W = weekNo(Date.now()), today = dayNo(Date.now());
   const weeks = [];
-  for (let i = 11; i >= 0; i--) weeks.push({ start: w0 - i * 7 * DAY, dist: 0, rides: 0, time: 0, kcal: 0 });
-  for (const r of rides) { const k = Math.round((weekStart(r.start) - weeks[0].start) / (7 * DAY)); if (k >= 0 && k < 12) { weeks[k].dist += r.dist; weeks[k].rides++; weeks[k].time += r.time; weeks[k].kcal += burnt(r); } }
+  for (let i = 11; i >= 0; i--) weeks.push({ start: mondayOf(W - i), dist: 0, rides: 0, time: 0, kcal: 0 });
+  for (const r of rides) { const k = weekNo(r.start) - W + 11; if (k >= 0 && k < 12) { weeks[k].dist += r.dist; weeks[k].rides++; weeks[k].time += r.time; weeks[k].kcal += burnt(r); } }
   // this week by day (Mon..Sun)
-  const days = Array.from({ length: 7 }, (_, i) => ({ start: w0 + i * DAY, dist: 0 }));
-  for (const r of rides) { const k = Math.floor((r.start - w0) / DAY); if (k >= 0 && k < 7) days[k].dist += r.dist; }
-  // streak: consecutive days with a ride, ending today or yesterday
-  const dayset = new Set(rides.map((r) => { const d = new Date(r.start); d.setHours(0, 0, 0, 0); return d.getTime(); }));
-  let streak = 0; { const d = new Date(now); d.setHours(0, 0, 0, 0); let t = d.getTime(); if (!dayset.has(t)) t -= DAY; while (dayset.has(t)) { streak++; t -= DAY; } }
+  const d0 = W * 7 - 3, days = Array.from({ length: 7 }, (_, i) => ({ dist: 0, today: d0 + i === today }));
+  for (const r of rides) { const k = dayNo(r.start) - d0; if (k >= 0 && k < 7) days[k].dist += r.dist; }
   const km = T.dist / 1000;
   const level = Math.floor(Math.sqrt(km / 5)) + 1;
   const lo = 5 * (level - 1) ** 2, hi = 5 * level ** 2;
-  return { T, R, own: own.length, weeks, days, streak, level, levelP: Math.min(1, (km - lo) / (hi - lo)), toNext: Math.max(0, hi - km), week: weeks[11] };
+  return { T, R, own: own.length, weeks, days, goal: weekGoal(rides, goals), level, levelP: Math.min(1, (km - lo) / (hi - lo)), toNext: Math.max(0, hi - km), week: weeks[11] };
 }
 
 // ------------------------------------------------------------------ formatting
@@ -248,8 +242,21 @@ const ICON = {
 export const ic = (k) => (k === 'choc' ? chocolate('ic-choc') : `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`);
 
 // ------------------------------------------------------------------ home summary (side cards + profile chip)
-export function renderHome(el, rides, reg, course, back = false) {
-  const S = summarize(rides, reg);
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], some = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const flame = '<svg class="flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.500 2c.8 4.200 5.500 6.200 5.500 11.800A6 6 0 0 1 6 14c0-3 1.900-4.800 2.300-8 1.300 1 2.300 2.300 2.900 4 .9-2.400 1.700-5 1.300-8z" fill="#ff9e3d"/><path d="M12.200 11.500c.4 2 2.600 2.900 2.600 5.300a2.900 2.900 0 0 1-5.700.2c0-1.700 1.300-2.500 1.500-4 .7.500 1.100 1 1.300 1.800.3-1 .5-2.200.3-3.300z" fill="#ffe08a"/></svg>';
+/** the goal for the week: how to choose one, or how far it is. choose: the question is open */
+export function goalHtml(G, choose) {
+  if (G.goal == null || choose) return `<p class="gl-q">On how many days a week would you like to ride?</p><div class="gl-pick" role="group" aria-label="Days a week">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button type="button" data-goal="${n}" aria-pressed="${n === G.goal}">${n}</button>`).join('')}</div>`;
+  const more = G.goal - G.done, dots = Array.from({ length: Math.max(G.goal, G.done) }, (_, i) => `<i class="${i < G.done ? 'on' : ''}"></i>`).join(''), row = (n) => `${some(n, 'week')} in a row`;
+  const say = G.reached ? (G.weeks > 1 ? `Goal reached. That makes ${row(G.weeks)}!` : 'Goal reached. Well done!')
+    : G.rest ? `Last week was a rest. ${some(more, 'more day')} this week and your ${some(G.weeks, 'week')} go on.` : G.weeks ? `${some(more, 'more day')} and it is ${row(G.weeks + 1)}.` : `${some(more, 'more day')} to your goal. Rest days are fine.`;
+  return `<div class="gl-row"><span class="gl-dots" aria-hidden="true">${dots}</span><b>${G.done} of ${some(G.goal, 'day')}</b><button type="button" class="gl-ch" data-change>Change</button></div><p class="gl-say">${say}</p>`;
+}
+/** a badge that is still to come, with how far it is */
+export const nextHtml = (b) => `<div class="bn">${medal(b)}<div><b>${esc(b.name)}</b><span>${esc(b.how)}</span>${b.of > 1 || b.half ? `<i class="bn-bar"><i style="width:${Math.max(2, b.part * 100).toFixed(1)}%"></i></i>` : ''}${left(b) ? `<small>${esc(left(b))}</small>` : ''}</div></div>`;
+
+export function renderHome(el, rides, reg, course, back = false, choose = false) {
+  const goals = readGoals(), S = summarize(rides, reg, goals), B = badgesOf(rides, reg, goals);
   el.level.textContent = S.level;
   el.levelSub.textContent = `Level ${S.level} · ${fmtKm(S.T.dist, S.T.dist < 100000 ? 1 : 0)} km`;
   el.ring.style.setProperty('--p', S.levelP.toFixed(3));
@@ -257,13 +264,13 @@ export function renderHome(el, rides, reg, course, back = false) {
   el.best.textContent = bl ? fmtDur(bl.v) : '—';
   // this week card
   const maxD = Math.max(1, ...S.days.map((d) => d.dist));
-  const today = Math.floor((Date.now() - S.days[0].start) / DAY);
   el.weekKm.textContent = fmtKm(S.week.dist);
   el.weekSub.textContent = `${S.week.rides} ride${S.week.rides === 1 ? '' : 's'} · ${fmtHours(S.week.time)}`;
-  el.weekBars.innerHTML = S.days.map((d, i) => `<div class="wb${i === today ? ' today' : ''}" title="${esc(fmtDate(d.start, { weekday: 'long' }))}: ${fmtKm(d.dist)} km">`
+  el.weekBars.innerHTML = S.days.map((d, i) => `<div class="wb${d.today ? ' today' : ''}" title="${DAYS[i]}: ${fmtKm(d.dist)} km">`
     + `<i style="height:${d.dist > 0 ? Math.max(8, (d.dist / maxD) * 100).toFixed(0) : 0}%"></i><span>${'MTWTFSS'[i]}</span></div>`).join('');
-  el.streak.textContent = S.streak ? `${S.streak}-day streak` : 'Start a streak today';
-  el.streak.classList.toggle('on', S.streak > 0);
+  el.streak.innerHTML = S.goal.weeks ? `${flame}${some(S.goal.weeks, 'week')} in a row` : ''; el.streak.classList.toggle('on', S.goal.weeks > 0);
+  el.goal.innerHTML = goalHtml(S.goal, choose);
+  el.badgeN.textContent = `${B.got.length} of ${B.all.length}`; el.badges.innerHTML = `${B.got.length ? `<div class="bd-line">${B.got.slice(0, 6).map((b) => `<span title="${esc(b.name)}">${medal(b)}</span>`).join('')}</div>` : ''}${B.next.length ? `<h4>Next ones</h4>${B.next.slice(0, 2).map(nextHtml).join('')}` : ''}`;
   el.weekBurn.innerHTML = `${chocolate()}<span><b>${fmtBars(S.week.kcal)}</b> chocolate bars · <b>${fmtKcal(S.week.kcal)}</b> calories burnt</span>`;
   // lifetime
   el.lifeKcal.textContent = fmtKcal(S.T.kcal); el.lifeBars.innerHTML = fmtBars(S.T.kcal) + chocolate();
@@ -282,10 +289,19 @@ export function renderHome(el, rides, reg, course, back = false) {
   return S;
 }
 
+// the collection in My stats: what you have, then the nearest ones; all of them, family by family, on request
+function badgeSection(B) {
+  const tile = (b) => `<div class="bd${b.at != null ? ' got' : ''}">${medal(b)}<b>${esc(b.name)}</b><span>${esc(b.how)}</span><small>${b.at != null ? esc(fmtDate(b.at, { day: 'numeric', month: 'short', year: 'numeric' })) : esc(stand(b))}</small></div>`, few = [...B.got.slice(0, 8), ...B.next];
+  return `<section class="st-sec" id="stBadges"><div class="sec-h"><h3>Badges <small>${B.got.length} of ${B.all.length}</small></h3><button class="tbl-btn" id="bdAll" aria-expanded="false">Show all</button></div>
+      <div class="bd-grid" id="bdFew">${few.map(tile).join('')}</div>
+      <div class="hidden" id="bdFull">${FAMILIES.map(([f, name]) => { const L = B.all.filter((b) => b.family === f); return L.length ? `<h4>${esc(name)}</h4><div class="bd-grid">${L.map(tile).join('')}</div>` : ''; }).join('')}</div>
+    </section>`;
+}
+
 // ------------------------------------------------------------------ full stats screen
 // on.open(id): a ride of the list was tapped; on.remove(ids): these rides are to go
 export function renderStats(root, rides, reg, on = {}) {
-  const S = summarize(rides, reg);
+  const goals = readGoals(), S = summarize(rides, reg, goals), B = badgesOf(rides, reg, goals);
   const T = S.T;
   const avgSpd = T.time > 0 ? T.dist / T.time * 3.6 : 0;
   const tiles = [
@@ -327,8 +343,9 @@ export function renderStats(root, rides, reg, on = {}) {
     ${rides.length ? '' : `<div class="st-empty">${ic('rides')}<div><b>No rides recorded yet</b><span>Hit Ride on the home page. Distance, time, climbing and your lap records are saved automatically as you ride.</span></div></div>`}
     <section class="st-sec"><h3>Lifetime</h3>
       <div class="tiles">${tiles.map(([k, v, u, l]) => `<div class="tile">${ic(k)}<b>${v}<em>${u}</em></b><span>${l}</span></div>`).join('')}</div>
-      <div class="st-sub">1 chocolate bar <b>= ${BAR} calories</b><i></i>Average power <b>${T.time > 0 ? Math.round(T.kj * 1000 / T.time) : 0} W</b><i></i>Current streak <b>${S.streak} day${S.streak === 1 ? '' : 's'}</b></div>
+      <div class="st-sub">1 chocolate bar <b>= ${BAR} calories</b><i></i>Average power <b>${T.time > 0 ? Math.round(T.kj * 1000 / T.time) : 0} W</b><i></i>Weeks in a row <b>${S.goal.weeks}${S.goal.best > S.goal.weeks ? `, most ${S.goal.best}` : ''}</b></div>
     </section>
+    ${badgeSection(B)}
     <div class="st-cols">
       <section class="st-sec"><h3>Personal records</h3>${S.own && S.own < rides.length ? '<p class="pr-note">From the rides you pedalled yourself. Rides by the game’s own rider, when no trainer was connected, don’t count here.</p>' : ''}
         <div class="prs">
@@ -362,6 +379,7 @@ export function renderStats(root, rides, reg, on = {}) {
     if (body) { picking(false); body.addEventListener('click', (e) => { const r = e.target.closest('tr'); if (r) hit(r); }); body.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr')) { e.preventDefault(); hit(e.target); } });
       const more = sec.querySelector('#stMore'), full = () => { if (more && more.isConnected) { body.innerHTML = rides.map(row).join(''); more.remove(); } }; if (more) more.addEventListener('click', full);
       mode.addEventListener('click', () => picking(!sec.classList.contains('picking'))); all.addEventListener('click', () => { full(); const y = picked().length < body.rows.length; for (const r of body.rows) r.classList.toggle('on', y); count(); }); go.addEventListener('click', () => on.remove && on.remove(picked())); } }
+  { const b = root.querySelector('#bdAll'); b.addEventListener('click', () => { const y = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(y)); b.textContent = y ? 'Show fewer' : 'Show all'; root.querySelector('#bdFew').classList.toggle('hidden', y); root.querySelector('#bdFull').classList.toggle('hidden', !y); }); }
   // interactions: tooltip on hover/focus, table toggle
   for (const chart of root.querySelectorAll('.chart')) {
     const tip = chart.querySelector('.tip'), hide = () => { tip.classList.remove('on'); chart.querySelectorAll('.bar.on').forEach((b) => b.classList.remove('on')); };

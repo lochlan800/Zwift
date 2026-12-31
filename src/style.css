@@ -582,3 +582,27 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 .way-btn::after { content: ""; position: absolute; inset: -8px -6px; } .way-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .way-btn[aria-pressed="true"] { background: linear-gradient(180deg, #ffc46b, #ff8f2e); border-color: transparent; color: #1d1206; }
 .pr-note { margin: -4px 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+/* ================================================================ the goal for the week, badges, and good news while riding */
+.medal { display: block; width: 100%; height: auto; }
+.flame { width: 17px; height: 17px; vertical-align: -4px; margin-right: 4px; } .streak.on::before { content: none; }
+.goal { margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.gl-q { margin: 0 0 9px; font-size: 13.5px; line-height: 1.4; }
+.gl-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; } .gl-pick button { height: 38px; padding: 0; border-radius: 11px; border: 1px solid var(--glass-b); background: rgba(255, 255, 255, .06); color: var(--ink); font-family: inherit; font-size: 15px; font-weight: 800; line-height: 1; cursor: pointer; }
+.gl-pick button:hover { background: rgba(255, 158, 61, .2); border-color: rgba(255, 180, 100, .5); } .gl-pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #1a1206; }
+.gl-row { display: flex; align-items: center; gap: 10px; font-size: 14px; } .gl-row b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.gl-dots { display: inline-flex; gap: 5px; } .gl-dots i { box-sizing: border-box; width: 17px; height: 17px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .28); } .gl-dots i.on { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.500 8.300l3 3 6-6.300' fill='none' stroke='%231a1206' stroke-width='2.400' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat; }
+.gl-ch { margin-left: auto; padding: 5px 0 5px 10px; border: 0; background: none; color: var(--muted); font-family: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .gl-ch:hover { color: var(--ink); }
+.gl-say { margin: 7px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.bd-card { cursor: pointer; } .bd-card:hover { border-color: rgba(255, 180, 100, .5); } .bd-n { letter-spacing: .02em; text-transform: none; font-size: 12.5px; color: var(--accent2); }
+.bd-line { display: flex; gap: 8px; margin-top: 11px; } .bd-line span { flex: 0 1 46px; }
+.bd-card h4, #bdFull h4 { margin: 14px 0 8px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.bn { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; } .bn + .bn { margin-top: 11px; }
+.bn b { display: block; font-size: 14px; } .bn span { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.35; color: var(--muted); } .bn small { display: block; margin-top: 4px; font-size: 12px; color: #d7deea; }
+.bn-bar { display: block; height: 5px; margin-top: 7px; border-radius: 3px; background: rgba(255, 255, 255, .13); overflow: hidden; } .bn-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.bd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; } #bdFull h4:first-child { margin-top: 2px; }
+.bd { display: flex; flex-direction: column; align-items: center; padding: 14px 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, .03); text-align: center; } .bd.got { background: rgba(255, 255, 255, .065); }
+.bd .medal { width: 64px; } .bd b { margin-top: 9px; font-size: 13.5px; line-height: 1.25; } .bd span { margin-top: 3px; font-size: 12px; line-height: 1.35; color: var(--muted); } .bd small { margin-top: auto; padding-top: 6px; font-size: 11.5px; color: #d7deea; font-variant-numeric: tabular-nums; } .bd:not(.got) b { color: #c3ccda; }
+.news { gap: 14px; } .news .medal { width: 58px; } .news small { display: block; font-size: 13px; font-weight: 700; color: var(--accent2); } .news b { margin-top: 1px; } .nw-star { width: 40px; height: 40px; fill: #ffb547; }
+@media (max-width: 560px) { .bd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .news .medal { width: 48px; } .nw-star { width: 34px; height: 34px; } }
+@media (max-height: 480px) and (orientation: landscape) { .news .medal { width: 42px; } .nw-star { width: 30px; height: 30px; } }
