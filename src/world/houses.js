@@ -47,9 +47,11 @@ export function partsOf(b, poly) {
     let [x0, z0, x1, z1, x2, z2, x3, z3, e, h, kind, across, side, rp = 0.5, e0 = e, e1 = e] = q.v; const C = [[x0, z0], [x1, z1], [x2, z2], [x3, z3]], L1 = Math.hypot(x1 - x0, z1 - z0) || 1, L2 = Math.hypot(x3 - x0, z3 - z0) || 1, a = [(x1 - x0) / L1, (z1 - z0) / L1], c = [(x3 - x0) / L2, (z3 - z0) / L2];
     // a strip beside a high wall reads half roof, half wall: no lean-to is as steep as that
     if (kind === 3) { const run = side === 1 || side === 2 ? L2 : L1; if (h - e > run * 0.8) h = e + run * 0.55; }
+    // its four sides and which way they look: along the sides themselves, for the corners are rounded and a row can be forty metres long
+    const sides = [[C[0], C[1], [-c[0], -c[1]]], [C[1], C[2], a], [C[2], C[3], c], [C[3], C[0], [-a[0], -a[1]]]].map(([P, Q, n]) => { const x = Q[0] - P[0], z = Q[1] - P[1], l = Math.hypot(x, z); if (l < 0.5) return [P, Q, n]; const k = z * n[0] - x * n[1] < 0 ? -1 / l : 1 / l; return [P, Q, [z * k, -x * k]]; });
     // Its own sides where the house goes on beyond them. Elsewhere the outline is right to the centimetre: cut a little further out, so that
     // a wing on the other side of a yard does not come along
-    let p = poly.map((r) => r.slice()); if (b.q.length > 1 || L1 * L2 < 0.8 * Math.abs(polyArea(poly))) for (const [P, Q, n] of [[C[0], C[1], [-c[0], -c[1]]], [C[1], C[2], a], [C[2], C[3], c], [C[3], C[0], [-a[0], -a[1]]]]) {
+    let p = poly.map((r) => r.slice()); if (b.q.length > 1 || L1 * L2 < 0.8 * Math.abs(polyArea(poly))) for (const [P, Q, n] of sides) {
       const l = Math.hypot(Q[0] - P[0], Q[1] - P[1]), m = Math.max(3, Math.ceil(l / 0.6)); let on = 0; for (let k = 0; k < m; k++) { const f = (k + 0.5) / m; if (inPoly(poly, P[0] + (Q[0] - P[0]) * f + n[0] * 0.6, P[1] + (Q[1] - P[1]) * f + n[1] * 0.6)) on++; }
       p = clipHalf(p, -n[0], -n[1], -(P[0] * n[0] + P[1] * n[1]) - (on ? 0 : 0.55));
     }
@@ -58,7 +60,7 @@ export function partsOf(b, poly) {
       let best = null, area = 0; for (const [n, d] of t.sides) { const o = clipHalf(p, n[0], n[1], d); if (o.length < 3) continue; const k = Math.abs(polyArea(o)); if (k > area) { area = k; best = o; } } p = best || [];
     }
     p = p.filter((r, k) => { const s = p[(k + 1) % p.length]; return Math.hypot(r[0] - s[0], r[1] - s[1]) > 0.05; }); if (p.length < 3 || Math.abs(polyArea(p)) < 3) return; if (Math.sign(polyArea(p)) !== sg) p.reverse();
-    const main = i === 0 || (whole > 220 && Math.abs(polyArea(p)) > 26 && kind !== 3 && !q.behind && e > 4.1), t = { p, e, h, main, sides: [[[-c[0], -c[1]], C[0]], [a, C[1]], [c, C[2]], [[-a[0], -a[1]], C[3]]].map(([n, q]) => [n, n[0] * q[0] + n[1] * q[1]]), area: Math.abs(polyArea(p)), axis: across ? c : a, r: ['flat', 'gabled', 'hipped', 'lean'][kind], lean: side === 1 ? [-c[0], -c[1]] : side === 2 ? c : side === 3 ? [-a[0], -a[1]] : a, y: q.y || null, off: rp !== 0.5 || e0 !== e1 ? [rp, e0, e1, !!across] : null };
+    const main = i === 0 || (whole > 220 && Math.abs(polyArea(p)) > 26 && kind !== 3 && !q.behind && e > 4.1), t = { p, e, h, main, sides: sides.map(([P, , n]) => [n, n[0] * P[0] + n[1] * P[1]]), area: Math.abs(polyArea(p)), axis: across ? c : a, r: ['flat', 'gabled', 'hipped', 'lean'][kind], lean: side === 1 ? [-c[0], -c[1]] : side === 2 ? c : side === 3 ? [-a[0], -a[1]] : a, y: q.y || null, off: rp !== 0.5 || e0 !== e1 ? [rp, e0, e1, !!across] : null };
     // the survey sees one height every metre: a low roof can look flat. The map's own word for a house then
     if (main && t.r === 'flat' && homes && (b.r || 'flat') !== 'flat' && h > 3.6) { const O = obbAxis(p, ...(b._axis || t.axis)); if (O.hw > 1.6 && O.hw < 7) { t.r = 'gabled'; t.axis = b._axis || t.axis; const rise = Math.min(O.hw * 0.42, 2.2); t.h = h + rise * 0.45; t.e = t.h - rise; } }
     out.push(t);

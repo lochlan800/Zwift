@@ -111,3 +111,12 @@ test('what is built on to a row that goes down a hill in steps goes down with it
   assert.equal(flat.length, 2); assert.ok(hill.length > 3, 'on the hill it stands in steps'); const low = hill.filter((q) => q.b._part.main).sort((p, q) => p.b.p[0][0] - q.b.p[0][0])[0];
   const over = (B, m) => top(wing(B).slates, wing(B).b.b) - (m.b.b + m.b.e); assert.ok(Math.abs(over(flat, flat[0])) < 0.1, `${over(flat, flat[0])}`); assert.ok(over(hill, low) < 0.1, `it stands ${over(hill, low)} m above the eaves beside it`); assert.ok(highest(wing(hill).slates) > 2.3, 'and it is still a room high');
 });
+
+test('two slopes back to back are one roof with one ridge, and there is no slit between them', () => {
+  // a row of 42 metres as the survey has it: its corners are rounded to ten centimetres
+  const b = { p: [[622.5, 200.7], [629.9, 202.4], [639, 161.4], [631.6, 159.7]], k: 'other', r: 'gabled', b: 0, h: 9, e: 6.5, q: [{ v: [635.1, 160.5, 626, 201.5, 622.5, 200.7, 631.6, 159.7, 6.9, 9, 3, 0, 2] }, { v: [639, 161.4, 634, 183.8, 630.1, 183, 635.1, 160.5, 5.7, 9, 3, 0, 1] }, { v: [634, 183.8, 629.9, 202.4, 626, 201.5, 630.1, 183, 4.1, 7.8, 3, 0, 1] }] }, i = new PolygonIndex(24);
+  i.add(b.p, b); backSlopes([b], i); const T = partsOf(b, b.p); assert.deepEqual(T.map((t) => t.h), [9, 9, 9]);
+  for (let k = 0; k < 40; k++) { const f = (k + 0.5) / 40, x = 635.1 - 9.1 * f, z = 160.5 + 41 * f; for (const d of [0.08, -0.08]) assert.ok(T.some((t) => beside(t.p, x + d * 0.976, z + d * 0.217) === 0), `a gap at ${x.toFixed(1)} ${z.toFixed(1)}`); }
+  // and all measured houses together: hardly anything of their outlines is left without a roof
+  let all = 0, roofed = 0; for (const h of measured) { const P = partsOf(h, h.p); if (!P) continue; all += Math.abs(polyArea(h.p)); for (const t of P) roofed += Math.abs(polyArea(t.p)); } assert.ok(roofed > 0.992 * all && roofed < 1.001 * all, `${roofed.toFixed(0)} of ${all.toFixed(0)} square metres`);
+});
