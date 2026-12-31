@@ -11,6 +11,7 @@ import { columns, curveChart, curveTips, tips, trend } from './ridebars.js';
 import { WORDS, climbWords, heartWords, lapWords, placeWords, powerWords, story } from './ridestory.js';
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 import { esc, fmtDate, fmtKm, ic, summarize } from './stats.js';
+import { stravaSheet } from './sendoff.js';
 
 const n0 = (v) => Math.round(v).toLocaleString(), kmh = (v) => (v * 3.6).toFixed(1), at2 = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const LONG = { 5: '5 seconds', 15: '15 seconds', 30: '30 seconds', 60: '1 minute', 300: '5 minutes', 600: '10 minutes', 1200: '20 minutes', 3600: '1 hour' };
@@ -77,8 +78,9 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
         <div class="ro" id="rpRead"></div><div id="rpChart"></div><p class="rp-hint">Move along the graph with your mouse or finger to see any moment. Drag the ends of the strip to look closer.</p></section>${moment()}`
         : `<section class="st-sec"><h3>The whole ride</h3><p class="empty-s">${R.by == null ? 'This ride is from before the game kept every second, so there is no graph of it. Your next rides have one.' : 'The second-by-second record of this ride is not on this device, so there is no graph of it. Its numbers are still here.'}</p></section>`}
       <div class="rp-tabs" role="tablist" aria-label="More about this ride" id="rpTabs">${tabs().map(([k, icon, name]) => `<button type="button" role="tab" id="tab-${k}" data-tab="${k}" aria-controls="rpMore">${ic(icon)}<span>${name}</span></button>`).join('')}</div><div id="rpMore" role="tabpanel" tabindex="-1"></div>
-      <div class="rp-foot">${fresh && on.again ? '<button class="big-btn" id="rpAgain">Ride again</button>' : ''}<button class="ghost-btn" id="rpHome">${fresh ? 'Back to home' : 'Back'}</button>${on.remove ? '<button class="ghost-btn del" id="rpDel">Delete this ride</button>' : ''}</div></div>`;
+      <div class="rp-foot">${fresh && on.again ? '<button class="big-btn" id="rpAgain">Ride again</button>' : ''}<button class="ghost-btn" id="rpHome">${fresh ? 'Back to home' : 'Back'}</button><button class="ghost-btn" id="rpSend">Put it on Strava</button>${on.remove ? '<button class="ghost-btn del" id="rpDel">Delete this ride</button>' : ''}</div></div>`;
     wireHead(); $('#rpHome').addEventListener('click', close); if ($('#rpAgain')) $('#rpAgain').addEventListener('click', () => { close(); on.again(); });
+    $('#rpSend').addEventListener('click', () => { const c = reg && reg.get(R.course); stravaSheet({ T, R, name: nameOf(R.course), area: c ? c.world.bundle : '', kcal: Math.floor(kcal) }); });
     if ($('#rpDel')) $('#rpDel').addEventListener('click', () => { const r = R; Promise.resolve(on.remove(r)).then((gone) => { if (gone) close(); }); });
     if (T) {
       rmap = createRideMap({ box: $('#rpMap'), T, map, on: { move: (t) => { chart.moveTo(t, true); moved(t); } } });
