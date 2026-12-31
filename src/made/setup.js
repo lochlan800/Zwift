@@ -9,7 +9,7 @@ const WATCHES = [
   ['Chest strap', 'Put it on. Any Bluetooth strap works.'],
   ['Garmin', 'Hold the menu button, then Sensors & Accessories (newer ones: Settings, Health & Wellness), Wrist Heart Rate, Broadcast Heart Rate. Press start.'],
   ['Polar', 'Get ready for a workout, open the quick menu or Settings, then Share HR with other devices.'],
-  ['COROS', 'Hold the back button for the toolbox, then Broadcast HR. Switch Bluetooth off on your phone first: the watch can only talk to one thing.'],
+  ['COROS', 'First disconnect the watch in the COROS app: it can only talk to one thing at a time. Then hold the back button for the toolbox, and Broadcast HR.'],
   ['Pixel Watch 2 or newer', 'Swipe down, Connected Fitness, Connect.'],
   ['Fitbit Charge 6', 'Swipe down, HR on equipment, Share, Start.'],
   ['Suunto, Huawei, Amazfit', 'Newer ones can. Look in the settings for \u201cbroadcast\u201d or \u201cheart rate push\u201d.'],

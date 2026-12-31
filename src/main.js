@@ -276,6 +276,7 @@ function showCourse() {
   $('rcBest').nextElementSibling.textContent = `your best ${lapWord()}`;
   $('mElev').classList.toggle('hidden', lc); $('mLap').classList.toggle('hidden', !lc);
 }
+const toCard = () => requestAnimationFrame(() => $('hrCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }));   // (the heart rate ride wants something done in its card: all of it in sight)
 function updateRideBtn() {
   const no = C && C.made && setup ? setup.missing : null;
   ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : no === 'heart' ? 'Connect first' : no === 'number' ? 'Pick a number' : 'Ride';
@@ -285,7 +286,7 @@ function chooseCourse(id) {
   if (!pick) return;
   if (!COURSE) {                       // first pick: build this ride's world now
     COURSE = id; C = pick;
-    statsStore.setCourse(C); showCourse(); homeRefresh();
+    statsStore.setCourse(C); showCourse(); homeRefresh(); if (C.made) toCard();
     ui.loader.classList.remove('hidden'); ui.loader.style.opacity = '1';
     progress(0.02, `Loading ${C.name}…`);
     startBuild();
@@ -469,7 +470,7 @@ function routeEstimates() {
 const devSheet = deviceSheet({ devices, pause: () => { if (state.mode === 'ride') $('pauseBtn').click(); } });
 // ---- the heart rate ride (made/): the heart steers the road
 const voice = createVoice({ silent: () => !!(world.audio && world.audio.isMuted()) }), coach = createCoach({ root: $('hud'), voice }); let heart = null;   // heart: while riding, { steer, pretend }
-setup = createSetup({ root: $('hrCard'), devices, voice, most: () => { const v = parseFloat(kept('hb.maxhr')); return v >= 100 && v <= 230 ? v : null; }, manage: () => devSheet.open(), changed: () => updateRideBtn() }); updateRideBtn();
+setup = createSetup({ root: $('hrCard'), devices, voice, most: () => { const v = parseFloat(kept('hb.maxhr')); return v >= 100 && v <= 230 ? v : null; }, manage: () => devSheet.open(), changed: () => updateRideBtn() }); updateRideBtn(); if (C && C.made) toCard();
 function heartFrom() { const t = setup.target; heart = { steer: new Steer(t), pretend: setup.pretend ? new Pretend(t, devices.driving ? pacerW : PACER_W) : null }; world.made.reset(); coach.show(heart.steer, !!heart.pretend); }
 function heartStep(dt) {
   const real = devices.get('hr', 5000), h = heart; if (real != null && h.pretend) { h.pretend = null; h.steer.reset(); coach.show(h.steer); }   // (a real one is there after all)

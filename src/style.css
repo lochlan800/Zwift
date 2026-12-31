@@ -512,7 +512,7 @@ body.cine .bt-btn { opacity: .4; }
 .light-note { margin: 0 0 12px; font-size: 13px; color: var(--muted); } .light-note button { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
 .light-note.hidden { display: none; }
 #glerror { background: #0c121a; z-index: 100; } .gl-info { margin: 14px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-@media (min-width: 901px) { .home:not(.nopick) .home-actions { background: rgba(12, 18, 26, .86); border-radius: 16px; padding: 10px; margin: 0 -10px; } }
+@media (min-width: 901px) { .home:not(.nopick) .home-actions { background: rgba(12, 18, 26, .97); border-radius: 16px; padding: 10px; margin: 0 -10px; } }
 @media (min-width: 901px) and (max-height: 620px) { .rc-map { height: 64px; } .rc-profile { display: none; } .home:not(.nopick) .home-hero h1 { font-size: 34px; margin: 0 0 4px; } .home-actions .ride-btn, .home-actions .stats-btn { height: 48px; } }
 
 /* the home page's cards of the page around the game: one press for the trainer of last time, an icon of its own */
@@ -609,6 +609,7 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 
 /* ---- the heart rate ride (src/made/): its card on the home page, and what steers the rider while riding */
 .cp-heart { grid-column: 1 / -1; } .cp-opt.cp-heart svg:first-child { stroke: #ff7c93; background: rgba(255, 92, 122, .14); }
+.hr-card { scroll-margin: 12px 0 14px; } @media (min-width: 901px) { .hr-card { scroll-margin-bottom: 118px; } }   /* (the Ride button stays in front of it) */
 html.made .route-card:not(.hr-card), html.made .minimap, html.made .ghost-chip, html.made #ghostBtn { display: none; }
 .hs-row { display: flex; align-items: center; gap: 13px; margin-top: 11px; padding: 11px 13px; border-radius: 14px; background: rgba(255, 255, 255, .05); border: 1px solid transparent; }
 .hs-i { width: 34px; height: 34px; flex: none; fill: rgba(255, 92, 122, .22); stroke: #ff7c93; stroke-width: 1.8; stroke-linejoin: round; } .hs-row.on { border-color: rgba(79, 213, 138, .5); } .hs-row.on .hs-i { fill: #ff5c7a; animation: hsBeat 1s ease-in-out infinite; } .hs-row.busy .hs-i { animation: hsBeat 1.6s ease-in-out infinite; }
