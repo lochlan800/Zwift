@@ -10,7 +10,7 @@ export class Hud {
     this.el = {
       speed: document.getElementById('hSpeed'), power: document.getElementById('hPower'), dist: document.getElementById('hDist'),
       grad: document.getElementById('hGrad'), elev: document.getElementById('hElev'), time: document.getElementById('hTime'),
-      kcal: document.getElementById('hKcal'), bars: document.getElementById('hBars'),
+      kcal: document.getElementById('hKcal'), bars: document.getElementById('hBars'), cad: document.getElementById('hCad'),
     };
     { const e = document.getElementById('burnBar'); e.innerHTML = chocolate(); this.squares = [...e.querySelectorAll('.sq')]; this.pop = document.getElementById('burnPop'); this.whole = 0; this.onBar = null; }
     document.getElementById('routeName').textContent = name;
@@ -104,7 +104,7 @@ export class Hud {
     this.acc = 0;
     // the speed in big figures, its tenths small beside them
     const v = (st.speed * 3.6).toFixed(1); if (this.last.speed !== v) { this.last.speed = v; const [a, b] = v.split('.'); this.el.speed.firstElementChild.textContent = a; this.el.speed.lastElementChild.textContent = `.${b}`; }
-    this._set('power', String(Math.round(st.power)));
+    this._set('power', String(Math.round(st.power))); this._set('cad', st.rpm == null ? '–' : String(Math.round(st.rpm)));
     this._set('dist', (st.dist / 1000).toFixed(2));
     const gp = st.grade * 100;
     { const g = Math.abs(gp).toFixed(1); this._set('grad', `${gp < 0 && g !== '0.0' ? '−' : ''}${g}%`); }   // never "−0.0%"

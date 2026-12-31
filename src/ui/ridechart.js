@@ -10,7 +10,7 @@ export const LANES = [
   { id: 'w', name: 'Power', unit: 'W', colour: '#e07a1c', tall: 136, small: 122, fill: 0.14, floor: 0, least: 3 },
   { id: 'v', name: 'Speed', unit: 'km/h', colour: '#338ced', tall: 70, small: 62, fill: 0.1, floor: 0, by: 3.6, least: 2 },
   { id: 'hr', name: 'Heart rate', unit: 'bpm', colour: '#e24d8b', tall: 70, small: 62, fill: 0, floor: null, least: 2 },
-  { id: 'cad', name: 'Cadence', unit: 'rpm', colour: '#9887ef', tall: 58, small: 54, fill: 0, floor: 0, least: 4 },
+  { id: 'cad', name: 'RPM', unit: 'leg turns a minute', colour: '#9887ef', tall: 58, small: 54, fill: 0, floor: 0, least: 4 },
 ];
 export const colourOf = (id) => LANES.find((l) => l.id === id).colour;
 const NS = 'http://www.w3.org/2000/svg', PAD = 36, RIGHT = 10, GAP = 24, AXIS = 24, TOP = 20, f1 = (v) => v.toFixed(1);

@@ -5,7 +5,7 @@ import { SegmentIndex, pointInPoly, splitByCell } from './heightfield.js';
 import { Grow, takeIndex } from './grow.js';
 import { patchMaterial, GRID_GLSL, WET_GLSL, SKYLINE_GLSL } from './shared.js';
 import { GROUND, GROUND_GLSL } from './ground.js';
-import { tiltAt } from './crossings.js';
+import { endDip, rampOf, RIM, tiltAt } from './crossings.js';
 
 // type codes used by the road shader
 export const RT = { MAJOR: 0, MAJOR_DASH: 1, MINOR: 2, SERVICE: 3, TRACK: 4, FOOT: 5, PATH: 6, PAVE: 7, KERB: 8, BALLAST: 9, RAIL: 10, PARAPET: 11, CYCLE: 12, TOWN: 13, BLOCK: 14, XC: 15, STONE: 16, BANK: 17, TACT: 18 };
@@ -112,12 +112,12 @@ export function wornPaths(roads, near) {
   let n = 0;
   for (const r of roads) {
     if (r.k !== 'path' || r.tu || r.br || r.p.length < 2 || !r.p.some((q) => near(q[0], q[2]))) continue;
-    const p = r.p, m = r._meet, P = [], tilt = [], own = [], carries = [];
+    const p = r.p, m = r._meet, P = [], tilt = [], own = [], carries = [], from = [];
     for (let i = 0; i < p.length; i++) {
-      const a = p[i], b = p[i + 1]; P.push(a); tilt.push(m ? m.tilt[i] : 0); own.push(m ? m.own[i] : 1); carries.push(m ? m.carries[i] : 0); if (!b) break;
-      for (let k = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 1.1), j = 1; j < k; j++) { const t = j / k; P.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); tilt.push(m ? m.tilt[i] + (m.tilt[i + 1] - m.tilt[i]) * t : 0); own.push(0); carries.push(m && m.carries[i] && m.carries[i + 1] ? 1 : 0); }
+      const a = p[i], b = p[i + 1]; P.push(a); tilt.push(m ? m.tilt[i] : 0); own.push(m ? m.own[i] : 1); carries.push(m ? m.carries[i] : 0); from.push([i, 0]); if (!b) break;
+      for (let k = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 1.1), j = 1; j < k; j++) { const t = j / k; P.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); tilt.push(m ? m.tilt[i] + (m.tilt[i + 1] - m.tilt[i]) * t : 0); own.push(0); carries.push(m && m.carries[i] && m.carries[i + 1] ? 1 : 0); from.push([i, t]); }
     }
-    r.p = P; r._meet = { ground: m && m.ground, ends: m ? m.ends : [0, 0], tilt: Float32Array.from(tilt), own: Uint8Array.from(own), carries: Uint8Array.from(carries) }; r._land = Float32Array.from(tilt, (t, i) => 1 - Math.max(t, carries[i])); n++;
+    r.p = P; r._meet = { ground: m && m.ground, ends: m ? m.ends : [0, 0], tilt: Float32Array.from(tilt), own: Uint8Array.from(own), carries: Uint8Array.from(carries), dip: m && m.dip ? m.dip.map((D) => D && Float32Array.from(from, ([i, t]) => (t ? D[i] + (D[i + 1] - D[i]) * t : D[i]))) : null, dipE: m && m.dipE }; r._land = Float32Array.from(tilt, (t, i) => 1 - Math.max(t, carries[i])); n++;
   }
   return n;
 }
@@ -741,11 +741,17 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     } else B.gw = null;
     B.cross = r._cross != null ? r._cross : null;
     // footways / paths / cycleways that run inside a wider carriageway are not drawn there (they showed as pale strips)
-    const onCarriage = K.t >= RT.FOOT && K.t !== RT.TRACK ? (i) => !roadIdx.query(p[i][0], p[i][2], -0.4, (q) => q.ref !== r && q.ref._w >= 4 && (KIND[q.ref.k] || {}).t <= 3, tmp) : null;
+    // (r._gone: which of its points; crossings.js leaves those pieces out as well when it asks what a wheel stands on)
+    const inRoad = (q) => q.ref !== r && q.ref._w >= 4 && (KIND[q.ref.k] || {}).t <= 3; let some = 0; const gone = K.t >= RT.FOOT && K.t !== RT.TRACK ? Uint8Array.from(p, (q) => { const g = roadIdx.query(q[0], q[2], -0.4, inRoad, tmp) ? 1 : 0; some += g; return g; }) : null;
+    r._gone = some ? gone : null; const onCarriage = some ? (i) => !gone[i] : null;
     const top = laid(lift), kindOf = ((r._tc || r._dyl) && K.t <= 1 ? RT.TOWN : tt) + (!r._pave && !r.br && tt <= 3 ? 20 : 0);
     // a grass course has no edge to stand on: its last stride's width comes down to the land beside it
-    const rim = r.k === 'xc' ? 0.7 : 0;
-    if (!rim) strip(B, p, F, -hw, hw, top, kindOf, hw, markFn, onCarriage);
+    const rim = r.k === 'xc' ? RIM : 0;
+    const dip = r._meet && r._meet.dip && !rim ? r._meet.dip : null, sl = rampOf(r);
+    if (dip && (dip[0] || dip[1])) {   // where the ride rolls on to it, its edge slopes down to what it lies on (crossings.js: rampEdges)
+      const at = (i, o) => (typeof top === 'function' ? top(i, o) : top), edge = (i, o) => { const D = Math.abs(o) > hw - 0.01 ? dip[o > 0 ? 1 : 0] : null; return at(i, o) - (D ? D[i] : 0); }, a = dip[0] ? sl - hw : -hw, b = dip[1] ? hw - sl : hw;
+      if (dip[0]) strip(B, p, F, -hw, a, edge, kindOf, hw, markFn, onCarriage); strip(B, p, F, a, b, top, kindOf, hw, markFn, onCarriage); if (dip[1]) strip(B, p, F, b, hw, edge, kindOf, hw, markFn, onCarriage);
+    } else if (!rim) strip(B, p, F, -hw, hw, top, kindOf, hw, markFn, onCarriage);
     else {
       // its outer edge: as low as the land, but nowhere so low that the land in between would show through
       const at = (i, o) => (typeof top === 'function' ? top(i, o) : top), edge = new Map();
@@ -760,15 +766,16 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
     B.gw = null;
     // round caps at both ends: fill junction corners / dead ends seamlessly
     for (const e of [0, p.length - 1]) {
+      if (some && gone[e]) continue;   // (it ends in the middle of a road, where it is not drawn)
       const c = p[e], seg = 14, y = c[1] + lift - 0.004;
       const mk = r._wood ? r._wood[e] : 0.5, ci = B.vert(c[0], y, c[2], 0, 1, 0, F.L[e], 0, hw, K.t, mk);
-      const ring = [];
-      for (let k = 0; k <= seg; k++) {
+      const ringAt = (R) => { const ring = []; for (let k = 0; k <= seg; k++) {
         const a = (k / seg) * Math.PI * 2;
-        const ox = Math.cos(a) * hw, oz = Math.sin(a) * hw; ring.push(B.vert(c[0] + ox, y + (r._meet ? tiltAt(r, e, ox, oz, true) : 0) + (land ? land(e, ox, oz) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, mk));   // (measured along and across the road, as beside it)
-      }
+        const ox = Math.cos(a) * R, oz = Math.sin(a) * R; ring.push(B.vert(c[0] + ox, y - endDip(r, e ? 1 : 0, ox, oz) + (r._meet ? tiltAt(r, e, ox, oz, true) : 0) + (land ? land(e, ox, oz) : 0), c[2] + oz, 0, 1, 0, F.L[e] - ox * F.nz[e] + oz * F.nx[e], ox * F.nx[e] + oz * F.nz[e], hw, K.t, mk));   // (measured along and across the road, as beside it)
+      } return ring; };
+      const down = dip ? r._meet.dipE[e ? 1 : 0] : 0, ring = ringAt(down > 0 ? hw - sl : hw), out = down > 0 ? ringAt(hw) : null;
       // cos/sin in (x,z): increasing angle is clockwise seen from above -> (ci, k+1, k) faces up
-      for (let k = 0; k < seg; k++) B.idx.push(ci, ring[k + 1], ring[k]);
+      for (let k = 0; k < seg; k++) { B.idx.push(ci, ring[k + 1], ring[k]); if (out) B.idx.push(ring[k], ring[k + 1], out[k], ring[k + 1], out[k + 1], out[k]); }
     }
     B.cross = null;
     if (r.br) {

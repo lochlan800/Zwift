@@ -1,6 +1,6 @@
 // The ride in plain words (ui/report.js): short sentences anyone understands, made from the ride's own numbers. Every part of the page
 // opens with one of them, so that the answer comes first and the graph after it. The text is html: numbers in <b>, names made safe.
-import { bands, best, measured, moments, passes, streetOf } from '../ride/sums.js';
+import { bands, best, legsOf, measured, moments, passes, streetOf } from '../ride/sums.js';
 import { counted, share } from '../made/aim.js';
 
 const safe = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), b = (s) => `<b>${s}</b>`, n0 = (v) => Math.round(v).toLocaleString();
@@ -40,6 +40,7 @@ export function story({ R, T, laps = [], old = [], kcal, bars, where }) {
   else if (R.bestBack) { const rec = here.filter((r) => r.layout === R.layout && r.bestBack).reduce((m, r) => Math.min(m, r.bestBack), Infinity); put('laps', `Your ${R.laps > 1 ? 'fastest ' : ''}lap the other way round took ${b(clock(R.bestBack))}.${rec === Infinity ? '' : R.bestBack < rec - 0.05 ? ` That is your best that way ever, ${gap(rec - R.bestBack)} quicker than before.` : ` Your best that way is ${b(clock(rec))}.`}`); }
   if (real) { const m = best(T, 60) || best(T, 5), last = here.filter((r) => r.by === 1).slice(0, 5), u = last.length > 1 ? last.reduce((s, r) => s + r.avgW, 0) / last.length : 0, k = u ? R.avgW / u : 1;
     put('bolt', `You pushed ${b(`${n0(R.avgW)} watts`)} on average${u ? (k > 1.05 ? ', harder than you usually do here' : k < 0.95 ? ', easier than you usually do here' : ', about the same as usual here') : ''}.${m ? ` Your strongest ${m.secs === 60 ? 'minute' : '5 seconds'} was ${b(`${n0(m.w)} watts`)}${at(T, m.a + m.secs / 2)}.` : ''}`); }
+  const L = T ? legsOf(T) : null; if (L && L.avg >= 20 && L.turns >= 30) put('legs', `${R.by === 0 ? 'The rider’s' : 'Your'} legs went round ${b(n0(L.avg))} times a minute on average (that is the RPM), and ${b(n0(L.turns))} times in all.`);
   const hr = T ? moments(T).find((m) => m.of === 'heart') : null; if (hr && R.hr) put('heart', `Your heart beat ${b(R.hr[0])} times a minute on average, and up to ${b(R.hr[1])}${at(T, hr.t)}.`);
   if (R.elev >= 5) put('mtn', `You climbed ${b(`${n0(R.elev)} metres`)}: ${tall(R.elev)}.`);
   put('choc', `You burnt ${b(`${kcal} calories`)}: that is ${b(bars)} chocolate bar${bars === '1.0' ? '' : 's'}.`);
@@ -55,6 +56,8 @@ export function aimWords(a) {
 export function powerWords(T) {
   const m = mostly(T, 'w', 25), h = best(T, 60) || best(T, 5); return `${m ? `Most of the time you pushed between ${b(m.from)} and ${b(`${m.to} watts`)}.` : ''}${h ? ` Your strongest ${h.secs === 60 ? 'minute' : '5 seconds'} was ${b(`${n0(h.w)} watts`)} at ${clock(h.a)}${at(T, h.a + h.secs / 2)}.` : ''}`.trim();
 }
+/** by: 0 = nobody's own legs, those of the game's rider */
+export function legWords(T, by) { const m = mostly(T, 'cad', 10), h = moments(T).find((q) => q.of === 'legs'), who = by ? 'your' : 'the rider’s'; return `${m ? `Most of the time ${who} legs turned between ${b(m.from)} and ${b(m.to)} times a minute.` : ''}${h ? ` The fastest was ${b(n0(h.v))} at ${clock(h.t)}${at(T, h.t)}.` : ''}`.trim(); }
 export function heartWords(T) { const m = mostly(T, 'hr', 10), h = moments(T).find((q) => q.of === 'heart'); return `${m ? `Most of the time your heart beat between ${b(m.from)} and ${b(m.to)} times a minute.` : ''}${h ? ` The highest was ${b(n0(h.v))} at ${clock(h.t)}${at(T, h.t)}.` : ''}`.trim(); }
 export function lapWords(laps) {
   const done = laps.filter((l) => l.done); if (!done.length) return ''; if (done.length === 1) return `You finished one full lap in ${b(clock(done[0].time))}, pushing ${b(`${n0(done[0].w)} watts`)}.`;
@@ -76,7 +79,7 @@ export const WORDS = [
   ['Power (watts)', 'How hard you push the pedals. More watts mean more speed, on the flat and up hills.'],
   ['Weighted average power', 'The steady power that would have felt as hard as this ride. Short hard efforts tire you more than the average says, so they count for more.'],
   ['Watts per kilo (W/kg)', 'Your watts divided by your weight. It decides how fast you get up a hill.'],
-  ['Cadence (rpm)', 'How many times the pedals go round in a minute.'],
+  ['RPM', 'How many times your legs go round in a minute. Cyclists also call it cadence. Turning them faster is easier on your muscles, turning them slower is easier on your breath.'],
   ['Heart rate (bpm)', 'How many times your heart beats in a minute. The harder you work, the higher it goes.'],
   ['Steepness (%)', '10 % means one metre up for every ten metres forward.'],
   ['Work (kJ)', 'All the energy you pushed into the pedals. Every kilojoule burns about one calorie.'],

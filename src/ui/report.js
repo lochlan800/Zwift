@@ -4,11 +4,11 @@
 // is worked out from the ride's own record (ride/tape.js, ride/sums.js).
 import './report.css';
 import { read, MEASURED, FROM_SPEED } from '../ride/tape.js';
-import { EFFORTS, POWER_ZONES, HEART_ZONES, bands, best, curve, distAt, lapsOf, measured, moments, part, passes, splits, strain, streetOf, weighted, whose, zones } from '../ride/sums.js';
+import { EFFORTS, POWER_ZONES, HEART_ZONES, bands, best, curve, distAt, lapsOf, legsOf, measured, moments, part, passes, splits, strain, streetOf, weighted, whose, zones } from '../ride/sums.js';
 import { createRideChart, clock, colourOf, steps } from './ridechart.js';
 import { createRideMap } from './ridemap.js';
 import { columns, curveChart, curveTips, tips, trend } from './ridebars.js';
-import { WORDS, aimWords, climbWords, heartWords, lapWords, placeWords, powerWords, story } from './ridestory.js';
+import { WORDS, aimWords, climbWords, heartWords, lapWords, legWords, placeWords, powerWords, story } from './ridestory.js';
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
 import { esc, fmtDate, fmtKm, ic, summarize, yours } from './stats.js';
 import { stravaSheet } from './sendoff.js';
@@ -78,14 +78,15 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     const w = by === FROM_SPEED && P ? P.w : R.avgW;   // (a trainer that knows only its speed: the watts worked out from it)
     D = { P, by, real, kg, laps, wavg, hr, cad, w, old: alike() };
     const tile = (val, unit, name, more = '') => `<div class="tile"><b>${val}${unit ? `<em>${unit}</em>` : ''}</b><span>${name}${more ? `<small>${more}</small>` : ''}</span></div>`;
-    const tiles = [tile(fmtKm(R.dist, 2), 'km', 'Distance'), tile(clock(R.time), '', 'Riding time'), ...(R.aim && counted(R.aim) ? [tile(clock(R.aim.perfect), '', 'On “Perfect”', `${Math.round(perfectly(R.aim) * 100)} % of the time`)] : []), tile(kmh(R.time ? R.dist / R.time : 0), 'km/h', 'Average speed', R.maxV ? `top ${kmh(R.maxV)}` : ''), tile(n0(w), 'W', 'Average power', real && T ? `top ${n0(best(T, 1).w)}` : ''), tile(n0(R.elev), 'm', 'Climbing'),
-      tile(fmtKcal(kcal), '', 'Calories burnt'), tile(`<span class="nb">${fmtBars(kcal)}${chocolate()}</span>`, '', 'Chocolate bars'), ...(R.bestLap || R.bestBack ? [tile(clock(R.bestLap || R.bestBack), '', 'Best lap', R.bestLap ? `${R.laps} lap${R.laps === 1 ? '' : 's'}` : 'the other way round')] : R.maxV ? [tile(kmh(R.maxV), 'km/h', 'Top speed')] : []),
-      ...(hr ? [tile(n0(hr[0]), 'bpm', 'Heart rate', `top ${n0(hr[1])}`)] : wavg ? [tile(n0(wavg), 'W', 'Weighted average', 'hard parts count more')] : []), ...(cad ? [tile(n0(cad[0]), 'rpm', 'Cadence', `top ${n0(cad[1])}`)] : [])];
-    const say = by === FROM_SPEED ? 'Your trainer sends its speed but not its watts, so the power on this page is worked out from the speed.' : by === MEASURED ? '' : T || R.by === 0 ? 'No trainer was connected on this ride, so the power is the game rider’s own steady pace. Connect your trainer before a ride and this page shows your real power, your best efforts and how hard you worked.' : '';
+    const tiles = [tile(fmtKm(R.dist, 2), 'km', 'Distance'), tile(clock(R.time), '', 'Riding time'), ...(R.aim && counted(R.aim) ? [tile(clock(R.aim.perfect), '', 'On “Perfect”', `${Math.round(perfectly(R.aim) * 100)} % of the time`)] : []), tile(kmh(R.time ? R.dist / R.time : 0), 'km/h', 'Average speed', R.maxV ? `top ${kmh(R.maxV)}` : ''), tile(n0(w), 'W', 'Average power', real && T ? `top ${n0(best(T, 1).w)}` : ''),
+      ...(cad ? [tile(n0(cad[0]), '', 'Average RPM', `top ${n0(cad[1])}`)] : []), ...(hr ? [tile(n0(hr[0]), 'bpm', 'Heart rate', `top ${n0(hr[1])}`)] : wavg ? [tile(n0(wavg), 'W', 'Weighted average', 'hard parts count more')] : []), tile(n0(R.elev), 'm', 'Climbing'),
+      tile(fmtKcal(kcal), '', 'Calories burnt'), tile(`<span class="nb">${fmtBars(kcal)}${chocolate()}</span>`, '', 'Chocolate bars'), ...(R.bestLap || R.bestBack ? [tile(clock(R.bestLap || R.bestBack), '', 'Best lap', R.bestLap ? `${R.laps} lap${R.laps === 1 ? '' : 's'}` : 'the other way round')] : R.maxV ? [tile(kmh(R.maxV), 'km/h', 'Top speed')] : [])];
+    if (tiles.length % 2) tiles.push(P && P.turns ? tile(n0(P.turns), '', 'Turns of the pedals', by ? 'by your legs' : 'by the rider’s legs') : tile(n0(R.time ? kcal / R.time * 3600 : 0), '', 'Calories an hour'));   // (two full rows)
+    const say = by === FROM_SPEED ? 'Your trainer sends its speed but not its watts, so the power on this page is worked out from the speed.' : by === MEASURED ? '' : T || R.by === 0 ? 'No trainer was connected on this ride, so the power and the RPM are the game rider’s own. Connect your trainer before a ride and this page shows your real power, how fast your legs went round, your best efforts and how hard you worked.' : '';
     const tale = story({ R: { ...R, hr: hr && hr.map(Math.round) }, T, laps, old: D.old, kcal: fmtKcal(kcal), bars: fmtBars(kcal) });
     root.innerHTML = `<div class="st-wrap rp">${head()}${firsts()}
       <div class="rp-hero${T ? '' : ' alone'}">${T ? '<div class="st-sec rp-map"><div id="rpMap"></div></div>' : ''}<section class="st-sec rp-tale"><h3>Your ride in short</h3><ul>${tale.map((s) => `<li>${ic(s.k)}<span>${s.html}</span></li>`).join('')}</ul></section></div>
-      <div class="tiles rp-tiles" style="--c:${tiles.length > 8 ? 5 : 4}">${tiles.join('')}</div>
+      <div class="tiles rp-tiles m${tiles.length % 3}" style="--c:${tiles.length / 2}">${tiles.join('')}</div>
       ${say ? `<p class="rp-say">${ic('bolt')}<span>${say}</span></p>` : ''}${medals()}
       ${T ? `<section class="st-sec rp-whole" id="rpWhole"><div class="sec-h"><h3>The whole ride</h3>${seg('rpAlong', [['time', 'Time'], ['dist', 'Distance']], 'time')}</div>
         <div class="ro" id="rpRead"></div><div id="rpChart"></div><p class="rp-hint">Move along the graph with your mouse or finger to see any moment. Drag the ends of the strip to look closer.</p></section>${moment()}`
@@ -103,10 +104,10 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     tab = tabs()[0][0]; fill(); wire();
   }
   // the buttons for the rest, only those that have something to show
-  const tabs = () => [...(R.aim && counted(R.aim) ? [['aim', 'heart', '“Perfect”']] : []), ...(T && (D.real || D.by) ? [['power', 'bolt', 'Power']] : []), ...(T && D.hr ? [['heart', R.aim ? 'gauge' : 'heart', 'Heart rate']] : []), ...(D.laps.some((l) => l.done) ? [['laps', 'laps', 'Laps']] : []), ...(T && passes(T).length ? [['climbs', 'mtn', 'Climbs']] : []), ...(peers().length > 1 ? [['rides', 'rides', R.aim ? 'Your heart rate rides' : 'Your rides here']] : []), ['all', 'list', 'All numbers']];
+  const tabs = () => [...(R.aim && counted(R.aim) ? [['aim', 'heart', '“Perfect”']] : []), ...(T && (D.real || D.by) ? [['power', 'bolt', 'Power']] : []), ...(T && D.cad ? [['legs', 'legs', 'RPM']] : []), ...(T && D.hr ? [['heart', R.aim ? 'gauge' : 'heart', 'Heart rate']] : []), ...(D.laps.some((l) => l.done) ? [['laps', 'laps', 'Laps']] : []), ...(T && passes(T).length ? [['climbs', 'mtn', 'Climbs']] : []), ...(peers().length > 1 ? [['rides', 'rides', R.aim ? 'Your heart rate rides' : 'Your rides here']] : []), ['all', 'list', 'All numbers']];
   function fill() {
     const box = $('#rpMore'); root.querySelectorAll('[data-tab]').forEach((b) => { const me = b.dataset.tab === tab; b.setAttribute('aria-selected', String(me)); b.tabIndex = me ? 0 : -1; }); box.setAttribute('aria-labelledby', `tab-${tab}`);
-    box.innerHTML = { aim: aimed, power: () => power() + effortTime(), heart, laps: lapTable, climbs, rides: () => '<section class="st-sec" id="rpOthers"></section>', all: () => numbers() + explained() }[tab]();
+    box.innerHTML = { aim: aimed, power: () => power() + effortTime(), legs, heart, laps: lapTable, climbs, rides: () => '<section class="st-sec" id="rpOthers"></section>', all: () => numbers() + explained() }[tab]();
     if (tab === 'power') { pieces(); if (cv) curveTips($('.rp-curve'), cv, (q, o) => `${words(q.secs)}: ${n0(q.w)} W${o ? `, best before ${n0(o.w)} W` : ''}`); } if (tab === 'rides') others(); if (tab === 'climbs') bestClimbs(); tips(box);
   }
   const lead = (html) => (html ? `<p class="lead">${html}</p>` : '');
@@ -121,12 +122,12 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     const small = root.clientWidth < 620, cell = (id, name, val, unit) => `<div class="ro-c"><span>${key(id)}${name}</span><b>${val}<em>${unit}</em></b></div>`, num = (x, f = n0) => (x == null || Number.isNaN(x) ? '–' : f(x));
     if (seen != null) {
       const V = chart.values(seen), i = Math.max(0, Math.min(T.n - 1, Math.ceil(seen) - 1)), st = streetOf(T, seen); top = [`<b>${clock(seen)}</b>`, `<span>${fmtKm(distAt(T, seen), 2)} km</span>`, `<span>${steep(T.g[i] / 1000)}</span>`, st ? `<span>${esc(st)}</span>` : ''];
-      cells = [cell('w', 'Power', num(V.w), 'W'), cell('v', 'Speed', num(V.v, (x) => x.toFixed(1)), 'km/h'), cell('y', 'Height', num(V.y), 'm'), has.hr ? cell('hr', small ? 'Heart' : 'Heart rate', num(V.hr), 'bpm') : '', has.cad ? cell('cad', 'Cadence', num(V.cad), 'rpm') : ''];
-      chart.say(`${clock(seen)}, ${num(V.w)} watts, ${num(V.v, (x) => x.toFixed(1))} kilometres an hour${has.hr ? `, heart rate ${num(V.hr)}` : ''}`);
+      cells = [cell('w', 'Power', num(V.w), 'W'), cell('v', 'Speed', num(V.v, (x) => x.toFixed(1)), 'km/h'), cell('y', 'Height', num(V.y), 'm'), has.hr ? cell('hr', small ? 'Heart' : 'Heart rate', num(V.hr), 'bpm') : '', has.cad ? cell('cad', 'RPM', num(V.cad), '') : ''];
+      chart.say(`${clock(seen)}, ${num(V.w)} watts, ${num(V.v, (x) => x.toFixed(1))} kilometres an hour${has.hr ? `, heart rate ${num(V.hr)}` : ''}${has.cad ? `, legs ${num(V.cad)} times a minute` : ''}`);
     } else {
       const [a, b] = lit ? lit.at : chart.view, P = part(T, a, b); if (!lit && chart.whole && Math.abs(R.time - T.n) < 3) Object.assign(P, { time: R.time, dist: R.dist, up: R.elev });   // the whole ride: the same numbers as on the tiles above
       top = [`<b>${esc(lit ? lit.name : chart.whole ? 'Whole ride' : 'This part')}</b>`, `<span>${clock(lit ? b - a : P.time)}</span>`, `<span>${lay(P.dist)}</span>`, lit && Math.abs(P.g) >= 0.005 ? `<span>${steep(P.g)}</span>` : small ? '<span>averages</span>' : ''];
-      cells = [cell('w', small ? 'Power' : 'Average power', n0(P.w), 'W'), cell('v', small ? 'Speed' : 'Average speed', kmh(P.v), 'km/h'), cell('y', small ? 'Climb' : 'Climbing', n0(P.up), 'm'), has.hr ? cell('hr', small ? 'Heart' : 'Average heart rate', num(P.hr), 'bpm') : '', has.cad ? cell('cad', small ? 'Cadence' : 'Average cadence', num(P.cad), 'rpm') : ''];
+      cells = [cell('w', small ? 'Power' : 'Average power', n0(P.w), 'W'), cell('v', small ? 'Speed' : 'Average speed', kmh(P.v), 'km/h'), cell('y', small ? 'Climb' : 'Climbing', n0(P.up), 'm'), has.hr ? cell('hr', small ? 'Heart' : 'Average heart rate', num(P.hr), 'bpm') : '', has.cad ? cell('cad', small ? 'RPM' : 'Average RPM', num(P.cad), '') : ''];
     }
     box.innerHTML = `<div class="ro-t">${top.join('')}${lit && chart.whole && seen == null ? '<button type="button" class="tbl-btn" data-do="closer">Look closer</button>' : ''}${(lit || !chart.whole) && seen == null ? '<button type="button" class="tbl-btn" data-do="whole">Whole ride</button>' : ''}</div><div class="ro-v" style="--n:${cells.filter(Boolean).length}">${cells.join('')}</div>`;
   }
@@ -136,7 +137,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
 
   const spot = (t) => { const s = streetOf(T, t); return s ? `${clock(t)} · ${esc(s)}` : `${clock(t)} · ${fmtKm(distAt(T, t), 1)} km`; };
   function moment() {
-    const text = { watts: ['bolt', 'Highest power', (v) => `${n0(v)}<em>W</em>`], speed: ['gauge', 'Top speed', (v) => `${kmh(v)}<em>km/h</em>`], heart: ['heart', 'Highest heart rate', (v) => `${n0(v)}<em>bpm</em>`], legs: ['laps', 'Fastest legs', (v) => `${n0(v)}<em>rpm</em>`], steep: ['mtn', 'Steepest climb', (v) => `${(v * 100).toFixed(1)}<em>%</em>`], top: ['flag', 'Highest point', (v) => `${n0(v)}<em>m</em>`] };
+    const text = { watts: ['bolt', 'Highest power', (v) => `${n0(v)}<em>W</em>`], speed: ['gauge', 'Top speed', (v) => `${kmh(v)}<em>km/h</em>`], heart: ['heart', 'Highest heart rate', (v) => `${n0(v)}<em>bpm</em>`], legs: ['laps', 'Fastest legs', (v) => `${n0(v)}<em>RPM</em>`], steep: ['mtn', 'Steepest climb', (v) => `${(v * 100).toFixed(1)}<em>%</em>`], top: ['flag', 'Highest point', (v) => `${n0(v)}<em>m</em>`] };
     return `<section class="st-sec"><h3>The big moments <small>tap one to see it on the graph and the map</small></h3><div class="moms">${moments(T).map((m) => { const [k, name, f] = text[m.of]; return `<button type="button" class="mom" data-t="${m.t}">${ic(k)}<span class="mom-n">${name}</span><b>${f(m.v)}</b><small>${spot(m.t)}</small></button>`; }).join('')}</div></section>`;
   }
   // best power before this ride: [{ secs, w }] of the rides that kept it
@@ -169,6 +170,13 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
       <div class="zones">${PARTS.map(([k, name, colour, span]) => `<div class="zone"><span class="z-n">${name}<small>${span(a.at)} beats</small></span><span class="z-b"><i style="width:${(a[k] / most * 100).toFixed(1)}%;background:${colour}"></i></span><b>${clock(a[k])}<small>${share(a[k], all)}</small></b></div>`).join('')}</div>
       <p class="rp-hint">Warming up: ${words(a.warm)}.${a.lost > 2 ? ` No heartbeat came through for ${words(a.lost)}.` : ''} ${a.pretend ? 'This was the pretend heart. With a strap or a watch that sends your heart rate, this page shows your own.' : T && D.hr ? 'The green band in the graph above is “Perfect”.' : ''}</p></section>`;
   }
+  function legs() {
+    const g = group('cad', 10), mine = D.by, L = legsOf(T);
+    return `<section class="st-sec" id="rpLegs">${lead(legWords(T, mine))}<div class="sec-h"><h3>How long at each RPM <small>minutes, in steps of 10 turns a minute</small></h3><button class="tbl-btn" data-do="table" aria-pressed="false">Table</button></div>
+      ${columns({ list: g.list.map((q) => ({ v: q.secs / 60, lab: String(q.from), edge: true, tip: `${q.to == null ? `Over ${q.from}` : `${q.from} to ${q.to}`} turns a minute: ${words(q.secs)}, ${share(q.secs, T.n)}` })), colour: colourOf('cad'), W: fullW(), H: 190, label: 'Minutes ridden at each RPM' })}
+      ${table(['Turns a minute', 'Time', 'Share'], g.list.map((q) => [q.to == null ? `over ${q.from}` : `${q.from}–${q.to}`, clock(q.secs), share(q.secs, T.n)]))}
+      <p class="rp-hint">${L ? `The pedals went round ${n0(L.turns)} times. ` : ''}Rolling without pedalling: ${words(g.rest)} (${share(g.rest, T.n)}). RPM means turns a minute. Everyday riders turn their legs about 60 to 80 times a minute, racers about 90. Up a steep hill it is less.</p></section>`;
+  }
   function heart() {
     if (!T.hr.some((v) => v > 0)) return ''; const g = group('hr', 10), most = PULSE.get();
     return `<section class="st-sec" id="rpHeart">${lead(heartWords(T))}<div class="sec-h"><h3>How long at each heart rate <small>minutes, in steps of 10 beats</small></h3><button class="tbl-btn" data-do="table" aria-pressed="false">Table</button></div>
@@ -178,14 +186,14 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
         : '<form class="rp-ask" data-form="pulse"><b>See your heart rate zones</b><p>Type in the highest heart rate you have ever seen on yourself. If you do not know it, leave it empty.</p><div><input type="number" inputmode="numeric" min="100" max="230" aria-label="Your highest heart rate" placeholder="beats"><button class="tbl-btn">Save</button></div></form>'}</section>`;
   }
   function lapTable() {
-    const L = D.laps, done = L.filter((l) => l.done), top = done.length ? Math.min(...done.map((l) => l.time)) : 0, H = L.some((l) => l.hr), C = L.some((l) => l.cad) && root.clientWidth > 620, S = root.clientWidth > 620;
-    return `<section class="st-sec">${lead(lapWords(L))}<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Lap</th><th>Time</th><th>${S ? 'Behind the best' : 'Behind'}</th><th>km/h</th><th>Power</th>${H ? '<th>Heart</th>' : ''}${C ? '<th>Cadence</th>' : ''}${S ? '<th>Work</th>' : ''}</tr></thead><tbody>${L.map((l) => `<tr tabindex="0" ${go(l.a, l.b, `Lap ${l.no}`)}><td>${l.no}${l.way ? '<small class="nl">other way round</small>' : ''}${l.done ? '' : `<small class="nl">not finished</small>`}</td><td><b>${clock(l.time)}</b></td><td>${l.done && l.time === top && done.length > 1 ? `<i class="new">${ic('trophy')}Best</i>` : l.done && done.length > 1 ? `+${clock(l.time - top)}` : ''}</td><td>${kmh(l.v)}</td><td>${n0(l.w)} W</td>${H ? `<td>${l.hr ? n0(l.hr) : '–'}</td>` : ''}${C ? `<td>${l.cad ? n0(l.cad) : '–'}</td>` : ''}${S ? `<td>${n0(l.work)} kJ</td>` : ''}</tr>`).join('')}</tbody></table></div><p class="rp-hint">Tap a lap to see it on the graph and the map.</p></section>`;
+    const L = D.laps, done = L.filter((l) => l.done), top = done.length ? Math.min(...done.map((l) => l.time)) : 0, H = L.some((l) => l.hr), C = L.some((l) => l.cad), S = root.clientWidth > 620;
+    return `<section class="st-sec">${lead(lapWords(L))}<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Lap</th><th>Time</th><th>${S ? 'Behind the best' : 'Behind'}</th><th>km/h</th><th>Power</th>${H ? '<th>Heart</th>' : ''}${C ? '<th>RPM</th>' : ''}${S ? '<th>Work</th>' : ''}</tr></thead><tbody>${L.map((l) => `<tr tabindex="0" ${go(l.a, l.b, `Lap ${l.no}`)}><td>${l.no}${l.way ? '<small class="nl">other way round</small>' : ''}${l.done ? '' : `<small class="nl">not finished</small>`}</td><td><b>${clock(l.time)}</b></td><td>${l.done && l.time === top && done.length > 1 ? `<i class="new">${ic('trophy')}Best</i>` : l.done && done.length > 1 ? `+${clock(l.time - top)}` : ''}</td><td>${kmh(l.v)}</td><td>${n0(l.w)} W</td>${H ? `<td>${l.hr ? n0(l.hr) : '–'}</td>` : ''}${C ? `<td>${l.cad ? n0(l.cad) : '–'}</td>` : ''}${S ? `<td>${n0(l.work)} kJ</td>` : ''}</tr>`).join('')}</tbody></table></div><p class="rp-hint">Tap a lap to see it on the graph and the map.</p></section>`;
   }
   const climbName = (i) => { const c = T.climbs[i]; return c.name || (T.climbs.length > 1 ? `Climb ${i + 1}` : 'The climb'); };
   function climbs() {
     const all = passes(T), kg = D.kg, real = D.real;
     const one = (c, i) => { const mine = all.filter((p) => p.climb === i); if (!mine.length) return ''; const top = Math.min(...mine.map((p) => p.time));
-      return `<div class="climb" data-climb="${i}"><div class="cl-h"><b>${esc(climbName(i))}</b><span>${lay(c.b - c.a)} long, ${n0(c.up)} m up, ${(c.up / (c.b - c.a) * 100).toFixed(1)} % steep</span><span class="cl-o"></span></div><div class="cl-r">${mine.map((p) => `<button type="button" class="cl" ${go(p.t0, p.t1, `${climbName(i)}${T.closed ? `, lap ${p.lap}` : ''}`)}><span>${T.closed ? `Lap ${p.lap}` : 'Your time'}</span><b>${clock(p.time)}</b><small>${n0(p.w)} W${kg && real ? `, ${(p.w / kg).toFixed(1)} W/kg` : ''}</small>${p.hr ? `<small>${n0(p.hr)} bpm</small>` : ''}${mine.length > 1 && p.time === top ? `<i class="new">${ic('trophy')}Best</i>` : ''}</button>`).join('')}</div></div>`; };
+      return `<div class="climb" data-climb="${i}"><div class="cl-h"><b>${esc(climbName(i))}</b><span>${lay(c.b - c.a)} long, ${n0(c.up)} m up, ${(c.up / (c.b - c.a) * 100).toFixed(1)} % steep</span><span class="cl-o"></span></div><div class="cl-r">${mine.map((p) => `<button type="button" class="cl" ${go(p.t0, p.t1, `${climbName(i)}${T.closed ? `, lap ${p.lap}` : ''}`)}><span>${T.closed ? `Lap ${p.lap}` : 'Your time'}</span><b>${clock(p.time)}</b><small>${n0(p.w)} W${kg && real ? `, ${(p.w / kg).toFixed(1)} W/kg` : ''}</small>${p.cad ? `<small>${n0(p.cad)} RPM</small>` : ''}${p.hr ? `<small>${n0(p.hr)} bpm</small>` : ''}${mine.length > 1 && p.time === top ? `<i class="new">${ic('trophy')}Best</i>` : ''}</button>`).join('')}</div></div>`; };
     return `<section class="st-sec" id="rpClimbs">${lead(climbWords(T, climbName))}<div class="climbs">${T.climbs.map(one).join('')}</div><p class="rp-hint">Tap a climb to see it on the graph and the map.</p></section>`;
   }
   // the best time up each climb on the rides before, from their records (they are read one after the other, after the page is up)
@@ -224,7 +232,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
     if (P && P.legs && (real || whose(T))) { let up = 0; for (let i = 0; i < T.n; i++) if (T.w[i] > 0) up++; if (up < T.n - 5) add('Power while pedalling', `${n0(P.work * 1000 / up)} W`, 'without the rolling'); add('Pedalling', clock(up)); add('Rolling', clock(T.n - up)); }
     add('Work', `${n0(kj)} kJ`, 'what reached the pedals'); add('Calories burnt', fmtKcal(burnt(R))); add('Chocolate bars burnt', bars(burnt(R)).toFixed(2), `${BAR} calories each`); if (R.time > 600) add('Calories an hour', n0(burnt(R) / R.time * 3600));
     if (R.aim) { const a = R.aim; add('Heart rate you picked', `${a.at} bpm`); add('On “Perfect”', clock(a.perfect), `${Math.round(perfectly(a) * 100)} % of the time after the warm-up`); add('“Go faster”', clock(a.faster)); add('“Go slower”', clock(a.slower)); }
-    const { hr, cad } = D; if (hr) { add('Average heart rate', `${n0(hr[0])} bpm`); add('Highest heart rate', `${n0(hr[1])} bpm`); if (P && P.w > 0 && real) add('Watts for each heartbeat', (P.w / hr[0]).toFixed(2), 'more is fitter'); } if (cad) { add('Average cadence', `${n0(cad[0])} rpm`, 'without the rolling'); add('Highest cadence', `${n0(cad[1])} rpm`); } if (P && P.turns) add('Turns of the pedals', n0(P.turns));
+    const { hr, cad } = D; if (hr) { add('Average heart rate', `${n0(hr[0])} bpm`); add('Highest heart rate', `${n0(hr[1])} bpm`); if (P && P.w > 0 && real) add('Watts for each heartbeat', (P.w / hr[0]).toFixed(2), 'more is fitter'); } if (cad) { add('Average RPM', n0(cad[0]), 'turns of the legs a minute, without the rolling'); add('Highest RPM', n0(cad[1])); } if (P && P.turns) add('Turns of the pedals', n0(P.turns));
     return `<section class="st-sec"><h3>All the numbers</h3><dl class="nums">${list.join('')}</dl></section>`;
   }
   const explained = () => `<section class="st-sec"><h3>What the words mean</h3><dl class="wds">${WORDS.map(([w, s]) => `<div><dt>${w}</dt><dd>${s}</dd></div>`).join('')}</dl></section>

@@ -61,7 +61,8 @@ import { easyCadence, Freewheel, DeadRhythm } from './ride/pedalling.js';
 import { ridingLine, moveTrail, smoothCourse } from './ride/smoothline.js';
 import { bothWays, otherLane, wayBack } from './ride/wayback.js';
 import { UTurn } from './ride/turn.js';
-import { RideGround, meetRide, surfaceAt, joinEnds } from './world/crossings.js';
+import { RideGround, meetRide, rampEdges, surfaceAt, joinEnds } from './world/crossings.js';
+import { Wheels } from './ride/wheels.js';
 import { SideTrack } from './ride/sidetrack.js';
 import { ChaseCamera, CAM_MODES } from './ride/camera.js';
 import { createCamMenu } from './ui/cammenu.js';
@@ -75,7 +76,7 @@ import { createNews } from './ui/news.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
-import { digest } from './ride/sums.js';
+import { digest, legsOf } from './ride/sums.js';
 import { streetsAlong, climbsOf, streetsBack } from './ride/places.js';
 import { tapes } from './ui/tapes.js';
 import { mapData } from './ui/ridemap.js';
@@ -342,7 +343,7 @@ function newRide() {
 function newTape(r) { const o = world.route, p = world.places || {}; r._tape = new Tape({ id: r.id, course: r.course, layout: r.layout, start: r.start, kg: bodyKg, lap: o.closed && !C.made ? o.lap : 0, lead: o.there.lead, closed: o.closed && !C.made, streets: p.streets || [], climbs: p.climbs || [] }); if (o.turned) tapeTurn(r, 0, 0, 0); toTape(r, 0); }
 function toTape(r, W) {
   world.route.at(state.s, P); const src = devices.source;
-  r._tape.add(state.time, { w: W, d: state.dist, y: state.elev, x: P.x, z: P.z, g: state.grade, hr: devices.get('hr', 5000), cad: devices.driving ? devices.get('cadence') : null, src: src === 'power' || (src === 'speed' && devices.get('power') != null) ? MEASURED : src === 'speed' ? FROM_SPEED : GAME });
+  r._tape.add(state.time, { w: W, d: state.dist, y: state.elev, x: P.x, z: P.z, g: state.grade, hr: devices.get('hr', 5000), cad: state.rpm, src: src === 'power' || (src === 'speed' && devices.get('power') != null) ? MEASURED : src === 'speed' ? FROM_SPEED : GAME });
 }
 // (the calories are the measured work, burn.js; a ride only keeps a number of its own where they are not: a trainer that knows only its speed)
 function saveRide() {
@@ -354,6 +355,8 @@ function saveRide() {
 }
 // what has been burnt, for the pause and the finish card
 const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
+// how fast the legs went round on average, while they did
+const rpmRow = () => { const l = rec && rec._tape ? legsOf(rec._tape) : null; return `<div>Avg RPM<b>${l ? Math.round(l.avg) : '–'}</b></div>`; };
 function trackRide(dt, v, P, W = P) {
   if (!rec) return;
   if (rec._tape) toTape(rec, W); if (!devices.driving) rec._mine = false; { const w = getWeather().name; if (!state.held) rec._wx[w] = (rec._wx[w] || 0) + dt; }
@@ -478,6 +481,7 @@ function heartStep(dt) {
   world.made.hills.want = h.steer.step(dt, h.pretend ? h.pretend.step(dt, state.grade, devices.driving ? world.physics.P : null) : real, !state.held);
 }
 // live readouts (home card, sheet, HUD extras) a few times a second
+const rpmOf = { mine: false, seen: false };
 setInterval(() => {
   const p = devices.get('power'), c = devices.get('cadence'), sp = devices.get('speed'), hr = devices.get('hr', 5000);
   const f = (v, d = 0) => (v == null ? '–' : v.toFixed(d));
@@ -485,11 +489,12 @@ setInterval(() => {
   const tr = $('dvTrainer'); tr.querySelector('[data-k="power"]').textContent = f(p); tr.querySelector('[data-k="cad"]').textContent = f(c);
   tr.querySelector('[data-k="speed"]').textContent = sp == null ? '–' : (sp * 3.6).toFixed(1);
   $('dvHrm').querySelector('[data-k="hr"]').textContent = f(hr);
-  $('mCad').classList.toggle('hidden', !devices.connected || c == null && devices.trainer.profile === 'Power meter'); $('hCad').textContent = f(c);
+  // a trainer that says nothing of the legs: no number for them. (Without a trainer it is the game rider's legs that count)
+  if (devices.driving !== rpmOf.mine) { rpmOf.mine = devices.driving; rpmOf.seen = false; } if (c != null) rpmOf.seen = true; $('mCad').classList.toggle('hidden', devices.driving && !rpmOf.seen);
   $('mHr').classList.toggle('hidden', hr == null); $('hHr').textContent = f(hr);
 }, 250);
 
-const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2, from: null };   // from: where on the way there this lap began, when it was not at its line (after turning round)
+const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, elev: 0, lean: 0, heading: 0, groundY: 0, off: 1.2, rpm: null, from: null };   // from: where on the way there this lap began, when it was not at its line (after turning round)
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
@@ -543,6 +548,7 @@ async function build() {
   if (!C.surface.cornerMu) under.follow(features.roads);
   console.info('side paths carried on into the path they lead to:', joinEnds(features.roads, (r) => /^(footway|path|cycleway|track|service|stone|xc)$/.test(r.k) && !r._pave));
   { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
+  console.info('steps between surfaces that the ride rolls over', rampEdges(features.roads, route, liftOf));
   // how near the rides somewhere is: only there kerbs go round the corners in full detail (world/pavements.js) and the land comes right up to the paths (roads.js)
   const rideIdx = new SegmentIndex(140); for (const R of [features.route, features.xc, ...Object.values(features.courses || {})]) if (R && R.pts) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; rideIdx.add(a[0], a[1], a[2], b[0], b[1], b[2], 130, R); }
   const byRide = (x, z) => rideIdx.query(x, z, 0) !== null; console.info('worn paths laid on the land', wornPaths(features.roads, byRide));
@@ -830,8 +836,12 @@ function ridesLeft(x, z) {
   if (world.routeDef.side) return 0;   // route.pts is already the left-of-centre riding line when route.side is given
   const q = world.roadIdx.query(x, z, 1.0, null, tmpQ), w = q ? q.seg.ref._w : 6; return w >= 4.5 ? Math.min(1.4, w * 0.5 - 1.0) : Math.max(0, w * 0.5 - 0.9);
 }
+// the height of whatever is drawn on the ground at a place near the ride, where the ride itself has height y
+const groundAt = (x, z, y) => surfaceAt(world.roadIdx, x, z, y, liftOf) ?? Math.max(y, world.hf.sample(x, z)) + 0.05;
+const besideLine = (route) => (s, off) => { route.at(s, G0); const h = route.heading(s); return groundAt(G0.x + Math.cos(h) * off, G0.z - Math.sin(h) * off, route.groundY(s)); };
+const G0 = new THREE.Vector3(), SEEN = new THREE.Vector3(), wheels = new Wheels(); let under = null;   // SEEN: the rider for the cameras, without the small bumps
 function placeRider(dt, speed) {
-  const { route, rider, roadIdx, hf, turn } = world, bend = turn.phase === 2 ? turn.at : null;   // bend: on the way round, to ride back (ride/turn.js)
+  const { route, rider, turn } = world; if (!under) under = besideLine(route); const bend = turn.phase === 2 ? turn.at : null;   // bend: on the way round, to ride back (ride/turn.js)
   route.at(state.s, P, true); P.y = route.groundY(state.s);
   const heading = bend ? bend.yaw : route.heading(state.s);
   // UK: keep left of the centreline (offset scaled to the carriageway width)
@@ -854,11 +864,13 @@ function placeRider(dt, speed) {
   if (tc) tc.applied = state.offX;
   const off = state.off + state.offX;
   if (bend) { P.x = bend.x; P.z = bend.z; } else { P.x += lx * off; P.z += lz * off; }
-  // ground: road surface under the wheels if available. Every road the ride passes over was brought to its height (crossings.js)
-  const ry = P.y, gy = surfaceAt(roadIdx, P.x, P.z, ry, liftOf) ?? Math.max(ry + 0.05, hf.sample(P.x, P.z) + 0.05);
-  // smooth only how far the surface lies above the route line: smoothing the height itself lags on a climb and sinks the tyres into the road
-  state.liftY = dt > 0 && state.liftY != null ? state.liftY + (gy - ry - state.liftY) * Math.min(1, dt * 10) : gy - ry;
-  state.groundY = ry + state.liftY;
+  // ground: each wheel stands on what is drawn under it (wheels.js). Every road the ride passes over was brought to its height (crossings.js)
+  const ry = P.y; if (wheels.way !== route.turned) { wheels.way = route.turned; wheels.reset(); }
+  const slope = route.tilt(state.s); if (bend) wheels.stand(P.x, P.z, heading, (x, z) => groundAt(x, z, ry)); else wheels.place(state.s, off, under, slope);
+  state.groundY = wheels.settle(dt, ry, bend ? -slope * bend.ahead : slope);
+  // the camera goes by a calmer height: only how far the surface lies above the route line is smoothed, or it would lag on a climb
+  state.liftY = dt > 0 && state.liftY != null ? state.liftY + (state.groundY - ry - state.liftY) * Math.min(1, dt * 10) : state.groundY - ry;
+  SEEN.set(P.x, ry + state.liftY, P.z);
   // the bike points along the line, plus a small steer into each sideways move
   state.hdg = state.hdg == null || !(dt > 0) ? heading : state.hdg + turnBy(heading - state.hdg) * Math.min(1, dt * (bend ? 24 : 12));
   const steer = speed > 0.5 ? Math.atan((state.offV || 0) / speed) : 0;
@@ -866,30 +878,26 @@ function placeRider(dt, speed) {
   rider.root.position.set(P.x, state.groundY, P.z);
   rider.root.rotation.set(0, 0, 0);
   rider.root.rotateY(state.hdg + steer);
-  const tilt = route.tilt(state.s) * (bend ? -bend.ahead : 1); state.tilt = state.tilt == null || !(dt > 0) ? tilt : state.tilt + (tilt - state.tilt) * Math.min(1, dt * 12);
-  rider.root.rotateX(-Math.atan(state.tilt));
+  rider.root.rotateX(-Math.atan(wheels.tilt));
   state.heading = heading;
   return state.lean;
 }
 
 // ghost: rides the same line as you but ~1 m nearer the kerb, so it passes alongside rather than through you and stays in lane
 const GP = new THREE.Vector3();
-const gst = { y: null, lift: 0, hdg: null, tilt: 0, s: 0, chipT: 0, on: null };   // on: where on the ride the ghost is now, or null
+const gst = { y: null, hdg: null, s: 0, chipT: 0, on: null, wheels: new Wheels(), line: null, under: null };   // on: where on the ride the ghost is now, or null
 function placeGhost(gs, dt, route) {
-  const { roadIdx, hf, ghost } = world;
-  route.at(gs, GP, true); GP.y = route.groundY(gs);
+  const { ghost } = world;
+  route.at(gs, GP, true);
   const heading = route.heading(gs), off = 0.95; GP.x += Math.cos(heading) * off; GP.z -= Math.sin(heading) * off;
-  const ry = GP.y;
-  const gy = surfaceAt(roadIdx, GP.x, GP.z, ry, liftOf) ?? Math.max(ry + 0.05, hf.sample(GP.x, GP.z) + 0.05);
   const jump = gst.y == null || !(dt > 0) || Math.abs(gs - gst.s) > 30;
-  gst.lift = jump ? gy - ry : gst.lift + (gy - ry - gst.lift) * Math.min(1, dt * 10); gst.y = ry + gst.lift;
+  if (gst.line !== route) { gst.line = route; gst.under = besideLine(route); gst.wheels.reset(); } gst.wheels.place(gs, off, gst.under, route.tilt(gs)); gst.y = gst.wheels.settle(jump ? 0 : dt, route.groundY(gs), route.tilt(gs));
   gst.hdg = jump ? heading : gst.hdg + turnBy(heading - gst.hdg) * Math.min(1, dt * 12);
   gst.s = gs;
   ghost.root.position.set(GP.x, gst.y, GP.z);
   ghost.root.rotation.set(0, 0, 0);
   ghost.root.rotateY(gst.hdg);
-  gst.tilt = jump ? route.tilt(gs) : gst.tilt + (route.tilt(gs) - gst.tilt) * Math.min(1, dt * 12);
-  ghost.root.rotateX(-Math.atan(gst.tilt));
+  ghost.root.rotateX(-Math.atan(gst.wheels.tilt));
 }
 const ghostEl = { chip: $('ghostChip'), label: $('gcLabel'), gap: $('gcGap') };
 function updateGhost(dt, moving) {
@@ -946,7 +954,7 @@ function startRide() {
   world.hud.reset(otherWay ? 1 : 0); world.hud.resize(); turnButton();
   state.mode = 'ride';
   world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0);
-  state.s = 0; state.dist = 0; state.time = 0; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0);
+  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0);
   world.physics.v = devices.driving ? 0 : 2.5;
   state.held = devices.driving;
   rideClockFrom = performance.now();
@@ -1019,7 +1027,8 @@ function pauseRide() {
   camMenu.close();
   state.mode = 'paused'; voice.quiet();
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
-    + (heart ? `<div>On “Perfect”<b>${fmtTime(heart.steer.time.perfect)}</b></div>` : `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`) + `<div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>` + burnRow();
+    + (heart ? `<div>On “Perfect”<b>${fmtTime(heart.steer.time.perfect)}</b></div>` : `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`)
+    + `<div>Climbing<b>${Math.round(rec ? rec.elev : 0)} m</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>` + rpmRow() + burnRow();
   ui.pause.classList.remove('hidden');
   saveRide();
   world.audio?.pause(); // [audio hook]
@@ -1041,7 +1050,7 @@ $('finSee').addEventListener('click', () => toTitle(true));
 function finishRide() {
   if (state.mode !== 'ride' || !rec) return;
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
-  world.hud.update(1, { speed: 0, power: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: world.route.own(state.s), way: world.route.turned ? 1 : 0, from: state.from, kcal: rec.kcal });
+  world.hud.update(1, { speed: 0, power: 0, rpm: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: world.route.own(state.s), way: world.route.turned ? 1 : 0, from: state.from, kcal: rec.kcal });
   camMenu.close(); world.audio?.pause(); closed(pauseRide, resumeRide); opened(goHome);
   saveRide();
   const n = raceLaps(), best = statsStore.ghost();
@@ -1051,7 +1060,7 @@ function finishRide() {
   $('finNote').textContent = rec._newBest ? 'Your ghost will ride this one next time.'
     : best && !best.pacer && isP2P() ? `Your best: ${fmtTime(best.lapTime)}` : n > 0 && rec.bestLap ? `Fastest lap: ${fmtTime(rec.bestLap)}` : '';
   $('finStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`
-    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div><div>Climbing<b>${Math.round(rec.elev)} m</b></div>` + burnRow();
+    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div>` + rpmRow() + `<div>Climbing<b>${Math.round(rec.elev)} m</b></div><div>Top speed<b>${(rec.maxV * 3.6).toFixed(1)} km/h</b></div>` + burnRow();
   ui.finish.classList.remove('hidden');
   $('finAgain').focus({ preventScroll: true });
 }
@@ -1148,8 +1157,9 @@ function frame(now, manual) {
     const sent = devices.driving ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
     const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.driving && glide) ? 0 : easyCadence(v, state.grade);
     rider.update(vdt, v, lean, rpm, state.grade, turn.phase === 2 ? -0.9 * Math.sin(Math.PI * Math.min(1, turn.at.u * 1.15)) : turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));   // (the last: where the rider looks)
+    state.rpm = devices.driving ? cadIn : rider.legs.rate * 30 / Math.PI;   // turns a minute, as shown and kept: yours, or without a trainer those of the legs on the screen
     chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.climbs = world.crowdSpans;
-    chase.update(vdt, rider.root.position, state.s, v);
+    chase.update(vdt, SEEN, state.s, v);
     // drone view: a glowing arrow over the rider so they're easy to spot from above
     if (!world.droneMark) {
       const g = new THREE.ConeGeometry(0.35, 0.7, 3); g.rotateX(Math.PI);
@@ -1161,14 +1171,14 @@ function frame(now, manual) {
       if (m.visible) { const p = rider.root.position; m.position.set(p.x, p.y + 2.9 + Math.sin(state.time * 3) * 0.25, p.z); m.rotation.y += dt * 1.5; } }
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
-    world.hud.update(vdt, { speed: v, power: physics.P, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: route.own(state.s), way: route.turned ? 1 : 0, from: state.from, kcal: rec ? rec.kcal : 0, ghost: gst.on });
+    world.hud.update(vdt, { speed: v, power: physics.P, rpm: state.rpm, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: route.own(state.s), way: route.turned ? 1 : 0, from: state.from, kcal: rec ? rec.kcal : 0, ghost: gst.on });
     news.update(vdt); if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;
     if (state.trial) {   // the device is being tried out (render/fit.js, render/measure.js): the picture has to be the one you ride with
       const v = state.trial.v; if (v) state.s = route.advance(state.s, v * vdt); const lean = placeRider(vdt, v); chase.lean = state.lean; chase.rough = 0; chase.climbs = world.crowdSpans;
-      chase.update(vdt, rider.root.position, state.s, 8); rider.update(vdt, 8, lean, 85, 0, 0);
+      chase.update(vdt, SEEN, state.s, 8); rider.update(vdt, 8, lean, 85, 0, 0);
     } else {
       center.copy(rider.root.position);
       chase.orbitUpdate(dt, center, titleT);

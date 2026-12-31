@@ -263,6 +263,7 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
 .st-sec h3 { margin: 0 0 12px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
 .st-sec h3 small { letter-spacing: .02em; text-transform: none; font-weight: 600; margin-left: 6px; opacity: .8; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tiles.life { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tile { background: rgba(255, 255, 255, 0.05); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 3px; }
 .tile b { font-size: 24px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
 .tile b em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 4px; font-weight: 700; }
@@ -325,7 +326,7 @@ body.cine .icon-btn:hover, body.cine .cam-btn:hover, body.cine .wx-btn:hover { o
   .rc-stats b { font-size: 17px; } .rc-stats div { padding: 7px 9px; }
   .home-actions .ride-btn, .home-actions .stats-btn { flex: 1 1 100%; }
   .stats-btn { height: 54px; justify-content: center; }
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile b { font-size: 21px; }
+  .tiles, .tiles.life { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile b { font-size: 21px; }
   .st-level small { display: none; }
   .st-table { font-size: 13px; } .st-table td { padding: 9px 6px; } .st-table th { padding: 0 6px 8px; }
   .st-sec { padding: 14px 12px; }

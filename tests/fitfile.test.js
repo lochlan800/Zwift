@@ -48,6 +48,9 @@ test('what the game’s own rider rode is left out', () => {
   const T = ride(300, (t) => ({ w: t > 100 && t <= 200 ? 180 : 220, src: t > 100 && t <= 200 ? MEASURED : GAME })), F = open(fitFile(T, { grid: GRID.middleton })), S = F.of(18)[0], R = F.of(20);
   near(own(T), 100, 1); near(S[8], 100000, 1000); near(S[9] / 100, 800, 9); near(R.length, 101, 1); near(S[20], 180, 1); assert.equal(R[0][5], 0); near(R[0][253], START / 1000 - EPOCH + 100, 1); assert.equal(F.of(19).length, 1);
   assert.throws(() => fitFile(ride(60, () => ({ w: 200, src: GAME })), { grid: GRID.middleton }));
+  // the legs of the game's rider are not the rider's own either
+  const U = ride(300, (t) => ({ w: 200, cad: t > 100 && t <= 200 ? 95 : 70, src: t > 100 && t <= 200 ? MEASURED : GAME })), G = open(fitFile(U, { grid: GRID.middleton })); assert.deepEqual([G.of(18)[0][18], G.of(18)[0][19]], [95, 95]); assert.ok(G.of(20).slice(1).every((r) => r[4] === 95));
+  const V = ride(300, (t) => ({ w: 200, cad: t > 100 && t <= 200 ? null : 70, src: t > 100 && t <= 200 ? MEASURED : GAME })), H = open(fitFile(V, { grid: GRID.middleton })); assert.equal(H.of(18)[0][18], null); assert.ok(H.of(20).every((r) => !(4 in r)));
 });
 
 test('a road that is made up is no place on earth: the file has no places, and says it was ridden indoors', () => {

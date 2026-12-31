@@ -5,6 +5,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 import { hash2, mulberry32 } from './heightfield.js';
+import { roadInfo } from './roads.js';
+import { surfaceAt } from './crossings.js';
+const liftOf = (r) => roadInfo(r)?.lift ?? 0.06;
 import { isDriveway } from './gardens.js';
 import { offAxis } from './kerbside.js';
 import { clippedHedgeGeometry, gardenShrubGeometry, plainShape, leafMaterial } from './vegbush.js';
@@ -674,14 +677,12 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
   }
   if (slow) {
     const rx = -slow.dz, rz = slow.dx; // right of travel
-    const corner = (a, b) => { const x = slow.cx + rx * a + slow.dx * b, z = slow.cz + rz * a + slow.dz * b; const q = roadIdx.query(x, z, 0.5, null, tmp); return [x, (q ? q.y : hf.sample(x, z)) + 0.085, z]; };
-    const P = [corner(-0.75, -2.4), corner(0.75, -2.4), corner(0.75, 2.4), corner(-0.75, 2.4)];
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(P.flat(), 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-    g.setIndex([0, 2, 1, 0, 3, 2]); g.computeVertexNormals();
-    if (g.attributes.normal.getY(0) < 0) g.setIndex([0, 1, 2, 0, 2, 3]);
-    g.computeVertexNormals();
+    // painted on the road: in short pieces, so that it follows every hump, and thin enough for wheels to roll over it
+    const V = [], T = [], I = [], N = 8, at = (a, b) => { const x = slow.cx + rx * a + slow.dx * b, z = slow.cz + rz * a + slow.dz * b, q = roadIdx.query(x, z, 0.5, null, tmp); return [x, q ? (surfaceAt(roadIdx, x, z, q.y, liftOf) ?? q.y + 0.065) + 0.005 : hf.sample(x, z) + 0.085, z]; };
+    for (let j = 0; j <= N; j++) for (const u of [0, 1]) { V.push(...at(-0.75 + 1.5 * u, -2.4 + 4.8 * j / N)); T.push(u, j / N); }
+    for (let j = 0; j < N; j++) { const a = j * 2; I.push(a, a + 3, a + 1, a, a + 2, a + 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); g.computeVertexNormals();
+    if (g.attributes.normal.getY(0) < 0) { g.setIndex(I.map((_, k) => I[k - (k % 3) + [0, 2, 1][k % 3]])); g.computeVertexNormals(); }
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 512;
     const c2 = cv.getContext('2d'); c2.fillStyle = '#fff'; c2.font = 'bold 76px Arial, Helvetica, sans-serif'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
     c2.save(); c2.translate(64, 256); c2.scale(0.95, 4.6); c2.fillText('SLOW', 0, 0); c2.restore();

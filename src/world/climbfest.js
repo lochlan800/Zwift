@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { U, patchMaterial } from './shared.js';
 import { mulberry32 } from './heightfield.js';
 import { roadInfo } from './roads.js';
+import { surfaceAt } from './crossings.js';
+const liftOf = (r) => roadInfo(r)?.lift ?? 0.06;
 import { setPose } from './lifeutil.js';
 import { SegmentIndex } from './heightfield.js';
 
@@ -257,7 +259,7 @@ export function createClimbFest(ctx) {
           const u = i / NX, v = j / NY;
           const x = cx + rx * (u - 0.5) * W + fwdx * v * H, z = cz + rz * (u - 0.5) * W + fwdz * v * H;
           roadAt(x, z, tmpV.y);
-          const y = (R.ok ? R.cy + R.lift : hf.sample(x, z) + 0.07) + 0.014;
+          const y = (surfaceAt(roadIdx, x, z, tmpV.y, liftOf) ?? (R.ok ? R.cy + R.lift : hf.sample(x, z) + 0.07)) + 0.005;   // (thin: wheels roll over it)
           pos.push(x, y, z);
           uv.push((col + u) * 0.25, 1 - (row + 1 - v) * 0.125);
         }
@@ -269,7 +271,7 @@ export function createClimbFest(ctx) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    const cm = new THREE.MeshStandardMaterial({ map: chalkTex, color: 0xffffff, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, envMapIntensity: 0.7 });
+    const cm = new THREE.MeshStandardMaterial({ map: chalkTex, color: 0xffffff, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4, envMapIntensity: 0.7 });
     patchMaterial(cm, { key: 'chalk', fragmentPars: 'uniform float uWet;', fragment: { map_fragment: '$\n diffuseColor.a *= 1.0 - 0.65 * uWet;' } });
     var chalkMesh = new THREE.Mesh(g, cm);
     chalkMesh.frustumCulled = false; chalkMesh.receiveShadow = true; chalkMesh.renderOrder = 4; chalkMesh.name = 'chalk';

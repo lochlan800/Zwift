@@ -101,6 +101,15 @@ test('totals, the big moments and what stays with the ride', () => {
   assert.equal(S.digest(kept(ride(100, () => ({ w: 150, src: FROM_SPEED })))).by, FROM_SPEED);
 });
 
+test('RPM: how fast the legs went round while they did, the most, all turns, and how long at each', () => {
+  const how = (t) => ({ w: 200, v: 8, cad: t <= 20 ? null : t <= 40 ? 0 : t <= 100 ? 70 : 90 }), T = kept(ride(200, how)), L = S.legsOf(T);
+  near(L.avg, (60 * 70 + 100 * 90) / 160, 0.6); assert.equal(L.top, 90); near(L.turns, (60 * 70 + 100 * 90) / 60, 2.5);
+  const b = S.bands(T, 'cad', 10); near(b.rest, 20, 1); assert.deepEqual(b.list.map((q) => [q.from, q.to]), [[70, 80], [80, 90], [90, 100]]); near(b.list[0].secs, 60, 1); assert.equal(b.list[1].secs, 0); near(b.list[2].secs, 100, 1);
+  // the same while the ride is still going on, for the pause card
+  const live = ride(200, how), M = S.legsOf(live); near(M.avg, L.avg, 0.6); assert.equal(M.top, 90);
+  assert.equal(S.legsOf(kept(ride(30, () => ({ w: 200, v: 8 })))), null, 'nobody counted'); assert.deepEqual(S.legsOf(kept(ride(30, () => ({ w: 0, v: 8, cad: 0 })))), { avg: 0, top: 0, turns: 0 });
+});
+
 test('averages for drawing: whole ride, a part of it, nothing where there was no strap', () => {
   const T = kept(ride(100, (t) => ({ w: t < 50 ? 100 : 300, v: 5, hr: t < 50 ? null : 130 }), () => 0.5)), at = [12.5, 37.5, 62.5, 87.5];
   assert.deepEqual([...S.thin(T, 'w', at)].map((v) => Math.round(v / 10) * 10), [100, 100, 300, 300]); assert.ok(Number.isNaN(S.thin(T, 'hr', at)[0])); near(S.thin(T, 'hr', at)[3], 130, 0.1); near(S.thin(T, 'v', at)[1], 5, 0.01);

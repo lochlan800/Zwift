@@ -58,10 +58,13 @@
 .wds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; margin: 0; } .wds dt { font-size: 14px; font-weight: 700; } .wds dd { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: #cfd7e4; } .rp-how { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: #cfd7e4; } .rp-how b { color: var(--ink); } .nl { display: block; }
 .rp-foot { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; padding: 8px 0 14px; } .rp-foot .ghost-btn { margin: 0; } .big-btn { height: 50px; padding: 0 30px; border: 0; border-radius: 999px; font-family: inherit; font-size: 16px; font-weight: 800; color: #1c1206; background: linear-gradient(180deg, #ffb35c, #ff8f2e); cursor: pointer; }
 .rp-foot .del { color: #ffb4a8; border-color: rgba(255, 140, 120, .35); }
-@media (max-width: 900px) { .rp-hero { grid-template-columns: 1fr; } .rp-map { min-height: 268px; } .rp-tale { order: -1; } .rp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .st-cols.even { grid-template-columns: minmax(0, 1fr); } .moms { grid-template-columns: repeat(3, minmax(0, 1fr)); } .nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .rp-hero { grid-template-columns: 1fr; } .rp-map { min-height: 268px; } .rp-tale { order: -1; }
+  /* three beside each other; what is left over goes two by two */
+  .rp-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } .rp-tiles .tile { grid-column: span 2; } .rp-tiles.m1 .tile:nth-last-child(-n+4), .rp-tiles.m2 .tile:nth-last-child(-n+2) { grid-column: span 3; }
+  .st-cols.even { grid-template-columns: minmax(0, 1fr); } .moms { grid-template-columns: repeat(3, minmax(0, 1fr)); } .nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) {
   .rp .st-level b { display: none; } .rp .kicker { letter-spacing: .1em; font-size: 11px; white-space: nowrap; } .rp .sec-h h3 small { display: block; margin: 3px 0 0; } .rp .st-cols { gap: 0; }
-  .rp-tiles .tile:nth-child(10) { display: none; } .seg button { padding: 0 10px; font-size: 12px; }
+  .seg button { padding: 0 10px; font-size: 12px; }
   .rp-tiles .tile { padding: 9px 10px; min-height: 64px; } .rp-tiles .tile b { font-size: 19px; } .rp-tiles .tile b em { font-size: 11px; margin-left: 3px; } .rp-tiles .choc { width: 24px; } .rp-map { min-height: 250px; } .rp-tale li { font-size: 14px; }
   .ro { margin: 0 -12px 4px; padding: 4px 12px 8px; } .ro-t { gap: 10px; font-size: 13px; } .ro-c b { font-size: 18px; } .ro-c em { display: none; } .ro-c span { font-size: 10.5px; gap: 4px; } .key { width: 7px; height: 7px; } .moms { grid-template-columns: repeat(2, minmax(0, 1fr)); } .nums, .wds { grid-template-columns: 1fr; } .pcs .w { width: auto; } .badge { font-size: 13px; padding: 7px 12px 7px 9px; } .cl-r { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rp-tabs button { height: 44px; padding: 0 13px; font-size: 13.5px; gap: 6px; } .lead { font-size: 15px; } .rp .st-table th, .rp .st-table td { padding-left: 4px; padding-right: 4px; } .zone { grid-template-columns: 96px 1fr 72px; }

@@ -187,11 +187,13 @@ export function createStatsStore(onChange) {
 
 // ------------------------------------------------------------------ aggregation
 export function summarize(rides, reg, goals = []) {
-  const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, kcal: 0, laps: 0 };
-  const R = { bestLapBy: Object.create(null), bestBackBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null, perfect: null };
+  const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, kcal: 0, laps: 0, rpm: null };
+  const R = { bestLapBy: Object.create(null), bestBackBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null, perfect: null, power: null, legs: null };
   for (const r of rides) { T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps; if (heartRide(r) && r.aim.perfect > (R.perfect ? R.perfect.v : 0)) R.perfect = { v: r.aim.perfect, r }; }
   // records are from the rides the rider pedalled, once there are any; laps from the game's own rider only stand where there is no other yet
-  const own = rides.filter(yours); for (const r of own.length ? own : rides) {
+  const own = rides.filter(yours); { let s = 0, t = 0; for (const r of own.some((q) => q.cad) ? own : rides) if (r.cad) { s += r.cad[0] * r.time; t += r.time; } if (t) T.rpm = s / t; }   // (how fast the legs turn: your own, once a trainer has counted them)
+  for (const r of own) { if (r.wmax && r.wmax > (R.power ? R.power.v : 0)) R.power = { v: r.wmax, r }; if (r.cad && r.cad[1] > (R.legs ? R.legs.v : 0)) R.legs = { v: r.cad[1], r }; }
+  for (const r of own.length ? own : rides) {
     // laps only compare within the same course, on its current line
     for (const [of, by] of [['bestLap', R.bestLapBy], ['bestBack', R.bestBackBy]]) { const b = by[r.course]; if (r[of] && reg && r.layout === reg.layout(r.course) && (!b || r[of] < b.v)) by[r.course] = { v: r[of], r }; }
     if (!R.longest || r.dist > R.longest.v) R.longest = { v: r.dist, r };
@@ -225,6 +227,7 @@ export const fmtDate = (t, opt) => new Date(t).toLocaleDateString(undefined, opt
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const ICON = {
+  legs: '<circle cx="12" cy="12" r="3.6"/><path d="M14.3 9.3l3.200-3.800M15.200 5.500h4.800M9.700 14.700l-3.200 3.800M4 18.500h4.800"/>',
   dist: '<path d="M4 18c3-8 6 0 9-6s5-6 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/>',
   time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 3h5"/>',
   elev: '<path d="M3 19l6-9 4 5 3-4 5 8z"/>',
@@ -285,6 +288,7 @@ export function renderHome(el, rides, reg, course, back = false, choose = false)
     el.last.innerHTML = `<div class="lr-top"><span>${esc(fmtDate(r.start, { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span>${esc(new Date(r.start).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</span></div>`
       + `<div class="lr-grid"><div><b>${fmtKm(r.dist, 2)}</b><span>km</span></div><div><b>${fmtDur(r.time)}</b><span>time</span></div>`
       + `<div><b>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</b><span>km/h avg</span></div><div><b>${Math.round(r.elev)}</b><span>m climb</span></div>`
+      + `<div><b>${Math.round(r.avgW)}</b><span>watts avg</span></div><div><b>${r.cad ? r.cad[0] : '–'}</b><span>RPM avg</span></div>`
       + `<div><b>${fmtKcal(burnt(r))}</b><span>calories burnt</span></div><div><b>${fmtBars(burnt(r))}${chocolate()}</b><span>chocolate bars burnt</span></div></div>`;
   } else el.last.innerHTML = '<p class="empty-s">No rides yet. Your first ride will show up here.</p>';
   return S;
@@ -308,6 +312,7 @@ export function renderStats(root, rides, reg, on = {}) {
   const tiles = [
     ['dist', fmtKm(T.dist), 'km', 'Distance'], ['time', fmtHours(T.time), '', 'Ride time'], ['elev', Math.round(T.elev).toLocaleString(), 'm', 'Climbing'],
     ['rides', T.rides, '', 'Rides'], ['fire', fmtKcal(T.kcal), '', 'Calories burnt'], ['choc', fmtBars(T.kcal), '', 'Chocolate bars burnt'], ['laps', T.laps, '', 'Laps'], ['gauge', avgSpd.toFixed(1), 'km/h', 'Average speed'],
+    ['bolt', T.time > 0 ? Math.round(T.kj * 1000 / T.time) : 0, 'W', 'Average power'], ['legs', T.rpm ? Math.round(T.rpm) : '–', '', 'Average RPM (leg turns a minute)'],
   ];
   const courseRecs = reg ? reg.list.filter((c) => (!c.picker.hidden && !c.made) || S.R.bestLapBy[c.id]) : [];
   const cname = (id) => { const c = reg && reg.get(id); return c ? c.name : id; };
@@ -330,7 +335,7 @@ export function renderStats(root, rides, reg, on = {}) {
   const kmChart = weekly('far', (w) => w.dist / 1000, (w) => `${(w.dist / 1000).toFixed(1)} km, ${w.rides} ride${w.rides === 1 ? '' : 's'}`, 'Weekly distance in kilometres for the last 12 weeks');
   const barChart = weekly('sweet', (w) => bars(w.kcal), (w) => `${fmtBars(w.kcal)} chocolate bars, ${fmtKcal(w.kcal)} calories`, 'Chocolate bars burnt each week, for the last 12 weeks');
   const row = (r) => `<tr tabindex="0" data-ride="${esc(r.id)}"><td><i class="pick" aria-hidden="true"></i><span class="wd">${esc(fmtDate(r.start, { weekday: 'short' }))} </span>${esc(fmtDate(r.start))}</td><td>${esc(cname(r.course))}</td><td>${fmtKm(r.dist, 2)}</td>`
-    + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : r.bestBack ? `<span title="the other way round">${fmtDur(r.bestBack)} ↺</span>` : '—'}</td></tr>`, recent = rides.slice(0, 25).map(row).join('');
+    + `<td>${fmtDur(r.time)}</td><td>${fmtBars(burnt(r))}</td><td>${fmtKcal(burnt(r))}</td><td>${(r.time > 0 ? r.dist / r.time * 3.6 : 0).toFixed(1)}</td><td>${Math.round(r.avgW)}</td><td>${r.cad ? r.cad[0] : '–'}</td><td>${Math.round(r.elev)}</td><td>${r.bestLap ? fmtDur(r.bestLap) : r.bestBack ? `<span title="the other way round">${fmtDur(r.bestBack)} ↺</span>` : '—'}</td></tr>`, recent = rides.slice(0, 25).map(row).join('');
   const weekRows = S.weeks.slice().reverse().map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${(w.dist / 1000).toFixed(1)}</td><td>${w.rides}</td><td>${fmtHours(w.time)}</td><td>${fmtBars(w.kcal)}</td><td>${fmtKcal(w.kcal)}</td></tr>`).join('');
 
   root.innerHTML = `
@@ -343,8 +348,8 @@ export function renderStats(root, rides, reg, on = {}) {
     </header>
     ${rides.length ? '' : `<div class="st-empty">${ic('rides')}<div><b>No rides recorded yet</b><span>Hit Ride on the home page. Distance, time, climbing and your lap records are saved automatically as you ride.</span></div></div>`}
     <section class="st-sec"><h3>Lifetime</h3>
-      <div class="tiles">${tiles.map(([k, v, u, l]) => `<div class="tile">${ic(k)}<b>${v}<em>${u}</em></b><span>${l}</span></div>`).join('')}</div>
-      <div class="st-sub">1 chocolate bar <b>= ${BAR} calories</b><i></i>Average power <b>${T.time > 0 ? Math.round(T.kj * 1000 / T.time) : 0} W</b><i></i>Weeks in a row <b>${S.goal.weeks}${S.goal.best > S.goal.weeks ? `, most ${S.goal.best}` : ''}</b></div>
+      <div class="tiles life">${tiles.map(([k, v, u, l]) => `<div class="tile">${ic(k)}<b>${v}<em>${u}</em></b><span>${l}</span></div>`).join('')}</div>
+      <div class="st-sub">1 chocolate bar <b>= ${BAR} calories</b><i></i>Weeks in a row <b>${S.goal.weeks}${S.goal.best > S.goal.weeks ? `, most ${S.goal.best}` : ''}</b></div>
     </section>
     ${badgeSection(B)}
     <div class="st-cols">
@@ -355,6 +360,8 @@ export function renderStats(root, rides, reg, on = {}) {
           ${rec('flag', 'Longest ride', S.R.longest && `${fmtKm(S.R.longest.v, 2)} km`, S.R.longest && S.R.longest.r)}
           ${rec('gauge', 'Fastest average', S.R.fastest && `${(S.R.fastest.v * 3.6).toFixed(1)} km/h`, S.R.fastest && S.R.fastest.r)}
           ${rec('bolt', 'Top speed', S.R.topSpeed && S.R.topSpeed.v > 0 && `${(S.R.topSpeed.v * 3.6).toFixed(1)} km/h`, S.R.topSpeed && S.R.topSpeed.v > 0 && S.R.topSpeed.r)}
+          ${rec('bolt', 'Highest power', S.R.power && `${S.R.power.v} W`, S.R.power && S.R.power.r, ' · for a second')}
+          ${rec('legs', 'Fastest legs', S.R.legs && `${S.R.legs.v} RPM`, S.R.legs && S.R.legs.r)}
           ${rec('mtn', 'Most climbing in a ride', S.R.climb && S.R.climb.v > 0 && `${Math.round(S.R.climb.v)} m`, S.R.climb && S.R.climb.v > 0 && S.R.climb.r)}
           ${S.R.perfect ? rec('heart', 'Longest on “Perfect” in a heart rate ride', fmtDur(S.R.perfect.v), S.R.perfect.r, ` · at ${S.R.perfect.r.aim.at} beats a minute`) : ''}
           ${rec('choc', 'Most chocolate bars in a ride', S.R.burn && fmtBars(S.R.burn.v), S.R.burn && S.R.burn.r, S.R.burn ? ` · ${fmtKcal(S.R.burn.v)} calories` : '')}
@@ -367,7 +374,7 @@ export function renderStats(root, rides, reg, on = {}) {
       </section>
     </div>
     <section class="st-sec" id="stRides"><div class="sec-h"><h3>${rides.length > 25 ? 'Recent rides' : 'Your rides'} <small>tap one to see all of it</small></h3>${rides.length ? '<span class="ed"><button class="tbl-btn" data-ed="all">Pick all</button><button class="tbl-btn bad" data-ed="go">Delete</button><button class="tbl-btn" data-ed="mode">Delete rides</button></span>' : ''}</div>
-      ${rides.length ? `<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>${rides.length > 25 ? `<button class="tbl-btn" id="stMore">Show all ${rides.length} rides</button>` : ''}`
+      ${rides.length ? `<div class="tbl-scroll"><table class="st-table tap"><thead><tr><th>Date</th><th>Course</th><th>km</th><th>Time</th><th aria-label="Chocolate bars">${chocolate()}</th><th>Calories</th><th>km/h</th><th>Watts</th><th>RPM</th><th>Climb m</th><th>Best lap</th></tr></thead><tbody>${recent}</tbody></table></div>${rides.length > 25 ? `<button class="tbl-btn" id="stMore">Show all ${rides.length} rides</button>` : ''}`
         : '<p class="empty-s">Your rides will be listed here.</p>'}
     </section>
     ${moveHtml()}

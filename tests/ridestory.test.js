@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Tape, read, MEASURED, FROM_SPEED, GAME } from '../src/ride/tape.js';
 import { lapsOf } from '../src/ride/sums.js';
-import { climbWords, clock, heartWords, lapWords, placeWords, powerWords, spell, story, tall } from '../src/ui/ridestory.js';
+import { climbWords, clock, heartWords, lapWords, legWords, placeWords, powerWords, spell, story, tall } from '../src/ui/ridestory.js';
 
 const whole = (s, what) => { assert.equal(typeof s, 'string', what); assert.doesNotMatch(s, /NaN|undefined|null|Infinity|\[object|  | ,|\.\./, `${what}: ${s}`); assert.equal((s.match(/<b>/g) || []).length, (s.match(/<\/b>/g) || []).length, what); };
-const ride = (secs, { w = 180, hr = null, src = MEASURED, v = 8, lap = 0, climbs = [], streets = [], turns = [] } = {}) => {
+const ride = (secs, { w = 180, hr = null, cad = 85, src = MEASURED, v = 8, lap = 0, climbs = [], streets = [], turns = [] } = {}) => {
   const T = new Tape({ id: 'x', course: 'horbury', layout: 1, start: 1e12, lap, lead: 0, closed: lap > 0, streets, climbs });
-  for (let t = 0; t <= secs; t++) T.add(t, { w: typeof w === 'function' ? w(t) : w, y: 50 + t / 20, x: t * v, z: 0, g: 0.01, hr: hr && hr(t), cad: 85, src, d: t * v }, 1e12 + t * 1000);
+  for (let t = 0; t <= secs; t++) T.add(t, { w: typeof w === 'function' ? w(t) : w, y: 50 + t / 20, x: t * v, z: 0, g: 0.01, hr: hr && hr(t), cad: typeof cad === 'function' ? cad(t) : cad, src, d: t * v }, 1e12 + t * 1000);
   for (const [t, d, u, way] of turns) T.turn(t, d, u, way); return read(structuredClone(T.pack()));
 };
 const saved = (secs, o = {}) => ({ id: 'x', course: 'horbury', layout: 1, start: 1e12, time: secs, dist: secs * 8, elev: secs / 20, avgW: 180, laps: 0, bestLap: null, by: 1, ...o });
@@ -33,6 +33,14 @@ test('whole sentences for every kind of ride', () => {
     whole(lapWords(laps), what); if (T) { whole(powerWords(T), what); whole(heartWords(T), what); if (tn === 'laps') { const c = climbWords(T, (i) => T.climbs[i].name); whole(c, what); assert.match(c, /Quarry Hill<\/b>: <b>24 metres<\/b> up\. You rode it 3 times/); } }
   }
   assert.ok(n > 400, `${n} sentences`);
+});
+
+test('how fast the legs went round, in words', () => {
+  const story1 = (T, r = {}) => story({ R: saved(T.n, r), T, laps: [], old: [], kcal: '212', bars: '0.9' }).map((s) => s.html).join(' ');
+  const T = ride(900, { cad: (t) => (t < 100 ? 0 : t < 300 ? 72 : t === 500 ? 104 : 88) }), s = legWords(T, 1); whole(s, 'legs'); assert.match(s, /Most of the time your legs turned between <b>80<\/b> and <b>90<\/b> times a minute\. The fastest was <b>/);
+  assert.match(story1(T), /Your legs went round <b>8\d<\/b> times a minute on average \(that is the RPM\), and <b>1,\d{3}<\/b> times in all\./); assert.match(story1(T, { by: 0 }), /The rider’s legs went round/); assert.match(legWords(T, 0), /the rider’s legs/);
+  for (const cad of [null, 0]) { const U = ride(300, { cad }); assert.doesNotMatch(story1(U), /RPM/); whole(legWords(U, 1) || 'x', 'nothing to say'); }
+  whole(legWords(ride(20), 1), 'a very short ride');
 });
 
 test('names from the map cannot become part of the page', () => {

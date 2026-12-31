@@ -61,7 +61,7 @@ export const strain = (T, ftp) => { const w = ftp > 0 ? weighted(T) : null; retu
 // time spent at each value: [{ from, to, secs }] in steps of `by`, without the empty ones at both ends. of: 'w' or 'hr'. Not pedalling (0 watts) stands by itself
 export function bands(T, of, by) {
   const m = new Map(); let rest = 0;
-  for (let i = 0; i < T.n; i++) { const v = T[of][i]; if (of === 'hr' ? !v : v < 1) { if (of === 'w') rest++; continue; } const k = Math.floor(v / by); m.set(k, (m.get(k) || 0) + 1); }
+  for (let i = 0; i < T.n; i++) { const v = T[of][i]; if (of === 'cad' && v === NO_CAD) continue; if (v < 1) { if (of !== 'hr') rest++; continue; } const k = Math.floor(v / by); m.set(k, (m.get(k) || 0) + 1); }
   const ks = [...m.keys()]; if (!ks.length) return { rest, list: [] }; const lo = Math.min(...ks), hi = Math.max(...ks), list = [];
   for (let k = lo; k <= hi; k++) list.push({ from: k * by, to: (k + 1) * by, secs: m.get(k) || 0 });
   return { rest, list };
@@ -119,6 +119,12 @@ export const streetOf = (T, t) => {
   if (!T.streets.length) return ''; const d = distAt(T, t), p = wayAt(waysOf(T), d), u = p.u + d - p.from, on = T.closed && T.lap > 0 && u >= 0 ? u % T.lap : u;
   return streetAt(T.streets, p.way ? T.lead + T.lap - on : T.lead + on);
 };
+
+// the legs of a ride, or of one that is still being ridden: turns a minute while they turned, the most, and all turns; null when nobody counted
+export function legsOf(T) {
+  let s = 0, n = 0, top = 0, all = 0, known = 0; for (let i = 0; i < T.n; i++) { const c = T.cad[i]; if (c === NO_CAD) continue; known++; all += c / 60; if (c > 0) { s += c; n++; if (c > top) top = c; } }
+  return known ? { avg: n ? s / n : 0, top, turns: all } : null;
+}
 
 // the big moments: { of, v, t } where t is the ride clock
 export function moments(T) {
