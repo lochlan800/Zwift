@@ -69,6 +69,8 @@ function gear(R, teeth, depth, holes, ax, cy, cz) {
 
 // bone indices (lean frame); arm/leg entries are [right, left] i.e. [s<0, s>0]
 const B = { SPINE: 0, CHEST: 1, HEAD: 2, UA: [3, 4], FA: [5, 6], HAND: [7, 8], TH: [9, 10], SH: [11, 12], SHOE: [13, 14], PEDAL: [15, 16], CRANK: [17, 18] };
+// The body was built sitting a centimetre lower. With the saddle this much higher the knee is bent 27 degrees at the bottom of the turn and 108 at the top, as a rider is fitted to a bike.
+const SEAT_UP = 0.010;
 const NB = 19;
 const W = Array.from({ length: NB }, () => new THREE.Matrix4());   // current bone matrices
 const Bm = Array.from({ length: NB }, () => new THREE.Matrix4());  // bind (rest) matrices
@@ -135,7 +137,7 @@ const MOVE = { drive: 0, beat: 0, hill: 0 };
 function solvePose(crankA, opt) {
   const bind = !!opt, { drive, beat, hill } = MOVE;
   // the hips stay quite still on the saddle, whatever the legs do and however steep the hill (asked for: no rocking, no standing up)
-  W[B.SPINE].compose(_sp.fromArray(RIG.hip), _sq.setFromAxisAngle(X, RIG.phi), ONE);
+  _sp.fromArray(RIG.hip); if (!bind) _sp.y += SEAT_UP; W[B.SPINE].compose(_sp, _sq.setFromAxisAngle(X, RIG.phi), ONE);
   // only the shoulders bob slightly, twice per turn
   _cq.setFromAxisAngle(X, RIG.round + (bind ? 0 : 0.006 * beat * Math.sin(2 * crankA)));
   W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, RIG.chestY, 0), _cq, ONE));
@@ -308,7 +310,7 @@ function decalTexture() {
 }
 
 // saddle: rows across from tail to nose. y = height of the top where the rider sits, z0 = tail, len = length
-const SADDLE = { y: RIG.saddle[0], z0: RIG.saddle[1], len: RIG.saddle[2] };
+const SADDLE = { y: RIG.saddle[0] + SEAT_UP, z0: RIG.saddle[1], len: RIG.saddle[2] };
 function saddleGeo(Q) {
   const rows = Q.fine ? 22 : 12, cols = Q.fine ? 20 : 10, P = [], I = [], at = (t, pts) => { let i = 0; while (i < pts.length - 2 && t > pts[i + 1][0]) i++; const [a, u] = pts[i], [b, v] = pts[i + 1], s = Math.min(1, Math.max(0, (t - a) / (b - a))); return u + (v - u) * s * s * (3 - 2 * s); };
   for (let j = 0; j <= rows; j++) {
@@ -622,6 +624,6 @@ export function createRider(cfg, figure, { shade = true, spokes = true } = {}) {
   }
   update(0, 0, 0, 0);
   // first-person eye: just in front of the glasses in the rest pose (rider-local; steady, unaffected by pedalling)
-  const eyeLocal = figure.lens.clone().add(new THREE.Vector3(0, 0.01, 0.03));
+  const eyeLocal = figure.lens.clone().add(new THREE.Vector3(0, 0.01 + SEAT_UP, 0.03));
   return { root, update, legs, body: bodyMesh, stats: figure.stats, _nm: MUSCLES, eyeLocal };
 }

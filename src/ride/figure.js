@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { patchMaterial } from '../world/shared.js';
 import { sent } from '../render/diet.js';
 import { readPack, cols16, cols8, dirTo, unpackLists } from '../people/pack.js';
+import { straightLegs } from './legshape.js';
 
 // size of the colour picture and of the picture with surface direction, openness and roughness; bumps drawn or not
 const PIC = { high: { col: [1536, 2304], det: [1024, 1536], bumps: true, aniso: 8 }, medium: { col: [1024, 1536], det: [768, 1152], bumps: true, aniso: 4 }, low: { col: [768, 1152], det: [384, 576], bumps: false, aniso: 2 } };
@@ -72,7 +73,7 @@ export function stillSeat(geo, Bm, B) {
 
 // muscles that swell a few millimetres as the legs push, and a chest that breathes: offsets along the surface direction, worked out from where a point lies on its limb
 function addMuscles(geo, Bm, B, { thigh, shin }) {
-  if (geo.morphAttributes.position) return; calmCrook(geo, Bm, B); stillSeat(geo, Bm, B); const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, D = Array.from({ length: MUSCLES }, () => new Float32Array(n * 3)), inv = Bm.map((m) => m.clone().invert()), v = new THREE.Vector3(), q = new THREE.Vector3(), bell = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array;
+  if (geo.morphAttributes.position) return; straightLegs(geo, Bm, B, { thigh }); calmCrook(geo, Bm, B); stillSeat(geo, Bm, B); const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, D = Array.from({ length: MUSCLES }, () => new Float32Array(n * 3)), inv = Bm.map((m) => m.clone().invert()), v = new THREE.Vector3(), q = new THREE.Vector3(), bell = (x, c, w) => Math.exp(-(((x - c) / w) ** 2)), BI = geo.attributes.skinIndex.array, BW = geo.attributes.skinWeight.array;
   const share = (i, b) => { let s = 0; for (let a = 0; a < 4; a++) if (BI[i * 4 + a] === b) s += BW[i * 4 + a] / 255; return s; };
   for (let i = 0; i < n; i++) {
     v.fromBufferAttribute(P, i); const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), push = (m, a) => { if (Math.abs(a) < 2e-5) return; const o = i * 3; D[m][o] = nx * a; D[m][o + 1] = ny * a; D[m][o + 2] = nz * a; };
