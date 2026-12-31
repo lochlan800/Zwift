@@ -34,3 +34,24 @@ test('from one place to the other and back', async () => {
   const b = place(); assert.equal(b.s.all().length, 0); const got = await unpackRides(t); assert.deepEqual(b.s.takeAll(got, reg), { rides: 1, laps: 1 }); assert.equal(got.kg, 80);
   assert.deepEqual(b.s.all(), a.s.all()); const back = await b.s.giveAll(reg); assert.equal(back.ghosts.length, 1); assert.equal(back.ghosts[0].lapTime, 777); assert.deepEqual(back.ghosts[0].pts, lap('one', 2, 777).pts);
 });
+
+test('your own best lap is kept apart from the one of the game’s own rider', async () => {
+  const one = reg.get('one'), pts = (n) => Array.from({ length: n }, (_, i) => i * 4), { s } = place(); s.setCourse(one);
+  s.rider(false); assert.equal(s.offerLap(300, 0.5, pts(600)), true); assert.equal(s.ghost().lapTime, 300);
+  s.rider(true); assert.equal(s.ghost(), null, 'nobody to race yet'); assert.equal(s.offerLap(380, 0.5, pts(760)), true, 'slower than the game’s rider, and still your best'); assert.equal(s.offerLap(390, 0.5, pts(780)), false); assert.equal(s.ghost().lapTime, 380);
+  s.way(1); assert.equal(s.ghost(), null); assert.equal(s.offerLap(400, 0.5, pts(800)), true); s.way(0); s.rider(false); assert.equal(s.ghost().lapTime, 300, 'the old one is as it was');
+  assert.deepEqual([...shelf.keys()].filter((k) => k.startsWith(one.ghostKey)).sort(), [one.ghostKey, `${one.ghostKey}.me`, `${one.ghostKey}.me.back`].sort());
+  const all = await s.giveAll(reg); assert.deepEqual(all.ghosts.map((g) => [g.course, g.lapTime]), [['one', 300], ['one~me', 380], ['one~me~back', 400]]);
+  const b = place(); assert.deepEqual(b.s.takeAll({ rides: [], ghosts: [...all.ghosts, { ...all.ghosts[0], course: 'one~else' }] }, reg), { rides: 0, laps: 3 }); assert.equal(JSON.parse(shelf.get(`${one.ghostKey}.me`)).lapTime, 380);
+});
+
+test('a best lap from before that is yours when the ride it comes from was', () => {
+  const one = reg.get('one'), put = (rides) => { shelf.clear(); shelf.set('hb.rides.v1', JSON.stringify(rides)); shelf.set(one.ghostKey, JSON.stringify(lap('one', 2, 300.5))); const s = createStatsStore(() => {}); s.setCourse(one); s.rider(true); return s.ghost(); };
+  assert.equal(put([ride('mine0001', 5000)]).lapTime, 300.5, '187 W: pedalled'); assert.equal(put([ride('game0001', 5000, { avgW: 220 })]), null, '220 W all the way: the game’s rider'); assert.equal(put([ride('game0002', 5000, { by: 0 })]), null); assert.equal(put([]), null);
+});
+
+test('records are from your own rides, and a lap of the game’s rider only stands where there is no other', async () => {
+  const { summarize } = await import('../src/ui/stats.js'), S = summarize([ride('game0001', 9000, { avgW: 220, bestLap: 280 }), ride('mine0001', 5000, { by: 1, bestLap: 350 }), ride('game0002', 7000, { by: 0, course: 'two', layout: 1, bestLap: 200 })], reg);
+  assert.equal(S.R.bestLapBy.one.v, 350); assert.equal(S.R.bestLapBy.two.v, 200); assert.equal(S.R.longest.v, 5000); assert.equal(S.T.rides, 3); assert.equal(S.T.dist, 21000); assert.equal(S.own, 1);
+  assert.equal(summarize([ride('game0001', 9000, { avgW: 220, bestLap: 280 })], reg).R.longest.v, 9000, 'before the first own ride everything stands as it did');
+});

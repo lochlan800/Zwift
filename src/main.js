@@ -67,7 +67,7 @@ import { createCamMenu } from './ui/cammenu.js';
 import { Hud, fmtTime } from './ui/hud.js';
 import { createDevices } from './devices/ble.js';
 import { deviceSheet } from './ui/devsheet.js';
-import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur } from './ui/stats.js';
+import { createStatsStore, renderHome, renderStats, drawRoutePreview, fmtDur, yours } from './ui/stats.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
@@ -304,17 +304,17 @@ if (COURSE) ui.loader.classList.remove('hidden');
 queueMicrotask(() => showWeight());
 homeRefresh();
 let rec = null;            // the ride being recorded
-const PACER_W = 200;
+const PACER_W = 200; let pacerW = PACER_W;   // (for a rider with a trainer: what they usually ride at)
 let pacerTrace = null, ghostNote = null, ghostNoteT = 0;
 function showToast(msg) { ghostNote = msg; ghostNoteT = 6; }
 let ghostOn = (() => { try { return localStorage.getItem('hb.ghostOn') !== '0'; } catch (e) { return true; } })();
 // the trace the ghost replays this lap: your best lap, or the pacer until you have one
 // (a stored lap must end at this lap's length: one ridden on an older line of the course is not raced)
 // (the other way round has a best lap and a pacer of its own)
-function pickGhost() { const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace && pacerTrace[world.route && world.route.turned ? 1 : 0]; }
+function pickGhost() { statsStore.rider(devices.driving); const g = statsStore.ghost(); return g && world.route && Math.abs(g.pts[g.pts.length - 1] / 10 - world.route.lap) < 2 ? g : pacerTrace && pacerTrace[world.route && world.route.turned ? 1 : 0]; }
 function newRide() {
   return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), course: COURSE, layout: C.layout, start: Date.now(), time: 0, dist: 0, elev: 0, kj: 0, kcal: 0, maxV: 0, avgW: 0,
-    laps: 0, bestLap: null, bestBack: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _ghost: pickGhost(), _line: world.route && world.route.turned,
+    laps: 0, bestLap: null, bestBack: null, _lapT: 0, _lastY: null, _saveT: 0, _trace: new LapTrace(), _ghost: pickGhost(), _line: world.route && world.route.turned, _mine: devices.driving,   // (_mine: this lap is the rider's own, from the lap line on)
     // laps: whether a whole one is being ridden, the metres ridden when it began, and when the lap line comes next (a start section comes before lap 1)
     _onLap: !(world.route && world.route.lead > 0), _lap0: 0, _next: world.route ? world.route.lead || world.route.lap : Infinity };
 }
@@ -334,7 +334,7 @@ function saveRide() {
 const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
 function trackRide(dt, v, P, W = P) {
   if (!rec) return;
-  if (rec._tape) toTape(rec, W);
+  if (rec._tape) toTape(rec, W); if (!devices.driving) rec._mine = false;
   rec.kcal += W * dt / 1000;
   rec.time = state.time; rec.dist = state.dist; rec.kj += P * dt / 1000; rec.maxV = Math.max(rec.maxV, v);
   const y = state.elev; if (rec._lastY != null && y > rec._lastY) rec.elev += y - rec._lastY; rec._lastY = y;
@@ -345,12 +345,12 @@ function trackRide(dt, v, P, W = P) {
     if (rec._onLap) {
       const lt = at - rec._lapT, pts = n === 1 ? rec._trace.end(lt, L) : null, k = world.route.turned ? 'bestBack' : 'bestLap';
       // a whole lap ridden in one go (not resumed part-way or skipped): offer it as the new ghost
-      if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt) + ' — your ghost will ride it'); }
+      statsStore.rider(rec._mine); if (pts && statsStore.offerLap(lt, rec._trace.dt, pts)) { rec._newBest = true; showToast(`New best ${lapWord()} ` + fmtTime(lt)); }
       if (rec._tape) rec._tape.lap(at, lt, line);
       rec.laps += n; if (!rec[k] || lt < rec[k]) rec[k] = lt;
     } else { rec._onLap = true; if (rec._tape && !rec._tape.from) rec._tape.begin(at, line); }
     rec._lapT = at; rec._lap0 = line; rec._next = line + L; state.from = world.route.turned ? world.route.there.length : null;
-    rec._trace.start(n === 1); rec._ghost = pickGhost(); rec._line = world.route.turned;
+    rec._trace.start(n === 1); rec._mine = devices.driving; rec._ghost = pickGhost(); rec._line = world.route.turned;
   }
   // the lap as it is ridden, for the ghost (the clock waits while held, so does this)
   if (rec._onLap) rec._trace.add(state.time - rec._lapT, Math.min(L, state.dist - rec._lap0));
@@ -435,8 +435,9 @@ function routeEstimates() {
   while (s < route.length && t < 7200) { let v = ph.step(0.25, route.gradient(s)); v = ph.v = Math.min(v, route.vmax(s)); s += v * 0.25; t += 0.25; }
   $('rcEst').textContent = fmtDur(t);
   { const k = ph.P * t / 1000, e = $('rcBurn'); e.innerHTML = `${chocolate()}<span>${isP2P() ? 'This ride' : 'One lap'} burns about <b>${fmtBars(k)} chocolate bars</b> (${fmtKcal(k)} calories)</span>`; e.classList.remove('hidden'); }
+  { const own = devices.driving ? statsStore.all().filter((r) => yours(r) && r.time > 300 && r.avgW > 30).slice(0, 5) : []; pacerW = own.length ? Math.round(own.reduce((s, r) => s + r.avgW, 0) / own.length / 5) * 5 : PACER_W; }
   pacerTrace = [both.there, both.back].map((route) => {
-    if (!route) return null; const pp = new Physics(); pp.Crr = crr; pp.m = riderMass(); pp.P = PACER_W; pp.v = 2.5; let d = route.lead, tt = 0; const pts = [0];
+    if (!route) return null; const pp = new Physics(); pp.Crr = crr; pp.m = riderMass(); pp.P = pacerW; pp.v = 2.5; let d = route.lead, tt = 0; const pts = [0];
     while (d < route.length && tt < 7200) { for (let k = 0; k < 2; k++) { let v = pp.step(0.25, route.gradient(d)); v = pp.v = Math.min(v, route.vmax(d)); d += v * 0.25; tt += 0.25; } if (d < route.length) pts.push(Math.round((d - route.lead) * 10)); }
     pts.push(Math.round(route.lap * 10)); return { lapTime: tt, dt: 0.5, pts, pacer: true };
   });
@@ -876,7 +877,7 @@ function updateGhost(dt, moving) {
     ghostEl.label.textContent = world.turn.busy ? 'Turning round' : `${rec._turned || rec._line ? 'Other way round' : 'Start section'} · lap ${rec.laps + 1} in`; ghostEl.gap.textContent = Number.isFinite(rec._next) ? `${Math.max(0, Math.round(rec._next - state.dist))} m` : '';
     ghostEl.chip.classList.remove('ahead', 'behind'); return;
   }
-  ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${PACER_W} W` : `Best ${lapWord()} · ${fmtTime(tr.lapTime)}`;
+  ghostEl.label.textContent = ghostNoteT > 0 ? ghostNote : tr.pacer ? `Pacer · ${pacerW} W` : `Best ${lapWord()} · ${fmtTime(tr.lapTime)}`;
   const lapD = state.dist - (rec ? rec._lap0 : 0);
   const tg = ghostTime(tr, lapD);
   let txt = '', cls = '';
@@ -899,7 +900,7 @@ setGhostOn(ghostOn);
 function startRide() {
   if (state.mode !== 'title') return;
   if (bodyKg == null) { askWeight(); return; }
-  world.physics.m = riderMass();
+  world.physics.m = riderMass(); routeEstimates();   // (the pacer goes by who rides: with a trainer, at what the rider usually does)
   ui.title.classList.add('hidden');
   ui.hud.classList.remove('hidden');
   world.hud.reset(otherWay ? 1 : 0); world.hud.resize(); turnButton();

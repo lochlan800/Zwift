@@ -581,3 +581,4 @@ html.lite #hud .map, html.lite #hud canvas { background-color: rgba(10, 16, 26, 
 .way-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .08); color: var(--ink); font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
 .way-btn::after { content: ""; position: absolute; inset: -8px -6px; } .way-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .way-btn[aria-pressed="true"] { background: linear-gradient(180deg, #ffc46b, #ff8f2e); border-color: transparent; color: #1d1206; }
+.pr-note { margin: -4px 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }

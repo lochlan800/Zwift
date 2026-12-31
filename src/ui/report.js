@@ -10,7 +10,7 @@ import { createRideMap } from './ridemap.js';
 import { columns, curveChart, curveTips, tips, trend } from './ridebars.js';
 import { WORDS, climbWords, heartWords, lapWords, placeWords, powerWords, story } from './ridestory.js';
 import { BAR, bars, burnt, chocolate, fmtBars, fmtKcal } from './burn.js';
-import { esc, fmtDate, fmtKm, ic, summarize } from './stats.js';
+import { esc, fmtDate, fmtKm, ic, summarize, yours } from './stats.js';
 import { stravaSheet } from './sendoff.js';
 
 const n0 = (v) => Math.round(v).toLocaleString(), kmh = (v) => (v * 3.6).toFixed(1), at2 = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -41,12 +41,13 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
   const head = () => { const S = summarize(rides().filter((r) => r.start <= R.start), reg); return `<header class="st-head"><button class="back-btn" id="rpBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div><div class="kicker">${fresh ? 'Ride finished and saved' : esc(fmtDate(R.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div><h2>${esc(nameOf(R.course))}</h2></div>
     <div class="st-level"><div class="lvl-ring big" style="--p:${S.levelP.toFixed(3)}"><span>${S.level}</span></div><div><b>Level ${S.level}</b><small>${S.toNext.toFixed(1)} km to level ${S.level + 1}</small></div></div></header>`; };
+  const earlier = () => rides().filter((r) => r.id !== R.id && r.start < R.start), alike = () => earlier().filter((r) => yours(r) === yours(R));   // (a ride of yours is measured against your own, not against those of the game's own rider)
   const wireHead = () => $('#rpBack').addEventListener('click', close);
 
   // what was better than on every ride before
   function firsts() {
-    const old = rides().filter((r) => r.id !== R.id && r.start < R.start), out = [], here = old.filter((r) => r.course === R.course), top = (f, list = old) => list.reduce((m, r) => Math.max(m, f(r) || 0), 0), add = (k, a, b) => out.push(`<span class="badge">${ic(k)}<span><b>${a}</b>${b ? `<small>${b}</small>` : ''}</span></span>`);
-    if (!old.length) add('flag', 'Your first ride', 'The next one can beat it'); else if (!here.length) add('flag', 'First ride here', esc(nameOf(R.course)));
+    const all = earlier(), old = alike(), out = [], here = old.filter((r) => r.course === R.course), top = (f, list = old) => list.reduce((m, r) => Math.max(m, f(r) || 0), 0), add = (k, a, b) => out.push(`<span class="badge">${ic(k)}<span><b>${a}</b>${b ? `<small>${b}</small>` : ''}</span></span>`);
+    if (!all.length) add('flag', 'Your first ride', 'The next one can beat it'); else if (!old.length && yours(R)) add('flag', 'The first ride you pedalled', 'The next one can beat it'); else if (!here.length) add('flag', 'First ride here', esc(nameOf(R.course)));
     if (R.bestLap && here.length) { const l = here.filter((r) => r.layout === R.layout && r.bestLap).reduce((m, r) => Math.min(m, r.bestLap), Infinity); if (l === Infinity) add('trophy', 'First full lap here', clock(R.bestLap)); else if (R.bestLap < l - 0.05) add('trophy', `Fastest lap here: ${clock(R.bestLap)}`, `${(l - R.bestLap).toFixed(1)} seconds faster than before`); }
     if (R.bestBack && here.length) { const l = here.filter((r) => r.layout === R.layout && r.bestBack).reduce((m, r) => Math.min(m, r.bestBack), Infinity); if (l === Infinity) add('trophy', 'First lap the other way round', clock(R.bestBack)); else if (R.bestBack < l - 0.05) add('trophy', `Fastest the other way round: ${clock(R.bestBack)}`, `${(l - R.bestBack).toFixed(1)} seconds faster than before`); }
     if (old.length) {
@@ -54,7 +55,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
       if (R.maxV > top((r) => r.maxV) + 0.01) add('gauge', 'New top speed', `${kmh(R.maxV)} km/h`); if (R.dist >= 1000 && R.time > 60 && R.dist / R.time > top((r) => (r.dist >= 1000 && r.time > 60 ? r.dist / r.time : 0))) add('gauge', 'Fastest average speed', `${kmh(R.dist / R.time)} km/h`);
       if (R.pw) { const pw = old.filter((r) => r.pw), up = EFFORTS.filter((s, i) => R.pw[i] > 0 && pw.length && R.pw[i] > top((r) => r.pw[i], pw)); if (up.length) add('bolt', 'New best power', `for ${up.map((s) => LONG[s]).join(', ')}`); }
       if (burnt(R) > top(burnt)) add('choc', 'Most chocolate bars in a ride', fmtBars(burnt(R)));
-      const a = summarize(old, reg).level, b = summarize(rides().filter((r) => r.start <= R.start), reg).level; if (b > a) add('trophy', `Level ${b} reached`, '');
+      const a = summarize(all, reg).level, b = summarize([...all, R], reg).level; if (b > a) add('trophy', `Level ${b} reached`, '');
     }
     return out.length ? `<div class="badges">${out.slice(0, 7).join('')}</div>` : '';
   }
@@ -63,7 +64,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
   function draw(map) {
     const P = T ? part(T) : null, by = T ? whose(T) : R.by, real = T ? measured(T) >= 10 : !!R.pw, kg = T && T.kg, laps = T ? lapsOf(T) : [], kcal = burnt(R), wavg = T ? (real ? weighted(T) : null) : R.wavg, hr = P && P.hr ? [P.hr, P.hrMax] : R.hr, cad = P && P.cad ? [P.cad, P.cadMax] : R.cad;
     const w = by === FROM_SPEED && P ? P.w : R.avgW;   // (a trainer that knows only its speed: the watts worked out from it)
-    D = { P, by, real, kg, laps, wavg, hr, cad, w, old: rides().filter((r) => r.id !== R.id && r.start < R.start) };
+    D = { P, by, real, kg, laps, wavg, hr, cad, w, old: alike() };
     const tile = (val, unit, name, more = '') => `<div class="tile"><b>${val}${unit ? `<em>${unit}</em>` : ''}</b><span>${name}${more ? `<small>${more}</small>` : ''}</span></div>`;
     const tiles = [tile(fmtKm(R.dist, 2), 'km', 'Distance'), tile(clock(R.time), '', 'Riding time'), tile(kmh(R.time ? R.dist / R.time : 0), 'km/h', 'Average speed', R.maxV ? `top ${kmh(R.maxV)}` : ''), tile(n0(w), 'W', 'Average power', real && T ? `top ${n0(best(T, 1).w)}` : ''), tile(n0(R.elev), 'm', 'Climbing'),
       tile(fmtKcal(kcal), '', 'Calories burnt'), tile(`<span class="nb">${fmtBars(kcal)}${chocolate()}</span>`, '', 'Chocolate bars'), ...(R.bestLap || R.bestBack ? [tile(clock(R.bestLap || R.bestBack), '', 'Best lap', R.bestLap ? `${R.laps} lap${R.laps === 1 ? '' : 's'}` : 'the other way round')] : R.maxV ? [tile(kmh(R.maxV), 'km/h', 'Top speed')] : []),

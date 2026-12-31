@@ -53,9 +53,13 @@ function cleanGhost(g) {
   return { lapTime, dt, pts, date: num(g.date) };
 }
 
-// where the two best laps of a course are kept: the way there, and the other way round. (Among rides that go to another place the second one is called
-// `<course>~back`, which a version of the game that can't turn round yet passes over)
-const BACK = '~back', ghostsOf = (c) => [{ key: c.ghostKey, doc: c.ghostDoc, back: false }, { key: c.ghostKey + '.back', doc: c.ghostDoc + '-back', back: true }];
+// Whose ride it was: true when the rider pedalled it (the watts came from a trainer). Rides from before the game noted that are told apart by their
+// watts: the game's own rider holds 220 W all the way
+export const yours = (r) => (r.by == null ? Math.abs(r.avgW - 220) > 2 : r.by > 0);
+
+// where the best laps of a course are kept: the way there and the other way round, ridden by the game's own rider or by you. (Among rides that go to
+// another place all but the first have a name with a tail, `<course>~back`, which an older version of the game passes over)
+const TAILS = ['', '~back', '~me', '~me~back'], ghostsOf = (c) => TAILS.map((tail) => ({ key: c.ghostKey + tail.replace(/~/g, '.'), doc: c.ghostDoc + tail.replace(/~/g, '-'), tail }));
 
 export function createStatsStore(onChange) {
   let rides = readLocal().sort((a, b) => b.start - a.start);
@@ -108,7 +112,7 @@ export function createStatsStore(onChange) {
   })();
 
   // best-lap ghosts: one trace (lap distance every `dt` seconds) for each way round the course, kept locally and in the viewer's private store
-  let ways = [], now = 0;                // [the way there, the way back]: { key, doc: its name in the store, ghost, at: its document, last: the write that goes on }
+  let ways = [], now = 0, me = 0;        // as in ghostsOf: { key, doc: its name in the store, ghost, at: its document, last: the write that goes on }; now: which way round, me: 2 for the rider's own laps
   const loadGhost = async (w) => {
     try {
       const c = window.claude && window.claude.use ? window.claude : null;
@@ -135,15 +139,20 @@ export function createStatsStore(onChange) {
     // (course = a registry entry: its ghostKey/ghostDoc already carry the layout version)
     setCourse(course) {
       if (ways.length || !course) return;
-      ways = ghostsOf(course).map(({ key, doc }) => ({ key, doc, ghost: cleanGhost(readJSON(key)), at: null, last: Promise.resolve() })); ways.forEach(loadGhost);
+      ways = ghostsOf(course).map(({ key, doc }) => ({ key, doc, ghost: cleanGhost(readJSON(key)), at: null, last: Promise.resolve() }));
+      // a best lap from before the two were kept apart is the rider's own when the ride it comes from is
+      for (const k of [0, 1]) { const a = ways[k], b = ways[k + 2], of = k ? 'bestBack' : 'bestLap'; if (a.ghost && !b.ghost && rides.some((r) => r.course === course.id && r.layout === course.layout && r[of] && Math.abs(r[of] - a.ghost.lapTime) < 0.06 && yours(r))) { b.ghost = a.ghost; writeJSON(b.key, b.ghost); } }
+      ways.forEach(loadGhost);
     },
+    // who rides now: true when the watts come from a trainer. The rider races their own best lap, never one of the game's own rider
+    rider(mine) { me = mine ? 2 : 0; },
     // which way round the course is ridden now: 0 the way there, 1 the way back. Each has its own best lap
     way(k) { now = k ? 1 : 0; },
-    ghost: () => (ways[now] ? ways[now].ghost : null),
+    ghost: () => (ways[now + me] ? ways[now + me].ghost : null),
     // offer a finished lap; kept only if it beats the stored best. Returns true when it became the new ghost.
     offerLap(lapTime, dt, ptsMetres) {
       const g = cleanGhost({ lapTime, dt, pts: ptsMetres.map((d) => Math.round(d * 10)), date: Date.now() });
-      const w = ways[now]; if (!w || !g || (w.ghost && g.lapTime >= w.ghost.lapTime)) return false;
+      const w = ways[now + me]; if (!w || !g || (w.ghost && g.lapTime >= w.ghost.lapTime)) return false;
       w.ghost = g; writeJSON(w.key, g); pushGhost(w); emit();
       return true;
     },
@@ -159,7 +168,7 @@ export function createStatsStore(onChange) {
     // everything that can go along to another place (moverides.js): all rides, and every course's best lap on its current line
     async giveAll(reg) {
       const far = (doc) => (col ? Promise.race([col.doc(doc).get().then((s) => (s && s.exists ? cleanGhost(s.data()) : null)).catch(() => null), new Promise((res) => setTimeout(res, 2500, null))]) : null);
-      const laps = await Promise.all(reg.list.flatMap((c) => ghostsOf(c).map(async ({ key, doc, back }) => { const a = cleanGhost(readJSON(key)), b = await far(doc), g = a && b ? (b.lapTime < a.lapTime ? b : a) : a || b; return g && { course: back ? c.id + BACK : c.id, layout: c.layout, ...g }; })));
+      const laps = await Promise.all(reg.list.flatMap((c) => ghostsOf(c).map(async ({ key, doc, tail }) => { const a = cleanGhost(readJSON(key)), b = await far(doc), g = a && b ? (b.lapTime < a.lapTime ? b : a) : a || b; return g && { course: c.id + tail, layout: c.layout, ...g }; })));
       return { rides, ghosts: laps.filter(Boolean) };
     },
     // rides and best laps from another place: what is new or better stays. How many that were
@@ -167,7 +176,7 @@ export function createStatsStore(onChange) {
       let n = 0, laps = 0;
       for (const x of R.slice(0, MAX_RIDES)) { const c = clean(x); if (!c || c.dist < 100) continue; const l = rides.find((y) => y.id === c.id); if (l && c.dist <= l.dist + 1) continue; if (!l) n++; put(c); pushRemote(c); }
       for (const x of G) {
-        const id = String(x.course), back = id.endsWith(BACK), c = reg.get(back ? id.slice(0, -BACK.length) : id), g = c && Number(x.layout) === c.layout ? cleanGhost(x) : null, G = g && ghostsOf(c)[back ? 1 : 0], is = g && cleanGhost(readJSON(G.key)); if (!g || (is && is.lapTime <= g.lapTime)) continue;
+        const id = String(x.course), cut = id.indexOf('~'), c = reg.get(cut < 0 ? id : id.slice(0, cut)), k = cut < 0 ? 0 : TAILS.indexOf(id.slice(cut)), g = c && k >= 0 && Number(x.layout) === c.layout ? cleanGhost(x) : null, G = g && ghostsOf(c)[k], is = g && cleanGhost(readJSON(G.key)); if (!g || (is && is.lapTime <= g.lapTime)) continue;
         writeJSON(G.key, g); laps++; const w = ways.find((q) => q.key === G.key); if (w) { w.ghost = g; pushGhost(w); } else if (col) { const d = col.doc(G.doc); d.get().then((s) => { const o = s && s.exists ? cleanGhost(s.data()) : null; if (!o || g.lapTime < o.lapTime) return d.set({ kind: 'ghost', ...g }); }).catch(() => {}); }
       }
       if (n || laps) { writeLocal(rides); emit(); } return { rides: n, laps };
@@ -182,8 +191,9 @@ function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const wd 
 export function summarize(rides, reg) {
   const T = { rides: rides.length, dist: 0, time: 0, elev: 0, kj: 0, kcal: 0, laps: 0 };
   const R = { bestLapBy: Object.create(null), bestBackBy: Object.create(null), longest: null, fastest: null, topSpeed: null, climb: null, burn: null };
-  for (const r of rides) {
-    T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps;
+  for (const r of rides) { T.dist += r.dist; T.time += r.time; T.elev += r.elev; T.kj += r.kj; T.kcal += burnt(r); T.laps += r.laps; }
+  // records are from the rides the rider pedalled, once there are any; laps from the game's own rider only stand where there is no other yet
+  const own = rides.filter(yours); for (const r of own.length ? own : rides) {
     // laps only compare within the same course, on its current line
     for (const [of, by] of [['bestLap', R.bestLapBy], ['bestBack', R.bestBackBy]]) { const b = by[r.course]; if (r[of] && reg && r.layout === reg.layout(r.course) && (!b || r[of] < b.v)) by[r.course] = { v: r[of], r }; }
     if (!R.longest || r.dist > R.longest.v) R.longest = { v: r.dist, r };
@@ -193,6 +203,7 @@ export function summarize(rides, reg) {
     if (!R.climb || r.elev > R.climb.v) R.climb = { v: r.elev, r };
     if (burnt(r) > (R.burn ? R.burn.v : 0)) R.burn = { v: burnt(r), r };
   }
+  if (own.length) for (const [of, by] of [['bestLap', R.bestLapBy], ['bestBack', R.bestBackBy]]) { const seen = { ...by }; for (const r of rides) if (r[of] && !seen[r.course] && reg && r.layout === reg.layout(r.course) && (!by[r.course] || r[of] < by[r.course].v)) by[r.course] = { v: r[of], r }; }
   // weekly distance, last 12 weeks (oldest first)
   const now = Date.now(), w0 = weekStart(now);
   const weeks = [];
@@ -207,7 +218,7 @@ export function summarize(rides, reg) {
   const km = T.dist / 1000;
   const level = Math.floor(Math.sqrt(km / 5)) + 1;
   const lo = 5 * (level - 1) ** 2, hi = 5 * level ** 2;
-  return { T, R, weeks, days, streak, level, levelP: Math.min(1, (km - lo) / (hi - lo)), toNext: Math.max(0, hi - km), week: weeks[11] };
+  return { T, R, own: own.length, weeks, days, streak, level, levelP: Math.min(1, (km - lo) / (hi - lo)), toNext: Math.max(0, hi - km), week: weeks[11] };
 }
 
 // ------------------------------------------------------------------ formatting
@@ -319,7 +330,7 @@ export function renderStats(root, rides, reg, on = {}) {
       <div class="st-sub">1 chocolate bar <b>= ${BAR} calories</b><i></i>Average power <b>${T.time > 0 ? Math.round(T.kj * 1000 / T.time) : 0} W</b><i></i>Current streak <b>${S.streak} day${S.streak === 1 ? '' : 's'}</b></div>
     </section>
     <div class="st-cols">
-      <section class="st-sec"><h3>Personal records</h3>
+      <section class="st-sec"><h3>Personal records</h3>${S.own && S.own < rides.length ? '<p class="pr-note">From the rides you pedalled yourself. Rides by the game’s own rider, when no trainer was connected, don’t count here.</p>' : ''}
         <div class="prs">
           ${courseRecs.map((c) => { const b = S.R.bestLapBy[c.id]; return rec('trophy', `${c.topology === 'p2p' ? 'Best time' : 'Fastest lap'}, ${c.name}`, b && fmtDur(b.v), b && b.r); }).join('')}
           ${courseRecs.map((c) => { const b = S.R.bestBackBy[c.id]; return b ? rec('trophy', `Fastest lap, ${c.name}, the other way round`, fmtDur(b.v), b.r) : ''; }).join('')}
