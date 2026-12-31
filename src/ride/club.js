@@ -17,12 +17,12 @@ export const KITS = [
   { name: 'NORMANTON', a: 0x12808a, b: 0xf4f5f2, c: 0x0b3d45, cut: 2 },
   { name: 'MIRFIELD', a: 0xb7d63a, b: 0x2b3440, c: 0xf3f6ea, cut: 5 },
 ];
-// name, usual power (W), weight (kg), kit, build (-1 slight .. 1 broad), 1 = hair in a tail
+// name, usual power (W), weight (kg), kit, build (-1 slight .. 1 broad), 0 = with a beard, 1 = a smooth face and hair in a tail, 2 = a smooth face
 const PEOPLE = [
-  ['Elsie P', 78, 52, 0, -1, 1], ['Derek M', 88, 84, 3, 1, 0], ['Priya S', 96, 57, 2, -0.7, 1], ['Colin F', 104, 90, 8, 1, 0], ['Maureen T', 110, 63, 9, -0.3, 0], ['Nadia B', 116, 60, 6, -0.6, 1],
-  ['Barry N', 121, 95, 11, 1, 0], ['Zainab K', 126, 58, 1, -0.7, 0], ['Tom B', 131, 72, 7, 0, 0], ['Hannah W', 136, 61, 4, -0.6, 1], ['Stuart G', 140, 88, 10, 0.9, 0], ['Aisha R', 144, 56, 5, -0.8, 0],
+  ['Elsie P', 78, 52, 0, -1, 1], ['Derek M', 88, 84, 3, 1, 0], ['Priya S', 96, 57, 2, -0.7, 1], ['Colin F', 104, 90, 8, 1, 0], ['Maureen T', 110, 63, 9, -0.3, 2], ['Nadia B', 116, 60, 6, -0.6, 1],
+  ['Barry N', 121, 95, 11, 1, 0], ['Zainab K', 126, 58, 1, -0.7, 2], ['Tom B', 131, 72, 7, 0, 0], ['Hannah W', 136, 61, 4, -0.6, 1], ['Stuart G', 140, 88, 10, 0.9, 0], ['Aisha R', 144, 56, 5, -0.8, 2],
   ['Owen T', 148, 70, 0, 0, 0], ['Grace L', 152, 59, 2, -0.7, 1], ['Pete C', 156, 82, 6, 0.6, 0], ['Beth O', 160, 62, 9, -0.5, 1], ['Raj P', 164, 74, 3, 0.2, 0], ['Megan H', 167, 57, 7, -0.8, 1],
-  ['Callum D', 170, 68, 11, -0.2, 0], ['Chloe A', 173, 60, 8, -0.6, 1], ['Keith V', 176, 86, 1, 0.8, 0], ['Fatima Y', 179, 55, 10, -0.9, 0], ['Liam S', 182, 71, 5, 0, 0], ['Ines V', 185, 58, 0, -0.7, 1],
+  ['Callum D', 170, 68, 11, -0.2, 0], ['Chloe A', 173, 60, 8, -0.6, 1], ['Keith V', 176, 86, 1, 0.8, 0], ['Fatima Y', 179, 55, 10, -0.9, 2], ['Liam S', 182, 71, 5, 0, 0], ['Ines V', 185, 58, 0, -0.7, 1],
   ['Harry J', 188, 77, 4, 0.3, 0], ['Rosie E', 191, 61, 3, -0.5, 1], ['Kwame A', 194, 80, 2, 0.5, 0], ['Lucy T', 197, 59, 6, -0.7, 1], ['Ben H', 200, 73, 9, 0.1, 0], ['Sanjay M', 203, 69, 7, -0.1, 0],
   ['Freya N', 206, 62, 1, -0.5, 1], ['Marcus O', 209, 84, 8, 0.7, 0], ['Ellie C', 212, 57, 11, -0.8, 1], ['Tariq H', 215, 75, 10, 0.2, 0], ['Joe K', 218, 70, 0, 0, 0], ['Maya R', 221, 60, 5, -0.6, 1],
   ['Dan L', 225, 79, 3, 0.4, 0], ['Sophie D', 229, 63, 2, -0.4, 1], ['Femi A', 233, 76, 4, 0.2, 0], ['Jack W', 237, 67, 6, -0.3, 0], ['Niamh G', 241, 59, 9, -0.7, 1], ['Luca M', 245, 72, 1, 0, 0],
@@ -36,8 +36,8 @@ const HATS = [0xf2f3f0, 0x1b1d22, 0xc1222a, 0x1f4fa3, 0xe8d21f, 0x74bfe6, 0x1d7a
 
 const SKINS = { 'Priya S': 2, 'Nadia B': 1, 'Zainab K': 2, 'Aisha R': 3, 'Raj P': 2, 'Fatima Y': 2, 'Ines V': 1, 'Kwame A': 4, 'Sanjay M': 3, 'Marcus O': 3, 'Tariq H': 2, 'Maya R': 3, 'Femi A': 4, 'Luca M': 1, 'Yusuf I': 2, 'Imran Q': 2, 'Mateo G': 1, 'Kofi N': 4 };
 
-/** Everybody, the weakest first: { id, name, w, kg, cda, kit, build, tail, bike, hat, skin 0..4, size, legs (how fast they like to pedal, 1 = as most do) } */
-export const CLUB = PEOPLE.map(([name, w, kg, kit, build, tail], id) => {
+/** Everybody, the weakest first: { id, name, w, kg, cda, kit, build, tail, smooth, bike, hat, skin 0..4, size, legs (how fast they like to pedal, 1 = as most do) } */
+export const CLUB = PEOPLE.map(([name, w, kg, kit, build, face], id) => {
   const h = (k) => { const x = Math.sin((id + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };       // the same for each of them for ever
-  return { id, name, w, kg, cda: 0.318 + (kg - 72) * 0.0016 - (w - 200) * 0.00006 + (h(1) - 0.5) * 0.012, kit, build, tail, bike: BIKES[id * 4 % BIKES.length], hat: HATS[(id * 3 + kit) % HATS.length], skin: SKINS[name] ?? (h(2) < 0.7 ? 0 : 1), size: 0.985 + (kg - 70) * 0.0012 + (h(3) - 0.5) * 0.02, legs: 0.93 + 0.14 * h(4) };
+  return { id, name, w, kg, cda: 0.318 + (kg - 72) * 0.0016 - (w - 200) * 0.00006 + (h(1) - 0.5) * 0.012, kit, build, tail: face === 1 ? 1 : 0, smooth: face > 0 ? 1 : 0, bike: BIKES[id * 4 % BIKES.length], hat: HATS[(id * 3 + kit) % HATS.length], skin: SKINS[name] ?? (h(2) < 0.7 ? 0 : 1), size: 0.985 + (kg - 70) * 0.0012 + (h(3) - 0.5) * 0.02, legs: 0.93 + 0.14 * h(4) };
 });

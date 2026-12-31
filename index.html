@@ -459,6 +459,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
   </section>
 
   <section id="hud" class="hidden" aria-live="off">
+    <div class="tags" id="tags" aria-hidden="true"></div>
     <div class="hud-hint hidden" id="hudHint" role="status"></div>
     <div class="hud-top">
       <div class="hud-line">
@@ -498,6 +499,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       </div>
     </div>
     <div class="minimap"><canvas id="minimap"></canvas></div>
+    <div class="board hidden" id="board" aria-label="Your place among the riders"></div>
     <div class="profile"><canvas id="profile"></canvas><div class="routename" id="routeName"></div></div>
   </section>
 
@@ -507,6 +509,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       <div class="pause-stats" id="pauseStats"></div>
       <button id="resumeBtn" class="ride-btn"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>Resume</span></button>
       <button id="ghostBtn" class="ghost-btn ghost-toggle" aria-pressed="true"><i aria-hidden="true"></i><span>Ghost rider: on</span></button>
+      <button id="othersBtn" class="ghost-btn ghost-toggle" aria-pressed="true"><i aria-hidden="true"></i><span>Other riders: on</span></button>
       <button id="exitBtn" class="ghost-btn">End ride &amp; save</button>
     </div>
   </section>

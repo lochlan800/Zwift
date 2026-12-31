@@ -32,8 +32,8 @@ export function wardrobe() {
   CLUB.forEach((w, row) => {
     const K = KITS[w.kit], h = (k) => { const x = Math.sin((w.id + 1) * 91.17 + k * 47.31) * 24634.6345; return x - Math.floor(x); };
     const put = (zone, i, col, a = 0) => { const o = (row * COLS + zone * 3 + i) * 4; if (Array.isArray(col)) d.set(col.map(root), o); else { c.set(col); d.set([root(c.r), root(c.g), root(c.b)], o); } d[o + 3] = a; };
-    const old = w.kg > 81 && w.w < 180, hair = w.skin > 1 ? BLACK : old || w.name.startsWith('Maureen') ? GREY : HAIR[Math.floor(h(1) * HAIR.length)], dark = lum(K.c) < 0.1 ? K.c : lum(K.b) < 0.1 ? K.b : 0x191c23, bright = [K.a, K.b, K.c].sort((a, b) => lum(b) - lum(a))[0], skin = SKIN[w.skin], woman = w.tail ? 255 : 0;
-    put(ZONE.head, 0, skin, woman); put(ZONE.head, 1, hair, woman); put(ZONE.limb, 0, skin); put(ZONE.tail, 1, hair, woman);
+    const old = w.kg > 81 && w.w < 180, hair = w.skin > 1 ? BLACK : old || w.name.startsWith('Maureen') ? GREY : HAIR[Math.floor(h(1) * HAIR.length)], dark = lum(K.c) < 0.1 ? K.c : lum(K.b) < 0.1 ? K.b : 0x191c23, bright = [K.a, K.b, K.c].sort((a, b) => lum(b) - lum(a))[0], skin = SKIN[w.skin], smooth = w.smooth ? 255 : 0;
+    put(ZONE.head, 0, skin, smooth); put(ZONE.head, 1, hair); put(ZONE.limb, 0, skin); put(ZONE.tail, 1, hair, w.tail ? 255 : 0);
     put(ZONE.jersey, 0, K.a, K.cut * 20); put(ZONE.jersey, 1, K.b, w.kit * 20); put(ZONE.jersey, 2, K.c);
     put(ZONE.shorts, 0, K.a); put(ZONE.shorts, 1, dark); put(ZONE.shorts, 2, dark);
     put(ZONE.glove, 0, K.a); put(ZONE.glove, 1, 0x4a4e57); put(ZONE.glove, 2, h(2) < 0.7 ? 0x1b1d22 : dark);
@@ -47,16 +47,22 @@ export function wardrobe() {
 
 // ---------------------------------------------------------------- for the corners: where they are, and what colours their piece has
 // iA iB iC: from the rider's own directions to the world, in rows; iD: row of the pedalling, turn of the wheels, row of the clothes, how much of them one sees;
-// iE: turn and tilt of the head, 1 = the wheels turn so fast that their spokes cannot be told apart, bigger or smaller build (m)
+// iE: turn and tilt of the head, 1 = the wheels turn so fast that their spokes cannot be told apart (+ 2: a smooth face), bigger or smaller build (m)
 const NOW = ['iA', 'iB', 'iC', 'iD', 'iE'], THEN = ['jA', 'jB', 'jC', 'jD', 'jE'];
 const RIDE = (then) => /* glsl */`
 uniform highp sampler2D uPose; uniform vec3 uNeck[2]; attribute float aGrow;
 ${NOW.map((a) => `attribute vec4 ${a};`).join(' ')} ${then ? THEN.map((a) => `attribute vec4 ${a};`).join(' ') : ''}
 vec4 fA, fB, fC, fD, fE; vec3 fP, fN;
 void fWho(bool was) { ${then ? 'if (was) { fA = jA; fB = jB; fC = jC; fD = jD; fE = jE; return; }' : ''} fA = iA; fB = iB; fC = iC; fD = iD; fE = iE; }
+vec3 fRest;                                                     // the place at rest: those with a smooth face have a narrower jaw and a thinner neck
+void fShape(float zone) {
+  fRest = position; if (fE.z < 1.5 || zone > 0.5 && (zone < 7.5 || zone > 8.5 || position.y < 1.36)) return;
+  float jaw = smoothstep(1.51, 1.41, position.y) * smoothstep(0.17, 0.23, position.z), neck = smoothstep(1.43, 1.38, position.y) * smoothstep(0.25, 0.19, position.z);
+  fRest.x *= 1.0 - max(0.10 * jaw, 0.13 * neck); fRest.z += 0.13 * neck * (0.15 - position.z); fRest.yz += vec2(0.005, -0.004) * smoothstep(1.43, 1.39, position.y) * smoothstep(0.24, 0.28, position.z);
+}
 vec4 fPose(int x) { return texelFetch(uPose, ivec2(x, int(fD.x + 0.5)), 0); }
 void fBend(vec4 s0, vec4 s1, vec4 s2, float head) {
-  vec4 p = vec4(position + normal * (aGrow * fE.w), 1.0); vec3 q = vec3(dot(s0, p), dot(s1, p), dot(s2, p)), n = vec3(dot(s0.xyz, normal), dot(s1.xyz, normal), dot(s2.xyz, normal));
+  vec4 p = vec4(fRest + normal * (aGrow * fE.w), 1.0); vec3 q = vec3(dot(s0, p), dot(s1, p), dot(s2, p)), n = vec3(dot(s0.xyz, normal), dot(s1.xyz, normal), dot(s2.xyz, normal));
   if (head > 0.0) {                                             // the head turns on the neck, and stays level when the bike leans
     vec3 N = fD.x < ${PHASES}.0 ? uNeck[0] : uNeck[1], d = q - N; float c = cos(fE.x), s = sin(fE.x), k = cos(fE.y), r = sin(fE.y);
     d = vec3(c * d.x + s * d.z, d.y, c * d.z - s * d.x); d = vec3(k * d.x - r * d.y, r * d.x + k * d.y, d.z); q = mix(q, N + d, head);
@@ -74,7 +80,7 @@ void fWear(float zone) { int z = int(zone + 0.5) * 3; vC1 = fLook(z); vC2 = fLoo
 const BODY = RIDE(false) + LOOK + /* glsl */`
 attribute vec4 aBi; attribute vec4 aBw; attribute vec4 aTint; attribute vec4 aMat; varying vec2 vRUv; varying vec4 vTint; varying vec3 vKind;
 void fRide() {
-  fWho(false); vec4 s0 = vec4(0.0), s1 = vec4(0.0), s2 = vec4(0.0); float head = 0.0, all = dot(aBw, vec4(1.0));
+  fWho(false); fShape(aMat.w); vec4 s0 = vec4(0.0), s1 = vec4(0.0), s2 = vec4(0.0); float head = 0.0, all = dot(aBw, vec4(1.0));
   for (int i = 0; i < 4; i++) { float w = aBw[i] / all; if (w > 0.0) { int b = int(aBi[i] + 0.5); s0 += w * fPose(b * 3); s1 += w * fPose(b * 3 + 1); s2 += w * fPose(b * 3 + 2); if (b == ${BONE.HEAD}) head += w; } }
   fBend(s0, s1, s2, head);
 }`;
@@ -82,23 +88,26 @@ void fRide() {
 const SIMPLE = (then) => RIDE(then) + /* glsl */`
 attribute vec4 aBi;
 void fRide(bool was) {
-  fWho(was); int a = int(aBi.x + 0.5) * 3, b = int(aBi.y + 0.5) * 3; float w = aBi.z / 255.0; fBend(mix(fPose(b), fPose(a), w), mix(fPose(b + 1), fPose(a + 1), w), mix(fPose(b + 2), fPose(a + 2), w), a == ${BONE.HEAD * 3} ? w : b == ${BONE.HEAD * 3} ? 1.0 - w : 0.0);
+  fWho(was); fShape(aBi.w); int a = int(aBi.x + 0.5) * 3, b = int(aBi.y + 0.5) * 3; float w = aBi.z / 255.0; fBend(mix(fPose(b), fPose(a), w), mix(fPose(b + 1), fPose(a + 1), w), mix(fPose(b + 2), fPose(a + 2), w), a == ${BONE.HEAD * 3} ? w : b == ${BONE.HEAD * 3} ? 1.0 - w : 0.0);
 }`;
 
 // ---------------------------------------------------------------- the colours
 // dye: the kit of your own rider was painted in orange, white, navy and black: here each of the four becomes a colour of this rider's. P: the place on the body at rest
 const DYE = /* glsl */`
-vec3 dye(vec3 t, vec4 a, vec4 b, vec4 c, float zone, vec3 P) {
+vec3 dye(vec3 t, vec4 a, vec4 b, vec4 c, float zone, vec3 P, vec2 q) {
   if (zone < 1.5) {
     vec3 k = t; float l = dot(t, vec3(0.2126, 0.7152, 0.0722));
     if (zone < 0.5) {
-      if (a.a > 0.5) k = mix(k, max(k, vec3(0.60, 0.31, 0.19)), 0.85 * smoothstep(1.35, 1.38, P.y) * (1.0 - smoothstep(1.455, 1.475, P.y)) * smoothstep(0.17, 0.21, P.z));       // no stubble
+      if (a.a > 0.5) {                                                                                                                                                      // no beard (q: where that is on the picture), and redder lips
+        float lip = 1.0 - smoothstep(0.85, 1.2, length((q - vec2(0.7502, 0.1664)) / vec2(0.0098, 0.0200))), beard = smoothstep(0.655, 0.675, q.x) * (1.0 - smoothstep(0.766, 0.777, q.x)) * smoothstep(0.095, 0.115, q.y) * (1.0 - smoothstep(0.222, 0.245, q.y));
+        k = mix(mix(k, max(k, vec3(0.60, 0.31, 0.19)), 0.9 * beard), t * vec3(1.02, 0.80, 0.84), lip);
+      }
       k = mix(k * a.rgb, b.rgb * clamp(l / 0.045, 0.45, 1.7), smoothstep(0.17, 0.07, l) * smoothstep(1.43, 1.45, P.y) * (1.0 - smoothstep(0.235, 0.265, P.z)));
     } else k *= a.rgb;
     return k;
   }
   float o = clamp((t.r - t.b) / 0.84, 0.0, 1.0), w = clamp((t.b - 0.07) / 0.78, 0.0, 1.0), n = 1.0 - min(1.0, o + w), d = smoothstep(0.02, 0.055, t.b);
-  if (zone > 5.5 && zone < 6.5 && P.y + 1.03 * P.z < 1.765) { d = max(d, smoothstep(0.0, 0.3, w)); n += w; w = 0.0; }                                                         // (no lettering on the back of the helmet)
+  if (zone > 5.5 && zone < 6.5 && P.y + 1.03 * P.z < 1.765 || zone > 2.5 && zone < 3.5) { d = max(d, smoothstep(0.0, 0.3, w)); n += w; w = 0.0; }                                                         // (no lettering on the back of the helmet, nor on the shorts)
   return a.rgb * o + b.rgb * w + mix(vec3(0.006, 0.007, 0.010), c.rgb, d) * n;
 }
 `;
@@ -190,7 +199,7 @@ export async function createFieldView({ scene, cfg, field, figure, surface, lean
   const hooks = figureHooks(`diffuseColor.rgb = fColour(plain);`), body = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }); if (bumps) body.defines = { ...body.defines, RD_BUMPS: 1 };
   patchMaterial(body, { key: 'fieldBody' + (bumps ? 'B' : ''), uniforms: own, vertexPars: BODY, vertex: { beginnormal_vertex: 'fRide(); vec3 objectNormal = fN;', begin_vertex: 'vRUv = uv; vTint = aTint; vKind = aMat.xyz; fWear(aMat.w); vec3 transformed = fP; if (aMat.w > 10.5 && vC2.a < 0.5) transformed = vec3(iA.w, iB.w, iC.w);' },
     fragmentPars: OCC_GLSL + PARS + hooks.fragmentPars.replace('flat varying', 'varying') + 'uniform sampler2D uName;\n' + DYE + JERSEY(ARM, true) + /* glsl */`
-      vec3 fColour(bool plain) { vec3 t = texture(uCol, vRUv, uFine.y).rgb, J = jersey(vRest.xyz, vC1, vC2, vC3.rgb); float z = floor(vRest.w + 0.5); return z > 10.5 ? vC2.rgb * 1.2 : plain ? vTint.rgb * vTint.rgb : z == 2.0 ? J : dye(t, vC1, vC2, vC3, z, vRest.xyz); }`,
+      vec3 fColour(bool plain) { vec3 t = texture(uCol, vRUv, uFine.y).rgb, J = jersey(vRest.xyz, vC1, vC2, vC3.rgb); float z = floor(vRest.w + 0.5); return z > 10.5 ? vC2.rgb * 1.2 : plain ? vTint.rgb * vTint.rgb : z == 2.0 ? J : dye(t, vC1, vC2, vC3, z, vRest.xyz, vRUv); }`,
     fragment: { ...hooks.fragment, map_fragment: HIDE + hooks.fragment.map_fragment } });
   const PART = /* glsl */`
 attribute float aPart; uniform vec3 uAxle[2]; varying vec3 vTeamA; varying vec3 vTeamB; varying vec3 vTeamC; varying float vSee;
@@ -198,7 +207,7 @@ uniform sampler2D uLook; vec3 fTeam(int i) { vec4 c = texelFetch(uLook, ivec2(${
 void fRide(bool veil) {
   fWho(false); vec3 p = position, n = normal; int k = int(aPart + 0.5);
   if (k > 0) { vec3 a = uAxle[(k - 1) % 2]; float s = sin(iD.y), c = cos(iD.y); p -= a; p = a + vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); n = vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z); }
-  if (veil ? iE.z < 0.5 : k > 2 && iE.z > 0.5) p = vec3(0.0);                                                                // spokes, or the veil that they turn into
+  bool fast = mod(iE.z, 2.0) > 0.5; if (veil ? !fast : k > 2 && fast) p = vec3(0.0);                                                                // spokes, or the veil that they turn into
   vec4 w = vec4(p, 1.0); fP = vec3(dot(fA, w), dot(fB, w), dot(fC, w)); fN = normalize(vec3(dot(fA.xyz, n), dot(fB.xyz, n), dot(fC.xyz, n)));
 }`, axles = { uAxle: { value: AXLES.map((a) => new THREE.Vector3(...a)) } };
   const bikeV = RIDE(false).replace('attribute float aGrow;', 'const float aGrow = 0.0;') + PART, team = 'varying vec3 vTeamA; varying vec3 vTeamB; varying vec3 vTeamC; varying float vSee;\n';
@@ -208,7 +217,7 @@ void fRide(bool veil) {
   const veil = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: 0.75, metalness: 0 }), { key: 'fieldVeil', uniforms: { ...own, ...axles }, vertexPars: bikeV, vertex: { beginnormal_vertex: 'fRide(true); vec3 objectNormal = fN;', begin_vertex: 'vSee = iD.w; vTeamA = vTeamB = vTeamC = vec3(0.0); vec3 transformed = fP;' }, fragmentPars: 'varying float vSee;', fragment: { map_fragment: 'diffuseColor.a *= vSee;' }, lite: { matt: true } });
   const small = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }), { key: 'fieldFar', uniforms: own, vertexPars: SIMPLE(false) + LOOK + DYE + 'attribute vec4 aTint; varying vec4 vPaint; varying float vRough; uniform sampler2D uCol;\n',
     vertex: { beginnormal_vertex: 'fRide(false); vec3 objectNormal = fN;', begin_vertex: /* glsl */`fWear(aBi.w); vec3 t2 = aTint.rgb * aTint.rgb; vRough = aTint.a; vec3 transformed = fP; int z = int(aBi.w + 0.5);
-      vPaint = z == ${ZONE.jersey} ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(z == ${ZONE.paint} ? vC1.rgb * t2.r + vC2.rgb * t2.g + vC3.rgb * t2.b : z == ${ZONE.tail} ? vC2.rgb : z > 7 ? t2 : dye(textureLod(uCol, uv, ${lod}).rgb, vC1, vC2, vC3, aBi.w, position) * (z < 2 ? vec3(0.76, 0.65, 0.74) : vec3(1.0)), 0.0);
+      vPaint = z == ${ZONE.jersey} ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(z == ${ZONE.paint} ? vC1.rgb * t2.r + vC2.rgb * t2.g + vC3.rgb * t2.b : z == ${ZONE.tail} ? vC2.rgb : z > 7 ? t2 : dye(textureLod(uCol, uv, ${lod}).rgb, vC1, vC2, vC3, aBi.w, position, uv) * (z < 2 ? vec3(0.76, 0.65, 0.74) : vec3(1.0)), 0.0);
       if (z == ${ZONE.tail} && vC2.a < 0.5) transformed = vec3(iA.w, iB.w, iC.w);` },
     fragmentPars: OCC_GLSL + PARS + 'varying vec4 vPaint; varying float vRough;\n' + JERSEY(ARM, false), fragment: { map_fragment: HIDE + 'vec3 fJ = jersey(vRest.xyz, vC1, vC2, vC3.rgb); diffuseColor.rgb = vPaint.a > 0.5 ? fJ : vPaint.rgb;', roughnessmap_fragment: 'float roughnessFactor = vRough;', metalnessmap_fragment: 'float metalnessFactor = 0.0;', opaque_fragment: '$\n gl_FragColor.a = 0.6;' }, lite: { matt: true } });
 
@@ -273,13 +282,13 @@ void fRide(bool veil) {
           const k = lane.i(s + 9 + vel * 1.2), want = cl(turnBy(line.heading(line.wrapS(k * 2)) - h) * 0.55, -0.42, 0.42); v.look += (want - v.look) * Math.min(1, dt * 2.2);
         }
         // ---- how much of them there is to see: nothing right in front of the camera, little of whoever is between the camera and you
-        let see = r.show * (1 - 0.6 * r.thin); const fx = Math.sin(h), fz = Math.cos(h), t = cl((cam.x - x) * fx + (cam.z - z) * fz, -0.8, 0.8); see *= smooth(0.75, 1.7, Math.hypot(cam.x - x - fx * t, Math.max(0, Math.abs(cam.y - v.y - 0.85) - 0.75), cam.z - z - fz * t));
+        let see = r.show * (1 - 0.6 * r.thin); const fx = Math.sin(h), fz = Math.cos(h), t = cl((cam.x - x) * fx + (cam.z - z) * fz, -0.8, 0.8); see *= smooth(0.55, 1.2, Math.hypot(cam.x - x - fx * t, Math.max(0, Math.abs(cam.y - v.y - 0.85) - 0.75), cam.z - z - fz * t));
         if (you) { const ax = you.x - cam.x, ay = you.y + 0.9 - cam.y, az = you.z - cam.z, L = Math.hypot(ax, ay, az); if (L > 1.6) { const bx = x + fx * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.x, by = v.y + 0.9 - cam.y, bz = z + fz * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.z, k = (bx * ax + by * ay + bz * az) / L; if (k > 0 && k < L - 0.55) see *= 0.16 + 0.84 * smooth(0.45, 1.0, Math.hypot(bx - ax / L * k, (by - ay / L * k) * 0.7, bz - az / L * k)); } }
-        v.see = now ? see : v.see + (see - v.see) * Math.min(1, dt * 9); if (v.see < 0.02) continue;
+        v.see = now ? see : v.see + (see - v.see) * Math.min(1, dt * 9); if (v.see > 0.96) v.see = 1; if (v.see < 0.02) continue;
         // ---- the five fours
         const w = r.who, R = v.row, size = w.size, a = -Math.atan(v.tilt), b = -v.leanA, c = Math.cos(v.hdg + v.steer), n = Math.sin(v.hdg + v.steer), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
         R[0] = (c * cb + n * sa * sb) * size; R[1] = (-c * sb + n * sa * cb) * size; R[2] = n * ca * size; R[3] = x; R[4] = ca * sb * size; R[5] = ca * cb * size; R[6] = -sa * size; R[7] = v.y; R[8] = (-n * cb + c * sa * sb) * size; R[9] = (n * sb + c * sa * cb) * size; R[10] = c * ca * size; R[11] = z;
-        R[12] = v.low * PHASES + (Math.round(((v.legs.a % TAU) + TAU) % TAU / TAU * PHASES) & (PHASES - 1)); R[13] = v.turn; R[14] = w.id; R[15] = v.see; R[16] = v.look; R[17] = v.leanA * 0.6; R[18] = v.fast ? 1 : 0; R[19] = w.build > 0 ? w.build * 0.017 : w.build * 0.009;
+        R[12] = v.low * PHASES + (Math.round(((v.legs.a % TAU) + TAU) % TAU / TAU * PHASES) & (PHASES - 1)); R[13] = v.turn; R[14] = w.id; R[15] = v.see; R[16] = v.look; R[17] = v.leanA * 0.6; R[18] = (v.fast ? 1 : 0) + (w.smooth ? 2 : 0); R[19] = w.build > 0 ? w.build * 0.017 : w.build * 0.009;
         if (inView) { order.push(v); v.seen = true; } if (d < 46) close.push(v);
         if (inView && d < Q.shade && shade.n < MAX) { const k = shade.n++ * 4, f = v.see * smooth(Q.shade, Q.shade * 0.7, d); shade.at[0].array.set([x, v.y, z, f], k); shade.at[1].array.set([c, n, -sa, ca], k); }
       }
@@ -294,5 +303,5 @@ void fRide(bool veil) {
     shade.g.instanceCount = shade.n; shade.mesh.visible = shade.n > 0; if (shade.n) for (const a of shade.at) { a.clearUpdateRanges(); a.addUpdateRange(0, shade.n * 4); a.needsUpdate = true; }
     Object.assign(stats, { shown: order.length, near: near.n, mid: mid.n, far: far.n, cast: cast.n });
   }
-  return { group, update, stats, views, get on() { return on; }, set on(v) { on = v; }, order, lists: { near, mid, far, cast } };
+  return { group, update, stats, views, fresh() { for (const v of views) v.on = false; }, get on() { return on; }, set on(v) { on = v; }, order, lists: { near, mid, far, cast } };
 }

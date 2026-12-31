@@ -17,7 +17,7 @@ export async function createOthers({ scene, cfg, course, route, back, roads, fig
     get on() { return on; },
     set on(v) { on = view.on = !!v; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* storage unavailable */ } },
     /** everybody to the start, another day's order and legs; way: true = the other way round */
-    line(way = turned) { turned = way; field.lineUp(day(), way); return O; },
+    line(way = turned) { turned = way; field.lineUp(day(), way); view.fresh(); return O; },
     /** a moment of the ride. me: see field.js. They ride on even while they are switched off: whoever is switched on again is where they would have been */
     step(dt, me) { field.step(dt, me); },
     /** once a picture. you: where you are; still: a pause */

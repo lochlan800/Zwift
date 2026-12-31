@@ -74,6 +74,7 @@ import { createStatsStore, renderHome, renderStats, drawRoutePreview, esc, fmtDu
 import { badgesOf, medal } from './ui/badges.js';
 import { readGoals, setGoal } from './ui/goals.js';
 import { createNews } from './ui/news.js';
+import { Board, Tags, ordinal } from './ui/board.js';
 import { chocolate, fmtBars, fmtKcal, wattsAt } from './ui/burn.js';
 import { wireMove } from './ui/moverides.js';
 import { Tape, read as readTape, GAME, MEASURED, FROM_SPEED } from './ride/tape.js';   // every second of the ride, for the page after it
@@ -323,6 +324,7 @@ const kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return
 const PACER_W = 200; let pacerW = PACER_W;   // (for a rider with a trainer: what they usually ride at)
 let pacerTrace = null;
 const news = createNews($('hudNews'), () => world.audio?.treat(), () => !$('burnPop').classList.contains('hidden'));
+const board = new Board($('board')), tags = new Tags($('tags')), others = () => (world.others && world.others.on ? world.others : null);
 const star = '<svg class="nw-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.300 6.800.8-5 4.700 1.300 6.800L12 17.700 6 21.100l1.300-6.800-5-4.700 6.800-.8z"/></svg>';
 // badges reached on the way, looked at whenever the ride is kept (every half minute, and at the end)
 function badgeNews() {
@@ -357,6 +359,7 @@ function saveRide() {
 // what has been burnt, for the pause and the finish card
 const burnRow = () => { const k = rec ? rec.kcal : 0; return `<div class="burn-card">${chocolate()}<p><b>${fmtBars(k)} chocolate bars</b>${fmtKcal(k)} calories burnt</p></div>`; };
 // how fast the legs went round on average, while they did
+const placeRow = () => { const O = others(); return O ? `<div>Place<b>${ordinal(O.field.place)} of ${O.field.riders.length + 1}</b></div>` : ''; };
 const rpmRow = () => { const l = rec && rec._tape ? legsOf(rec._tape) : null; return `<div>Avg RPM<b>${l ? Math.round(l.avg) : '–'}</b></div>`; };
 function trackRide(dt, v, P, W = P) {
   if (!rec) return;
@@ -734,6 +737,7 @@ async function build() {
   world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }
   try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root, world.ghost.mark); } catch (e) { console.error('ghost failed', e); }
   if (!made) try { world.others = await createOthers({ scene, cfg, course: C, route, back, roads: roadIdx, figure, surface: besideLine, leanFor, seed: DEV && +new URLSearchParams(location.search).get('seed') }); } catch (e) { console.error('other riders failed', e); }
+  setOthersOn(!!world.others && world.others.on);
   world.audio = createAudio(); // [audio hook]
   world.chase = new ChaseCamera(camera, hf, bIdx, ride);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
@@ -944,6 +948,8 @@ function setGhostOn(on) {
   gst.chipT = 0;
 }
 $('ghostBtn').addEventListener('click', () => setGhostOn(!ghostOn));
+function setOthersOn(on) { const O = world.others; if (O) O.on = on; const b = $('othersBtn'); b.classList.toggle('hidden', !O); b.setAttribute('aria-pressed', String(on)); b.querySelector('span').textContent = on ? 'Other riders: on' : 'Other riders: off'; if (!on) { board.hide(); tags.clear(); } }
+$('othersBtn').addEventListener('click', () => { if (world.others) setOthersOn(!world.others.on); });
 setGhostOn(ghostOn);
 
 function startRide() {
@@ -956,7 +962,7 @@ function startRide() {
   world.hud.reset(otherWay ? 1 : 0); world.hud.resize(); turnButton();
   state.mode = 'ride';
   world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0);
-  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay);
+  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay); board.reset();
   world.physics.v = devices.driving ? 0 : 2.5;
   state.held = devices.driving;
   rideClockFrom = performance.now();
@@ -1030,7 +1036,7 @@ function pauseRide() {
   state.mode = 'paused'; voice.quiet();
   $('pauseStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Time<b>${fmtTime(state.time)}</b></div>`
     + (heart ? `<div>On “Perfect”<b>${fmtTime(heart.steer.time.perfect)}</b></div>` : `<div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`)
-    + `<div>Climbing<b>${Math.round(rec ? rec.elev : 0)} m</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>` + rpmRow() + burnRow();
+    + `<div>Climbing<b>${Math.round(rec ? rec.elev : 0)} m</b></div><div>Avg power<b>${rec && rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 220} W</b></div>` + rpmRow() + placeRow() + burnRow();
   ui.pause.classList.remove('hidden');
   saveRide();
   world.audio?.pause(); // [audio hook]
@@ -1062,7 +1068,7 @@ function finishRide() {
   $('finNote').textContent = rec._newBest ? 'Your ghost will ride this one next time.'
     : best && !best.pacer && isP2P() ? `Your best: ${fmtTime(best.lapTime)}` : n > 0 && rec.bestLap ? `Fastest lap: ${fmtTime(rec.bestLap)}` : '';
   $('finStats').innerHTML = `<div>Distance<b>${(state.dist / 1000).toFixed(2)} km</b></div><div>Avg speed<b>${(state.time > 0 ? state.dist / state.time * 3.6 : 0).toFixed(1)} km/h</b></div>`
-    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div>` + rpmRow() + `<div>Climbing<b>${Math.round(rec.elev)} m</b></div><div>Top speed<b>${(rec.maxV * 3.6).toFixed(1)} km/h</b></div>` + burnRow();
+    + `<div>Avg power<b>${rec.time > 0 ? Math.round(rec.kj * 1000 / rec.time) : 0} W</b></div>` + rpmRow() + placeRow() + `<div>Climbing<b>${Math.round(rec.elev)} m</b></div><div>Top speed<b>${(rec.maxV * 3.6).toFixed(1)} km/h</b></div>` + burnRow();
   ui.finish.classList.remove('hidden');
   $('finAgain').focus({ preventScroll: true });
 }
@@ -1174,7 +1180,7 @@ function frame(now, manual) {
     if (chase.fade !== lastFade) { lastFade = chase.fade; fadeEl.style.opacity = lastFade.toFixed(3); }
     updateGhost(vdt, true);
     world.hud.update(vdt, { speed: v, power: physics.P, rpm: state.rpm, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: route.own(state.s), way: route.turned ? 1 : 0, from: state.from, kcal: rec ? rec.kcal : 0, ghost: gst.on });
-    news.update(vdt); if (finished) finishRide();
+    board.update(vdt, others() && others().field); news.update(vdt); if (finished) finishRide();
   } else if (state.mode === 'title') {
     devices.updateGrade(0);
     titleT += dt;
@@ -1193,7 +1199,7 @@ function frame(now, manual) {
     rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
-  if (world.others) world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride');
+  if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride'); if (state.mode !== 'title' && world.others.on) tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
   const place = world.route.there.wrapS(world.route.own(state.s));   // where on the way there the rider is, whichever way they ride
   if (world.air) world.air.step(dt, place, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly
