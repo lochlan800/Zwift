@@ -172,7 +172,7 @@ export function sliceLine(def, from, to) {
 
 // Constant-power cyclist physics (SPEC): 220 W, 83 kg system, CdA 0.32, Crr 0.004
 export class Physics {
-  constructor() { this.P = 220; this.m = 83; this.CdA = 0.32; this.Crr = 0.004; this.rho = 1.225; this.v = 0.0; this.minV = 0.5; }
+  constructor() { this.P = 220; this.m = 83; this.CdA = 0.32; this.Crr = 0.004; this.rho = 1.225; this.v = 0.0; this.minV = 0.5; this.h = 1 / 120; }   // (h: how finely the time is cut)
   step(dt, grade) {
     const g = 9.81, th = Math.atan(grade);
     // "lowest gear": below this speed the pedal force stops growing (P / v would be unbounded at a standstill). It eases
@@ -182,7 +182,7 @@ export class Physics {
     const vF = Math.min(1.5, Math.max(0.5, 1.5 - (grade - 0.04) * 12));
     let t = dt;
     while (t > 0) {
-      const h = Math.min(t, 1 / 120); t -= h;
+      const h = Math.min(t, this.h); t -= h;
       const v = this.v;
       const F = 0.5 * this.rho * this.CdA * v * v + this.Crr * this.m * g * Math.cos(th) + this.m * g * Math.sin(th);
       const drive = this.P / Math.max(v, vF);
