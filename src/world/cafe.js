@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { sent } from '../render/diet.js';
 import { Kit, Stand, kitMaterial, PAINT, WOOD, METAL, CLOTH, PLANT, LIGHT, GLAZE, PRINT, IRON, SLATE } from './kit.js';
 import { blossomMound } from './flowers.js';
-import { plainBike } from '../ride/rider.js';
+import { plainBike } from '../ride/bike.js';
 import { pavementBoard, boardMaterial } from './boards.js';
 import { stall } from './stalls.js';
 
@@ -128,7 +128,7 @@ function trailer(low) {
 
 /** a stand to lock bikes to, and one bike beside it (looking along +z) */
 function stand() { const K = new Kit(); K.pipe([[0, 0, -0.36], [0, 0.62, -0.36], [0, 0.76, -0.24], [0, 0.76, 0.24], [0, 0.62, 0.36], [0, 0, 0.36]], 0.024, STEEL, METAL, 8, 26, { tight: 0.3 }); for (const z of [-0.36, 0.36]) K.cyl(0.055, 0.055, 0.012, 0, 0, z, STEEL, METAL, 10); return K.done(); }
-function bike() { const b = plainBike('low'), K = new Kit(), kind = [SLATE, METAL, GLAZE, IRON, SLATE]; for (let i = 0; i < b.t.length; i++) K.k.push(kind[b.m[i]], b.t[i], 0, 0); K.p = b.p; K.n = b.n; K.c = b.c; return K.done(); }
+function bike() { const b = plainBike(), K = new Kit(), kind = [SLATE, METAL, GLAZE, IRON, SLATE]; for (let i = 0; i < b.t.length; i++) K.k.push(kind[b.m[i]], b.t[i], 0, 0); K.p = b.p; K.n = b.n; K.c = b.c; return K.done(); }
 
 /** a wire with bulbs on it from point to point, hanging through between them */
 function bulbs(K, P, step = 0.46, sag = 0.34) {

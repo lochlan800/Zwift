@@ -15,7 +15,7 @@ export function along(list, y) { const mm = clamp(y * 1000, DOWN[0], DOWN[DOWN.l
 /** how far a point of the lower leg goes forward (metres) */
 export function shinShift(x, y, z) {
   if (Math.abs(x) > 0.085 || y > 0.46) return 0;
-  const f = along(WAS_FRONT, y), b = along(WAS_BACK, y), to = along(BACK, y); return to + (along(FRONT, y) - to) * clamp((z - b) / (f - b), -0.1, 1.1) - z;
+  const f = along(WAS_FRONT, y), b = along(WAS_BACK, y), t = clamp((z - b) / (f - b), 0, 1); return (along(BACK, y) - b) * (1 - t) + (along(FRONT, y) - f) * t;
 }
 // the kneecap, from the thigh's side (the joint is `thigh` down from the hip) and from the shin's
 const capShift = (x, y, z, thigh) => clamp((z - 0.01) / 0.03, 0, 1) * (0.0050 * bell(y, thigh - 0.007, 0.024) * bell(x, 0, 0.026) - 0.0036 * bell(y, thigh - 0.060, 0.022) * bell(x, 0, 0.030) - 0.0030 * bell(y, thigh - 0.005, 0.030) * (bell(x, 0.044, 0.014) + bell(x, -0.044, 0.014)));

@@ -16,6 +16,10 @@ async function pixels(b, w, h) {
   const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close(); return g.getImageData(0, 0, w, h).data;
 }
 
+// Cranks, chainrings and bolts were made in bare grey metal. A race bike has them in black; only the teeth of the big ring, where the chain has worn it off, shine.
+// Gives the shade (as it is stored: the root of it), or nothing for metal elsewhere. y, z: at rest, with the cranks' axle where rig.json has it (bb)
+const ringTone = (y, z) => { const r = Math.hypot(y - 0.27, z + 0.09); return r > 0.115 ? 0 : r > 0.0985 ? 148 : r > 0.092 ? 58 : 44; };
+
 /** -> { geometry, material, stats, addMuscles(Bm, B, dims) } for this quality tier */
 export async function loadFigure(bytes, tier, renderer) {
   const pk = readPack(bytes, 'RDR1'), at = (k) => pk.cut(pk.blobs[k]), Q = PIC[tier] || PIC.medium, lod = Math.max(0, pk.lods.findIndex((l) => l[0] === tier)), nAll = pk.nv, n = pk.upto[pk.lods.length - 1 - lod], [QP, QU, QN, QW] = pk.q;
@@ -28,6 +32,7 @@ export async function loadFigure(bytes, tier, renderer) {
     let rest = QW; for (let a = 0; a < 3; a++) { bw[i * 4 + a + 1] = W3[i * 3 + a]; rest -= W3[i * 3 + a]; } bw[i * 4] = Math.max(0, rest);
     const c = code[i], p = c > 2 ? pk.plain[c - 3] : null;                // painted (0 skin, 1 cloth, 2 glossy) or a plain colour; the last number: openness of a plain part, strength of the bumps on a painted one
     for (let a = 0; a < 3; a++) tint[i * 4 + a] = p ? Math.round(Math.sqrt(p[a]) * 255) : 255; tint[i * 4 + 3] = p ? ao[i] : 255; mat[i * 4] = p ? p[4] : c; mat[i * 4 + 1] = p ? 1 : 0; mat[i * 4 + 2] = p ? Math.round(p[3] * 255) : 0;
+    const m = p && p[4] === 3 ? ringTone(position[i * 3 + 1], position[i * 3 + 2]) : null; if (m) for (let a = 0; a < 3; a++) tint[i * 4 + a] = m;
   }
   const lists = unpackLists(at('ix'), pk.nc, pk.lods.map((l) => l[1] / 3)), from = pk.lods.slice(0, lod).reduce((s, l) => s + l[1], 0);
   const geometry = new THREE.BufferGeometry(), A = (a, s, u) => new THREE.BufferAttribute(a, s, u);

@@ -3,8 +3,8 @@
 // The ground under a ride has small steps in it: a path laid on the mud, one road running into another. A bike put down by its middle alone
 // cuts into such a step with the front wheel and hangs in the air with the back one. Here each wheel has a height of its own and climbs a
 // step as a round wheel does: it touches the edge a hand's width before it gets there, and is never in the ground.
-export const REAR = -0.505, FRONT = 0.485;      // where the wheels touch the ground, metres from the middle of the bike
-const R = 0.336, REACH = 0.24, CELL = 0.06, N = 64;    // the wheel, how far to its sides the ground can touch it, and how close together the places are that are looked at (N of them are remembered)
+export const REAR = -0.505, FRONT = 0.515, RADIUS = 0.336;      // where the wheels touch the ground, metres from the middle of the bike
+const R = RADIUS, REACH = 0.24, CELL = 0.06, N = 64;    // the wheel, how far to its sides the ground can touch it, and how close together the places are that are looked at (N of them are remembered)
 const STEEP = 0.2, FINE = 4;                           // where the ground is steeper than this from one place to the next there may be an edge: that piece is looked at in quarters
 // the highest that a straight piece of ground pushes the wheel: it begins u0 metres ahead of the wheel at height a and is at b after L metres. The tyre
 // stands u^2 / 2R clear of the ground u metres ahead

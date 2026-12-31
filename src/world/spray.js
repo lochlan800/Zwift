@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { U } from './shared.js';
+import * as WHEEL from '../ride/wheels.js';
 
 // What wheels throw up. On wet roads: drops that fly off the bike's tyres (up the back of the wheel, over the rider's back and down behind,
 // as they do without mudguards) and clouds of fine spray behind the bike and every moving car. On the cross-country courses flecks of mud, on
 // dry stone paths a little dust. Every drop and every puff knows from the clock alone where it is, so nothing is kept from frame to frame.
 // It is only to look at: it never slows the rider down.
-const REAR = [0.336, -0.505], FRONT = [0.336, 0.485];   // wheel hubs: height, metres ahead of the bike's middle (ride/rider.js)
+const REAR = [WHEEL.RADIUS, WHEEL.REAR], FRONT = [WHEEL.RADIUS, WHEEL.FRONT];   // wheel hubs: height, metres ahead of the bike's middle
 const CARS = 6;                                        // clouds behind this many cars at once (the bike's own cloud comes first)
 
 const HASH = 'float hs(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }';
