@@ -10,7 +10,7 @@
   "dressing": { "riderAvoidsTraffic": true, "xcCourse": false },
   "picker": {
     "label": "Horbury Sprint", "sub": "Road", "badge": "Point to point", "icon": "p2p", "order": 90, "hidden": true,
-    "desc": "Test course (only listed with ?dev=1): the first 3&nbsp;km of the Horbury loop, start to finish, to check point-to-point rides."
+    "desc": "Test course (only listed with ?dev=1&drafts=1): the first 3&nbsp;km of the Horbury loop, start to finish, to check point-to-point rides."
   },
   "stats": { "lengthM": 3000 },
   "source": { "note": "test course for point-to-point rides; reuses the Horbury line" }

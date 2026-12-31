@@ -33,4 +33,5 @@ Rides and settings are kept by the browser under the site's address, so the addr
 - `xvfb-run node page/test/trainer.cjs <address> days|remember|ride`: a made-up trainer, picked in the browser's list, lost, found again, and the next day.
 - `node page/test/rides.cjs <address> <rides> <quality> laptop|phone`: every ride once.
 - `report.cjs`, `send.cjs`, `goals.cjs <address> …`: the page after a ride, the file for Strava, the goal for the week with badges and news.
+- `node page/test/heart.cjs <address> pretend <quality> laptop|phone` and `xvfb-run node page/test/heart.cjs <address> strap <quality> laptop`: the heart rate ride (docs/heart-ride.md).
 - `node page/test/monkey.cjs <address> <quality> laptop|phone <seed>`: presses everything at random and looks for mistakes.

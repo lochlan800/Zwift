@@ -118,10 +118,10 @@ const SLOW = +(new URLSearchParams(location.search).get('slow') || 0);   // debu
 // Courses come from the registry (src/courses/<id>.json): name, surface (crr = rolling resistance, also sent to a
 // smart trainer so grass feels heavier), the line in the world data, storage keys and per-course behaviour.
 // ?dev=1 also lists courses still waiting for approval (picker.hidden).
-const DEV = new URLSearchParams(location.search).has('dev');
+const DEV = new URLSearchParams(location.search).has('dev'), DRAFTS = DEV && new URLSearchParams(location.search).has('drafts');   // (drafts: rides that only the tests use)
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const HOME_DESC = (() => {
-  const list = REG.visible(DEV), n = list.length;
+  const list = REG.visible(DRAFTS), n = list.length;
   const towns = [...new Set(list.map((c) => c.region.split(',')[0].trim()).filter(Boolean))];
   const b = list.map((c) => c.picker.blurb || c.name);
   const what = n > 1 ? b.slice(0, -1).join(', ') + ' and ' + b[n - 1] : b[0] || '';
@@ -258,7 +258,7 @@ const ICONS = {
   heart: `<path d="${HEART}"/>`,
 };
 const escH = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-$('coursePick').innerHTML = REG.visible(DEV).concat(REG.made(), C && C.picker.hidden && !DEV ? [C] : []).map((c) => `<button class="cp-opt${c.made ? ' cp-heart' : ''}" role="radio" aria-checked="false" data-course="${c.id}">`
+$('coursePick').innerHTML = REG.visible(DRAFTS).concat(REG.made(), C && C.picker.hidden && !DRAFTS ? [C] : []).map((c) => `<button class="cp-opt${c.made ? ' cp-heart' : ''}" role="radio" aria-checked="false" data-course="${c.id}">`
   + `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[c.topology === 'p2p' ? 'p2p' : c.picker.icon] || ICONS.road}</svg>`
   + `<span><b>${escH(c.picker.label)}</b><small>${escH(pickerSub(c))}${c.picker.hidden ? ' · draft' : ''}</small></span>`
   + '<svg class="cp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>').join('');
