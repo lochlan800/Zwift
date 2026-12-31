@@ -71,7 +71,7 @@ export function buildGraph(features) {
         if (j - start >= 1) {
           const m = j - start + 1;
           const e = { id: edges.length, a: nodeId(base[i] + start), b: nodeId(v), n: m, first: start, road: r, k: r.k, w: r._w || r.w || 5.5, name: r.n || '',
-            lim: DRIVE[r.k].lim, rank: DRIVE[r.k].rank, x: new Float32Array(m), y: new Float32Array(m), z: new Float32Array(m), cum: new Float32Array(m),
+            lim: r.pace || DRIVE[r.k].lim, rank: DRIVE[r.k].rank, x: new Float32Array(m), y: new Float32Array(m), z: new Float32Array(m), cum: new Float32Array(m),
             tx: new Float32Array(m), tz: new Float32Array(m), cap: new Float32Array(m), len: 0, bus: false };
           for (let q = 0; q < m; q++) {
             const p = r.p[start + q]; e.x[q] = p[0]; e.y[q] = p[1]; e.z[q] = p[2];
@@ -92,7 +92,7 @@ export function buildGraph(features) {
               const l0 = Math.hypot(d0x, d0z) || 1, l1 = Math.hypot(d1x, d1z) || 1;
               const ang = Math.acos(Math.min(1, Math.max(-1, (d0x * d1x + d0z * d1z) / (l0 * l1))));
               const R = (l0 + l1) * 0.5 / Math.max(ang, 1e-3);
-              e.cap[q] = Math.min(99, Math.max(3.2, Math.sqrt(2.4 * R)));
+              e.cap[q] = Math.min(99, Math.max(3.2, Math.sqrt((r.pace ? 4.5 : 2.4) * R)));
             }
             e.bus = (e.name && BUS_NAMES.has(e.name)) || e.rank >= 4;
             edges.push(e);

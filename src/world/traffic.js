@@ -12,10 +12,11 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
   const graph = buildGraph(features);
   const crossings = ctx.crossings || buildCrossings(ctx.tc);
   const held = [...crossings], fixed = held.length;            // places where cars wait while somebody is on the road: the zebra crossings, then side streets somebody walks over
-  const nCars = cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 26 : 38;
-  const nBus = cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 3 : 4;
+  const quiet = !!ctx.quiet;                                  // one lonely road (the heart rate ride): a car now and then, no buses
+  const nCars = quiet ? 5 : cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 26 : 38;
+  const nBus = quiet ? 0 : cfg.tier === 'low' ? 2 : cfg.tier === 'medium' ? 3 : 4;
   const N = nCars + nBus;
-  const R_SPAWN = [110, 380], R_DESPAWN = 470;
+  const R_SPAWN = quiet ? [360, 470] : [110, 380], R_DESPAWN = quiet ? 550 : 470;   // (quiet: one sees far, and a driver who passes the rider must know what is coming)
 
   const fleet = ctx.fleet, types = fleet.types;
 
@@ -85,7 +86,8 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     return best;
   }
   function spawn(v, cx, cz) {
-    const ahead = rnd() < 0.55 && rider.v >= 0;
+    if (quiet && veh.some((o) => o.on && o.overtaking)) return false;   // (nobody comes towards a driver who is out passing)
+    const ahead = !quiet && rnd() < 0.55 && rider.v >= 0;
     const e = (ahead && pickAhead(v.bus ? graph.busGrid : graph.grid)) || pickEdge(v.bus ? graph.busGrid : graph.grid, cx, cz);
     if (!e) return false;
     const dir = rnd() < 0.5 ? 1 : -1, s = rnd() * e.len;
@@ -95,7 +97,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     if (dc < (ahead ? 75 : R_SPAWN[0] * 0.9) || dc > R_DESPAWN - 30) return false;
     for (const o of veh) if (o.on && o !== v && Math.hypot(o.x - out.x, o.z - out.z) < 16) return false;
     v.on = true; v.e = e; v.dir = dir; v.s = s;
-    v.off = laneOff(e); v.offT = v.off; v.offV = 0; v.sqT = 0; v.yaw = undefined; v.v = Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
+    v.off = laneOff(e); v.offT = v.off; v.offV = 0; v.sqT = 0; v.yaw = undefined; v.v = quiet ? e.lim * 0.8 : Math.min(e.lim * 0.6, 6); v.bx = v.bz = v.byaw = 0;
     v.stall = 0; v.ghost = 0; v.stop = 0; v.overtaking = false; v.lastStopE = -1; v.yieldR = 0;
     v.next = null; v.nextFor = null; v.turn = 0; v.indT = 0; v.brakeT = 0; v.prevV = v.v; v.res = -1; v.lights = lightsWanted; v.lightsT = 0; v.wasStopped = false; v.ghostR = 0;
     const p = fleet.pick(rnd, v.bus ? 'bus' : 'moving'); v.type = p.type; v.c = p.c; v.c2 = p.c2; v.seed = p.seed; v.len = p.len; v.half = v.hw = p.half; v.high = p.high; v.vf = v.bus ? 0.9 : 0.82 + rnd() * 0.3; v.steer = 0; v.lod = 2;
@@ -278,7 +280,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       // to stop blocks the move
       const stuck = P.v < 3 || (P.remainJ !== undefined && P.remainJ < 30) || P.stop > 0;
       const line = Math.max(target, oncLim);                             // where we'd actually ride
-      let blocked = !stuck && line > target + 0.25;                      // not enough room to pass a moving car cleanly
+      let blocked = !stuck && (quiet || line > target + 0.25);           // not enough room to pass a moving car cleanly (on the quiet road they just drive on)
       if (!blocked) for (const o of veh) {
         if (!o.on || o.tx * fx + o.tz * fz > -0.3) continue;            // oncoming only
         const al = alo(o), la = lat(o) + applied;
@@ -326,7 +328,7 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     const node = graph.nodes[v.dir > 0 ? e.b : e.a];
     const junction = node.out.length >= 3;
     v.remainJ = junction ? remain : 99;
-    if (remain < 40) vt = Math.min(vt, Math.sqrt((junction ? 3.5 : 6) ** 2 + 2 * 2.5 * Math.max(0, remain - 4)));
+    if (remain < 40 && !(e.road.pace && node.out.length === 2)) vt = Math.min(vt, Math.sqrt((junction ? 3.5 : 6) ** 2 + 2 * 2.5 * Math.max(0, remain - 4)));
     // choose the turn early so the indicator comes on before the junction
     if (remain < 45 && v.nextFor !== e) { v.next = nextEdge(v); v.nextFor = e; v.turn = junction ? turnOf(v, v.next) : 0; }
     if (remain >= 45 && v.nextFor !== e) v.turn = 0;
@@ -336,9 +338,9 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     // a cyclist closing from behind: don't dawdle (the rider has no avoidance, so slow cars would be ridden through)
     v.closing = false; v.rAlong = 99;
     { const rdx = v.x - rider.x, rdz = v.z - rider.z, ra = rdx * fx0(v) + rdz * fz0(v);
-      if (ra > 0 && ra < 45 && Math.abs(rdx * fz0(v) - rdz * fx0(v)) < 3.2 && rider.v > v.v - 0.5) {
+      if (ra > 0 && ra < (quiet ? 90 : 45) && Math.abs(rdx * fz0(v) - rdz * fx0(v)) < (quiet ? 6 : 3.2) && rider.v > v.v - (quiet ? 4 : 0.5)) {
         v.closing = true; v.rAlong = ra;
-        vt = Math.max(vt, Math.min(e.lim * 1.1, rider.v + 2.5));
+        vt = Math.max(vt, Math.min(e.lim * (quiet ? 1.4 : 1.1), rider.v + (quiet ? 5 : 2.5)));
         if (v.stop > 0 && ra < 70) v.stop = 0;           // buses and cars cancel a stop in the rider's path
       } }
     // the rider is held in behind (oncoming traffic, can't pass): keep ahead of them rather than be ridden into
@@ -429,11 +431,13 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
     // --- overtake a slow cyclist when the oncoming lane is clear
     const lane = laneOff(e);
     if (blockRider && gap < 24 && rider.v < v.v * 0.8 + 3 && !v.bus && !v.overtaking && v.ghost <= 0) {
+      // (quiet: they go faster, so look as far as somebody coming could get to while this one passes; there is no other road they could be on)
+      const vp = Math.max(e.lim * v.vf, Math.min(e.lim * 1.25, rider.v + 5)), clearOf = quiet ? Math.min(500, (vp + 18) * (48 / Math.max(1.5, vp - rider.v) + 1.5)) : 90;
       let clear = true;
       for (const o of veh) {
         if (!o.on || o === v) continue;
         const dx = o.x - v.x, dz = o.z - v.z, al = dx * fx + dz * fz;
-        if (al > -10 && al < 90 && Math.abs(dx * fz - dz * fx) < 9 && (o.tx * fx + o.tz * fz) < 0.3) { clear = false; break; }
+        if (al > -10 && al < clearOf && Math.abs(dx * fz - dz * fx) < (quiet ? 240 : 9) && (o.tx * fx + o.tz * fz) < 0.3) { clear = false; break; }
       }
       if (clear) { v.overtaking = true; v.offT = -Math.max(lane + 0.55, v.hw + 1.15); v.indT = 2.2; v.indDir = 1; }   // >= ~2 m clear of rider and chase camera
     }
@@ -443,14 +447,14 @@ export function createTraffic(scene, features, hf, cfg, ctx = {}) {
       if (al > v.len * 0.5 + rider.len * 0.5 + 3) for (const o of veh) {   // something coming the other way and not yet alongside the rider: tuck back in
         if (!o.on || o === v || (o.tx * fx + o.tz * fz) > -0.3) continue;
         const ox = o.x - v.x, oz = o.z - v.z, oa = ox * fx + oz * fz;
-        if (oa > 0 && oa < 40 && Math.abs(ox * fz - oz * fx) < 4) { abort = true; break; }
+        if (oa > 0 && oa < (quiet ? 90 : 40) && Math.abs(ox * fz - oz * fx) < (quiet ? 12 : 4)) { abort = true; break; }
       }
       if (al < -8 || Math.hypot(dx, dz) > 60 || abort) { v.overtaking = false; v.offT = lane; v.indT = 1.4; v.indDir = -1; }
     } else v.offT = (v.closing || (v.sqT = squeeze ? 2.5 : Math.max(0, (v.sqT || 0) - dt)) > 0) ? Math.max(lane, Math.min(lane + 0.9, e.w * 0.5 - v.hw - 0.05)) : lane;   // hug the kerb for a closing cyclist / oncoming car on a narrow road
     // lateral: critically damped spring (no jerky steps), speed-limited
-    const wn = v.overtaking ? 2.2 : 1.4;
+    const wn = v.overtaking || quiet ? 2.2 : 1.4;
     v.offV = (v.offV || 0) + ((v.offT - v.off) * wn * wn - 2 * wn * (v.offV || 0)) * dt;
-    const latV = v.overtaking ? 2.2 : 1.1;
+    const latV = v.overtaking || quiet ? 2.2 : 1.1;
     v.offV = Math.max(-latV, Math.min(latV, v.offV));
     v.off += v.offV * dt;
     // --- car following

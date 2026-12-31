@@ -153,7 +153,7 @@ export function makeLand(seed) {
 
   // ---- the road itself, in pieces, as the traffic needs it
   const road = ring.P.map(([x, z]) => [x, LEVEL, z]), n = road.length, parts = Math.round(L / 190);
-  for (let i = 0; i < parts; i++) { const a = Math.round(i * n / parts), b = Math.round((i + 1) * n / parts), p = []; for (let k = a; k <= b; k += 2) p.push(road[k % n].slice()); if ((b - a) % 2) p.push(road[b % n].slice()); roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, p }); }
+  for (let i = 0; i < parts; i++) { const a = Math.round(i * n / parts), b = Math.round((i + 1) * n / parts), p = []; for (let k = a; k <= b; k += 2) p.push(road[k % n].slice()); if ((b - a) % 2) p.push(road[b % n].slice()); roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, p }); }   // (pace: how fast the cars go here, m/s, right through where one piece meets the next)
 
   // ---- animals: in fields one can look into from the road (a fence there, no wall); squirrels where it goes through a wood
   const herds = []; { const kinds = [['sheep', 16, 15, 21], ['cow', 8, 12, 17, 'red'], ['sheep', 13, 13, 18], ['horse', 4, 9, 14], ['cow', 9, 13, 18, 'pied'], ['sheep', 15, 14, 20], ['cow', 7, 11, 17, 'red'], ['sheep', 12, 12, 18]], a = rnd() * L;

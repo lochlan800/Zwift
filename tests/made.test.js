@@ -1,4 +1,6 @@
 // The heart rate ride (src/made/): its land, its hills, how they get into the picture, and the steering by the heart.
+import * as THREE from 'three';
+import { createTraffic } from '../src/world/traffic.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -112,4 +114,16 @@ test('badges and records: only with a heart of one\'s own', () => {
   const has = (R, id) => badgesOf(R, reg).all.find((b) => b.id === id), pre = [ride(1, { at: 140, perfect: 2000, faster: 10, slower: 10, warm: 60, lost: 0, pretend: 1 })], own = [...pre, ride(2, { at: 140, perfect: 700, faster: 10, slower: 10, warm: 60, lost: 0 })];
   assert.equal(has(pre, 'heart').at, null); assert.equal(has(pre, 'perfect-10').at, null); assert.equal(has(own, 'heart').at, own[1].start); assert.equal(has(own, 'perfect-10').at, own[1].start); assert.equal(has(own, 'perfect-30').at, null);
   assert.equal(summarize(pre, reg).R.perfect, null); assert.equal(summarize(own, reg).R.perfect.v, 700); assert.ok(!badgesOf([], buildRegistry([{ id: 'one', name: 'One' }])).all.some((b) => b.family === 'heart'), 'a game without the ride has no badges for it');
+});
+
+test('cars on the quiet road: quick, few, never in the rider\'s way, and the rider keeps to their own side', () => {
+  const L = makeLand(22), fleet = { types: [{ wheel: [0, 1.4, -1.3, 0.33] }], moving: [], pick: (rnd) => ({ type: 0, c: new THREE.Color(), c2: new THREE.Color(), seed: rnd(), len: 4.4, half: 0.92, high: 1.5 }) };
+  for (const kmh of [22, 40]) {
+    const T = createTraffic(new THREE.Scene(), L.features, null, { tier: 'medium' }, { tc: { crossings: [] }, fleet, quiet: true }), dt = 1 / 30, v = kmh / 3.6, cam = new THREE.Vector3(), P = new THREE.Vector3(); let s = 0, touched = 0, out = 0, sum = 0, n = 0, passed = 0; const was = new Map();
+    for (let i = 0; i < 480 / dt; i++) {
+      s += v * dt; const [x, z, tx, tz] = L.ring.place(s, 1.35); P.set(x, 200, z); cam.set(x - tx * 6, 202, z - tz * 6); T.riderCtl.applied = 0; T.update(dt, cam, P, Math.atan2(tx, tz), v, false); if (T.riderCtl.shift < -0.3) out++;
+      for (const c of T.vehicles) { if (!c.on) { was.delete(c); continue; } const dx = c.x - x, dz = c.z - z, al = dx * c.tx + dz * c.tz, la = dx * c.tz - dz * c.tx, same = c.tx * tx + c.tz * tz > 0; if (Math.abs(al) < c.len / 2 + 0.9 && Math.abs(la) < c.hw + 0.28) touched++; if (same && was.get(c) < 0 && al >= 0 && al < 5) passed++; was.set(c, al); sum += c.v; n++; }
+    }
+    assert.equal(touched, 0, `${kmh} km/h: no car touches the rider`); assert.equal(out, 0, `${kmh} km/h: the rider never has to swing out`); assert.ok(sum / n * 3.6 > 45, `cars at ${(sum / n * 3.6).toFixed(0)} km/h`); if (kmh === 22) assert.ok(passed >= 5, `${passed} cars went by`);
+  }
 });

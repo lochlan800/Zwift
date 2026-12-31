@@ -705,7 +705,7 @@ async function build() {
   // along it was built and is asked for; `ride` is the one being ridden, which changes when the rider turns round (ride.own(s): the same place on the way there)
   const back = route.closed && !world.raceLen && !made ? wayBack(route, mu ? null : otherLane(route, roadIdx), mu ? null : (P) => smoothCourse({ pts: P, lead: 0 }, { closed: true, reach: 0.5, tight: 0.7 }).pts) : null; if (back && mu) back.buildCornerLimits(mu);
   const ride = world.route = bothWays(route, back); world.turn = new UTurn(ride);
-  try { world.traffic = createTraffic(scene, features, hf, cfg, { tc, fleet: world.fleet }); } catch (e) { console.error('traffic failed', e); }
+  try { world.traffic = createTraffic(scene, features, hf, cfg, { tc, fleet: world.fleet, quiet: !!made }); } catch (e) { console.error('traffic failed', e); }
   progress(0.95, 'Inviting the crowd');
   await nextFrame();
   try {
