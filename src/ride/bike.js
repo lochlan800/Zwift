@@ -21,6 +21,7 @@ const FINE = {
   medium: { ring: 16, rows: 3, wheel: 64, tyre: 8, small: 9, drop: 24, spokes: 20, cogs: 5, teeth: 0.6, fine: true },
   low: { ring: 12, rows: 2, wheel: 44, tyre: 6, small: 6, drop: 14, spokes: 16, cogs: 3, teeth: 0, fine: false },
   rack: { ring: 8, rows: 1, wheel: 22, tyre: 4, small: 5, drop: 8, spokes: 10, cogs: 1, teeth: 0, fine: false },     // one that stands about somewhere
+  field: { ring: 8, rows: 1, wheel: 24, tyre: 4, small: 4, drop: 6, spokes: 12, cogs: 1, teeth: 0, fine: false },    // those of the other riders, from near by
 };
 
 // ---------------------------------------------------------------- colours and what things are made of
@@ -229,6 +230,44 @@ export function plainBike(tier = 'rack') {
   for (const g of bikeParts(tier)) put(g); for (const [rear, at] of [[true, RA], [false, FA]]) for (const g of wheelParts(rear, tier).flat()) if (g.name !== 'pic') put(g, at); return o;
 }
 
+// ---------------------------------------------------------------- the bikes of the other riders (fieldview.js)
+/** corners that are the same in everything become one, with an index */
+function weld(g) {
+  const at = Object.entries(g.attributes), n = g.attributes.position.count, seen = new Map(), keep = [], ix = new Uint16Array(n);
+  for (let i = 0; i < n; i++) { let k = ''; for (const [name, a] of at) { const f = name === 'position' ? 2e4 : name === 'normal' ? 60 : 1e3; for (let c = 0; c < a.itemSize; c++) k += Math.round(a.array[i * a.itemSize + c] * f) + ','; } let j = seen.get(k); if (j === undefined) { j = keep.length; seen.set(k, j); keep.push(i); } ix[i] = j; }
+  const o = new THREE.BufferGeometry(); for (const [name, a] of at) { const d = new a.array.constructor(keep.length * a.itemSize); keep.forEach((i, j) => { for (let c = 0; c < a.itemSize; c++) d[j * a.itemSize + c] = a.array[i * a.itemSize + c]; }); o.setAttribute(name, new THREE.BufferAttribute(d, a.itemSize, a.normalized)); } o.setIndex(new THREE.BufferAttribute(ix, 1)); return o;
+}
+/** One of them from near by, all in one: aPart 0 the frame, 1 and 2 the rear and the front wheel, 3 and 4 what one can tell their turning by. The place of an axle: AXLES */
+export const AXLES = [RA, FA];
+export function fieldBike() {
+  const G = [], put = (list, part, at) => { for (const g of list) { if (at) g.translate(...at); g.setAttribute('aPart', new THREE.BufferAttribute(new Uint8Array(g.attributes.position.count).fill(part), 1)); G.push(g); } };
+  put(bikeParts('field'), 0); for (const [rear, at, k] of [[true, RA, 1], [false, FA, 2]]) { const [still, turns] = wheelParts(rear, 'field'); put(still, k, at); put(turns, k + 2, at); } return weld(mergeGeometries(G));
+}
+/** One of them from further off, as few lines: { p, n: corners and directions, c: shares of the three team colours or a colour of its own, m: 1 paint, 0 not }. far: from so far that a wheel is a ring and the frame a few sticks */
+export function sketchBike(far) {
+  const o = { p: [], n: [], c: [], m: [] }, put = (g, col) => { if (g.index) g = g.toNonIndexed(); const [c, f] = STUFF[col], own = c.isColor ? [c.r, c.g, c.b] : c; o.p.push(...g.attributes.position.array); o.n.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) { o.c.push(...own); o.m.push(f === 'PAINT' ? 1 : 0); } };
+  // a tube from a to b, `thin` times as wide as it is deep
+  const T = (a, b, r0, r1, col, thin = 1, seg = far ? 3 : 5) => { a = V(a); b = V(b); const l = a.distanceTo(b), g = new THREE.CylinderGeometry(r1, r0, l, seg, 1, true).translate(0, l / 2, 0).scale(1, 1, 1), q = new THREE.Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize()); g.applyMatrix4(new THREE.Matrix4().compose(a, q, ONE)); if (thin !== 1) { const m = (a.x + b.x) / 2; g.translate(-m, 0, 0).scale(thin, 1, 1).translate(m, 0, 0); } put(g, col); };
+  const gy = RIG.wrist[1] - 0.985, gz = RIG.wrist[2] - 0.462, by = 0.925 + gy, bz = 0.445 + gz, two = (f) => [-1, 1].forEach(f);
+  T([0, 0.742, 0.332], [0, 0.262, -0.088], 0.036, 0.038, 'a', 0.66); T([0, 0.860, 0.322], [0, 0.802, -0.246], 0.021, 0.018, 'a', 0.85); T([0, 0.258, seatZ(0.258)], [0, SEAT_TOP, seatZ(SEAT_TOP)], 0.033, 0.026, 'a', 0.56);
+  if (far) {
+    T([0, 0.900, steer(0.9)], [0, FA[1], FA[2]], 0.036, 0.020, 'b', 0.9); T([0, 0.690, -0.236], [0, RA[1], RA[2]], 0.018, 0.016, 'a', 2.6); T([0, 0.268, -0.09], [0, RA[1], RA[2]], 0.018, 0.016, 'a', 2.6);
+    T([-0.19, by - 0.03, bz + 0.04], [0.19, by - 0.03, bz + 0.04], 0.026, 0.026, 'tape'); T([0, 0.925, -0.434], [0, 0.930, -0.172], 0.035, 0.016, 'saddle', 1.5);
+  } else {
+    T([0, 0.690, steer(0.69)], [0, 0.894, steer(0.894)], 0.036, 0.033, 'b', 0.7); T([0, SEAT_TOP - 0.02, seatZ(SEAT_TOP - 0.02)], [0, 0.920, seatZ(0.92)], 0.019, 0.019, 'carbon', 0.6);
+    T([0, 0.929, -0.434], [0, 0.930, -0.300], 0.030, 0.034, 'saddle', 1.9); T([0, 0.930, -0.300], [0, 0.929, -0.172], 0.034, 0.012, 'saddle', 1.5);
+    two((s) => {
+      T([s * 0.012, 0.680, -0.240], [s * 0.062, 0.343, -0.506], 0.012, 0.010, 'a', 0.8); T([s * 0.030, 0.268, -0.100], [s * 0.066, 0.336, -0.500], 0.018, 0.013, 'a', 0.6); T([s * 0.024, 0.690, steer(0.69)], [s * 0.053, FA[1], FA[2]], 0.028, 0.013, 'b', 0.5);
+      T([s * 0.130, by - 0.002, bz + 0.010], [s * 0.187, by - 0.045, bz + 0.081], 0.014, 0.015, 'tape'); T([s * 0.187, by - 0.045, bz + 0.081], [s * 0.200, by - 0.145, bz - 0.013], 0.015, 0.015, 'tape');
+    });
+    T([0, 0.900, steer(0.9)], [0, by, bz], 0.017, 0.013, 'carbon'); T([-0.14, by, bz], [0.14, by, bz], 0.013, 0.013, 'carbon');
+    T([0, 0.420, 0.006], [0, 0.590, 0.155], 0.035, 0.034, 'c'); T([0, 0.455, -0.082], [0, 0.655, -0.144], 0.034, 0.033, 'c'); T([-0.058, RA[1], RA[2]], [0.058, RA[1], RA[2]], 0.026, 0.026, 'matt'); T([-0.05, FA[1], FA[2]], [0.05, FA[1], FA[2]], 0.018, 0.018, 'matt');
+  }
+  // the wheels: tyre and rim in one ring
+  const R = R_WHEEL, ring = far ? [[0.004, R - 0.078], [0.016, R - 0.020], [0, R], [-0.016, R - 0.020], [-0.004, R - 0.078]].filter((_, i) => i % 2 === 0) : [[0.004, R - 0.082], [0.0152, R - 0.034], [0.0135, R - 0.009], [0, R], [-0.0135, R - 0.009], [-0.0152, R - 0.034], [-0.004, R - 0.082]];
+  for (const at of [RA, FA]) put(turned(ring, far ? 10 : 18).translate(...at), 'rubber'); return o;
+}
+
 // ---------------------------------------------------------------- the picture: lettering and paint, as shares of the three team colours
 // Our own letters, drawn as lines on a grid 1 high: the same on every computer, whatever writing it has
 const ROUND = 0.26, ABC = {
@@ -242,6 +281,12 @@ const ROUND = 0.26, ABC = {
   8: [0.76, (p) => { p([0.38, 0], [0.76, 0, 1], [0.76, 0.48, 1], [0, 0.48, 1], [0, 0, 1], [0.40, 0]); p([0.38, 0.48], [0.76, 0.48, 1], [0.76, 1, 1], [0, 1, 1], [0, 0.48, 1], [0.40, 0.48]); }],
   2: [0.74, (p) => p([0, 0], [0.74, 0, 1], [0.74, 0.48, 1], [0, 0.48, 1], [0, 1], [0.74, 1])],
   1: [0.30, (p) => p([0, 0.10], [0.30, 0], [0.30, 1])],
+  C: [0.78, (p) => p([0.78, 0.24], [0.78, 0, 1], [0, 0, 1], [0, 1, 1], [0.78, 1, 1], [0.78, 0.76])],
+  A: [0.90, (p) => { p([0, 1], [0.45, 0], [0.90, 1]); p([0.18, 0.68], [0.72, 0.68]); }],
+  L: [0.68, (p) => p([0, 0], [0, 1], [0.68, 1])],
+  D: [0.82, (p) => p([0.30, 1], [0, 1], [0, 0], [0.82, 0, 1], [0.82, 1, 1], [0.26, 1])],
+  N: [0.82, (p) => p([0, 1], [0, 0], [0.82, 1], [0.82, 0])],
+  I: [0.04, (p) => p([0.02, 0], [0.02, 1])],
 };
 /** writes a word: x, y = its middle, h = height of the letters, slant = how far they lean, wide = stretched by, bold = thickness of the strokes as a share of h. Gives its width */
 function word(c, text, x, y, h, { slant = 0.2, wide = 1, bold = 0.21, gap = 0.36, at = 0.5 } = {}) {
@@ -250,17 +295,17 @@ function word(c, text, x, y, h, { slant = 0.2, wide = 1, bold = 0.21, gap = 0.36
   c.restore(); return all;
 }
 const A = '#ff0000', B = '#00ff00', C = '#0000ff', K = '#000000';
-/** paints it all. number: the race number */
-export function paintBike(c, { number = '21' } = {}) {
+/** paints it all. number: the race number, name: what the bike is called (letters of ABC) */
+export function paintBike(c, { number = '21', name = 'HORBURY' } = {}) {
   const W = 1024, bar = (x, y, w, h, lean, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(x + lean, y); c.lineTo(x + w + lean, y); c.lineTo(x + w, y + h); c.lineTo(x, y + h); c.fill(); };
   c.fillStyle = A; c.fillRect(0, 0, W, 512);
   // rims
-  { const [y0, y1] = PIC.rim, m = (y0 + y1) / 2; c.fillStyle = K; c.fillRect(0, y0, W, y1 - y0); c.strokeStyle = C; word(c, 'HORBURY', W * 0.36, m, 40, { wide: 1.3 }); c.strokeStyle = B; word(c, '58', W * 0.63, m, 40, { wide: 1.2 }); bar(W * 0.72, m - 4, W * 0.14, 8, 3, B); }
+  { const [y0, y1] = PIC.rim, m = (y0 + y1) / 2; c.fillStyle = K; c.fillRect(0, y0, W, y1 - y0); c.strokeStyle = C; word(c, name, W * 0.36, m, 40, { wide: 1.3 }); c.strokeStyle = B; word(c, '58', W * 0.63, m, 40, { wide: 1.2 }); bar(W * 0.72, m - 4, W * 0.14, 8, 3, B); }
   // tubes: right side and left side, each as one sees it from there. The front end is in the second colour, cut off slanting behind two thin lines
   for (const [row, left] of [[PIC.downR, false], [PIC.downL, true], [PIC.topR, false], [PIC.topL, true]]) {
     const [y0, y1] = row, h = y1 - y0, big = h > 60; c.save(); c.beginPath(); c.rect(0, y0, W, h); c.clip(); const F = (x) => (left ? W - x : x), lean = (left ? -1 : 1) * h * 0.55, slab = (x0, x1, col) => { const a = Math.min(F(x0), F(x1)), w = Math.abs(x1 - x0); bar(a - lean / 2, y0, w, h, lean, col); };
     slab(big ? 862 : 780, 1200, B); slab(big ? 838 : 760, big ? 850 : 770, C); slab(big ? 814 : 740, big ? 826 : 750, B); c.strokeStyle = C;
-    if (big) word(c, 'HORBURY', left ? W - 536 : 536, (y0 + y1) / 2 + 2, 66, { wide: 0.98 }); else word(c, 'HORBURY', left ? W - 190 : 190, (y0 + y1) / 2, 22, { wide: 1.2, bold: 0.2 }); c.restore();
+    if (big) word(c, name, left ? W - 536 : 536, (y0 + y1) / 2 + 2, 66, { wide: 0.98 }); else word(c, name, left ? W - 190 : 190, (y0 + y1) / 2, 22, { wide: 1.2, bold: 0.2 }); c.restore();
   }
   // small things
   const [y0, y1] = PIC.small, h = y1 - y0, S = (k, f) => { const [a, b] = SMALL[k]; c.save(); c.beginPath(); c.rect(a, y0, b - a, h); c.clip(); f(a, b - a); c.restore(); };

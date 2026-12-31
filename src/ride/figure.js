@@ -20,7 +20,7 @@ async function pixels(b, w, h) {
 // Gives the shade (as it is stored: the root of it), or nothing for metal elsewhere. y, z: at rest, with the cranks' axle where rig.json has it (bb)
 const ringTone = (y, z) => { const r = Math.hypot(y - 0.27, z + 0.09); return r > 0.115 ? 0 : r > 0.0985 ? 148 : r > 0.092 ? 58 : 44; };
 
-/** -> { geometry, material, stats, addMuscles(Bm, B, dims) } for this quality tier */
+/** -> { geometry, material, pics (its two pictures, wide: how many dots across), stats, addMuscles(Bm, B, dims) } for this quality tier */
 export async function loadFigure(bytes, tier, renderer) {
   const pk = readPack(bytes, 'RDR1'), at = (k) => pk.cut(pk.blobs[k]), Q = PIC[tier] || PIC.medium, lod = Math.max(0, pk.lods.findIndex((l) => l[0] === tier)), nAll = pk.nv, n = pk.upto[pk.lods.length - 1 - lod], [QP, QU, QN, QW] = pk.q;
   // points: the simpler versions use only the first ones
@@ -43,8 +43,8 @@ export async function loadFigure(bytes, tier, renderer) {
   const [cw, ch] = Q.col, [dw, dh] = Q.det, [c, x, y, o, r] = await Promise.all([pixels(at('pic_col'), cw, ch), pixels(at('pic_dx'), dw, dh), pixels(at('pic_dy'), dw, dh), pixels(at('pic_ao'), dw, dh), pixels(at('pic_ro'), dw, dh)]);
   const det = new Uint8Array(dw * dh * 4); for (let i = 0; i < det.length; i += 4) { det[i] = x[i]; det[i + 1] = y[i]; det[i + 2] = o[i]; det[i + 3] = r[i]; }
   const tex = (d, w, h, srgb) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.UnsignedByteType); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = Q.aniso; t.needsUpdate = true; return sent(t, renderer); };
-  const material = figureMaterial({ uCol: { value: tex(new Uint8Array(c.buffer), cw, ch, true) }, uDet: { value: tex(det, dw, dh, false) } }, Q.bumps);
-  return { geometry, material, stats: { tris: pk.lods[lod][1] / 3, points: n }, addMuscles: (Bm, B, dims) => addMuscles(geometry, Bm, B, dims), lens: lensAt(position, mat, n) };
+  const pics = { uCol: { value: tex(new Uint8Array(c.buffer), cw, ch, true) }, uDet: { value: tex(det, dw, dh, false) } }, material = figureMaterial(pics, Q.bumps);
+  return { geometry, material, pics, wide: cw, stats: { tris: pk.lods[lod][1] / 3, points: n }, addMuscles: (Bm, B, dims) => addMuscles(geometry, Bm, B, dims), lens: lensAt(position, mat, n) };
 }
 
 // where the middle of the glasses is, for the first-person view

@@ -77,15 +77,15 @@ function legM(mTh, mSh, hip, ankle, s, out) {
 const restFoot = (a) => RIG.foot[0] + RIG.foot[1] * Math.cos(a - RIG.foot[2]);
 
 // What the pose needs besides the crank angle, set by update() (so nothing is made per frame):
-// drive 0..1 how much they are pushing, beat = size of the bob of the shoulders, hill 0..1
-const MOVE = { drive: 0, beat: 0, hill: 0 };
+// drive 0..1 how much they are pushing, beat = size of the bob of the shoulders, hill 0..1, low: how much further than you a racer leans forward (radians)
+const MOVE = { drive: 0, beat: 0, hill: 0, low: 0 };
 
 // pose all bones. crankA: crank angle (0 = right pedal at the top); how they move comes from MOVE.
 // legPhase (bind only): force both legs to this phase so the rest pose is symmetric.
 function solvePose(crankA, opt) {
   const bind = !!opt, { drive, beat, hill } = MOVE;
   // the hips stay quite still on the saddle, whatever the legs do and however steep the hill (asked for: no rocking, no standing up)
-  _sp.fromArray(RIG.hip); if (!bind) _sp.y += SEAT_UP; W[B.SPINE].compose(_sp, _sq.setFromAxisAngle(X, RIG.phi), ONE);
+  _sp.fromArray(RIG.hip); if (!bind) _sp.y += SEAT_UP; W[B.SPINE].compose(_sp, _sq.setFromAxisAngle(X, RIG.phi + (bind ? 0 : MOVE.low)), ONE);
   // only the shoulders bob slightly, twice per turn
   _cq.setFromAxisAngle(X, RIG.round + (bind ? 0 : 0.006 * beat * Math.sin(2 * crankA)));
   W[B.CHEST].multiplyMatrices(W[B.SPINE], _m.compose(_c0.set(0, RIG.chestY, 0), _cq, ONE));
@@ -122,6 +122,20 @@ function solvePose(crankA, opt) {
   }
 }
 let HEAD_YAW = 0, HEAD_NOD = 0, HEAD_ROLL = 0;
+
+/** The same pedalling for everybody else on the course (fieldview.js), worked out once: `n` places of the pedals, one row each, and in it every bone as three rows of
+ *  four numbers that take a point of the resting body to where it is then. out: room for n * BONES * 12 numbers from `from` on. -> where the neck is, for heads that turn */
+export const BONES = NB, BONE = B;
+export function bakePose(n, low, out, from = 0) {
+  const was = { ...MOVE }, look = [HEAD_YAW, HEAD_NOD, HEAD_ROLL], rest = new Array(NB), neck = new THREE.Vector3(), m = new THREE.Matrix4();
+  solvePose(0, { legPhase: Math.PI / 2 }); for (let b = 0; b < NB; b++) rest[b] = W[b].clone().invert();
+  Object.assign(MOVE, { drive: 1, beat: 0.8, hill: 0.2, low }); HEAD_YAW = HEAD_NOD = HEAD_ROLL = 0;
+  for (let i = 0, o = from; i < n; i++) {
+    solvePose(i / n * TAU); for (let b = 0; b < NB; b++) { const e = m.multiplyMatrices(W[b], rest[b]).elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[o++] = e[c * 4 + r]; }
+    neck.x += W[B.HEAD].elements[12] / n; neck.y += W[B.HEAD].elements[13] / n; neck.z += W[B.HEAD].elements[14] / n;
+  }
+  Object.assign(MOVE, was); [HEAD_YAW, HEAD_NOD, HEAD_ROLL] = look; return neck;
+}
 
 // ---------------------------------------------------------------- shade
 // Soft shade on the ground: dark where the tyres touch, faint under the bike and rider. The sun's own shadow is too coarse for the first
