@@ -6,6 +6,7 @@ import { patchMaterial, GRID_GLSL, OCC_GLSL } from './shared.js';
 const OCC_FRAG = { alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' };
 import { hash2, mulberry32 } from './heightfield.js';
 import { isDriveway } from './gardens.js';
+import { offAxis } from './kerbside.js';
 import { clippedHedgeGeometry, gardenShrubGeometry, plainShape, leafMaterial } from './vegbush.js';
 import { shades, Watch, Sides } from '../render/shades.js';
 import { MASON, MASON_GLSL } from './masonry.js';
@@ -458,8 +459,9 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
         if (qb) push(bollards, qb.x + nx * (hw + 0.35), qb.y + 0.18, qb.z + nz * (hw + 0.35), 0, 1, 1, 1, [1, 1, 1]);
         // guard railing on the approach
         for (let k = 0; k < 3; k++) {
-          const qr = pointAt(r.p, cr.u + Math.sign(du) * (3.4 + k * 2.05)); if (!qr) continue;
-          push(rails, qr.x + nx * (hw + 0.4), qr.y + 0.18, qr.z + nz * (hw + 0.4), Math.atan2(qr.tx, qr.tz), 1, 1, 1, [1, 1, 1]);
+          const qr = pointAt(r.p, cr.u + Math.sign(du) * (3.4 + k * 2.05)); if (!qr) continue; const rx = qr.x + nx * (hw + 0.4), rz = qr.z + nz * (hw + 0.4);
+          if (roadIdx.query(rx, rz, 0.4, (g) => g.ref !== r && g.ref._w >= 2.5 && offAxis(g, rx, rz) < g.ref._w / 2 + 1, tmp)) continue;   // (none across the way into a yard)
+          push(rails, rx, qr.y + 0.18, rz, Math.atan2(qr.tx, qr.tz), 1, 1, 1, [1, 1, 1]);
         }
       }
     }
@@ -544,8 +546,9 @@ export function createStreetLife(features, hf, lc, roadIdx, bIdx, routeIdx, cfg,
       let prev = null;
       walk(r.p, r._storrs ? 45 : 38, (x, y, z, tx, tz) => {
         const nx = tz * side, nz = -tx * side, o = hw + (r._storrs ? 1.8 : 0.7);
-        const px = x + nx * o, pz = z + nz * o;
-        if (bIdx.find(px, pz, 0.6)) { prev = null; return; }
+        // beside the road, and where another one joins a little further along: a pole stands on no road at all
+        let px = 0, pz = 0, ok = false, on = false; for (const d of [0, -3, 3, -6, 6, -9, 9, -12, 12]) { px = x + nx * o + tx * d; pz = z + nz * o + tz * d; on = !!roadIdx.query(px, pz, 0.4, (g) => g.ref !== r && g.ref._w >= 2.5 && offAxis(g, px, pz) < g.ref._w / 2 + 0.4, tmp); if (!on && !bIdx.find(px, pz, 0.6)) { ok = true; break; } }
+        if (!ok) { if (!on) prev = null; return; }
         const gy = hf.sample(px, pz);
         push(poles, px, gy, pz, Math.atan2(tx, tz), 1, 1, 1, [1, 1, 1]);
         const tops = [-0.55, 0, 0.55].map((d) => [px + nx * d, gy + 8.05, pz + nz * d]);

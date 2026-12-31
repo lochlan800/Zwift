@@ -5,7 +5,6 @@
 // Days are counted by the calendar, not in hours, so that the weekends on which the clocks change count like all the others.
 const KEY = 'hb.goal.v1', DAY = 86400000;
 export const COUNTS = 1000;               // metres: from here on a ride counts as a day ridden (not somebody just having a look)
-export const SAME = 'days a week';
 
 /** the calendar day of a moment as a running number (1 January 1970 = 0), the week it is in (weeks begin on Monday), and its day of the week (Monday = 0) */
 export const dayNo = (t) => { const d = new Date(t); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY); };
