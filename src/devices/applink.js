@@ -8,7 +8,7 @@
 import { makeDevices } from './live.js';
 
 export function appDevices(app) {
-  const blank = () => ({ state: 'idle', error: '', name: '', profile: '', battery: null, canControl: false, known: '' });
+  const blank = () => ({ state: 'idle', error: '', note: '', details: '', name: '', profile: '', battery: null, canControl: false, known: '' });
   const trainer = blank(), hrm = blank(), radio = { bt: 'unknown', choosing: null, all: false, searching: false, wanted: null, found: [] };
   const api = makeDevices({
     trainer, hrm, support: app.support || (() => ({ ok: true })), connect: (kind) => app.send('connect', kind), disconnect: (kind) => app.send('disconnect', kind), grade: (g, crr) => app.send('grade', g, crr),

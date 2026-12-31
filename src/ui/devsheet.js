@@ -6,8 +6,8 @@ import { SUPPORT_TEXT } from '../devices/ble.js';
 
 const $ = (id) => document.getElementById(id);
 const STATE = { idle: 'Not connected', connecting: 'Connecting…', connected: 'Connected', reconnecting: 'Reconnecting…', looking: 'Looking for it…', error: 'Not connected' };
-const ABOUT = { trainer: 'Smart trainers (FTMS), power meters, or a speed sensor on a classic trainer', hr: 'Any Bluetooth heart-rate strap or watch broadcasting heart rate' };
-const WAKE = { trainer: 'Pedal a few strokes to wake it up; it connects by itself.', hr: 'Put it on to wake it up; it connects by itself.' };
+const ABOUT = { trainer: 'Smart trainers (FTMS), power meters, or a speed sensor on a classic trainer', hr: 'Any Bluetooth heart-rate strap, or a watch that broadcasts its heart rate' };
+const WAKE = { trainer: 'Pedal a few strokes to wake it up; it connects by itself.', hr: 'Put it on (a watch: start its broadcast again); it connects by itself.' };
 const HOME = 'Ride with your own turbo trainer, power meter or heart-rate strap over Bluetooth.';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -23,17 +23,19 @@ export function deviceSheet({ devices, pause }) {
   diffR.addEventListener('input', () => { devices.difficulty = diffR.value / 100; diffV.textContent = diffR.value + '%'; try { localStorage.setItem('hb.difficulty', String(devices.difficulty)); } catch (e) { /* ignore */ } });
 
   // ---------------------------------------------------------------- one line of the sheet
-  const holds = (st) => st === 'connected' || st === 'reconnecting' || st === 'looking';
+  const holds = (st) => st === 'connected' || st === 'connecting' || st === 'reconnecting' || st === 'looking';
+  const beating = (kind) => (kind !== 'hr' || devices.get('hr', 6000) != null ? '' : ' · waiting for the first heartbeat. Is it on your wrist or chest, and a watch still broadcasting?');
   function show({ row, sensor, kind, q }) {
     const st = sensor.state, choosing = !!app && app.choosing === kind;
     row.classList.toggle('on', st === 'connected'); row.classList.toggle('busy', choosing || st === 'connecting' || st === 'reconnecting' || st === 'looking'); row.classList.toggle('err', st === 'error' && !choosing);
     q('state').textContent = choosing ? 'Searching…' : STATE[st] || st;
     q('sub').textContent = choosing ? ABOUT[kind] : st === 'error' ? sensor.error
-      : st === 'connected' ? `${sensor.name} · ${sensor.profile}${sensor.battery != null ? ` · battery ${sensor.battery}%` : ''}${kind === 'trainer' && sensor.canControl ? ' · hills on' : ''}`
+      : st === 'connected' ? `${sensor.name}${beating(kind) || ` · ${sensor.profile}${sensor.battery != null ? ` · battery ${sensor.battery}%` : ''}${kind === 'trainer' && sensor.canControl ? ' · hills on' : ''}`}`
+        : st === 'connecting' ? sensor.note || `${sensor.name}. The first time can take a minute`
         : st === 'reconnecting' || st === 'looking' ? `${sensor.name || sensor.known}. ${WAKE[kind]}`
           : !sensor.known ? ABOUT[kind] : app ? `${sensor.known}: press Connect to use it again` : `Last time: ${sensor.known}. Press Connect and pick it in the list`;
-    const b = q('btn'), on = choosing || holds(st);
-    b.textContent = choosing || st === 'looking' || st === 'reconnecting' ? 'Stop' : st === 'connected' ? 'Disconnect' : st === 'connecting' ? 'Connecting…' : 'Connect'; b.disabled = st === 'connecting'; b.classList.toggle('sec', on);
+    const small = st === 'error' && !choosing ? sensor.details : ''; q('tale').textContent = small ? 'Details: ' + small : ''; q('tale').classList.toggle('hidden', !small);
+    const b = q('btn'), on = choosing || holds(st); b.textContent = choosing || st === 'looking' || st === 'reconnecting' || st === 'connecting' ? 'Stop' : st === 'connected' ? 'Disconnect' : 'Connect'; b.classList.toggle('sec', on);
   }
   // the app's own list of what is about, and what else can be done
   function list(r) {
@@ -102,7 +104,7 @@ export function deviceSheet({ devices, pause }) {
   function close() { sheet.classList.add('hidden'); if (app) devices.done(); if (back && back.focus) back.focus({ preventScroll: true }); }
   $('devOpen').addEventListener('click', open); $('btBtn').addEventListener('click', open); $('dvClose').addEventListener('click', close);
   sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); });
-  devices.onChange(update); update();
+  devices.onChange(update); update(); setInterval(() => { if (!sheet.classList.contains('hidden')) rows.forEach(show); }, 1000);
   // somebody looks at the sheet or stands waiting: the app searches without long rests
   if (app) setInterval(() => { if (!document.hidden && (!sheet.classList.contains('hidden') || !prompt.classList.contains('hidden'))) devices.eager(); }, 15000);
   return { open, close, update, get isOpen() { return !sheet.classList.contains('hidden'); } };

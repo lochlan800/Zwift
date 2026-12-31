@@ -378,6 +378,7 @@ body.cine .bt-btn { opacity: .4; }
 .dv-row.on .dv-state { color: #7fe3a4; } .dv-row.busy .dv-state { color: var(--accent2); } .dv-row.err .dv-state { color: #ff9b8a; }
 .dv-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; overflow-wrap: anywhere; }
 .dv-row.err .dv-sub { color: #ffc4b8; }
+.dv-tale, .hs-tale { font-size: 11px; line-height: 1.4; color: var(--muted); margin-top: 5px; overflow-wrap: anywhere; }
 .dv-metrics { display: none; gap: 16px; margin-top: 8px; }
 .dv-row.on .dv-metrics { display: flex; }
 .dv-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }

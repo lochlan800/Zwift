@@ -1,47 +1,50 @@
-// Keeps one sensor connected: a few tries when it is picked, and when the line drops, again and again until it is back or the
+// Keeps one sensor connected: patient tries when it is picked, and when the line drops, again and again until it is back or the
 // rider lets go of it. The browser version and the laptop app both use it. The app also knows how to search (`seek`): a trainer
 // that slept, or was switched off and on, has to be seen again before a computer can connect to it.
 //
 // States: idle · connecting (just picked) · connected · reconnecting (lost it, trying) · looking (searching until it shows up) · error
 
 import { Sensor, realClock, nameOf } from './sensor.js';
+import { trying, advice, details, WATCH } from './trouble.js';
 
-const TRIES = 3;                                         // when picked: tries before saying that it does not work
+// How long to go on trying when it was just picked, before saying that it does not work (and three times at least). A watch that is still
+// being paired comes and goes for a while, and a phone needs a moment to learn that it sends its heart rate now.
+const TRIES = 3, patience = (kind, name, last) => (kind === 'hr' ? (last === 'list' && !WATCH.test(name) ? 20000 : 90000) : last === 'list' ? 0 : 40000);
+const SETTLE = 300;                                      // the browser's search ends first: a connection opened in the middle of that often fails
 const PAUSES = [300, 1000, 2000, 4000, 6000, 8000];      // before each try once it is lost; then the last one for ever
 const DIRECT = 2, QUICK_MS = 8000;                       // with `seek`: tries without searching first, and how long each may take
-
-export const NO_LUCK = {
-  trainer: 'Could not connect. Wake the trainer by pedalling a few strokes, and close any other app that may be connected to it.',
-  hr: 'Could not connect. Wet the strap’s contacts, put it on, and close any other app that may be connected to it.',
-};
 
 export class Line {
   /** seek(line): searches until the device of this line shows up, gives the device to connect to (null: stop) */
   constructor(kind, { onData, onChange = () => {}, clock = realClock, log = () => {}, seek = null, sensor = null }) {
     this.kind = kind; this.clock = clock; this.log = (...a) => log(kind + ':', ...a); this.changed = () => onChange(this); this.seek = seek;
     this.sensor = sensor || new Sensor(kind, { onData, onChange: this.changed, onLost: () => this._again(), clock, log });
-    this.state = 'idle'; this.error = ''; this.name = ''; this.device = null; this.job = 0; this.drops = 0;   // job: every new effort gets a number, and an older one ends as soon as it sees a newer
+    this.state = 'idle'; this.error = ''; this.note = ''; this.details = ''; this.name = ''; this.device = null; this.job = 0; this.drops = 0;   // job: every new effort gets a number, and an older one ends as soon as it sees a newer
   }
   get profile() { return this.sensor.profile; }
   get battery() { return this.sensor.battery; }
   get canControl() { return this.sensor.canControl; }
   get active() { return this.state !== 'idle' && this.state !== 'error'; }   // it has a device and holds on to it
 
-  _set(state, error = '') { if (this.state === state && this.error === error) return; this.state = state; this.error = error; this.changed(); }
+  _set(state, error = '') { if (this.state === state && this.error === error) return; this.state = state; this.error = error; this.note = ''; if (state !== 'error') this.details = ''; this.changed(); }
 
   /** connect to a device that was just picked; true when it worked */
   async take(device, name = '') {
     this.sensor.close(); const job = ++this.job; this.device = device; this.name = name || nameOf(device) || (this.kind === 'hr' ? 'Heart rate monitor' : 'Trainer');
-    this.state = ''; this._set('connecting');
-    for (let n = 1; ; n++) {
+    this.state = ''; this._set('connecting'); const t0 = this.clock.now(), tale = { tries: 0, links: 0, secs: 0, last: '', error: '' };   // tale: what happened so far (last: how far the last try got, see sensor.js)
+    await this.clock.wait(SETTLE);
+    while (this.job === job) {
+      tale.tries++;
       try { await this.sensor.open(device); if (this.job !== job) return false; this._set('connected'); return true; }
       catch (e) {
-        if (this.job !== job) return false; this.log(`try ${n}:`, e && e.message);
-        if (e && e.final) { this._set('error', e.message + '.'); return false; }
-        if (n >= TRIES) { this._set('error', NO_LUCK[this.kind]); return false; }
+        if (this.job !== job) return false; const gone = this.clock.now() - t0; this.log(`try ${tale.tries}:`, e && e.message);
+        tale.last = (e && e.step) || 'link'; if (tale.last !== 'link') tale.links++; tale.secs = Math.round(gone / 1000); tale.error = (e && e.name !== 'Error' && e.name) || '';
+        if (tale.tries >= TRIES && gone > patience(this.kind, this.name, tale.last)) { this.details = details(tale); this._set('error', advice(this.kind, this.name, tale)); return false; }
+        this.note = trying(this.kind, this.name, tale); this.changed();
       }
-      await this.clock.wait(PAUSES[n]); if (this.job !== job) return false;
+      await this.clock.wait(PAUSES[Math.min(tale.tries, 3)]);
     }
+    return false;
   }
 
   /** a device known from another day: search until it shows up, then connect (needs `seek`) */

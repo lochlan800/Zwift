@@ -25,6 +25,11 @@ export const SUPPORT_TEXT = {
   policy: 'Bluetooth is blocked inside this embedded view. Open the game in its own browser tab in Chrome or Edge to connect a trainer.',
 };
 
+const NONE = {
+  trainer: 'No device chosen. Make sure the trainer is awake (pedal a few strokes) and not connected to another app.',
+  hr: 'No device chosen. A strap has to be worn, and a watch has to broadcast its heart rate.',
+};
+
 /** onData(values) · onChange(): a state changed · store { get, set }: remembers which devices were used last
  *  → { lines: { trainer, hr }, known(kind), connect(kind), disconnect(kind), grade(slope, crr), start() } */
 export function browserRadio({ onData, onChange = () => {}, log = () => {}, store = null, clock = realClock, bt = globalThis.navigator && navigator.bluetooth, support = bluetoothSupport }) {
@@ -43,7 +48,7 @@ export function browserRadio({ onData, onChange = () => {}, log = () => {}, stor
     let device; try { device = await bt.requestDevice({ filters: FILTERS[kind], optionalServices: SERVICES[kind] }); }
     catch (e) {
       const name = e && e.name, closed = name === 'NotFoundError' && /cancel/i.test(e.message || '');   // (the list was closed: nothing to say)
-      l.fail(closed ? '' : name === 'SecurityError' ? SUPPORT_TEXT.policy : name === 'NotFoundError' ? 'No device chosen. Make sure the trainer is awake (pedal a few strokes) and not connected to another app.' : (e && e.message) || 'Could not connect'); return;
+      l.fail(closed ? '' : name === 'SecurityError' ? SUPPORT_TEXT.policy : /adapter/i.test((e && e.message) || '') ? 'Bluetooth is switched off, or there is none in this device. Switch it on and press Connect again.' : name === 'NotFoundError' ? NONE[kind] : (e && e.message) || 'Could not connect'); return;
     }
     await l.take(device);
   }

@@ -63,7 +63,7 @@ export class Keeper {
   async close() { this.closed = true; this.choosing = null; for (const k of KINDS) { this._leave(k); } const t = this.lines.trainer; if (t.canControl) { t.sensor.setGrade(0, 0.004); await this.clock.wait(400); } for (const k of KINDS) this.lines[k].stop(); this._halt(); this._poke(); }
 
   snapshot() {
-    const view = (k) => { const l = this.lines[k]; return { state: l.state, error: l.error, name: l.name, profile: l.profile, battery: l.battery, canControl: l.canControl, known: this.mem[k] ? this.mem[k].name || 'your device' : '' }; };
+    const view = (k) => { const l = this.lines[k]; return { state: l.state, error: l.error, note: l.note, details: l.details, name: l.name, profile: l.profile, battery: l.battery, canControl: l.canControl, known: this.mem[k] ? this.mem[k].name || 'your device' : '' }; };
     return { bt: this.bt, choosing: this.choosing, all: this.all, searching: !!this.run, wanted: this.wanted, found: [...this.found.values()], trainer: view('trainer'), hr: view('hr') };
   }
 
