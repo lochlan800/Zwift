@@ -82,6 +82,7 @@ import { createReport } from './ui/report.js';
 import { ask, undoBar } from './ui/ask.js';
 import { opened, closed } from './ui/backkey.js';
 import { REG } from './courses/index.js';
+import { createMade } from './made/made.js'; // the heart rate ride: its land and its hills are made up
 import { pickerSub } from './courses/registry.js';
 import { createPost } from './render/post.js';
 import { makePrograms, makeRest, sendShapes } from './render/warmup.js';
@@ -472,13 +473,15 @@ const state = { mode: 'loading', s: 0, dist: 0, time: 0, speed: 0, grade: 0, ele
 
 async function build() {
   const slicer = new Slicer(cfg.mobile ? 24 : 30);
-  const [mapParts, people, riderPack, dogPack, carPack] = await files.get([mapFile(C.world.bundle), ...SHARED], (k) => progress(0.02 + 0.08 * k, `Fetching the ride ${Math.round(k * 100)}%`));
+  const made = world.made = C.made ? createMade(renderer) : null;
+  const packs = await files.get(made ? SHARED : [mapFile(C.world.bundle), ...SHARED], (k) => progress(0.02 + 0.08 * k, `Fetching the ride ${Math.round(k * 100)}%`));
+  const [people, riderPack, dogPack, carPack] = packs.slice(-SHARED.length);
   const skyPhoto = hdPanels(cfg.mobile || cfg.tier === 'low' ? 'sky_s.webp' : 'sky.webp', 3);   // fetched while the rest is being built
   const leaves = leafAtlas(renderer, cfg.mobile || cfg.tier === 'low' ? 1024 : 2048), bark = barkTexture(renderer), smallPics = cfg.mobile || cfg.tier === 'low';
   const plantPic = cfg.tier === 'low' ? null : hdImage(smallPics ? 'plants_s.webp' : 'plants.webp'), groundPics = groundTextures(renderer, smallPics), wallPics = masonryTextures(renderer, smallPics);
   const roomPics = roomPictures(renderer, smallPics);   // the rooms behind the windows
   const castBytes = people.data(), riderBytes = riderPack.data(), dogBytes = dogPack.data(), carBytes = carPack.data(); for (const b of [castBytes, riderBytes, dogBytes, carBytes]) b.catch(() => {});   // unpack while the ground is being built
-  const data = await loadData(C.world.bundle, mapParts, progress);
+  const data = made ? made.land : await loadData(C.world.bundle, packs[0], progress);
   const horbury = C.world.bundle === 'wakefield';   // the hand-made Horbury town centre, hills and landmarks only exist there
   const { meta, features } = data;
   ui.attrib.textContent = (meta.attribution || '') + ' Street-level reference: Mapillary contributors (CC BY-SA 4.0). Skies, ground, walls, bark, rooms and plants: made with pictures from Poly Haven (polyhaven.com, CC0). Far hills: Terrain Tiles (Mapzen), with data courtesy of the U.S. Geological Survey (SRTM, GMTED2010), © Environment Agency copyright and/or database right 2015, and Copernicus data funded by the European Union (EU-DEM). Rider and people: Microsoft Rocketbox avatar library, © 2020 Microsoft (MIT License). Dogs: from the dog in dm_control, © 2020 The dm_control Authors (Apache License 2.0), reshaped and repainted. Cars, van, camper and buses: vehicles of the CARLA simulator (carla.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed: badges taken off, moved to the British side, repainted and made lighter.';
@@ -516,7 +519,7 @@ async function build() {
   if (st) console.info('storrs hill segments', st.roads.length, 'verge nodes', storrsVerge(st, hf, data.landcover));
   if (tc) console.info('town centre', tc.roads.length, 'roads,', tc.fronting, 'fronting buildings, crossings', tc.crossings.map((c) => c.note).join('; '));
   // every road and path the ride passes over comes to the height and the slope of the ride, so that none is drawn over the wheels
-  const route = new Route(routeDef, { closed: C.topology === 'loop' }), under = new RideGround(route);
+  const route = new Route(routeDef, { closed: C.topology === 'loop' }), under = new RideGround(route); if (made) made.ride(route);
   if (!C.surface.cornerMu) under.follow(features.roads);
   console.info('side paths carried on into the path they lead to:', joinEnds(features.roads, (r) => /^(footway|path|cycleway|track|service|stone|xc)$/.test(r.k) && !r._pave));
   { const m = meetRide(features.roads, under, { half: C.surface.cornerMu ? 2.5 : 3.3, lift: liftOf }); console.info('roads that meet the ride', m.roads, 'points added', m.points, 'moved by up to', m.most.toFixed(2)); }
@@ -536,7 +539,7 @@ async function build() {
   for (const w of hedgerows.walls) features.walls.push(w);
   features.walls = openFields(features.walls, C.id, route);
   for (const t of hedgerows.trees) features.trees.push(t);
-  console.info('ages', JSON.stringify(classifyAges(features, bIdx, horbury ? undefined : null)));
+  console.info('ages', JSON.stringify(classifyAges(features, bIdx, horbury ? undefined : null))); if (made) made.dress(features);
   if (horbury) {
     const qTrees = quarryTrees(qh, hf, bIdx); for (const t of qTrees) features.trees.push(t);
     for (const t of storrsTrees(st, hf, bIdx)) features.trees.push(t);
@@ -1108,7 +1111,7 @@ function frame(now, manual) {
     let finished = false;
     if (world.raceLen > 0 && v > 0 && state.dist + v * rdt >= world.raceLen) { rdt = Math.max(0, (world.raceLen - state.dist) / v); finished = true; }
     if (turn.busy) state.s = turn.go(state.s, v * rdt, state.off + (state.offX || 0), roadFree); else state.s = route.advance(state.s, v * rdt);
-    state.dist = finished ? world.raceLen : state.dist + v * rdt;
+    state.dist = finished ? world.raceLen : state.dist + v * rdt; if (world.made) world.made.step(rdt, state);
     if (!state.held) state.time += rdt;
     if (turn.busy || turn.done) turning(v);
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
@@ -1201,6 +1204,7 @@ function frame(now, manual) {
   }
   if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' && !state.trial ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1);
   if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
+  if (world.made) world.made.draw(camera, rider.root.position);
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();

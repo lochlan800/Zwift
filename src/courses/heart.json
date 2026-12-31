@@ -1,0 +1,40 @@
+{
+  "id": "heart",
+  "name": "Heart rate ride",
+  "region": "",
+  "kind": "road",
+  "topology": "loop",
+  "laps": 0,
+  "made": true,
+  "surface": {
+    "crr": 0.004
+  },
+  "world": {
+    "bundle": "made",
+    "line": "heart"
+  },
+  "layout": 1,
+  "dressing": {
+    "riderAvoidsTraffic": true
+  },
+  "hud": {
+    "lapCounter": false
+  },
+  "picker": {
+    "label": "Heart rate ride",
+    "sub": "Makes itself",
+    "badge": "Heart rate",
+    "icon": "heart",
+    "order": 90,
+    "hidden": true,
+    "desc": "Pick a heart rate and ride. The road makes itself while you are on it: hills grow when your heart is too slow and flatten when it is too fast.",
+    "blurb": ""
+  },
+  "stats": {
+    "lengthM": 0,
+    "climbM": 0
+  },
+  "source": {
+    "built": "2026-12-31"
+  }
+}

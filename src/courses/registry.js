@@ -19,6 +19,7 @@ export function normalize(s) {
     kind: KINDS.has(s.kind) ? s.kind : 'road',
     topology,
     laps: topology === 'p2p' ? 1 : Math.max(0, Math.floor(Number(s.laps) || 0)),   // 0 = the lap repeats for as long as you ride
+    made: !!s.made,   // its land is made up as you ride (src/made/): no map file, no laps, no ghost, and it is not one of the real rides in the list
     surface: { crr: Number(sf.crr) > 0 ? Number(sf.crr) : 0.004, cornerMu: Number(sf.cornerMu) > 0 ? Number(sf.cornerMu) : null },
     // line = the course's line in the area's world data; from/to (metres along it) ride only part of that line
     world: { bundle: String(w.bundle || 'wakefield'), line: String(w.line || s.id),
@@ -53,7 +54,7 @@ export function buildRegistry(specs) {
     list,
     get: (id) => (typeof id === 'string' && byId.has(id) ? byId.get(id) : null),   // own-key lookup: '__proto__' etc. are just unknown
     layout: (id) => (byId.has(id) ? byId.get(id).layout : null),
-    visible: (dev = false) => list.filter((c) => dev || !c.picker.hidden),
+    visible: (dev = false) => list.filter((c) => !c.made && (dev || !c.picker.hidden)),
   };
 }
 

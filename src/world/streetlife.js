@@ -111,7 +111,7 @@ export function generateHedgerows(features, hf, lc, roadIdx, bIdx) {
   }
   // country lanes: hedges both sides
   for (const r of features.roads) {
-    if (r.tu || r.br || r._pave || !['tertiary', 'unclassified', 'residential', 'track', 'secondary'].includes(r.k)) continue;
+    if (r.tu || r.br || r._pave || r.open || !['tertiary', 'unclassified', 'residential', 'track', 'secondary'].includes(r.k)) continue;
     const off = r._w / 2 + 1.4;
     for (const side of [-1, 1]) {
       let run = [];
