@@ -11,7 +11,7 @@ const tell = (...m) => { for (const f of ears) { try { f(...m); } catch (e) { co
 // ---------------------------------------------------------------- Bluetooth
 const KEY = 'hb.devices.v1', store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }, set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* only the name of last time is lost */ } } };
 const radio = browserRadio({ store, onData: (d) => tell('data', '', d), onChange: () => soon(), log: (...a) => console.info('bluetooth', ...a) });
-const view = (kind) => { const l = radio.lines[kind]; return { state: l.state, error: l.error, name: l.name, profile: l.profile, battery: l.battery, canControl: l.canControl, known: radio.known(kind) }; };
+const view = (kind) => { const l = radio.lines[kind]; return { state: l.state, error: l.error, note: l.note, details: l.details, name: l.name, profile: l.profile, battery: l.battery, canControl: l.canControl, known: radio.known(kind) }; };
 const state = () => tell('state', { trainer: view('trainer'), hr: view('hr') });
 let due = false; const soon = () => { if (due) return; due = true; Promise.resolve().then(() => { due = false; state(); }); };
 

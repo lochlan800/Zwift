@@ -3,6 +3,7 @@
 // laptop app). It works with anything shaped like a Web Bluetooth device, so the tests drive it with made-up ones.
 
 import { UUID, parseIndoorBikeData, parseCyclingPower, parseCSC, parseHeartRate, simParamsPacket } from './profiles.js';
+import { WATCH } from './trouble.js';
 
 // what to look for, and what we ask to use once connected
 export const FILTERS = {
@@ -15,12 +16,16 @@ export const realClock = { now: () => performance.now(), wait: (ms) => new Promi
 
 const LINK_MS = 30000;      // a connection that takes longer is not going to happen
 const STEP_MS = 12000;      // one question or order over a connection that stands
+const ASK_MS = 30000;       // the same for a watch or strap: the phone or computer may first ask the rider whether it may be paired
+const LIST_MS = 2500;       // a phone that has known a watch for long goes by the list it made then; while the connection stands, it learns the new one
+const FIRST_MS = 6000;      // no heartbeat for so long: ask for it once more
 const REPLY_MS = 1500;      // a trainer confirms an order; some never do
 const QUIET_MS = 12000;     // no numbers for so long: ask whether anybody is still there
 
 // what a device calls itself. (One that has not said its name is listed by the browser as unknown, with its address)
 export const nameOf = (d) => { const n = String(d.name || '').trim(); return /^unknown or unsupported/i.test(n) ? '' : n.slice(0, 80); };
 const hex = (n) => '0x' + n.toString(16).padStart(2, '0');
+const unfit = (text) => Object.assign(new Error(text), { step: 'list' });
 // a trainer that answered, whatever the answer, is a trainer that is there
 const isDead = (e) => !e || e.name === 'NetworkError' || e.name === 'InvalidStateError' || e.name === 'TimeoutError' || e.name === 'AbortError';
 
@@ -37,21 +42,21 @@ export class Sensor {
   get battery() { return this.last.battery; }
   get canControl() { return !!(this.s && this.s.up && this.s.cp); }
 
-  // One try. Done as soon as the numbers flow; hills and battery follow. Throws if it can't be reached; the error is `final` when the
-  // device answers but is nothing to ride with.
+  // One try. Done as soon as the numbers may come; hills and battery follow. Throws if it can't be reached. The error's `step` says how far
+  // it got: 'link' (no connection), 'list' (connected, but it does not offer what we need), 'numbers' (it does not send them), 'drop' (it hung up).
   // `patience`: how long to wait for the connection itself.
   open(device, patience = LINK_MS) {
     this.close();
-    const s = this.s = { device, patience, up: false, undo: [], ops: Promise.resolve(), profile: '', cp: null, has: {}, lastT: 0, calc: { circ: 2.105 }, probe: null, reply: null };
+    const s = this.s = { device, patience, up: false, undo: [], ops: Promise.resolve(), profile: '', cp: null, has: {}, lastT: 0, calc: { circ: 2.105 }, probe: null, reply: null, linked: false, packets: 0 };
     return new Promise((ok, no) => {
       const gone = () => {
         if (this.s !== s) return;
-        const was = s.up; this._end();
-        if (was) { this.log('the connection dropped'); this.onLost(); } else no(new Error('The connection dropped while it was being set up'));
+        const was = s.up; if (s.extra) this.shy = s.device; this._end();
+        if (was) { this.log('the connection dropped' + (s.extra ? ' when asked for the battery: not again' : '')); this.onLost(); } else no(Object.assign(new Error('The connection dropped while it was being set up'), { step: 'drop' }));
       };
       s.gone = gone;
       device.addEventListener('gattserverdisconnected', gone); s.undo.push(() => device.removeEventListener('gattserverdisconnected', gone));
-      this._start(s).then(ok, (e) => { if (this.s === s) this._end(); no(e); });
+      this._start(s).then(ok, (e) => { if (this.s === s) this._end(); if (e && !e.step) try { e.step = !s.linked ? 'link' : isDead(e) && e.name !== 'TimeoutError' ? 'drop' : 'numbers'; } catch (x) { /* read-only */ } no(e); });
     });
   }
 
@@ -78,54 +83,60 @@ export class Sensor {
   }
 
   async _start(s) {
-    const { device } = s, t0 = this.clock.now(), link = device.gatt.connect();
+    const { device } = s, t0 = this.clock.now(); if (device.gatt.connected) { device.gatt.disconnect(); await this.clock.wait(600); if (this.s !== s) throw new Error('closed'); }   // (a line left over from before, which may be dead by now)
+    const link = device.gatt.connect();
     // an attempt we gave up on may still come through later: let go of it then, or the trainer stays taken by nobody
     link.then(() => { if (this.s !== s && !(this.s && this.s.device === device)) try { device.gatt.disconnect(); } catch (e) { /* ignore */ } }, () => {});
     const server = await this._within(link, s.patience, 'Connecting');
-    const service = async (u) => {
-      try { return await this._op(s, 'Looking for services', () => server.getPrimaryService(u)); } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; }
+    const heart = this.kind === 'hr', service = async (u) => {
+      try { return await this._op(s, 'Looking for services', () => server.getPrimaryService(u), heart ? ASK_MS : STEP_MS); } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; }
     };
-    if (this.kind === 'hr') {
-      const hrs = await service(UUID.HRS); if (!hrs) throw this._final('This device sends no heart rate');
-      await this._listen(s, hrs, UUID.HR_MEAS, parseHeartRate); s.profile = 'Heart rate';
+    s.linked = true;
+    if (heart) {
+      let hrs = await service(UUID.HRS); if (!hrs) { await this.clock.wait(LIST_MS); if (this.s !== s) throw new Error('closed'); hrs = await service(UUID.HRS); }
+      if (!hrs) throw unfit('It does not offer its heart rate');
+      s.ch = await this._listen(s, hrs, UUID.HR_MEAS, parseHeartRate, null, ASK_MS); s.profile = 'Heart rate';
     } else {
       const ftms = await service(UUID.FTMS), cps = await service(UUID.CPS), csc = await service(UUID.CSC);
       if (ftms) { await this._listen(s, ftms, UUID.BIKE_DATA, parseIndoorBikeData); s.profile = 'Smart trainer (FTMS)'; s.main = ftms; }
       else if (cps) { await this._listen(s, cps, UUID.CP_MEAS, (v) => parseCyclingPower(v, s.calc)); s.profile = 'Power meter'; s.main = cps; }
       else if (csc) { await this._listen(s, csc, UUID.CSC_MEAS, (v) => parseCSC(v, s.calc)); s.profile = 'Speed / cadence sensor'; s.main = csc; }
-      else throw this._final('This device is not a trainer, a power meter or a speed sensor');
+      else throw unfit('It is not a trainer, a power meter or a speed sensor');
       s.more = ftms ? { cps, csc } : cps ? { csc } : {};
     }
     if (this.s !== s) throw new Error('closed');
     s.up = true; s.lastT = this.clock.now(); this.last.profile = s.profile; this.log(`connected in ${((s.lastT - t0) / 1000).toFixed(1)} s as "${s.profile}"`);
     this._after(s, service).catch((e) => this.log('extras:', e && e.message));
   }
-  _final(text) { const e = new Error(text); e.final = true; return e; }
 
   // subscribe to a stream of numbers. `only`: take just these from it (what the main stream leaves out)
-  async _listen(s, service, uuid, read, only = null) {
-    const ch = await this._op(s, 'Opening ' + hex(uuid), () => service.getCharacteristic(uuid));
+  async _listen(s, service, uuid, read, only = null, ms = STEP_MS) {
+    const ch = await this._op(s, 'Opening ' + hex(uuid), () => service.getCharacteristic(uuid), ms);
     const on = (e) => {
       if (this.s !== s) return; let d; try { d = read(e.target.value); } catch (err) { return; }   // a mangled packet: skip it
       s.lastT = this.clock.now(); s.asked = 0;
       if (only) { const some = {}; for (const k of only) if (d[k] != null) some[k] = d[k]; d = some; } else for (const k of ['power', 'cadence', 'speed']) if (d[k] != null) s.has[k] = true;
-      if (!only) s.packets = (s.packets || 0) + 1;
+      if (!only) s.packets++;
       this.onData(d);
     };
     ch.addEventListener('characteristicvaluechanged', on); s.undo.push(() => ch.removeEventListener('characteristicvaluechanged', on));
-    await this._op(s, 'Subscribing to ' + hex(uuid), () => ch.startNotifications());
+    await this._op(s, 'Subscribing to ' + hex(uuid), () => ch.startNotifications(), ms);
     return ch;
   }
 
   // everything that may take its time once the numbers flow
   async _after(s, service) {
     if (this.kind === 'trainer' && s.profile === 'Smart trainer (FTMS)') await this._hills(s);
+    if (this.kind === 'hr') await this._heartbeat(s);
     if (this.s !== s) return;
-    // battery; it, or the page that says what the device can do, also serves to ask "are you still there?"
-    try {
-      const b = await service(UUID.BATTERY);
+    // battery; it, or the page that says what the device can do, also serves to ask "are you still there?" (Not a watch: it shows its battery
+    // itself, and some hang up when a stranger asks for it, or make the phone ask whether they may be paired)
+    if (!(this.kind === 'hr' && (WATCH.test(nameOf(s.device)) || this.shy === s.device))) try {
+      s.extra = this.kind === 'hr'; const b = await service(UUID.BATTERY);
       if (b) { const c = await this._op(s, 'Battery', () => b.getCharacteristic(UUID.BATTERY_LEVEL)), v = await this._op(s, 'Battery', () => c.readValue()); s.probe = c; this.last.battery = v.getUint8(0); this.onChange(); }
-    } catch (e) { /* no battery to read: mains trainer */ }
+      if (s.extra) await this.clock.wait(2000);
+    } catch (e) { /* no battery to read: mains trainer */ } finally { s.extra = false; }
+    if (this.s !== s) return;
     if (!s.probe && s.main && this.s === s) {
       const u = { 'Smart trainer (FTMS)': UUID.FTMS_FEATURE, 'Power meter': UUID.CP_FEATURE, 'Speed / cadence sensor': UUID.CSC_FEATURE }[s.profile];
       try { s.probe = await this._op(s, 'Features', () => s.main.getCharacteristic(u)); } catch (e) { /* none */ }
@@ -140,6 +151,19 @@ export class Sensor {
       else if (csc && lacks.includes('cadence')) await this._listen(s, csc, UUID.CSC_MEAS, (v) => parseCSC(v, s.calc), ['cadence']).catch(() => {});
     }
   }
+
+  // The heartbeats have to come by themselves now. Where another app was connected before, the watch may still stand at "on" and sends nothing
+  // more: turned off and on again, it starts. If that does not help either, one new connection; after that it is only waited for.
+  async _heartbeat(s) {
+    for (let go = 0; go < 2; go++) {
+      for (let t = 0; t < FIRST_MS && !s.packets; t += 500) { await this.clock.wait(500); if (this.s !== s) return; }
+      if (s.packets) { this.deaf = null; return; }
+      if (!go) { this.log('no heartbeat yet: asked once more'); await this._ask(s).catch((e) => this.log('asking:', e && e.message)); if (this.s !== s) return; }
+    }
+    if (this.deaf !== s.device) { this.deaf = s.device; this.log('still no heartbeat: a new connection'); s.gone(); }
+  }
+  // the stream of numbers off and on again: also a question that somebody who is there answers
+  async _ask(s) { await this._op(s, 'Turning off', () => s.ch.stopNotifications()); await this._op(s, 'Turning on', () => s.ch.startNotifications(), ASK_MS); }
 
   // ---------------------------------------------------------------- hills (FTMS control point)
   async _hills(s) {
@@ -188,9 +212,9 @@ export class Sensor {
   async _watch(s) {
     while (this.s === s) {
       await this.clock.wait(4000); if (this.s !== s) return;
-      const quiet = this.clock.now() - s.lastT; if (quiet < QUIET_MS * (1 + (s.asked || 0)) || !s.probe) continue;
+      const quiet = this.clock.now() - s.lastT; if (quiet < QUIET_MS * (1 + (s.asked || 0)) || !(s.probe || s.ch)) continue;
       s.asked = Math.min(8, (s.asked || 0) + 1);
-      try { await this._op(s, 'Are you there', () => s.probe.readValue(), 7000); } catch (e) { if (this.s === s && isDead(e)) { this.log(`silent for ${Math.round(quiet / 1000)} s:`, e && e.message); s.gone(); return; } }
+      try { await (s.probe ? this._op(s, 'Are you there', () => s.probe.readValue(), 7000) : this._ask(s)); } catch (e) { if (this.s === s && isDead(e)) { this.log(`silent for ${Math.round(quiet / 1000)} s:`, e && e.message); s.gone(); return; } }
     }
   }
 }
