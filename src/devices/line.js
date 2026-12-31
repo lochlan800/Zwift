@@ -31,15 +31,15 @@ export class Line {
   /** connect to a device that was just picked; true when it worked */
   async take(device, name = '') {
     this.sensor.close(); const job = ++this.job; this.device = device; this.name = name || nameOf(device) || (this.kind === 'hr' ? 'Heart rate monitor' : 'Trainer');
-    this.state = ''; this._set('connecting'); const t0 = this.clock.now(), tale = { tries: 0, links: 0, secs: 0, last: '', error: '' };   // tale: what happened so far (last: how far the last try got, see sensor.js)
+    this.state = ''; this._set('connecting'); const t0 = this.clock.now(), tale = { tries: 0, links: 0, secs: 0, last: '', error: '', text: '', times: 0 };   // tale: what happened so far (last: how far the last try got, see sensor.js; times: how often its last order was refused)
     await this.clock.wait(SETTLE);
     while (this.job === job) {
       tale.tries++;
       try { await this.sensor.open(device); if (this.job !== job) return false; this._set('connected'); return true; }
       catch (e) {
         if (this.job !== job) return false; const gone = this.clock.now() - t0; this.log(`try ${tale.tries}:`, e && e.message);
-        tale.last = (e && e.step) || 'link'; if (tale.last !== 'link') tale.links++; tale.secs = Math.round(gone / 1000); tale.error = (e && e.name !== 'Error' && e.name) || '';
-        if (tale.tries >= TRIES && gone > patience(this.kind, this.name, tale.last)) { this.details = details(tale); this._set('error', advice(this.kind, this.name, tale)); return false; }
+        tale.last = (e && e.step) || 'link'; if (tale.last !== 'link') tale.links++; tale.secs = Math.round(gone / 1000); tale.error = (e && e.name !== 'Error' && e.name) || ''; tale.text = tale.error ? String((e && e.message) || '') : ''; tale.times = (e && e.times) || 0;
+        this.details = details(tale); if (tale.tries >= TRIES && gone > patience(this.kind, this.name, tale.last)) { this._set('error', advice(this.kind, this.name, tale)); return false; }
         this.note = trying(this.kind, this.name, tale); this.changed();
       }
       await this.clock.wait(PAUSES[Math.min(tale.tries, 3)]);

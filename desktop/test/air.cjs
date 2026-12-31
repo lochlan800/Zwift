@@ -9,12 +9,13 @@ const until = async (fn, ms, what) => { const t = Date.now(); let v; while (Date
 
 class Air {
   constructor(session) {
-    this.s = session; this.dev = {}; this.watts = 0; this.rpm = 0; this.bpm = 0; this.wrote = []; this.chars = {}; this.dead = new Set();   // dead: does not answer
-    session.on('BluetoothEmulation.gattOperationReceived', (q) => { const d = this.dev[q.address]; if (process.env.LOUD) say('gatt', q.address, q.type); if (d && q.type === 'connection') d.links = (d.links || 0) + 1; if (this.dead.has(q.address)) return; this.cmd('simulateGATTOperationResponse', { address: q.address, type: q.type, code: 0 }).catch((e) => { if (process.env.LOUD) say('gatt answer', e.message); }); });
+    this.s = session; this.dev = {}; this.watts = 0; this.rpm = 0; this.bpm = 0; this.wrote = []; this.chars = {}; this.dead = new Set(); this.refuse = {}; this.orders = {};   // dead: does not answer; refuse: { address: so many orders to send its numbers are refused on every connection }
+    session.on('BluetoothEmulation.gattOperationReceived', (q) => { const d = this.dev[q.address]; if (process.env.LOUD) say('gatt', q.address, q.type); if (d && q.type === 'connection') { d.links = (d.links || 0) + 1; this.orders[q.address] = 0; } if (this.dead.has(q.address)) return; this.cmd('simulateGATTOperationResponse', { address: q.address, type: q.type, code: 0 }).catch((e) => { if (process.env.LOUD) say('gatt answer', e.message); }); });
     session.on('BluetoothEmulation.descriptorOperationReceived', (q) => this.cmd('simulateDescriptorOperationResponse', { descriptorId: q.descriptorId, type: q.type, code: 0 }).catch(quiet));
     session.on('BluetoothEmulation.characteristicOperationReceived', (q) => {
       const c = this.chars[q.characteristicId]; if (c && this.dead.has(c.address)) return; if (q.type === 'write' && c) this.wrote.push([...Buffer.from(q.data || '', 'base64')]);
-      this.cmd('simulateCharacteristicOperationResponse', { characteristicId: q.characteristicId, type: q.type, code: 0, ...(q.type === 'read' ? { data: Buffer.from(c ? c.value() : [0]).toString('base64') } : {}) }).catch(quiet);
+      const no = c && q.type === 'subscribeToNotifications' && ++this.orders[c.address] <= (this.refuse[c.address] || 0); if (process.env.LOUD) say('order', q.type, no ? 'refused' : '');   // 14: "unlikely error"
+      this.cmd('simulateCharacteristicOperationResponse', { characteristicId: q.characteristicId, type: q.type, code: no ? 14 : 0, ...(q.type === 'read' ? { data: Buffer.from(c ? c.value() : [0]).toString('base64') } : {}) }).catch(quiet);
     });
   }
   cmd(m, q = {}) { return this.s.send('BluetoothEmulation.' + m, q); }

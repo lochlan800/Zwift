@@ -31,20 +31,20 @@ class Hub { constructor() { this.on = {}; } addEventListener(k, f) { (this.on[k]
 class Char extends Hub {
   constructor(dev, uuid, o) { super(); this.dev = dev; this.uuid = uuid; Object.assign(this, o); this.listening = false; }
   _alive() { if (!this.dev.gatt.connected) throw err('NetworkError', 'GATT Server is disconnected.'); if (this.dev.mute) return new Promise(() => {}); }
-  async startNotifications() { await this._alive(); if (this.dev.asks) { await this.dev.clock.wait(this.dev.asks); await this._alive(); } this.listening = true; return this; }
+  async startNotifications() { await this._alive(); const d = this.dev; d.orders = (d.orders || 0) + 1; if (++d.told <= (d.refuses || 0) || (d.wants && !d.priv)) { await d.clock.wait(60); throw err('NotSupportedError', 'GATT Error Unknown.'); } if (this.dev.asks) { await this.dev.clock.wait(this.dev.asks); await this._alive(); } this.listening = true; return this; }
   async stopNotifications() { await this._alive(); this.listening = false; this.dev.stuck = false; return this; }
-  async readValue() { this.dev.reads++; await this._alive(); if (this.dev.shy) { this.dev.drop(); throw err('NetworkError', 'GATT Server is disconnected.'); } return new DataView(new Uint8Array(this.value || [77]).buffer); }
+  async readValue() { this.dev.reads++; await this._alive(); this.dev.priv = true; if (this.dev.shy) { this.dev.drop(); throw err('NetworkError', 'GATT Server is disconnected.'); } return new DataView(new Uint8Array(this.value || [77]).buffer); }
   async writeValueWithResponse(b) { await this._alive(); if (this.dev.writing) throw err('NetworkError', 'GATT operation already in progress.'); this.dev.writing = true; const a = [...new Uint8Array(b.buffer || b)]; await this.dev.clock.wait(this.dev.slow || 20); this.dev.writing = false; if (!this.dev.gatt.connected) throw err('NetworkError', 'gone'); this.dev.wrote.push(a); const r = this.dev.answer(a); if (r != null) this.tell([0x80, a[0], r]); }
   tell(bytes) { if (this.listening && this.dev.gatt.connected && !this.dev.stuck) this.say('characteristicvaluechanged', { target: { value: new DataView(new Uint8Array(bytes).buffer) } }); }
 }
 class Device extends Hub {
   constructor(clock, { id = 'AA', name = 'KICKR', services = {}, there = true, takes = 300 } = {}) {
-    super(); this.clock = clock; this.id = id; this.name = name; this.there = there; this.takes = takes; this.wrote = []; this.reads = 0; this.connects = 0; this.mute = false; const d = this;
+    super(); this.clock = clock; this.id = id; this.name = name; this.there = there; this.takes = takes; this.wrote = []; this.reads = 0; this.told = 0; this.connects = 0; this.mute = false; const d = this;
     this.answer = () => 1; this.chars = {};
     for (const s in services) { this.chars[s] = {}; for (const c in services[s]) this.chars[s][c] = new Char(this, +c, services[s][c]); }
     this.gatt = { connected: false, disconnect() { if (this.connected) d.drop(); }, async connect() { d.connects++; await clock.wait(d.takes); if (!d.there) { await clock.wait(4000); throw err('NetworkError', 'Connection attempt failed.'); } this.connected = true; const old = clock.now() < (d.learns = d.learns ?? clock.now() + (d.slowList || 0)); if (d.hangsUp-- > 0) clock.wait(150).then(() => d.drop()); return { getPrimaryService: async (u) => { await clock.wait(d.hangsUp >= 0 ? 400 : 0); if (!d.gatt.connected) throw err('NetworkError', 'gone'); if (!d.chars[u] || (old && u === UUID.HRS)) throw err('NotFoundError', 'No Services matching UUID'); return { getCharacteristic: async (c) => { if (!d.chars[u][c]) throw err('NotFoundError', 'No Characteristics'); return d.chars[u][c]; } }; } }; } };
   }
-  drop() { this.gatt.connected = false; for (const s in this.chars) for (const c in this.chars[s]) this.chars[s][c].listening = false; this.say('gattserverdisconnected', {}); }
+  drop() { this.gatt.connected = false; this.told = 0; for (const s in this.chars) for (const c in this.chars[s]) this.chars[s][c].listening = false; this.say('gattserverdisconnected', {}); }
   beat(bpm) { this.chars[UUID.HRS][UUID.HR_MEAS].tell([0, bpm]); }
   ride(watts, rpm) { const c = this.chars[UUID.FTMS][UUID.BIKE_DATA]; c.tell([...u16(0x44), ...u16(3000), ...(rpm == null ? [] : u16(rpm * 2)), ...u16(watts)]); }
 }
@@ -111,7 +111,7 @@ test('the wrong thing says so at once, and nothing hangs for ever', async () => 
 // ================================================================ in a browser: keep one line
 test('browser: patient tries, then a plain sentence; and a lost trainer is tried for as long as it takes', async () => {
   const clock = new Clock(), dev = new Device(clock, { services: ftms(), there: false }), states = []; const line = new Line('trainer', { onData() {}, onChange: (l) => states.push(l.state), clock });
-  line.take(dev); await clock.run(30000); assert.equal(line.state, 'connecting', 'still trying after half a minute'); assert.match(line.note, /^No answer from KICKR yet/); await clock.run(25000); assert.equal(line.state, 'error'); assert.match(line.error, /pedalling/); assert.match(line.details, /^\d tries in 4\d s · connected 0 times · last: no connection \(NetworkError\)/); assert.ok(dev.connects >= 5 && dev.connects <= 9, 'tries: ' + dev.connects); assert.equal(line.note, '');
+  line.take(dev); await clock.run(30000); assert.equal(line.state, 'connecting', 'still trying after half a minute'); assert.match(line.note, /^No answer from KICKR yet/); await clock.run(25000); assert.equal(line.state, 'error'); assert.match(line.error, /pedalling/); assert.match(line.details, /^\d tries in 4\d s · connected 0 times · last: no connection \(NetworkError: Connection attempt failed\)/); assert.ok(dev.connects >= 5 && dev.connects <= 9, 'tries: ' + dev.connects); assert.equal(line.note, '');
   dev.there = true; line.take(dev); await clock.run(3000); assert.equal(line.state, 'connected'); assert.equal(line.name, 'KICKR');
   dev.there = false; dev.drop(); await clock.run(20 * 60000); assert.equal(line.state, 'reconnecting', 'still trying after twenty minutes'); dev.there = true; await clock.run(15000); assert.equal(line.state, 'connected'); assert.equal(line.drops, 1);
   const n = dev.connects; line.stop(); assert.equal(line.state, 'idle'); await clock.run(60000); assert.equal(dev.connects, n, 'after Disconnect it is left alone');
@@ -132,6 +132,22 @@ test('a watch that hangs up while it is being paired is taken when it is ready',
 });
 test('a phone that asks the rider whether to pair gets the time for it', async () => {
   const r = wrist({ asks: 22000 }); r.line.take(r.w); await r.run(21000); assert.equal(r.w.connects, 1); await r.run(4000); assert.equal(r.line.state, 'connected'); assert.equal(r.w.connects, 1, 'the question was not cut off'); assert.equal(r.got.at(-1), 131);
+});
+// (what a Garmin does in Chrome on Android: Bluetooth's "unlikely error" for the first order, on every new connection; the one after it is taken)
+test('a watch that refuses the first order to send its heartbeats is asked again on the same connection', async () => {
+  for (const refuses of [1, 2, 6]) { const r = wrist({ refuses }); r.line.take(r.w); await r.run(refuses > 2 ? 9000 : 4000); assert.equal(r.line.state, 'connected', refuses + ' refused'); assert.equal(r.w.connects, 1); assert.equal(r.w.orders, refuses + 1); assert.equal(r.got.at(-1), 131); assert.equal(r.notes.length, 0, 'and nobody hears of it'); }
+  const s = wrist({ refuses: 1 }); s.w.name = 'HRM 12'; s.line.take(s.w); await s.run(5000); assert.equal(s.line.state, 'connected', 'a strap too'); assert.equal(s.w.connects, 1);
+});
+test('a watch that wants a private line first is asked for its battery, and then sends', async () => {
+  const r = wrist({ wants: true }); r.line.take(r.w); await r.run(12000); assert.equal(r.line.state, 'connecting'); assert.equal(r.w.reads, 0, 'not at once'); await r.run(12000); assert.equal(r.line.state, 'connected'); assert.equal(r.w.connects, 2); assert.equal(r.w.reads, 1); assert.equal(r.got.at(-1), 131);
+});
+test('a watch that refuses for good: what happened stands there while it is tried, and then what to do', async () => {
+  const r = wrist({ refuses: 1e9 }); r.line.take(r.w); await r.run(15000); assert.equal(r.line.state, 'connecting'); assert.match(r.line.note, /^Forerunner 165 answers, but sends no numbers yet/); assert.match(r.line.details, /^1 try in \d+ s · connected 1 time · last: no numbers \(NotSupportedError: GATT Error Unknown, refused 8 times\)/);
+  await r.run(100000); assert.equal(r.line.state, 'error'); assert.match(r.line.error, /would not send its heart rate.*Garmin Connect too.*Virtual Run/); assert.ok(r.w.connects >= 5 && r.w.connects <= 9, 'connections: ' + r.w.connects); assert.ok(r.w.reads >= 2 && r.w.reads < r.w.connects, 'asked for its battery on some of them: ' + r.w.reads);
+  const n = r.w.connects; r.w.refuses = 0; r.line.take(r.w); await r.run(4000); assert.equal(r.line.state, 'connected'); assert.equal(r.w.connects, n + 1); assert.equal(r.line.details, '');
+});
+test('a trainer that refuses once is asked again as well', async () => {
+  const clock = new Clock(), dev = Object.assign(new Device(clock, { services: ftms() }), { refuses: 1 }), s = new Sensor('trainer', { onData() {}, onLost() {}, clock }); s.open(dev); await clock.run(3000); assert.equal(s.up, true); assert.equal(dev.connects, 1); s.close();
 });
 test('a watch that says nothing at first is asked once more; one that stays silent is kept, after one new connection', async () => {
   const r = wrist({ stuck: true }); r.line.take(r.w); await r.run(5000); assert.equal(r.line.state, 'connected'); assert.equal(r.got.length, 0); await r.run(5000); assert.equal(r.got.at(-1), 131); assert.equal(r.w.connects, 1);

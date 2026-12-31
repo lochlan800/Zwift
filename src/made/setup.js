@@ -7,7 +7,7 @@ const KEY = 'hb.hrt', [LOW, HIGH] = TARGET, clamp = (v) => Math.max(LOW, Math.mi
 // how a watch is made to send its heart rate (from the makers' own help pages, December 2026)
 const WATCHES = [
   ['Chest strap', 'Put it on. Any Bluetooth strap works.'],
-  ['Garmin', 'Hold the UP button (menu), then Health & Wellness, Wrist Heart Rate, Broadcast Heart Rate, and press START. (Older ones: Settings, Sensors & Accessories.) Leave that screen open while you ride.'],
+  ['Garmin', 'Hold the UP button (menu), then Health & Wellness, Wrist Heart Rate, Broadcast Heart Rate, and press START. (Older ones: Settings, Sensors & Accessories.) Leave that screen open while you ride. The other way: press START, pick Virtual Run, and connect while it waits.'],
   ['Polar', 'Get ready for a workout, open the quick menu or Settings, then Share HR with other devices.'],
   ['COROS', 'First disconnect the watch in the COROS app: it can only talk to one thing at a time. Then hold the back button for the toolbox, and Broadcast HR.'],
   ['Pixel Watch 2 or newer', 'Swipe down, Connected Fitness, Connect.'],
@@ -36,7 +36,7 @@ export function createSetup({ root, devices, voice, most = () => null, manage, c
     q('.hs-tr').classList.toggle('hidden', devices.connected || (!can.ok && !devices.radio));
     const s = devices.hrm, hr = devices.get('hr', 5000), on = devices.hrConnected || hr != null, busy = s.state === 'connecting' || s.state === 'reconnecting' || s.state === 'looking';
     const [a, b] = pretend && !on ? ['Pretend heart', 'You will see how the hills come and go. It is not your own heart.'] : hr != null ? [`${Math.round(hr)} beats a minute`, `${s.name || devices.trainer.name || 'Your strap or watch'} is connected`] : on ? [s.name || 'Connected', 'Waiting for your first heartbeat. Is it on your wrist or chest, and a watch still broadcasting?'] : busy ? ['Connecting\u2026', s.note || s.name || s.known || ''] : ['Your strap or watch', s.state === 'error' && s.error ? s.error : can.ok || devices.radio ? s.known ? `Last time: ${s.known}. Press Connect and pick it in the list` : 'Put it on, press Connect and pick it in the list' : 'This browser can\u2019t do Bluetooth. Use Chrome or Edge on a laptop or an Android phone'];
-    const small = !on && !pretend && s.state === 'error' && s.details ? 'Details: ' + s.details : '', T = q('.hs-tale'); if (T.textContent !== small) { T.textContent = small; T.classList.toggle('hidden', !small); }
+    const small = !on && !pretend && (s.state === 'error' || s.state === 'connecting') && s.details ? 'Details: ' + s.details : '', T = q('.hs-tale'); if (T.textContent !== small) { T.textContent = small; T.classList.toggle('hidden', !small); }
     const key = [a, b, on, busy].join('|'); if (key === row.dataset.key) return; row.dataset.key = key; row.querySelector('b').textContent = a; row.querySelector('span').textContent = b; row.classList.toggle('on', on); row.classList.toggle('busy', busy && !on); go.textContent = on ? 'Manage' : busy ? 'Stop' : 'Connect'; go.classList.toggle('sec', on || busy); q('[data-do="pretend"]').closest('label').classList.toggle('hidden', on); changed();
   }
   function picks() { const m = most() || (age.valueAsNumber >= 8 && age.valueAsNumber <= 99 ? 220 - age.valueAsNumber : null), P = q('.hs-pick'); q('.hs-ask').classList.toggle('hidden', !!most()); P.innerHTML = m ? EFFORT.map(([a, b, k]) => { const v = clamp(m * k); return `<button type="button" data-v="${v}" aria-pressed="${v === target}"><b>${v}</b><span>${a}</span><small>${b}</small></button>`; }).join('') : ''; }

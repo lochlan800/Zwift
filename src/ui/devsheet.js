@@ -34,7 +34,7 @@ export function deviceSheet({ devices, pause }) {
         : st === 'connecting' ? sensor.note || `${sensor.name}. The first time can take a minute`
         : st === 'reconnecting' || st === 'looking' ? `${sensor.name || sensor.known}. ${WAKE[kind]}`
           : !sensor.known ? ABOUT[kind] : app ? `${sensor.known}: press Connect to use it again` : `Last time: ${sensor.known}. Press Connect and pick it in the list`;
-    const small = st === 'error' && !choosing ? sensor.details : ''; q('tale').textContent = small ? 'Details: ' + small : ''; q('tale').classList.toggle('hidden', !small);
+    const small = (st === 'error' || st === 'connecting') && !choosing ? sensor.details : ''; q('tale').textContent = small ? 'Details: ' + small : ''; q('tale').classList.toggle('hidden', !small);
     const b = q('btn'), on = choosing || holds(st); b.textContent = choosing || st === 'looking' || st === 'reconnecting' || st === 'connecting' ? 'Stop' : st === 'connected' ? 'Disconnect' : 'Connect'; b.classList.toggle('sec', on);
   }
   // the app's own list of what is about, and what else can be done

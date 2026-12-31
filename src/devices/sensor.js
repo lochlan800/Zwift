@@ -17,6 +17,10 @@ export const realClock = { now: () => performance.now(), wait: (ms) => new Promi
 const LINK_MS = 30000;      // a connection that takes longer is not going to happen
 const STEP_MS = 12000;      // one question or order over a connection that stands
 const ASK_MS = 30000;       // the same for a watch or strap: the phone or computer may first ask the rider whether it may be paired
+const READY_MS = 400;       // a watch that has just said what it can do needs a moment before it takes an order
+// An order that is refused while the connection stands is given again, on the same connection, after these pauses. A Garmin watch refuses the first
+// one to send its heartbeats (Bluetooth's "unlikely error") and takes the next: who hangs up and starts afresh gets that first refusal every time.
+const AGAIN = { hr: [450, 450, 700, 1000, 1500, 2000, 3000], trainer: [450, 700, 1000] };
 const LIST_MS = 2500;       // a phone that has known a watch for long goes by the list it made then; while the connection stands, it learns the new one
 const FIRST_MS = 6000;      // no heartbeat for so long: ask for it once more
 const REPLY_MS = 1500;      // a trainer confirms an order; some never do
@@ -56,7 +60,11 @@ export class Sensor {
       };
       s.gone = gone;
       device.addEventListener('gattserverdisconnected', gone); s.undo.push(() => device.removeEventListener('gattserverdisconnected', gone));
-      this._start(s).then(ok, (e) => { if (this.s === s) this._end(); if (e && !e.step) try { e.step = !s.linked ? 'link' : isDead(e) && e.name !== 'TimeoutError' ? 'drop' : 'numbers'; } catch (x) { /* read-only */ } no(e); });
+      this._start(s).then(ok, (e) => {
+        const stood = device.gatt.connected; if (this.s === s) this._end();
+        if (e && !e.step) try { e.step = !s.linked ? 'link' : isDead(e) && e.name !== 'TimeoutError' && !stood ? 'drop' : 'numbers'; } catch (x) { /* read-only */ }
+        if (e && e.step === 'numbers') this.refused = { device, n: this.refused && this.refused.device === device ? this.refused.n + 1 : 1 }; no(e);
+      });
     });
   }
 
@@ -81,6 +89,17 @@ export class Sensor {
     const go = () => { if (this.s !== s) throw new Error('closed'); return this._within(fn(), ms, what); }, p = s.ops.then(go, go);
     s.ops = p.catch(() => {}); return p;
   }
+  // the same, and not put off by a refusal
+  async _insist(s, what, fn, ms) {
+    for (let n = 0; ; n++) {
+      try { return await this._op(s, what, fn, ms); }
+      catch (e) {
+        const rest = AGAIN[this.kind][n];
+        if (this.s !== s || rest === undefined || !s.device.gatt.connected || (e && e.name === 'TimeoutError')) { try { e.times = n + 1; } catch (x) { /* read-only */ } throw e; }
+        this.log(`${what}: refused (${e && e.message})`); await this.clock.wait(rest); if (this.s !== s) throw new Error('closed');
+      }
+    }
+  }
 
   async _start(s) {
     const { device } = s, t0 = this.clock.now(); if (device.gatt.connected) { device.gatt.disconnect(); await this.clock.wait(600); if (this.s !== s) throw new Error('closed'); }   // (a line left over from before, which may be dead by now)
@@ -95,6 +114,8 @@ export class Sensor {
     if (heart) {
       let hrs = await service(UUID.HRS); if (!hrs) { await this.clock.wait(LIST_MS); if (this.s !== s) throw new Error('closed'); hrs = await service(UUID.HRS); }
       if (!hrs) throw unfit('It does not offer its heart rate');
+      await this.clock.wait(READY_MS); if (this.s !== s) throw new Error('closed');
+      if (this.refused && this.refused.device === device && this.refused.n % 2) await this._knock(s, service);
       s.ch = await this._listen(s, hrs, UUID.HR_MEAS, parseHeartRate, null, ASK_MS); s.profile = 'Heart rate';
     } else {
       const ftms = await service(UUID.FTMS), cps = await service(UUID.CPS), csc = await service(UUID.CSC);
@@ -105,13 +126,20 @@ export class Sensor {
       s.more = ftms ? { cps, csc } : cps ? { csc } : {};
     }
     if (this.s !== s) throw new Error('closed');
-    s.up = true; s.lastT = this.clock.now(); this.last.profile = s.profile; this.log(`connected in ${((s.lastT - t0) / 1000).toFixed(1)} s as "${s.profile}"`);
+    s.up = true; s.lastT = this.clock.now(); this.last.profile = s.profile; this.refused = null; this.log(`connected in ${((s.lastT - t0) / 1000).toFixed(1)} s as "${s.profile}"`);
     this._after(s, service).catch((e) => this.log('extras:', e && e.message));
+  }
+
+  // A watch that has refused every order may want the line to be a private one first, without saying so. Asked for its battery it does say so, and the
+  // phone sees to it (or asks the rider). Tried on every second connection, as others hang up at that question.
+  async _knock(s, service) {
+    try { const b = await service(UUID.BATTERY); if (b) { const c = await this._op(s, 'Battery', () => b.getCharacteristic(UUID.BATTERY_LEVEL)); await this._op(s, 'Battery', () => c.readValue(), ASK_MS); } } catch (e) { this.log('knocked:', e && e.message); }
+    if (this.s !== s) throw new Error('closed');
   }
 
   // subscribe to a stream of numbers. `only`: take just these from it (what the main stream leaves out)
   async _listen(s, service, uuid, read, only = null, ms = STEP_MS) {
-    const ch = await this._op(s, 'Opening ' + hex(uuid), () => service.getCharacteristic(uuid), ms);
+    const ch = await this._insist(s, 'Opening ' + hex(uuid), () => service.getCharacteristic(uuid), ms);
     const on = (e) => {
       if (this.s !== s) return; let d; try { d = read(e.target.value); } catch (err) { return; }   // a mangled packet: skip it
       s.lastT = this.clock.now(); s.asked = 0;
@@ -120,7 +148,7 @@ export class Sensor {
       this.onData(d);
     };
     ch.addEventListener('characteristicvaluechanged', on); s.undo.push(() => ch.removeEventListener('characteristicvaluechanged', on));
-    await this._op(s, 'Subscribing to ' + hex(uuid), () => ch.startNotifications(), ms);
+    await this._insist(s, 'Turning on ' + hex(uuid), () => ch.startNotifications(), ms);
     return ch;
   }
 
@@ -163,7 +191,7 @@ export class Sensor {
     if (this.deaf !== s.device) { this.deaf = s.device; this.log('still no heartbeat: a new connection'); s.gone(); }
   }
   // the stream of numbers off and on again: also a question that somebody who is there answers
-  async _ask(s) { await this._op(s, 'Turning off', () => s.ch.stopNotifications()); await this._op(s, 'Turning on', () => s.ch.startNotifications(), ASK_MS); }
+  async _ask(s) { await this._op(s, 'Turning off', () => s.ch.stopNotifications()); await this._insist(s, 'Turning on', () => s.ch.startNotifications(), ASK_MS); }
 
   // ---------------------------------------------------------------- hills (FTMS control point)
   async _hills(s) {
