@@ -22,7 +22,7 @@ function pushOut(poly, d, sg) {
   const n = poly.length, L = poly.map((P, i) => { const Q = poly[(i + 1) % n], x = Q[0] - P[0], z = Q[1] - P[1], l = Math.hypot(x, z) || 1; return { x: P[0] + sg * z / l * d[i], z: P[1] - sg * x / l * d[i], ex: x / l, ez: z / l }; });
   return poly.map((P, i) => {
     const a = L[(i + n - 1) % n], b = L[i], c = a.ex * b.ez - a.ez * b.ex; if (Math.abs(c) < 0.08) return [b.x, b.z];
-    const t = ((b.x - a.x) * b.ez - (b.z - a.z) * b.ex) / c, q = [a.x + a.ex * t, a.z + a.ez * t]; return Math.hypot(q[0] - P[0], q[1] - P[1]) < Math.max(1.6, d[i] * 1.6, d[(i + n - 1) % n] * 1.6) ? q : [b.x, b.z];
+    const t = ((b.x - a.x) * b.ez - (b.z - a.z) * b.ex) / c, q = [a.x + a.ex * t, a.z + a.ez * t]; return Math.hypot(q[0] - P[0], q[1] - P[1]) < 0.7 ? q : [b.x, b.z];   // (a very sharp corner would run out into a spike)
   });
 }
 
@@ -72,17 +72,24 @@ function slates(t, own, x, z) {
   return r.up + r.S.at(dx * O.ux + dz * O.uz, dx * O.vx + dz * O.vz);
 }
 // A wall that stands against another part of the same house. Its top lies under the slates there and nothing of it shows; or its own roof runs on
-// into the other one until the two surfaces cross (`run` metres; the high side of a lean-to does so for a step at most, or it would stand up over
-// the other roof like a lid); or the other roof stays lower: then the wall shows above it, from `foot` on (`gap`: how close the two surfaces come)
+// into the other one until the two surfaces cross: `run` metres, from `a` to `z` along the wall (as far as the other part goes), with a sliver of
+// wall under each end of that piece (`cheeks`). The high side of a lean-to does so for a step at most, or it would stand up over the other roof
+// like a lid, and eaves for less. Or the other roof stays lower: then the wall shows above it, from `foot` on (`gap`: how close the two come)
 function meets(W, b, top, uv, bIdx) {
-  const own = b._whole || b, up = b.b - own.b, other = (l, d) => { const p = W.at(l, 0, d), t = partAt(b, p[0], p[2]); return t ? slates(t, own, p[0], p[2]) - up : null; }; let run = 0.02, foot = 99, gap = 0;
+  const own = b._whole || b, up = b.b - own.b, other = (l, d) => { const p = W.at(l, 0, d), t = partAt(b, p[0], p[2]); return t ? slates(t, own, p[0], p[2]) - up : null; }, mine = (l, d) => { const p = W.at(l, 0, d); return top(...uv(p[0], p[2])); };
+  let run = 0.02, foot = 99, gap = 0, eaves = false, a = 0.03, z = W.L - 0.03; const cheeks = [];
   for (let i = 0; i <= 6; i++) {
-    const l = W.L * (0.04 + 0.92 * i / 6), mine = (d) => { const p = W.at(l, 0, d); return top(...uv(p[0], p[2])); }; let y = null; for (const d of [0.04, 0.12, 0.4, 0.75]) if ((y = other(l, d)) !== null) break;
+    const l = W.L * (0.04 + 0.92 * i / 6), h0 = mine(l, 0), h1 = mine(l, 1); let y = null; for (const d of [0.04, 0.12, 0.4, 0.75]) if ((y = other(l, d)) !== null) break;
     if (y === null) { const p = W.at(l, 0, 0.4), nb = bIdx.find(p[0], p[2]); if (!nb || nb === own) { foot = -99; gap = 99; } continue; }   // nothing stands against it here: a wall down to the ground
-    foot = Math.min(foot, y); let far = mine(0) - y; if (far < 0.03) continue;
-    for (let d = 0.15, end = mine(1) > mine(0) + 0.03 ? 1 : 8; d < end; d += 0.15) { const o = other(l, d); if (o === null) { if (d < 0.8) continue; break; } far = Math.min(far, mine(d) - o); if (far <= 0) { run = Math.max(run, d + 0.15); break; } } gap = Math.max(gap, far);
+    foot = Math.min(foot, y); let far = h0 - y; if (far < 0.03) continue; const falls = h1 < h0 - 0.03, end = falls ? 0.7 : h1 > h0 + 0.03 ? 1 : 8;
+    for (let d = 0.15; d < end; d += 0.15) { const o = other(l, d); if (o === null) { if (d < 0.8) continue; break; } far = Math.min(far, mine(l, d) - o); if (far <= 0) { run = Math.max(run, d + 0.15); break; } }
+    if (far > 0 && falls) { eaves = true; far = h0 - y; } gap = Math.max(gap, far);
   }
-  return { run, foot, gap };
+  if (run > 0.05 && !(gap > 0)) {
+    while (a < z && other(a, 0.3) === null) a += 0.1; while (z > a && other(z, 0.3) === null) z -= 0.1;
+    for (const l of [a, z]) { const y = other(l, 0.06), h = mine(l, 0); if (y === null || h - y < 0.04) continue; let d = 0.1; for (let o; d < run && (o = other(l, d)) !== null && mine(l, d) > o; d += 0.1); d = Math.min(d, run); cheeks.push([l, y - 0.03, h, d, mine(l, d)]); }
+  }
+  return { run, foot, gap, eaves, a, z, cheeks };
 }
 // how far the ridge runs above or below a straight line. Measured where the survey could, else made up for the age of the house
 function waveOf(b, O, old, R) {
@@ -156,13 +163,13 @@ export class Houses {
     const part = b._part, main = !part || part.main, wave = S.roof === 'gabled' && this.level < 2 ? waveOf(b, S.O, old0(way), R) : null, slate = (S) => (wave && S.roof === 'gabled' ? (u, v) => S.at(u, v) + wave.at(u) * Math.max(0, 1 - (v > 0 ? v / S.w1 : -v / S.w2)) : S.at);
     const edges = this.walls(b, poly, sg, cut && (cut[0] || cut[1]) ? [cut[0], cut[1], S.O.ux, S.O.uz] : null), within = edges.filter((e) => e.role === INNER);
     if (within.length) {   // against a higher part of the same house, as far as its walls go: but what about the roofs?
-      const look = () => { let near = 0; for (const e of within) { e.meet = meets(e.W, b, slate(S), uvOf(S.O), this.bIdx); if (e.meet.gap <= 0.3) near = Math.max(near, e.meet.gap); } return near; }, near = look();
+      const look = () => { let near = 0; for (const e of within) { e.meet = meets(e.W, b, slate(S), uvOf(S.O), this.bIdx); if (e.meet.gap <= 0.3 && !e.meet.eaves) near = Math.max(near, e.meet.gap); } return near; }, near = look();
       if (near && (S.roof === 'gabled' || S.roof === 'hipped')) { S = roofShape({ ...b, h: S.H - near - 0.03 }, poly); look(); }   // two ridges as good as equally high: the survey is not that exact
-      for (const e of within) if (e.meet.gap > 0) { e.role = SIDE; e.over = e.meet.foot - 0.25; }
+      for (const e of within) if (e.meet.gap > 0) { e.role = SIDE; e.over = true; }
     }
     const { O, H, E, roof, w1, w2, s1, s2, s, low } = S, k = O.hl - O.hw, eave = base + E, code = (c) => c + (way.old ? 16 : 0) + 32 * way.look, cF = code(way.c), cS = code(way.side), uv = uvOf(O), xz = (u, v) => [O.cx + u * O.ux + v * O.vx, O.cz + u * O.uz + v * O.vz], top = slate(S);
     const stone = stoneOf(way), old = way.old, lengthways = Math.abs(front[0] * O.vx + front[1] * O.vz) > 0.7, pavement = b._tc && b.k !== 'pub' && b.k !== 'coop' && E > 3.0;
-    for (const e of edges) { if (e.role >= PARTY || e.over !== undefined) continue; const c = e.W.nx * front[0] + e.W.nz * front[1]; e.role = c > 0.75 ? FRONT : c < -0.75 ? BACK : SIDE; if (e.role !== BACK) e.street = this.streetAhead(e.W, b); }
+    for (const e of edges) { if (e.role >= PARTY || e.over) continue; const c = e.W.nx * front[0] + e.W.nz * front[1]; e.role = c > 0.75 ? FRONT : c < -0.75 ? BACK : SIDE; if (e.role !== BACK) e.street = this.streetAhead(e.W, b); }
     const inner = poly.map((q, i) => { const a = poly[(i + poly.length - 1) % poly.length], c = poly[(i + 1) % poly.length]; return ((q[0] - a[0]) * (c[1] - q[1]) - (q[1] - a[1]) * (c[0] - q[0])) * sg > 0; });
     const dark = (x, z) => { let ao = 1; for (let i = 0; i < poly.length; i++) if (inner[i]) { const d = Math.hypot(x - poly[i][0], z - poly[i][1]); if (d < 1.6) ao = Math.min(ao, 0.45 + 0.55 * d / 1.6); } const nb = this.bIdx.find(x + 0.01, z + 0.01, 0.6); if (nb && nb !== own) ao = Math.min(ao, 0.6); return ao; };
     const ground = (W, u, o = 0.5) => { const p = W.at(clamp(u, 0, W.L), 0, o); return hf.sample(p[0], p[2]) - base; };
@@ -170,16 +177,18 @@ export class Houses {
 
     // ---- walls
     let F0 = 0;   // the floor behind the front door
-    for (const e of edges) if ((e.role === FRONT || (!main && e.role < PARTY && e.over === undefined)) && e.W.L > (main ? 2 : 1)) { let g = -9; for (const f of [0.1, 0.35, 0.65, 0.9]) g = Math.max(g, ground(e.W, e.W.L * f)); F0 = Math.max(F0, g); } F0 = clamp(F0 + (old ? 0.14 + 0.2 * R(3) : 0.14), 0.05, Math.max(0.1, E - 2.0));
+    for (const e of edges) if ((e.role === FRONT || (!main && e.role < PARTY && !e.over)) && e.W.L > (main ? 2 : 1)) { let g = -9; for (const f of [0.1, 0.35, 0.65, 0.9]) g = Math.max(g, ground(e.W, e.W.L * f)); F0 = Math.max(F0, g); } F0 = clamp(F0 + (old ? 0.14 + 0.2 * R(3) : 0.14), 0.05, Math.max(0.1, E - 2.0));
+    const deep = (W) => Math.min(-1.5, ground(W, 0, 0) - 0.6, ground(W, W.L, 0) - 0.6);
     for (const e of edges) {
-      if (e.role === INNER) { e.line = [[0, E], [e.W.L, E]]; e.low = E; e.holes = []; continue; }
+      // a wall inside the house: plain and dark. Two parts never meet to the centimetre, and without it the sky would shine through the joint
+      if (e.role === INNER) { e.line = [[0, E], [e.W.L, E]]; e.low = E; e.holes = []; this.band(G, e.W, { c: cS, kind, seed, eave, base, L: e.W.L, surf: S_PLAN, off: 0, ao: () => 0.5 }, 0, e.W.L, deep(e.W), Math.min(E, e.meet.foot - 0.03), []); continue; }
       const W = e.W, L = W.L, a = uv(...[W.at(0, 0)].map((p) => [p[0], p[2]])[0]), c = uv(...[W.at(L, 0)].map((p) => [p[0], p[2]])[0]), I = { c: e.role === FRONT ? cF : cS, kind, seed, eave, base, L, surf: S_PLAN, off: e.role === PARTY ? -0.015 : 0, ao: null };
       const a0 = dark(...[W.at(0, 0)].map((p) => [p[0], p[2]])[0]), a1 = dark(...[W.at(L, 0)].map((p) => [p[0], p[2]])[0]); I.ao = (u) => { const l = Math.min(1, u / 1.6), r = Math.min(1, (L - u) / 1.6); return Math.min(a0 + (1 - a0) * l, a1 + (1 - a1) * r); };
       // the line of the top of the wall: level under the eaves, a gable at the ends
       const ts = [0, 1], cutAt = (x, y, z) => { const p = x * a[0] + y * a[1] - z, q = x * c[0] + y * c[1] - z; if ((p > 0) !== (q > 0) && Math.abs(p - q) > 1e-9) ts.push(p / (p - q)); };
       if (roof === 'gabled' || roof === 'hipped') cutAt(0, 1, 0); if (roof === 'hipped') { cutAt(1, -1, k); cutAt(1, 1, k); cutAt(-1, -1, k); cutAt(-1, 1, k); } ts.sort((x, y) => x - y);
       const line = ts.map((t) => [t * L, top(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t)]), low = Math.min(...line.map((q) => q[1])); e.line = line; e.low = low; if (Math.max(...line.map((q) => q[1])) > low + 0.5) I.eave = base + H + 1.5;   // no gutter over a gable: no dirt that runs down from one
-      const upper = e.over !== undefined, holes = e.role === PARTY || upper || L < 1.3 || low < 2 ? [] : this.openings(e, { ...ctx, a, c, O, lengthways, n, first, F0, pavement });
+      const upper = !!e.over, holes = e.role === PARTY || upper || L < 1.3 || low < 2 ? [] : this.openings(e, { ...ctx, a, c, O, lengthways, n, first, F0, pavement });
       e.holes = holes; if (!holes.length && old && e.role === SIDE && !upper) this.ghost(W, I, own, low, ground);
       // stretches of wall that belong to different houses: each has a face of its own
       let sec = [{ u0: 0, u1: L, I, stone, way }]; const homes = e.each && b.k !== 'pub' && !b._tc && b.k !== 'coop', faceAt = (i) => faceOf(way, hash2(own.p[0][0] * 1.7 + (first + i) * 3.31, own.p[0][1] * 0.9 - (first + i) * 5.7), hash2(own.p[0][0] + (first + i) * 1.9, own.p[0][1] * 1.3), hash2(own.p[0][0] * 0.3 - (first + i) * 2.3, own.p[0][1])), dressed = (u0, u1, f) => ({ u0, u1, stone: f ? stoneOf(f) : stone, way: f || way, I: f ? { ...I, c: codeOf(f.c, f) } : I });
@@ -188,7 +197,7 @@ export class Houses {
       else if (e.role === SIDE && main && !upper && !I.sign && old && !way.rend && hash2(W.x * 0.3, W.z * 0.7) < 0.24) sec = [dressed(0, L, { ...way, c: hash2(W.x, W.z) < 0.45 ? 7 : hash2(W.x, W.z) < 0.75 ? 6 : 10, stone: false, rend: true, trim: 0 })];   // an end wall that let the rain in, rendered over
       if (sec.length > 1 || sec[0].I !== I) for (const h of holes) { const s = sec.find((q) => h.u0 + h.u1 < 2 * q.u1) || sec[0]; if (s.I !== I) h.paint = s.way.trim; }
       // storeys: every one is a band of wall between its windows' heads and the sills of the next
-      const levels = [...new Set(holes.map((h) => h.fl))].sort((x, y) => x - y), foot = e.over > -50 ? e.over : Math.min(-1.5, ground(W, 0, 0) - 0.6, ground(W, L, 0) - 0.6); let y = foot; const rect = holes.filter((h) => !h.gable);
+      const levels = [...new Set(holes.map((h) => h.fl))].sort((x, y) => x - y), foot = deep(W); let y = foot; const rect = holes.filter((h) => !h.gable);
       levels.filter((f) => rect.some((h) => h.fl === f)).forEach((f, i, all) => {
         const hs = rect.filter((h) => h.fl === f), up = i + 1 < all.length ? rect.filter((h) => h.fl === all[i + 1]) : null, hi = Math.max(...hs.map((h) => h.y1)), y1 = up ? (hi + Math.min(...up.map((h) => h.y0))) / 2 : Math.max(low, hi + 0.02); for (const s of sec) this.band(G, W, s.I, s.u0, s.u1, y, y1, sec.length > 1 ? hs.filter((h) => h.u0 + h.u1 >= 2 * s.u0 && h.u0 + h.u1 < 2 * s.u1) : hs); y = y1;
       }); if (y < low - 0.001) for (const s of sec) this.band(G, W, s.I, s.u0, s.u1, y, low, []);
@@ -408,12 +417,17 @@ export class Houses {
       plane(poly.map((q) => uv(q[0], q[1])), () => H - 0.10, [0, 1, 0], S_FLAT); for (const e of edges) if (e.role < PARTY) e.W.run(J, 0, e.W.L, [[-0.22, H - 0.02], [-0.22, H + 0.06], [0.045, H + 0.05], [0.045, H - 0.02]], old ? stone : [0.42, 0.42, 0.40], M_STONE); return;
     }
     // how far the slates reach over each wall
-    const eav = old ? 0.13 : way.era === 1 ? 0.34 : 0.28, ver = old ? 0.035 : 0.11, d = poly.map((_, i) => { const e = by.get(i); if (!e) return 0; if (e.role === PARTY) return 0.02; if (e.role === INNER) return e.meet.run; return roof === 'hipped' || e.line.every((q) => Math.abs(q[1] - e.line[0][1]) < 0.06) ? eav : ver; }), out = pushOut(poly, d, sg), pl = out.map((q) => uv(q[0], q[1]));
+    const eav = old ? 0.13 : way.era === 1 ? 0.34 : 0.28, ver = old ? 0.035 : 0.11, d = poly.map((_, i) => { const e = by.get(i); if (!e) return 0; if (e.role === PARTY || e.role === INNER) return 0.02; return roof === 'hipped' || e.line.every((q) => Math.abs(q[1] - e.line[0][1]) < 0.06) ? eav : ver; }), out = pushOut(poly, d, sg), body = out.map((q) => uv(q[0], q[1]));
+    // where it runs on into the roof of another part: a piece of its own for every such wall, only over that part. Boards and gutters end at the corner of the wall
+    const runs = []; for (const { role, meet: m, W } of edges) if (role === INNER && m.run > 0.05 && m.z - m.a > 0.3) for (const t of b._parts) {
+      if (t === b._part) continue; let q = t.p.map(([X, Z]) => [(X - W.x) * W.tx + (Z - W.z) * W.tz, (X - W.x) * W.nx + (Z - W.z) * W.nz]); for (const [f, g, h] of [[1, 0, m.a], [-1, 0, -m.z], [0, 1, -0.02], [0, -1, -m.run]]) q = clipHalf(q, f, g, h);
+      if (q.length > 2 && Math.abs(polyArea(q)) > 0.03) runs.push(q.map(([l, o]) => { const p = W.at(l, 0, o); return uv(p[0], p[2]); }));
+    }
     // an end wall is not always square to the ridge: where the ridge meets the ends of the walls (e0, e1) and of the slates; and whether a place is over the house at all
-    const plan = poly.map((q) => uv(q[0], q[1])), onRoof = x.onRoof = (u, v) => inPoly(plan, u, v), ends = (P) => { let a = 99, z = -99; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; if ((p[1] > 0) !== (q[1] > 0)) { const u = p[0] + (q[0] - p[0]) * p[1] / (p[1] - q[1]); a = Math.min(a, u); z = Math.max(z, u); } } return z > a ? [a, z] : [-O.hl, O.hl]; }, [e0, e1] = roof === 'gabled' ? ends(plan) : [-O.hl, O.hl];
+    const plan = poly.map((q) => uv(q[0], q[1])), onRoof = x.onRoof = (u, v) => inPoly(plan, u, v), ends = (P) => { let a = 99, z = -99; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; if ((p[1] > 0) !== (q[1] > 0)) { const u = p[0] + (q[0] - p[0]) * p[1] / (p[1] - q[1]); a = Math.min(a, u); z = Math.max(z, u); } } return z > a ? [a, z] : null; }, [e0, e1] = (roof === 'gabled' && ends(plan)) || [-O.hl, O.hl];
     const nor = (gu, gv) => { const gx = gu * O.ux + gv * O.vx, gz = gu * O.uz + gv * O.vz, l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l]; };
     const sun = panelRows(O.hw, s, O.hl, roof !== 'gabled');
-    if (roof === 'gabled') {
+    for (const pl of [body, ...runs]) if (roof === 'gabled') {
       // in strips from one place where the ridge was measured to the next, each a little different in height
       const us = wave ? wave.us : [-O.hl, O.hl], bend = (u) => (wave ? wave.at(u) : 0);
       for (let i = 0; i + 1 < us.length; i++) {
@@ -425,6 +439,9 @@ export class Houses {
       plane(clipHalf(clipHalf(clipHalf(pl, 0, 1, 0), -1, 1, -k), 1, 1, -k), (u, v) => E + s * (O.hw - v), nor(0, -s), S_ROOF, sun); plane(clipHalf(clipHalf(clipHalf(pl, 0, -1, 0), -1, -1, -k), 1, -1, -k), (u, v) => E + s * (O.hw + v), nor(0, s), S_ROOF, sun);
       plane(clipHalf(clipHalf(pl, 1, -1, k), 1, 1, k), (u) => E + s * (O.hl - u), nor(-s, 0), S_ROOF, 9999); plane(clipHalf(clipHalf(pl, -1, -1, k), -1, 1, k), (u) => E + s * (O.hl + u), nor(s, 0), S_ROOF, 9999);
     }
+    for (const e of edges) if (e.role === INNER && e.meet.run > 0.05) e.meet.cheeks.forEach(([l, y, h, o, m]) => {   // the sliver of wall under the edge of such a piece
+      const g = l > e.W.L / 2 ? 1 : -1, id = [[y, 0], [h, 0], [m, o]].map(([yy, d]) => { const p = e.W.at(l, yy, d); return G.v(p[0], p[1], p[2], e.W.tx * g, 0, e.W.tz * g, d, o, base, eave, way.side + (old ? 16 : 0) + 32 * way.look, kind, S_PLAN, seed); }); if (g > 0) G.idx.push(id[0], id[1], id[2]); else G.idx.push(id[0], id[2], id[1]);
+    });
     // the edges of the roof
     const board = old ? [0.055, 0.048, 0.038] : pickFrom([WHITE, WHITE, WHITE, [0.075, 0.035, 0.015], [0.022, 0.022, 0.024]], R(12)), gut = old ? IRON : pickFrom([IRON, IRON, [0.45, 0.45, 0.44], [0.055, 0.032, 0.018]], R(13)), coped = old && way.stone && R(14) < 0.4;
     for (let i = 0; i < poly.length; i++) {
@@ -445,7 +462,7 @@ export class Houses {
       }
     }
     // ridge: tiles laid along the same uneven line
-    { const ru = roof === 'hipped' ? Math.max(0, O.hl - O.hw) : 0, [r0, r1] = roof === 'gabled' ? ends(pl) : [-ru, ru]; if (r1 - r0 > 0.6 && this.level < 2) {
+    { const ru = roof === 'hipped' ? Math.max(0, O.hl - O.hw) : 0, [r0, r1] = roof === 'gabled' ? [body, ...runs].map(ends).filter(Boolean).reduce((a, q) => [Math.min(a[0], q[0]), Math.max(a[1], q[1])], [99, -99]) : [-ru, ru]; if (r1 - r0 > 0.6 && this.level < 2) {
       G.only(1); const us = wave ? [r0, ...wave.us.filter((u) => u > r0 + 0.15 && u < r1 - 0.15), r1] : [r0, r1];
       for (let i = 0; i + 1 < us.length; i++) for (const g of [-1, 1]) { const u0 = us[i], u1 = us[i + 1], y = (u) => base + H + (wave ? wave.at(u) : 0), lap = (u) => base + top(clamp(u, -O.hl, O.hl), 0.13) - 0.03, A = xz(u0, 0), B = xz(u1, 0), a = xz(u0, g * 0.13), bb = xz(u1, g * 0.13), nx = O.vx * g * 0.7, nz = O.vz * g * 0.7, v = (p, yy, u, w) => G.v(p[0], yy, p[1], nx, 0.7, nz, u, w, base, eave, c, kind, S_RIDGE, seed), id = [v(A, y(u0) + 0.075, u0, 0), v(B, y(u1) + 0.075, u1, 0), v(bb, lap(u1), u1, 1), v(a, lap(u0), u0, 1)]; for (const r of [[0, 1, 2], [0, 2, 3]]) { const [p, q, w] = r.map((m) => id[m] * 3), P = G.p, ny = (P[q + 2] - P[p + 2]) * (P[w] - P[p]) - (P[q] - P[p]) * (P[w + 2] - P[p + 2]); if (ny > 0) G.idx.push(id[r[0]], id[r[1]], id[r[2]]); else G.idx.push(id[r[0]], id[r[2]], id[r[1]]); } }
       G.only(0); } }
