@@ -187,6 +187,7 @@ class Rows {
 /** field: the Field (field.js); figure: the loaded body of your own rider, after createRider has been through it; surface(line) -> (s, off): how high the ground is there;
  *  leanFor(v, bend): how far one leans */
 export async function createFieldView({ scene, cfg, field, figure, surface, leanFor }) {
+  const HINT = cfg.taa ? 0.18 : 0;   // (a few dots of somebody look like glass only where the temporal step smooths them, see render/temporal.js)
   const Q = SEE[cfg.lite ? 'lite' : cfg.tier] || SEE.medium, F = read(await gunzip(b64ToBytes(fieldB64))), B = bodyShape(F, figure), bumps = cfg.tier !== 'low';
   // ---- the pictures: how they pedal, what they wear, the names on their backs
   const wide = (BONES + 1) * 3, poses = new Float32Array(wide * PHASES * 2 * 4), baked = [0, LOW].map((low, k) => {
@@ -281,12 +282,12 @@ void fRide(bool veil) {
           const push = r.body.P > 25 && vel > 0.6 && !(r.cap < vel + 0.05); v.idle = push ? 0 : v.idle + dt; v.legs.step(dt, v.idle > 0.4 ? 0 : easyCadence(vel, lane.g[r.i]) * r.who.legs, lane.g[r.i]); v.turn = (v.turn + vel * dt / R_WHEEL) % TAU; v.fast = v.fast ? vel > 2.3 : vel > 2.7;
           const k = lane.i(s + 9 + vel * 1.2), want = cl(turnBy(line.heading(line.wrapS(k * 2)) - h) * 0.55, -0.42, 0.42); v.look += (want - v.look) * Math.min(1, dt * 2.2);
         }
-        // ---- how much of them there is to see: nothing of whoever the camera is about to go through, little of whoever is between the camera and you.
+        // ---- how much of them there is to see: nothing of whoever the camera is about to go through, a hint (or nothing) of whoever is between the camera and you.
         // Either the one or the other, never half of somebody for long: that would be a figure made of dots
         let see = r.show * (1 - 0.6 * r.thin), veil = false; const fx = Math.sin(h), fz = Math.cos(h), t = cl((cam.x - x) * fx + (cam.z - z) * fz, -0.8, 0.8), by = Math.hypot(cam.x - x - fx * t, Math.max(0, Math.abs(cam.y - v.y - 0.85) - 0.75), cam.z - z - fz * t);
         if (now || by < 0.7 || by > 0.92) v.shut = by < 0.8; if (v.shut) see = 0;
         if (you) { const ax = you.x - cam.x, ay = you.y + 0.9 - cam.y, az = you.z - cam.z, L = Math.hypot(ax, ay, az); if (L > 1.6) { const bx = x + fx * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.x, by = v.y + 0.9 - cam.y, bz = z + fz * cl(-(x - you.x) * fx - (z - you.z) * fz, -0.7, 0.7) - cam.z, k = (bx * ax + by * ay + bz * az) / L; if (k > 0 && k < L - 0.55) { const w = Math.hypot(bx - ax / L * k, (by - ay / L * k) * 0.7, bz - az / L * k); veil = w < (now ? 0.72 : v.veil ? 0.86 : 0.6); } } }
-        v.veil = veil; if (veil) see *= 0.18;
+        v.veil = veil; if (veil) see *= HINT;
         v.see = now ? see : v.see + (see - v.see) * Math.min(1, dt * 9); if (v.see > 0.96) v.see = 1; if (v.see < 0.02) continue;
         // ---- the five fours
         const w = r.who, R = v.row, size = w.size, a = -Math.atan(v.tilt), b = -v.leanA, c = Math.cos(v.hdg + v.steer), n = Math.sin(v.hdg + v.steer), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
