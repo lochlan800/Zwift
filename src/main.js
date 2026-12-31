@@ -334,7 +334,7 @@ const kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return
 const PACER_W = 200; let pacerW = PACER_W;   // (for a rider with a trainer: what they usually ride at)
 let pacerTrace = null;
 const news = createNews($('hudNews'), () => world.audio?.treat(), () => !$('burnPop').classList.contains('hidden'));
-const board = new Board($('board')), tags = new Tags($('tags')), others = () => (world.others && world.others.on ? world.others : null);
+const board = new Board($('board')), tags = new Tags($('tags'), '.hud-top, .minimap, #board, #ghostChip, .hr-speed, #hud > button, #muteBtn'), others = () => (world.others && world.others.on ? world.others : null);
 const star = '<svg class="nw-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.300 6.800.8-5 4.700 1.300 6.800L12 17.700 6 21.100l1.300-6.800-5-4.700 6.800-.8z"/></svg>';
 // badges reached on the way, looked at whenever the ride is kept (every half minute, and at the end)
 function badgeNews() {
