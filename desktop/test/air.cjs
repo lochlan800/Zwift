@@ -14,7 +14,7 @@ class Air {
     session.on('BluetoothEmulation.descriptorOperationReceived', (q) => this.cmd('simulateDescriptorOperationResponse', { descriptorId: q.descriptorId, type: q.type, code: 0 }).catch(quiet));
     session.on('BluetoothEmulation.characteristicOperationReceived', (q) => {
       const c = this.chars[q.characteristicId]; if (c && this.dead.has(c.address)) return; if (q.type === 'write' && c) this.wrote.push([...Buffer.from(q.data || '', 'base64')]);
-      const no = c && q.type === 'subscribeToNotifications' && ++this.orders[c.address] <= (this.refuse[c.address] || 0); if (process.env.LOUD) say('order', q.type, no ? 'refused' : '');   // 14: "unlikely error"
+      const no = c && /^subscribe/i.test(q.type) && ++this.orders[c.address] <= (this.refuse[c.address] || 0); if (process.env.LOUD) say('order', q.type, no ? 'refused' : '');   // 14: "unlikely error"
       this.cmd('simulateCharacteristicOperationResponse', { characteristicId: q.characteristicId, type: q.type, code: no ? 14 : 0, ...(q.type === 'read' ? { data: Buffer.from(c ? c.value() : [0]).toString('base64') } : {}) }).catch(quiet);
     });
   }
