@@ -1245,7 +1245,7 @@ function frame(now, manual) {
   }
   if (L && state.mode !== 'title') { const f = L.draw(state.mode === 'paused' ? 0 : vdt, camera, rider.root.position), d = f ? f.dark : 0; if (d !== filmDark) { filmDark = d; fadeEl.style.opacity = d.toFixed(3); } }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
-  if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride' && !(L && state.mode === 'finished')); if (state.mode !== 'title' && world.others.on && !(L && L.stage !== 'race' && L.stage !== 'grid')) tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
+  if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride' && !(L && state.mode === 'finished')); if (state.mode !== 'title' && world.others.on && !(L && L.stage !== 'race' && L.stage !== 'grid')) tags.also = L ? L.keep : null, tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
   const place = world.route.there.wrapS(world.route.own(state.s));   // where on the way there the rider is, whichever way they ride
   if (world.air) world.air.step(dt, place, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly

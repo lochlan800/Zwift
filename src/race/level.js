@@ -25,7 +25,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
   let stage = 'title', hand = false, film = null, wind = 0, draft = 1, quiet = 0, calls = 0, waked = 0, result = null, roll = null, froze = false, touch = matchMedia?.('(pointer: coarse)').matches, tenth = true, clock = 0, sent = new Set();
   const me = { s: 0, v: 0, w: 0, t: 0, off: 0, x: 0, y: 0, z: 0, yaw: 0 }, side = new Map(), view = (r) => others.view.views.find((v) => v.r === r), watts = () => Math.round(me.w);
   const secs = (t) => (t < 60 ? `${t.toFixed(1)} s` : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`), th = (k) => `${k}${k % 10 === 1 && k !== 11 ? 'st' : k % 10 === 2 && k !== 12 ? 'nd' : k % 10 === 3 && k !== 13 ? 'rd' : 'th'}`;
-  const call = (r, text) => { if (quiet > 0 || screen.talking) return; const v = r && view(r); if (!v || !v.on || v.d > 30 || v.d < 2.5) return; screen.say(v, text); quiet = 5.5; };
+  const call = (r, text) => { if (quiet > 0 || screen.talking || crane.place) return; const v = r && view(r); if (!v || !v.on || v.d > 30 || v.d < 2.5) return; screen.say(v, text); quiet = 5.5; };
   const nearest = (most = 24) => { let b = null, m = most; for (const v of others.view.views) if (v.on && v.r.rel > 1 && v.r.rel < m) { m = v.r.rel; b = v.r; } return b; };
 
   // ---------------------------------------------------------------- what there is to do along the road
@@ -63,7 +63,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
   screen.skip.addEventListener('click', () => L.skip());
 
   const L = {
-    n, W, R, race, push, moments: M, others, screen, wake, crane, get stage() { return stage; }, get hand() { return hand; }, get result() { return result; }, get film() { return film; }, off: () => false,
+    n, W, R, race, push, moments: M, others, screen, wake, crane, get stage() { return stage; }, get hand() { return hand; }, get result() { return result; }, get film() { return film; }, off: () => false, keep: null,   // (keep: the place on the screen that the riders' names stay away from)
     /** the home page: everything awake, the gate open, everybody at the start */
     title() { stage = 'title'; result = null; film = roll = null; race.phase = 'off'; M.reset(); doing = null; wind = 0; wake.all(false); works.gate.set(1); crane.end(null); screen.show(false); screen.titles(null); document.documentElement.classList.remove('filming'); field.lineUp(1, false, GRID); others.view.fresh(); push.reset(); hud.classList.remove('over'); },
     /** to the start. watts: what brings you in tenth; body: { kg (with the bike) }; byHand: nobody pedals */
@@ -96,7 +96,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
     gaps() { const f = (k) => { const g = race.gapTo(k); return g ? g.s : 0; }; return { to: f(GOES), back: f(GOES), win: f(1), back1: f(1) }; },
     /** you have crossed the line */
     finish(m) {
-      Object.assign(me, m); race.woke = M.woke; result = race.finish(); result.caught = M.caught; result.wakes = M.wakes; result.cranes = M.list.filter((x) => x.kind === 'crane').length; result.stretches = M.list.filter((x) => x.place); for (const x of result.stretches) { const r = race.stretch(x.s, x.to, x.time); x.place = r.place; x.of = r.of; }   // (by now the others have ridden them too) result.hand = hand; result.goal = race.goal; result.watts = race.watts; free(); doing = null; screen.card(null); screen.hand(null); screen.help(0);
+      Object.assign(me, m); race.woke = M.woke; result = race.finish(); result.caught = M.caught; result.wakes = M.wakes; result.cranes = M.list.filter((x) => x.kind === 'crane').length; result.stretches = M.list.filter((x) => x.place); for (const x of result.stretches) { const r = race.stretch(x.s, x.to, x.time); x.place = r.place; x.of = r.of; } /* (by now the others have ridden them too) */ result.hand = hand; result.goal = race.goal; result.watts = race.watts; free(); doing = null; screen.card(null); screen.hand(null); screen.help(0);
       stage = 'gate'; clock = 0; roll = { x: me.x, y: me.y, z: me.z, yaw: me.yaw, v: Math.max(3, me.v), d: 0, through: false }; if (!result.passed) works.gate.set(0); hud.classList.add('over'); return result;
     },
     /** after the line, once a picture: your rider rolls on into the gate, or stops in front of it. rider: what is drawn of you. -> true once the card may come */
@@ -107,7 +107,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
     get speed() { return roll ? roll.v : 0; },
     /** once a picture, when your own camera is where it wants to be. you: your rider's place */
     draw(dt, camera, you) {
-      if (crane.on) { me.x = you.x; me.y = you.y; me.z = you.z; crane.step(dt, me, null); } screen.talk(dt, camera);
+      if (crane.on) { me.x = you.x; me.y = you.y; me.z = you.z; crane.step(dt, me, null); } screen.talk(dt, camera); L.keep = screen.mark(camera, crane.place, crane.size, doing && doing.kind === 'crane' ? doing.gap : 0);
       if (stage === 'film' && film) { const f = film.shots[film.k], k = film.t / f.secs, e = mix(k, ease(k), 0.35), p = (i) => mix(f.from[0][i], f.to[0][i], e), l = (i) => mix(f.from[1][i], f.to[1][i], e); camera.position.set(p(0), p(1), p(2)); camera.lookAt(l(0), l(1), l(2)); if (camera.fov !== f.fov) { camera.fov = f.fov; camera.updateProjectionMatrix(); } const a = Math.min(film.t / 0.35, (f.secs - film.t) / 0.35, 1); return { dark: 1 - Math.max(0, a) }; }
       if (stage === 'gate') { if (!roll.cam) { const e = camera.matrixWorld.elements; roll.cam = camera.position.clone(); roll.look = new THREE.Vector3(camera.position.x - e[8] * 14, camera.position.y - e[9] * 14, camera.position.z - e[10] * 14); roll.fov = camera.fov; } const r = made.G.things.ring, k = ease(Math.min(1, clock / 3.4)), a = clock * 0.10, h = roll.yaw, px = r.x - Math.sin(h) * 17 + Math.cos(h) * (3.5 + 2.2 * Math.sin(a)), pz = r.z - Math.cos(h) * 17 - Math.sin(h) * (3.5 + 2.2 * Math.sin(a)); camera.position.set(mix(roll.cam.x, px, k), mix(roll.cam.y, roll.y + 2.9, k), mix(roll.cam.z, pz, k)); camera.lookAt(mix(roll.look.x, r.x, k), mix(roll.look.y, roll.y + 4.6, k), mix(roll.look.z, r.z, k)); const f = mix(roll.fov, 58, k); if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
       return null;

@@ -47,7 +47,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
 
   const head = () => { const S = summarize(rides().filter((r) => r.start <= R.start), reg); return `<header class="st-head"><button class="back-btn" id="rpBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div><div class="kicker">${fresh ? 'Ride finished and saved' : esc(fmtDate(R.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div><h2>${esc(nameOf(R.course))}</h2></div>
-    <div class="st-level"><div class="lvl-ring big" style="--p:${S.levelP.toFixed(3)}"><span>${S.level}</span></div><div><b>Level ${S.level}</b><small>${S.toNext.toFixed(1)} km to level ${S.level + 1}</small></div></div></header>`; };
+    <div class="st-level"><div class="lvl-ring big" style="--p:${S.levelP.toFixed(3)}"><span>${S.level}</span></div><div><b>Rank ${S.level}</b><small>${S.toNext.toFixed(1)} km to rank ${S.level + 1}</small></div></div></header>`; };
   const earlier = () => rides().filter((r) => r.id !== R.id && r.start < R.start), alike = () => earlier().filter((r) => yours(r) === yours(R));   // (a ride of yours is measured against your own, not against those of the game's own rider)
   const wireHead = () => $('#rpBack').addEventListener('click', close);
 
@@ -63,7 +63,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
       if (R.maxV > top((r) => r.maxV) + 0.01) add('gauge', 'New top speed', `${kmh(R.maxV)} km/h`); if (R.dist >= 1000 && R.time > 60 && R.dist / R.time > top((r) => (r.dist >= 1000 && r.time > 60 ? r.dist / r.time : 0))) add('gauge', 'Fastest average speed', `${kmh(R.dist / R.time)} km/h`);
       if (R.pw) { const pw = old.filter((r) => r.pw), up = EFFORTS.filter((s, i) => R.pw[i] > 0 && pw.length && R.pw[i] > top((r) => r.pw[i], pw)); if (up.length) add('bolt', 'New best power', `for ${up.map((s) => LONG[s]).join(', ')}`); }
       if (burnt(R) > top(burnt)) add('choc', 'Most chocolate bars in a ride', fmtBars(burnt(R)));
-      const a = summarize(all, reg).level, b = summarize([...all, R], reg).level; if (b > a) add('trophy', `Level ${b} reached`, '');
+      const a = summarize(all, reg).level, b = summarize([...all, R], reg).level; if (b > a) add('trophy', `Rank ${b} reached`, '');
     }
     return out.length ? `<div class="badges">${out.slice(0, 7).join('')}</div>` : '';
   }

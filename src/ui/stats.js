@@ -215,7 +215,7 @@ export function summarize(rides, reg, goals = []) {
   const d0 = W * 7 - 3, days = Array.from({ length: 7 }, (_, i) => ({ dist: 0, today: d0 + i === today }));
   for (const r of rides) { const k = dayNo(r.start) - d0; if (k >= 0 && k < 7) days[k].dist += r.dist; }
   const km = T.dist / 1000;
-  const level = Math.floor(Math.sqrt(km / 5)) + 1;
+  const level = Math.floor(Math.sqrt(km / 5)) + 1;   // (on the page this is your RANK: the levels are the made-up worlds, race/levels.js)
   const lo = 5 * (level - 1) ** 2, hi = 5 * level ** 2;
   return { T, R, own: own.length, weeks, days, goal: weekGoal(rides, goals), level, levelP: Math.min(1, (km - lo) / (hi - lo)), toNext: Math.max(0, hi - km), week: weeks[11] };
 }
@@ -265,7 +265,7 @@ export const nextHtml = (b) => `<div class="bn">${medal(b)}<div><b>${esc(b.name)
 export function renderHome(el, rides, reg, course, back = false, choose = false) {
   const goals = readGoals(), S = summarize(rides, reg, goals), B = badgesOf(rides, reg, goals);
   el.level.textContent = S.level;
-  el.levelSub.textContent = `Level ${S.level} · ${fmtKm(S.T.dist, S.T.dist < 100000 ? 1 : 0)} km`;
+  el.levelSub.textContent = `Rank ${S.level} · ${fmtKm(S.T.dist, S.T.dist < 100000 ? 1 : 0)} km`;
   el.ring.style.setProperty('--p', S.levelP.toFixed(3));
   const bl = course ? (back ? S.R.bestBackBy : S.R.bestLapBy)[course] : null;
   el.best.textContent = bl ? fmtDur(bl.v) : '—';
@@ -348,7 +348,7 @@ export function renderStats(root, rides, reg, on = {}) {
       <button class="back-btn" id="statsBack" aria-label="Back to home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <div><div class="kicker">Your profile</div><h2>My stats</h2></div>
       <div class="st-level"><div class="lvl-ring big" style="--p:${S.levelP.toFixed(3)}"><span>${S.level}</span></div>
-        <div><b>Level ${S.level}</b><small>${S.toNext.toFixed(1)} km to level ${S.level + 1}</small></div></div>
+        <div><b>Rank ${S.level}</b><small>${S.toNext.toFixed(1)} km to rank ${S.level + 1}</small></div></div>
     </header>
     ${rides.length ? '' : `<div class="st-empty">${ic('rides')}<div><b>No rides recorded yet</b><span>Hit Ride on the home page. Distance, time, climbing and your lap records are saved automatically as you ride.</span></div></div>`}
     <section class="st-sec"><h3>Lifetime</h3>

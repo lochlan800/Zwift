@@ -33,14 +33,14 @@ export class Board {
 const MOST = 5, NEAR = 3.2, FAR = 36, HALF = 48;   // (HALF: about half the width of a name in px)
 export class Tags {
   /** keep: the parts of the ride's screen that no name may lie under (a selector) */
-  constructor(parent, keep = '') { this.parent = parent; this.keep = keep; this.boxes = []; this.look = 0; this.v = new THREE.Vector3(); this.list = Array.from({ length: MOST }, () => { const el = document.createElement('div'); el.className = 'tag'; el.innerHTML = '<i></i><span></span>'; el.style.opacity = '0'; parent.append(el); return { el, kit: el.firstChild, name: el.lastChild, who: null, o: 0, want: 0, x: 0, y: 0, shown: -1 }; }); }
+  constructor(parent, keep = '') { this.parent = parent; this.keep = keep; this.boxes = []; this.look = 0; this.also = null; this.v = new THREE.Vector3(); this.list = Array.from({ length: MOST }, () => { const el = document.createElement('div'); el.className = 'tag'; el.innerHTML = '<i></i><span></span>'; el.style.opacity = '0'; parent.append(el); return { el, kit: el.firstChild, name: el.lastChild, who: null, o: 0, want: 0, x: 0, y: 0, shown: -1 }; }); }
   clear() { for (const t of this.list) { t.who = null; t.o = 0; if (t.shown !== 0) { t.shown = 0; t.el.style.opacity = '0'; } } }
   // where those parts are just now (they come and go, and a phone gets turned): asked now and then only, because it costs the browser a layout
   _measure() { this.look = 1.5; this.boxes.length = 0; if (this.keep) for (const el of document.querySelectorAll(this.keep)) { const r = el.getBoundingClientRect(); if (r.width > 0) this.boxes.push([r.left - HALF, r.top - 2, r.right + HALF, r.bottom + 23]); } }
   /** once a frame, with the camera where it is for this picture. views: those in the picture, the nearest first (fieldview.js); you: where your own rider is */
   update(dt, views, camera, you) {
     if ((this.look -= dt) <= 0) this._measure(); const w = innerWidth, h = innerHeight, v = this.v, busy = []; for (const t of this.list) t.want = 0;
-    const place = (r) => { v.set(r.x, r.y + 1.86 * r.r.who.size, r.z).project(camera); if (!(v.z < 1 && Math.abs(v.x) < 0.98 && v.y < 0.93 && v.y > -0.9)) return null; const x = Math.min(w - HALF - 4, Math.max(HALF + 4, (v.x * 0.5 + 0.5) * w)), y = (0.5 - v.y * 0.5) * h - 9; return this.boxes.some((b) => x > b[0] && x < b[2] && y > b[1] && y < b[3]) ? null : { x, y }; };
+    const place = (r) => { v.set(r.x, r.y + 1.86 * r.r.who.size, r.z).project(camera); if (!(v.z < 1 && Math.abs(v.x) < 0.98 && v.y < 0.93 && v.y > -0.9)) return null; const x = Math.min(w - HALF - 4, Math.max(HALF + 4, (v.x * 0.5 + 0.5) * w)), y = (0.5 - v.y * 0.5) * h - 9; const a = this.also; if (a && Math.abs(x - a.x) < a.rx && Math.abs(y - 10 - a.y) < a.ry) return null; return this.boxes.some((b) => x > b[0] && x < b[2] && y > b[1] && y < b[3]) ? null : { x, y }; };
     // no name where your own rider is: right behind your head it would look like yours
     let mine = null; if (you) { v.set(you.x, you.y + 1.72, you.z).project(camera); if (v.z < 1) { const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h; v.set(you.x, you.y + 0.2, you.z).project(camera); mine = { x, y, h: (0.5 - v.y * 0.5) * h - y }; } }
     const over = (p) => mine && mine.h > 60 && Math.abs(p.x - mine.x) < 40 + mine.h * 0.2 && p.y > mine.y - 14 && p.y < mine.y + mine.h;
