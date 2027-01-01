@@ -5,7 +5,7 @@ export function story(G) {
   // a place beside the road: metres of the ride, metres to the left, metres up from the road
   const P = (d, left, up) => { const q = way.at(S.start + d, left); return [q.x, way.at(S.start + d, 0).y + up, q.z]; }, ring = things.ring, moon = things.arch;
   return {
-    scale: [293.66, [0, 2, 5, 7, 9]],   // (the five notes of a folk song, on D)
+    company: 'swan', scale: [293.66, [0, 2, 5, 7, 9]],   // (the five notes of a folk song, on D)
     // which stretches sleep until you wake them: reach = how far to both sides
     asleep: [{ s: 130, to: 430, reach: 46 }, { s: climb - 34, to: top + 14, reach: 120 }, { s: pier, to: isle, reach: 60 }],
     film: [
@@ -17,6 +17,7 @@ export function story(G) {
       { kind: 'wake', part: 0, s: 96, to: 430, name: 'The avenue', title: 'Wake up the cherry trees!', won: 'The avenue is in flower!' },
       { kind: 'view', s: 468, secs: 7, title: 'Look to your right', text: 'A snow mountain, and once more in the lake' },
       { kind: 'crane', s: 566, title: 'Catch the paper crane!', won: 'You caught the crane!', lost: 'It got away' },
+      { kind: 'steady', s: 836, to: 1146, name: 'swans', title: 'Ride evenly, and the swans come', won: 'All the swans fly with you!' },
       { kind: 'sprint', s: 1180, to: 1380, title: 'Sprint! 200 metres', name: 'Lake sprint' },
       { kind: 'rest', s: 1410, secs: 8, title: 'Easy road through the wood', text: 'Have a drink. The hill comes after the bridge' },
       { kind: 'view', s: 1790, secs: 7, title: 'Hear that?', text: 'The waterfall is on your left' },

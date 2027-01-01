@@ -5,7 +5,7 @@ export function story(G) {
   const P = (d, left, up) => { const q = way.at(S.start + d, left); return [q.x, way.at(S.start + d, 0).y + up, q.z]; }, mid = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), b = things.balloons, near = b[4], B = (q, up) => [q.x, way.at(S.balloons + 150, 0).y + up, q.z], church = [things.church.x, things.church.y + 14, things.church.z];
   return {
     scale: [220, [0, 2, 4, 7, 9]],   // (a warm five-note scale, on A)
-    words: { part: 'parts of the evening', all: 'You woke everything that slept', catch: 'Glass butterflies caught', again: 'They come back if you ride here again' }, chase: 'butterfly',
+    words: { part: 'parts of the evening', all: 'You woke everything that slept', catch: 'Glass butterflies caught', again: 'They come back if you ride here again' }, chase: 'butterfly', company: 'swallow',
     // which stretches sleep until you wake them: reach = how far to both sides
     asleep: [{ s: rows + 30, to: turn - 30, reach: 90 }, { s: meadow - 6, to: meadow + 318, reach: 70 }, { s: plain + 60, to: end - 20, reach: 150 }],
     film: [
@@ -20,9 +20,11 @@ export function story(G) {
       { kind: 'sprint', s: sun + 90, to: sun + 290, title: 'Sprint! 200 metres', name: 'Sunflower sprint' },
       { kind: 'rest', s: sun + 330, secs: 8, title: 'Easy road under the cypresses', text: 'Have a drink. The village on the hill is where you are going' },
       { kind: 'view', s: ride(S.abbey) - 60, secs: 7, title: 'Look to your left', text: 'An old abbey behind its lavender. Can you hear its bell?' },
+      { kind: 'steady', s: ride(S.abbey) + 74, to: meadow - 74, name: 'swallows', title: 'Ride evenly, and the swallows come', won: 'All the swallows fly with you!' },
       { kind: 'wake', part: 1, s: meadow - 40, to: meadow + 300, name: 'The balloons', title: 'Fire up the balloons!', won: 'Every balloon is in the sky!', more: 1.13 },
       { kind: 'climb', s: climb, to: top, name: 'Village climb', title: 'Village climb' },
       { kind: 'crane', s: climb + 120, title: 'There is another butterfly!', won: 'You caught the butterfly!', lost: 'It got away', more: 1.24 },
+      { kind: 'view', s: ride(S.gate) - 46, secs: 7, title: 'Into the village', text: 'The whole street has been waiting for you' },
       { kind: 'view', s: top + 70, secs: 7, title: 'The top!', text: 'Look at the balloons: they are where you are' },
       { kind: 'last', s: end - 1000, secs: 6, title: 'The last kilometre', text: 'Straight on, into the sun' },
       { kind: 'wake', part: 2, s: plain + 40, to: end - 60, name: 'Into the sun', title: 'Wake up the last field!', won: 'The evening is all yours!', more: 1.16 },

@@ -62,6 +62,11 @@ test('a part of the world wakes up in front of you when you push, and stays behi
 test('the crane: push and you have it, do not and it gets away; sprints are timed', () => {
   for (const [w, got] of [[190, 1], [100, 0]]) { const M = new Moments([{ kind: 'crane', s: 20 }, { kind: 'sprint', s: 500, to: 700 }], (k) => 125 * k); for (let t = 0, s = 0; s < 800; t += 0.05, s += 0.5) M.step(0.05, { s, v: 10, w, t }); assert.equal(M.caught, got); const q = M.list.find((m) => m.kind === 'sprint'); assert.ok(Math.abs(q.time - 20) < 0.11); }
 });
+test('the animals come along with even legs, whatever the pace, and not with restless or lazy ones', () => {
+  const go = (w) => { let n = 0; const M = new Moments([{ kind: 'steady', s: 40, to: 400, of: 9 }], (k) => 125 * k, { step: (m) => (n = m.n) }); for (let t = 0, s = 0; s < 420; t += 0.05, s += 0.4) M.step(0.05, { s, v: 8, w: w(t), t }); const m = M.list[0]; assert.equal(m.state, 2); return { done: m.done, best: m.best, n, at: m.at }; };
+  for (const w of [90, 150, 260]) assert.deepEqual([go(() => w).done, go(() => w).best], [true, 9], `${w} W`);
+  assert.equal(go((t) => 150 + 14 * Math.sin(t * 2.1) + 9 * Math.sin(t * 5.3)).done, true, 'real legs are never quite even'); assert.ok(go((t) => (Math.floor(t / 5) % 2 ? 80 : 300)).best <= 3, 'push and rest in turn'); assert.equal(go(() => 30).best, 0, 'hardly pedalling'); assert.equal(go(() => 0).best, 0);
+});
 test('once you are over the line a stretch is measured against everybody, also against those who have not ridden it yet', () => {
   const r = race(1, 120, 5), e = ride(r, 260), slow = r.field.riders.filter((q) => q.d < 1300).length; assert.equal(e.place, 1); assert.ok(slow >= 3, `${slow} riders are still before the top`);
   const times = e.order.filter((q) => q.who), at = (t) => r.stretch(800, 1300, t); assert.equal(at(1).of, 20); assert.equal(at(1).place, 1); assert.equal(at(1e4).place, 20); let was = 0; for (let t = 40; t < 400; t += 5) { const p = at(t).place; assert.ok(p >= was); was = p; }

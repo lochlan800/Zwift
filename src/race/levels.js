@@ -7,7 +7,7 @@ export const GOES = 10, OF = 20;
 /** the ten worlds. when: the time of day there; who: what kind of riders you meet; km, up: about how long and how much uphill; tint: the colours of its card; line: one sentence about it */
 export const WORLDS = [
   { id: 'level-1', name: 'Blossom Valley', when: 'Spring morning', who: 'Village riders', km: 4.3, up: 34, tint: ['#f4a9c0', '#4f79b8'], line: 'Cherry trees in flower, a still lake and a snow mountain.' },
-  { id: 'level-2', name: 'Lavender Evening', when: 'Warm evening', who: 'Club riders', km: 4.6, up: 52, tint: ['#9a7bd1', '#f0a45c'], line: 'Purple fields, a village of pale stone and balloons in the sky.' },
+  { id: 'level-2', name: 'Lavender Evening', when: 'Warm evening', who: 'Club riders', km: 4.6, up: 56, tint: ['#9a7bd1', '#f0a45c'], line: 'Purple fields, a village of pale stone and balloons in the sky.' },
   { id: 'level-3', name: 'Turquoise Coast', when: 'Bright noon', who: 'Strong club riders', km: 5.1, up: 80, tint: ['#2fb6c4', '#f3e3c0'], line: 'A road high above the sea, a white village and a lighthouse.' },
   { id: 'level-4', name: 'Giant Forest', when: 'Misty dawn', who: 'County racers', km: 5.5, up: 110, tint: ['#3f7d54', '#e2c98a'], line: 'Trees as tall as towers, light through the mist and a deep gorge.' },
   { id: 'level-5', name: 'Red Canyon', when: 'Sunset', who: 'National racers', km: 6, up: 140, tint: ['#d1603a', '#5a3a78'], line: 'Towers of red rock, hairpin bends and a steam train to race.' },
