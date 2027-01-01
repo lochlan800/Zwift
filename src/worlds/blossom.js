@@ -20,10 +20,37 @@ const STREAM = [[206, -828], [176, -800], [150, -756], [104, -716], [74, -668], 
 
 /** a spring morning: the sun low in the east-north-east, the air soft, a little pink where the sky meets the land */
 export const mood = {
-  sun: { az: 68, el: 19, color: [1.0, 0.835, 0.655], power: 8.2 }, fog: 0.00010, ground: [0.40, 0.37, 0.27], desat: 0.62,
-  sky: { top: [0.120, 0.245, 0.590], rise: [0.78, 0.69, 0.60], fall: [0.150, 0.170, 0.235], halo: 1.05, glow: [1, 0.86, 0.66], near: 0.58, wide: 0.18, low: [1.34, 1.02, 0.80], lowK: 0.66, lowH: 0.13, far: [0.98, 0.74, 0.80], farK: 0.42, farH: 0.13 },
-  clouds: { shade: [0.80, 0.76, 0.92], lit: [1.0, 0.955, 0.93], gold: [1.08, 0.94, 0.84] },
+  sun: { az: 68, el: 19, color: [1.0, 0.825, 0.635], power: 8.4 }, fog: 0.00010, ground: [0.40, 0.37, 0.27], desat: 0.60, grade: { sat: 1.12 },
+  sky: { top: [0.055, 0.190, 0.640], rise: [0.95, 0.66, 0.50], fall: [0.110, 0.150, 0.260], halo: 0.75, glow: [1, 0.70, 0.40], near: 0.55, wide: 0.14, low: [1.75, 0.98, 0.58], lowK: 0.72, lowH: 0.12, far: [1.02, 0.62, 0.78], farK: 0.55, farH: 0.12 },
+  clouds: { shade: [0.78, 0.66, 0.92], lit: [1.08, 0.97, 0.92], gold: [1.18, 0.88, 0.66] },
   weather: { haze: 0.22, fogMul: 1.15, wind: 0.40, shade: 0.40, sunMul: 1.22 },
+};
+
+/** the lake is a mirror */
+export const mirror = { at: [120, LAKE, -30], body: [0.006, 0.050, 0.060], clear: [1.00, 0.32, 0.27], calm: [0.026, 0.26] };
+
+/** the mountains round about: a great lone volcano in the north, straight ahead for most of the ride, and woods and high ridges on both sides of it */
+export const range = {
+  reach: 15600, top: 3200, focus: [[6.24, 0.62, 1.7]], cut: { wide: 2100, deep: 0.070, sharp: 0.62, start: 900 }, air: { see: 15500, high: 1050, from: 60, tint: [0.74, 0.84, 1.06] },
+  shape: /* glsl */`
+vec2 rangeShape(vec2 p) {   // how high, and how deep the water has cut into it
+  float d = length(p), e = p.x / d, s = p.y / d; vec2 w = p + 1100.0 * vec2(fbm(p / 3300.0, 3) - 0.5, fbm(p / 3300.0 + 31.0, 3) - 0.5), c = vec2(-250.0, -8300.0);
+  float tall = 430.0 + 980.0 * smoothstep(0.05, 0.95, e) + 620.0 * smoothstep(0.15, 0.95, -e) - 120.0 * smoothstep(0.3, 1.0, s), r = ridged(w / 5400.0 + 3.1, 4);
+  float h = 70.0 + smoothstep(1900.0, 6300.0, d) * (110.0 + tall * (0.20 + 1.10 * r)), own = exp(-dot(p - c, p - c) / (5200.0 * 5200.0)), gap = exp(-pow(p.x / 1900.0, 2.0)) * smoothstep(-900.0, -3600.0, p.y);
+  h *= 1.0 - 0.86 * max(own, gap); return vec2(h + cone(p, c, 3050.0, 2750.0, 215.0), mix(1.0, 0.62, own));
+}`,
+  look: /* glsl */`
+vec3 rangeLook(vec3 p, float far, float gully, float open, inout vec3 n, inout float soft) {
+  float n1 = fbm(p.xz / 1500.0, 4), n2 = fbm(p.xz / 330.0, 3), steep = 1.0 - n.y, y = p.y, fine = 1.0 - smoothstep(4200.0, 8500.0, far);
+  vec3 alb = mix(vec3(0.120, 0.106, 0.104), vec3(0.225, 0.200, 0.194), noise(vec2(y / 31.0 + n2 * 4.0, n1 * 7.0)));                                                        // rock in layers
+  alb = mix(alb, mix(vec3(0.105, 0.112, 0.046), vec3(0.170, 0.136, 0.078), n2), smoothstep(0.50, 0.26, steep) * smoothstep(1750.0, 1250.0, y + (n1 - 0.5) * 400.0));          // heath
+  float wood = smoothstep(1180.0, 900.0, y + (n1 - 0.5) * 560.0 + (n2 - 0.5) * 220.0) * smoothstep(0.64, 0.44, steep); vec2 tilt; float who = crowns(p.xz / 13.0, tilt);
+  vec3 leaf = mix(vec3(0.026, 0.046, 0.023), vec3(0.060, 0.098, 0.026), smoothstep(0.40, 0.64, n2 + (who - 0.5) * 0.30));
+  float pink = smoothstep(0.53, 0.66, fbm(p.xz / 540.0 + 5.0, 3) + (who - 0.5) * 0.34 + 0.10 * smoothstep(420.0, 120.0, y)) * smoothstep(640.0, 330.0, y) * mix(1.0, 0.35, smoothstep(3200.0, 6500.0, far)); leaf = mix(leaf, mix(vec3(0.42, 0.22, 0.28), vec3(0.62, 0.43, 0.47), who), pink * 0.9);   // wild cherries, most of them low down
+  alb = mix(alb, leaf, wood); n = normalize(n + vec3(tilt.x, 0.0, tilt.y) * 0.55 * wood * fine); soft = wood * 0.55;
+  float snow = smoothstep(1180.0, 1700.0, y + (n1 - 0.5) * 460.0 - gully * 260.0) * smoothstep(0.70, 0.46, steep); alb = mix(alb, vec3(0.84, 0.87, 0.93), snow); soft = mix(soft, 0.20, snow);
+  return alb;
+}`,
 };
 
 const FLOWER = { petals: 5, notch: 0.16, wide: 0.86, heart: [0.50, 0.060, 0.130], stalk: [0.075, 0.050, 0.030] };

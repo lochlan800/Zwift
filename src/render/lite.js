@@ -14,6 +14,8 @@ import { U, LITE, AERIAL_GLSL, SKY_LUT_GLSL, GRID_GLSL, OCC_GLSL } from '../worl
 // ---------------------------------------------------------------- the finished colour
 const N = 32, RANGE = 4.5;   // steps of the colour cube along each side; the brightest light it knows
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b, clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+/** how strong the colours are; a made-up world may have them a little stronger */
+export const FILM = { sat: 1.02 };
 /** the film look of the full game (post.js, GradeEffect without the dark corners): linear light in, colour on the screen out */
 export function filmLook(r, g, b, warm, out) {
   const t = (x) => { x = clamp01((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); x = Math.pow(x, 1 / 2.2); return x + (x * x * (3 - 2 * x) - x) * 0.06; };
@@ -21,7 +23,7 @@ export function filmLook(r, g, b, warm, out) {
   r = 0.012 + r * 0.988 - 0.002 * d + 0.008 * h; g = 0.012 + g * 0.988 + 0.004 * h; b = 0.013 + b * 0.987 + 0.004 * d - 0.007 * h;
   const k = clamp01((g - Math.max(r, b)) / Math.max(g, 1e-3) * 3) * (1 - 0.35 * warm); r += (g - r) * 0.2 * k; const gl = lum(r, g, b), q = 1 - 0.17 * k; r = gl + (r - gl) * q; g = gl + (g - gl) * q; b = gl + (b - gl) * q;
   r += (r * 0.035 + 0.012) * warm; g += 0.008 * warm; b -= b * 0.085 * warm;
-  const m = lum(r, g, b); out[0] = clamp01(m + (r - m) * 1.02); out[1] = clamp01(m + (g - m) * 1.02); out[2] = clamp01(m + (b - m) * 1.02); return out;
+  const m = lum(r, g, b), s = FILM.sat; out[0] = clamp01(m + (r - m) * s); out[1] = clamp01(m + (g - m) * s); out[2] = clamp01(m + (b - m) * s); return out;
 }
 function colourCube() {
   const t = new THREE.Data3DTexture(new Uint8Array(N * N * N * 4).fill(255), N, N, N); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.unpackAlignment = 4; return t;
@@ -277,6 +279,9 @@ function soft(mesh) {
 
 /** gives a material of the game's own a light pair of programs that write the finished colour themselves. rims: they are smoothed by the chip */
 export function lightly(m, vs, fs, rims = false) { m.vertexShader = tidy(vs); m.fragmentShader = tidy(fs); m.defines = {}; m.userData.shown = true; m.alphaToCoverage = rims; Object.assign(m.uniforms, LU); return m; }
+
+/** stronger colours from here on (before the first picture is drawn) */
+export function filmSat(s) { if (!s || s === FILM.sat) return; FILM.sat = s; if (LITE.on) fillCube(LU.uShow.value, 0); }
 
 /** switches the light way on, before anything is built */
 export function startLite() {

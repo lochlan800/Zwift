@@ -165,7 +165,7 @@ vec3 waterCol(vec3 w) {
 `;
 
 // line: the ride, as points; roadIdx: roads and paths; bankMat: the material of the roads; Near: the class that draws many small things near the camera
-export function createWater(features, hf, { line = [], roadIdx = null, bankMat = null, heightTex = null, Near = null, tier = 'high', lc = null } = {}) {
+export function createWater(features, hf, { line = [], roadIdx = null, bankMat = null, heightTex = null, Near = null, tier = 'high', lc = null, mirror = null } = {}) {
   const W = { pos: [], b: [], f: [], idx: [], n: 0 }, B = { pos: [], road: [], mark: [], idx: [], n: 0 }, tmp = { seg: null, d: 0, t: 0, y: 0 }, stones = [];
   const vert = (x, y, z, u, a, hw, deep, tx, tz, quick) => { W.pos.push(x, y, z); W.b.push(u, a, hw, deep); W.f.push(tx, tz, quick); return W.n++; };
   const idx = new SegmentIndex(16);   // where the water's edge is, for the grass that grows along it
@@ -218,9 +218,9 @@ export function createWater(features, hf, { line = [], roadIdx = null, bankMat =
   g.setIndex(W.n > 65535 ? new THREE.Uint32BufferAttribute(W.idx, 1) : new THREE.Uint16BufferAttribute(W.idx, 1)); g.computeBoundingSphere(); g.computeBoundingBox();
   const mat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   patchMaterial(mat, {
-    key: 'water', uniforms: { ...GROUND, uHeight: { value: heightTex } }, lite: WATER_LITE,
+    key: mirror ? mirror.key : 'water', uniforms: { ...GROUND, uHeight: { value: heightTex }, ...(mirror && mirror.uniforms) }, lite: mirror ? mirror.lite(WATER_LITE) : WATER_LITE,   // mirror: the still lake of a made-up world (worlds/mirror.js)
     vertexPars: 'attribute vec4 aB; attribute vec3 aFl; varying vec4 vB; varying vec3 vFl;', vertex: { begin_vertex: '$\n vB = aB; vFl = aFl;' },
-    fragmentPars: WATER_FRAG,
+    fragmentPars: mirror ? mirror.text(WATER_FRAG) : WATER_FRAG,
     fragment: {
       map_fragment: 'hbSun = bakedSun(vAerialWorld);',
       lights_fragment_begin: THREE.ShaderChunk.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight ); directLight.color *= hbSun;').replace(/(getSunShadow\([^;]*;\s*#endif)/, '$1\n hbSunC += directLight.color;'),

@@ -10,6 +10,7 @@ import { AOEffect } from './ao.js';
 import { AirEffect } from './air.js';
 import { TemporalPass } from './temporal.js';
 import { U } from '../world/shared.js';
+import { FILM } from './lite.js';
 import { createLensDrops } from '../world/weatherfx.js'; // WEATHER: rain-on-lens effect
 
 
@@ -146,7 +147,7 @@ export function createPost(renderer, scene, camera, cfg, heightTex = null, air =
   const lens = createLensDrops(cfg);
   if (lens) effects.push(lens);
 
-  const tone = new GradeEffect({ exposure: 0.95, dither: cfg.taa ? 0 : 1 });
+  const tone = new GradeEffect({ exposure: 0.95, sat: FILM.sat, dither: cfg.taa ? 0 : 1 });
   effects.push(tone);
   composer.addPass(new EffectPass(camera, ...effects));
 

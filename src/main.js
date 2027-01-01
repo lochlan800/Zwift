@@ -51,6 +51,7 @@ import { loadFigure } from './ride/figure.js';
 import riderFile from './ride/rider.bin?file=rider';
 import { createBirds } from './world/birds.js';
 import { createAnimals, openFields } from './world/animals.js';
+import { createRange } from './worlds/range.js'; // the mountains round a made-up world
 import { createFarLand } from './world/farland.js'; // the real hills beyond the edge of the map, with their towns and landmarks
 import { createSpray } from './world/spray.js';
 import { createSigns } from './world/signs.js';
@@ -112,7 +113,7 @@ import { createBankBar } from './world/bankbar.js';
 import { createClimbFest, SPECTATORS } from './world/climbfest.js'; // CLIMBFEST: chalk, barriers, spectators, confetti
 import { createXcCourse } from './world/xccourse.js';
 import { keepAwake } from './awake.js';
-import { startLite, createLitePost } from './render/lite.js';
+import { startLite, createLitePost, filmSat } from './render/lite.js';
 import { tryOut, tried, goLight, known, wish, setWish, forget, chip } from './render/fit.js';
 import { measure } from './render/measure.js';
 import { createSpeedCheck } from './ui/speedcheck.js';
@@ -620,7 +621,7 @@ async function build() {
 
   progress(0.14, 'Building sky');
   await nextFrame();
-  setMood(made?.mood); const sky = createSky(renderer, await skyPhoto);
+  setMood(made?.mood); filmSat(made?.mood?.grade?.sat); const sky = createSky(renderer, await skyPhoto);
   scene.add(sky.dome);
   scene.environment = sky.envMap;
   scene.environmentIntensity = made?.mood?.env ?? 2.5; // sky-lighting hook: open shade reads as shade, never as black
@@ -708,9 +709,9 @@ async function build() {
   const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, bIdx, roadIdx, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
-  try { world.far = await createFarLand({ hf, meta, scene, cfg, trees, sunDir: sky.sunDir, slicer }); } catch (e) { console.error('far land failed', e); }
+  try { world.far = made?.range ? await createRange({ renderer, scene, hf, cfg, sunDir: sky.sunDir, R: made.range, slicer }) : await createFarLand({ hf, meta, scene, cfg, trees, sunDir: sky.sunDir, slicer }); } catch (e) { console.error('far land failed', e); }
 
-  const water = createWater(features, hf, { line: whole.pts, roadIdx, bankMat: roads.material, heightTex, Near: NearSet, tier: cfg.tier, lc: data.landcover });
+  const water = createWater(features, hf, { line: whole.pts, roadIdx, bankMat: roads.material, heightTex, Near: NearSet, tier: cfg.tier, lc: data.landcover, mirror: made?.mirror });
   if (water) scene.add(water.mesh);
   world.water = water;
   const walls = await createWalls(features, slicer, cfg.tier !== 'low', roadIdx, cfg.tier);
@@ -819,6 +820,8 @@ async function build() {
   if (gone()) return;
   if (post.lite) { post.light(); await world.sky.picture.whole(nextFrame); if (gone()) return; }
   sendPictures(renderer, [scene, ...MOVERS.map((m) => m.mesh)]); world.ahead = createAhead({ renderer, scene, route: ride });
+  if (made?.mirror) try { await made.mirror.take({ renderer, scene, cfg, hf, dsm: bake.dsm, trees: world.trees, terrain: world.terrain, far: world.far, hide: [water && water.mesh, world.rider?.root, ...(made.noMirror || [])], rest: nextFrame, sky }); } catch (e) { console.error('mirror failed', e); }
+  if (gone()) return;
   // the first picture (it sends everything to the graphics card) while the loading screen is still up, so that nothing stands still once you can ride
   progress(0.99, 'Almost ready'); await nextFrame();
   state.mode = 'title'; try { lastT = performance.now(); frame(lastT, true); if (dynres) dynres.applyPending(); post.composer.render(0); } catch (e) { console.error(e); }
