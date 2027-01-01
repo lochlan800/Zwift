@@ -16,10 +16,11 @@ export function story(G) {
       { secs: 3.8, fov: 48, from: [P(end - 96, 0.6, 3.0), P(end + 8, -1.2, 4.4)], to: [P(end - 64, -0.4, 2.7), P(end + 8, -1.2, 4.8)], gate: true, title: ['The gate', '', 'It opens for the <b>first 10</b> of 20 riders'] },
     ],
     moments: [
-      { kind: 'view', s: 90, secs: 7, title: 'Good morning!', text: 'Once round the bay, up to the lighthouse, and down to the fish' },
-      { kind: 'steady', s: 236, to: 640, name: 'gulls', title: 'Ride evenly, and the gulls come', won: 'All the gulls fly with you!' },
-      { kind: 'crane', s: 690, title: 'Catch the pelican!', won: 'You caught the pelican!', lost: 'The pelican got away' },
-      { kind: 'view', s: ride(S.head) + 34, secs: 7, title: 'Look to your left', text: 'The little chapel, and behind it the whole bay' },
+      { kind: 'view', s: 90, secs: 7, title: 'Good morning!', text: 'Over the hill, up to the lighthouse, and down to the fish' },
+      { kind: 'steady', s: 150, to: ride(S.rocks) + 2, name: 'gulls', title: 'Ride evenly, and the gulls come', won: 'All the gulls fly with you!' },
+      { kind: 'climb', s: ride(S.rocks) + 8, to: ride(S.head) - 8, name: 'Chapel hill', title: 'Chapel hill' },
+      { kind: 'crane', s: 640, title: 'Catch the pelican!', won: 'You caught the pelican!', lost: 'The pelican got away' },
+      { kind: 'view', s: ride(S.head) + 2, secs: 8, title: 'The chapel!', text: 'The whole bay is yours. The lighthouse over there is next', out: { turn: 0.44, up: 3.6, back: 4.6, secs: 9 } },
       { kind: 'wake', part: 0, s: beach - 32, to: prom - 256, name: 'The beach', title: 'Good morning, beach!', how: 'the sunshades open in front of you', sign: 'shade', won: 'The whole beach is awake!' },
       { kind: 'sprint', s: prom - 236, to: prom - 36, title: 'Sprint! 200 metres', name: 'Promenade sprint' },
       { kind: 'rest', s: prom - 6, secs: 7, title: 'Easy now', text: 'Have a drink. The climb to the lighthouse starts round the corner' },
@@ -34,7 +35,7 @@ export function story(G) {
       { kind: 'last', s: end - 1000, secs: 6, title: 'The last kilometre', text: 'It runs under the sea' },
       { kind: 'wake', part: 2, s: deep(262), to: deep(474), name: 'The deep', title: 'Light up the deep!', how: 'it glows in front of you', sign: 'glow', won: 'The deep is full of light!', more: 1.15 },
       { kind: 'view', s: deep(506), secs: 6, title: 'Up to the sun', text: 'A long pull, and the dolphins are waiting' },
-      { kind: 'final', s: end - 170, secs: 30, title: 'The gate!', text: 'Everything you have left' },
+      { kind: 'final', s: end - 150, secs: 30, title: 'Up to the gate!', text: 'The last ramp. Everything you have left' },
     ],
   };
 }

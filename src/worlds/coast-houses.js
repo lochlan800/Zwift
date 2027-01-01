@@ -2,7 +2,7 @@
 // the lighthouse and its keeper's cottage, the viaduct, the columns of an old temple on the island. All of it drawn for this game.
 import * as THREE from 'three';
 import { Kit, PLANT, LIGHT, GLAZE, IRON } from '../world/kit.js';
-import { PAINT, WOOD, METAL, CLOTH, GLOW, STONE, PAPER, MARBLE, LIME, SLAT, sheet, extend } from './things.js';
+import { PAINT, WOOD, METAL, CLOTH, GLOW, STONE, PAPER, MARBLE, LIME, SETT, SLAT, sheet, extend } from './things.js';
 import { dice, plate, hole, lit, pane, shutters, flowers, creeper, tiles, archway, flags, CUT, TERRA, DARK, OAK, WARM, GREEN } from './masonry.js';
 import { UNDER_PAINT, UNDER_GLOW, UNDER_GLOW_END, UNDER_PARS } from './under.js';
 
@@ -130,19 +130,22 @@ export function cottage(far = false) {
   tiles(K, { w, d, y: h, h: 1.3, out: 0.36, end: 0.14, gable: [WHITE, k] }); for (const s of [-1, 1]) { K.box(0.7, 1.5, 0.7, s * (w / 2 - 0.5), h + 1.2, 0, WHITE, k); K.box(0.84, 0.10, 0.84, s * (w / 2 - 0.5), h + 1.98, 0, WHITE, k); } return K;
 }
 
-/** the white viaduct: five arches, the road on top of it from a to b (along the way), another road under its fourth */
-export function viaduct(way, a, b, { arches = 5, width = 8.6, foot = () => -6 } = {}) {
-  const K = new Kit(), L = b - a, t = L / arches, pier = 3.4, N = 14, half = width / 2, P = (s, o, y) => { const q = way.at(s, o); return [q.x, y, q.z]; }, road = (s) => way.at(s, 0).y, under = 1.35, span = t - pier, r = span / 2;
+/** the white viaduct: five arches, the road on top of it from a to b (along the way; its stones reach `lap` metres further, to where the drawn road begins), another road under its fourth.
+ *  -> [the bridge, what stands in its rails: in a row beside the road, so it must not throw its shadows across it] */
+export function viaduct(way, a, b, { arches = 5, width = 8.6, foot = () => -6, lap = 2.5 } = {}) {
+  const K = new Kit(), B = new Kit(), L = b - a, t = L / arches, pier = 3.4, N = 14, half = width / 2, P = (s, o, y) => { const q = way.at(s, o); return [q.x, y, q.z]; }, road = (s) => way.at(s, 0).y, under = 1.35, span = t - pier, r = span / 2;
   for (const s of [1, -1]) for (let i = 0; i < arches; i++) { // the two faces: over every arch, and the front of every pier
     const s0 = a + i * t, m = s0 + t / 2, crown = road(m) - under, spring = crown - r, X = []; for (let k = 0; k <= N; k++) { const q = Math.PI * k / N; X.push([m - Math.cos(q) * r, spring + Math.sin(q) * r]); } const f = (p, q, y0, y1, z0, z1, col = WHITE, kind = LIME, out = 0) => { const A = P(p, s * (half + out), y0), B = P(q, s * (half + out), z0), C = P(q, s * (half + out), z1), D = P(p, s * (half + out), y1); s > 0 ? K.face(A, B, C, D, col, kind, { uv: [p, y1, q, y0] }) : K.face(B, A, D, C, col, kind, { uv: [p, y1, q, y0] }); };
     for (let k = 0; k < N; k++) { f(X[k][0], X[k + 1][0], X[k][1], road(X[k][0]) + 0.02, X[k + 1][1], road(X[k + 1][0]) + 0.02); const q = (c, g) => { const e = Math.PI * c / N; return [m - Math.cos(e) * (r + g), spring + Math.sin(e) * (r + g)]; }, [A, B, C, D] = [q(k + 0.03, 0), q(k + 0.97, 0), q(k + 0.97, 0.75), q(k + 0.03, 0.75)], W = (v) => P(v[0], s * (half + 0.06), v[1]), c = shade(CUT, 0.94 + 0.2 * ((k * 0.618) % 1)); s > 0 ? K.face(W(A), W(B), W(C), W(D), c, STONE) : K.face(W(B), W(A), W(D), W(C), c, STONE); }
     for (const [p, q] of [[s0, s0 + pier / 2], [s0 + t - pier / 2, s0 + t]]) f(p, q, foot(p) - 1, road(p) + 0.02, foot(q) - 1, road(q) + 0.02);
   }
   for (let i = 0; i < arches; i++) { const s0 = a + i * t, m = s0 + t / 2, crown = road(m) - under, spring = crown - r, rows = [-half, half].map((o) => { const R = [P(m - r, o, foot(m - r) - 1)]; for (let k = 0; k <= N; k++) { const q = Math.PI * k / N; R.push(P(m - Math.cos(q) * r, o, spring + Math.sin(q) * r)); } R.push(P(m + r, o, foot(m + r) - 1)); return R; }); sheet(K, rows, shade(WHITE, 0.9), LIME, (k, j) => [j * width, k * 1.5]); for (const e of [m - r, m + r]) { const c = way.at(e, 0); K.at(c.x, 0, c.z, c.yaw, () => K.box(width + 0.5, 0.5, 0.7, 0, spring - 0.1, 0, CUT, STONE)); } }
+  { const m = Math.round((L + 2 * lap) / 2.5), rows = []; for (let i = 0; i <= m; i++) { const s = a - lap + (L + 2 * lap) * i / m, y = road(s) - 0.02, r = []; for (const o of [half, half / 2, 0, -half / 2, -half]) r.push(P(s, o, y)); rows.push(r); } sheet(K, rows, [0.400, 0.365, 0.300], SETT, (i, j) => [a - lap + (L + 2 * lap) * j / m, i * half / 2]);   // the stones one rides on
+    for (const [p, q] of [[a - lap, a], [b, b + lap]]) for (const s of [1, -1]) { const A = P(p, s * half, road(p) - 2.6), E = P(q, s * half, road(q) - 2.6), C = P(q, s * half, road(q)), D = P(p, s * half, road(p)); s > 0 ? K.face(A, E, C, D, WHITE, LIME) : K.face(E, A, D, C, WHITE, LIME); } }
   // on top: the slab that reaches out, a white wall with openings on both sides, flag poles
-  const n = Math.round(L / 2.5); for (const s of [-1, 1]) { for (let i = 0; i < n; i++) { const p = a + L * i / n, q = a + L * (i + 1) / n, m = (p + q) / 2, c = way.at(m, s * (half - 0.05)), g = Math.atan((road(q) - road(p)) / (q - p)), y = road(m); K.at(c.x, y, c.z, c.yaw, () => { K.box(0.62, 0.34, q - p + 0.02, s * 0.06, -0.20, 0, CUT, STONE, { rx: -g }); K.box(0.34, 0.20, q - p + 0.02, 0, 0.08, 0, WHITE, CHALK, { rx: -g }); K.box(0.40, 0.14, q - p + 0.02, 0, 0.98, 0, WHITE, CHALK, { rx: -g }); K.box(0.34, 0.82, 0.52, 0, 0.52, -(q - p) / 2 + 0.26, WHITE, CHALK); for (let j = 0; j < 4; j++) K.lathe([[0.07, 0], [0.07, 0.06], [0.045, 0.12], [0.095, 0.30], [0.05, 0.56], [0.07, 0.66], [0.07, 0.72]], 0, 0.18 + (-(q - p) / 2 + 0.80 + j * 0.46) * Math.tan(g), -(q - p) / 2 + 0.80 + j * 0.46, WHITE, CHALK, 7); }); } }
+  const n = Math.round(L / 2.5); for (const s of [-1, 1]) { for (let i = 0; i < n; i++) { const p = a + L * i / n, q = a + L * (i + 1) / n, m = (p + q) / 2, c = way.at(m, s * (half - 0.05)), g = Math.atan((road(q) - road(p)) / (q - p)), y = road(m); K.at(c.x, y, c.z, c.yaw, () => { K.box(0.62, 0.34, q - p + 0.02, s * 0.06, -0.20, 0, CUT, STONE, { rx: -g }); K.box(0.34, 0.20, q - p + 0.02, 0, 0.08, 0, WHITE, CHALK, { rx: -g }); K.box(0.40, 0.14, q - p + 0.02, 0, 0.98, 0, WHITE, CHALK, { rx: -g }); }); B.at(c.x, y, c.z, c.yaw, () => { B.box(0.34, 0.82, 0.52, 0, 0.52, -(q - p) / 2 + 0.26, WHITE, CHALK); for (let j = 0; j < 4; j++) B.lathe([[0.07, 0], [0.07, 0.06], [0.045, 0.12], [0.095, 0.30], [0.05, 0.56], [0.07, 0.66], [0.07, 0.72]], 0, 0.18 + (-(q - p) / 2 + 0.80 + j * 0.46) * Math.tan(g), -(q - p) / 2 + 0.80 + j * 0.46, WHITE, CHALK, 7); }); } }
   for (const s of [a - 1.2, b + 1.2]) for (const e of [-1, 1]) { const c = way.at(s, e * (half + 0.2)), y = road(s); K.box(1.3, 4.0, 1.3, c.x, y - 0.5, c.z, WHITE, CHALK); K.box(1.56, 0.2, 1.56, c.x, y + 1.55, c.z, CUT, STONE); K.ball(0.46, c.x, y + 2.05, c.z, WHITE, CHALK, 14, 10); }
-  return K;
+  return [K, B];
 }
 
 /** a column of marble, whole or broken off */

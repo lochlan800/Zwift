@@ -28,7 +28,7 @@ vec3 glimpse(vec3 d, float t) {   // rows of lavender under an evening sky
   return c;
 }`;
 /** at: { x, y, z, yaw } of the ring's middle. -> set(on 0..1), step, burst() */
-export function createGate({ scene, at, glimpse = GLIMPSE, glow = [1.0, 0.62, 0.78], cfg }) {
+export function createGate({ scene, at, glimpse = GLIMPSE, glow = [1.0, 0.62, 0.78], calm = 0, cfg }) {
   const group = new THREE.Group(), R = RING - 0.44, uni = { uOn: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uGlow: { value: new THREE.Color(...glow) } }; group.position.set(at.x, at.y, at.z); group.rotation.y = at.yaw; group.name = 'gate'; scene.add(group); group.updateMatrixWorld(true);
   const blend = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
   const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 72), new THREE.ShaderMaterial({ uniforms: { ...U, ...uni }, ...blend,
@@ -40,7 +40,7 @@ ${AERIAL_GLSL}
 ${glimpse}
 void main() {
   float r = length(vP) / ${R.toFixed(2)}, a = atan(vP.y, vP.x); vec2 q = vP * 0.11; vec4 n = texture2D(uNoise, q + vec2(uT * 0.021, -uT * 0.017)), m = texture2D(uNoise, q * 2.3 - vec2(uT * 0.05, uT * 0.03)); float swirl = texture2D(uNoise, vec2(a / 6.2832 * 2.0 + r * 0.55 - uT * 0.05, r * 0.7 - uT * 0.06)).g;
-  vec3 d = normalize(vW - cameraPosition); d = normalize(d + (n.rgb - 0.5) * 0.09 + (m.rgb - 0.5) * 0.05); float rim = smoothstep(0.66, 1.0, r + (swirl - 0.5) * 0.34), edge = smoothstep(0.93, 1.0, r);
+  vec3 d = normalize(vW - cameraPosition); d = normalize(d + ${calm ? `(vec3(n.r, m.r, n.r) - 0.5) * ${calm.toFixed(3)} * (0.25 + r * r)` : '(n.rgb - 0.5) * 0.09 + (m.rgb - 0.5) * 0.05'}); float rim = smoothstep(0.66, 1.0, r + (swirl - 0.5) * 0.34), edge = smoothstep(0.93, 1.0, r);
   float open = smoothstep(0.0, 1.0, uOn * 1.35 - r * 0.35 + (swirl - 0.5) * 0.3 * (1.0 - uOn)); vec3 seen = glimpse(d, uT), dark = mix(vec3(0.020, 0.022, 0.034), vec3(0.075, 0.080, 0.110), swirl) + uGlow * 0.10 * smoothstep(0.62, 0.80, swirl);
   vec3 col = mix(dark, seen, open) + uGlow * (rim * rim * 1.9 + edge * 1.6) * (0.10 + 0.90 * uOn) + uGlow * smoothstep(0.55, 0.80, m.g) * 0.35 * uOn + vec3(1.0, 0.95, 0.9) * uFlash * 5.0;
   float alpha = mix(0.34 + 0.34 * swirl, 0.93, open); alpha = max(alpha, rim * (0.25 + 0.75 * uOn)); gl_FragColor = vec4(applyAerial(col, vW), clamp(alpha + uFlash, 0.0, 1.0));
