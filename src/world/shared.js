@@ -68,6 +68,13 @@ vec4 flagsAt(vec2 p, float size) {
   for (int k = 0; k < 9; k++) { vec2 g = vec2(float(k % 3) - 1.0, float(k / 3) - 1.0), c = i + g, h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453), r = g + 0.13 + 0.74 * h - q;
     if (dot(r, r) < dot(a, a)) { b = a; a = r; id = h; } else if (dot(r, r) < dot(b, b)) b = r; }
   vec2 n = normalize(b - a); return vec4(size * dot(0.5 * (a + b), n), id, abs(n.x));
+}
+// hewn stones in long rows along the road (p: metres along it, metres across it; wide: one row; pa, pc: how many metres a point of the picture covers along and across)
+// -> how dark the joint is here 0..1, two numbers 0..1 of the stone's own, how near its middle one is
+vec4 slabAt(vec2 p, float wide, float pa, float pc) {
+  float y = p.y / wide + 40.0, r = floor(y), fy = y - r, hr = fract(sin(r * 12.9898 + 4.1) * 43758.5453), L = wide * (1.55 + 0.95 * hr), x = p.x / L + hr * 7.0 + 300.0, c = floor(x), fx = x - c; vec2 h = fract(sin(vec2(c * 127.1 + r * 311.7, c * 269.5 + r * 183.3)) * 43758.5453);
+  float dy = min(fy, 1.0 - fy) * wide, dx = min(fx, 1.0 - fx) * L, kc = max(pc * 0.75, 0.005), ka = max(pa * 0.75, 0.005), q = calm(L * 0.8); float j = max((1.0 - smoothstep(0.011 - kc, 0.011 + kc, dy)) * min(1.0, 0.013 / kc), (1.0 - smoothstep(0.011 - ka, 0.011 + ka, dx)) * min(1.0, 0.013 / ka) * q);
+  float far = (1.0 - smoothstep(0.25, 0.9, pa / L)) * q; return vec4(j, 0.5 + (h.x - 0.5) * far, h.y * far, smoothstep(0.0, 0.09, min(dx + 1.0 - q, dy)));
 }`;
 
 // GLSL: air full of golden haze. d: where we look, s: where the sun is. How bright the air is there, and how much of the sky it hides

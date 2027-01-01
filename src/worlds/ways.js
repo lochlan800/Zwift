@@ -12,6 +12,10 @@ export const WAYS = {
     look: /* glsl */`vec4 F = flagsAt(vec2(u, v) + 40.0 + (n3.rg - 0.5) * 0.10, z); float k = max(px * 0.7, 0.008), q = mix(1.0, calm(z * 0.5), F.w), far = (1.0 - smoothstep(0.16, 0.60, px)) * calm(z), j = (1.0 - smoothstep(0.020 - k, 0.020 + k, F.x)) * min(1.0, 0.022 / k) * q;
       c = mix(a, b, 0.5 + (F.y - 0.5) * 0.9 * far + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c *= (1.0 - 0.52 * j) * (1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.12, F.x)) * q * far) * (1.0 + 0.07 * exp(-pow((abs(v) - hw * 0.46) / 0.60, 2.0))); rough = 0.74;`,
   },
+  slabs: {   // hewn stones laid in long rows along the road, polished by nets and feet: the quays of an old harbour
+    name: 'Harbour stones', crr: 0.0012, shake: 0.22, a: [0.215, 0.188, 0.152], b: [0.335, 0.300, 0.248], size: 0.62, knock: { every: 1.45, f: [84, 140], len: 0.040, dull: 400, vol: 0.046 },
+    look: /* glsl */`vec4 F = slabAt(vec2(u, v), z, max(px, fwidth(u)), fwidth(v)); c = mix(a, b, 0.5 + (F.y - 0.5) * 0.95 + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c *= mix(vec3(1.0), vec3(1.10, 0.96, 0.80), F.z * 0.6); c *= (1.0 - 0.56 * F.x) * (1.0 + 0.08 * exp(-pow((abs(v) - hw * 0.46) / 0.60, 2.0))); rough = 0.66 - 0.10 * F.w;`,
+  },
   sand: {    // the beach has blown over it: tongues from both sides, and two lanes where the wheels keep it clean
     name: 'Sand on the road', crr: 0.0020, shake: 0.06, a: [0.385, 0.318, 0.222], b: [0.480, 0.408, 0.300], size: 1, knock: { grains: 46, len: 0.010, f: [520, 1300], dull: 1500, vol: 0.030 },
     look: /* glsl */`float in_ = hw - abs(v), lane = exp(-pow((abs(v) - hw * 0.40) / 0.52, 2.0)), t = texture2D(uNoise, vec2(u / 31.0, v / 11.0)).g, over = smoothstep(0.40, 0.66, 0.52 * t + 0.34 * n3.g + 0.16 * n5.g + 0.36 * smoothstep(1.3, 0.0, in_) - 0.34 * lane - 0.02 + 0.05 * sin(u * 0.071)); vec3 s = mix(a, b, 0.6 * n3.b + 0.4 * n5.a) * (0.93 + 0.14 * n5.g);

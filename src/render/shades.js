@@ -76,6 +76,6 @@ export class Watch {
 export class Sides {
   constructor() { this.p = new Float64Array(16); this.x = this.y = this.z = 0; this.M = new THREE.Matrix4(); this.F = new THREE.Frustum(); }
   set(camera) { this.F.setFromProjectionMatrix(this.M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); for (let k = 0; k < 4; k++) { const q = this.F.planes[k]; this.p[k * 4] = q.normal.x; this.p[k * 4 + 1] = q.normal.y; this.p[k * 4 + 2] = q.normal.z; this.p[k * 4 + 3] = q.constant; } const e = camera.matrixWorld.elements; this.x = e[12]; this.y = e[13]; this.z = e[14]; return this; }
-  /** may a ball at distance d be seen before the list is made again? */
-  sees(x, y, z, r, d) { const p = this.p, m = -(r + SLACK.move + SLACK.wide * d); for (let a = 0; a < 16; a += 4) if (p[a] * x + p[a + 1] * y + p[a + 2] * z + p[a + 3] < m) return false; return true; }
+  /** may a ball at distance d be seen before the list is made again? (sides 3: whatever is too high for the picture too, because it may still show in the water) */
+  sees(x, y, z, r, d, sides = 4) { const p = this.p, m = -(r + SLACK.move + SLACK.wide * d); for (let a = 0; a < sides * 4; a += 4) if (p[a] * x + p[a + 1] * y + p[a + 2] * z + p[a + 3] < m) return false; return true; }
 }

@@ -5,6 +5,8 @@ import { Kit, PLANT, LIGHT, GLAZE, IRON } from '../world/kit.js';
 import { PAINT, WOOD, METAL, CLOTH, GLOW, STONE, PAPER, MARBLE, LIME, SETT, SLAT, sheet, extend } from './things.js';
 import { dice, plate, hole, lit, pane, shutters, flowers, creeper, tiles, archway, flags, CUT, TERRA, DARK, OAK, WARM, GREEN } from './masonry.js';
 import { CLIFF_PAINT, ROCK, ROUGH } from './cliffs.js';
+import { PLASTER_PAINT, PLASTER_MOVE } from './townhouse.js';
+import { QUAY_PAINT } from './town.js';
 import { UNDER_PAINT, UNDER_GLOW, UNDER_GLOW_END, UNDER_PARS } from './under.js';
 
 /** materials only this coast has: white wash, rock of the cliffs, leaves of palms, sails that are hoisted and sunshades that open when the coast wakes up */
@@ -17,9 +19,9 @@ export const coastKinds = () => extend({ leaf: FROND, pars: UNDER_PARS + ROCK, f
         else if (kK == ${CHALK}.0) { float st = texture2D(uNoise, vec2(kG.x * 0.90, kG.y * 0.10)).g, br = texture2D(uNoise, kG * vec2(0.70, 1.90)).a; al *= 0.94 + 0.08 * n.g + 0.07 * (br - 0.5); al = mix(al, al * vec3(0.80, 0.75, 0.68), smoothstep(0.56, 0.82, st) * 0.34 + smoothstep(0.9, 0.0, kP.y) * 0.30 * n.b); kR = 0.90; por = 0.35; }
 ${CLIFF_PAINT}        else if (kK == ${FROND}.0) { kR = 0.52; al *= 0.80 + 0.36 * f.g; por = 0.1; }
         else if (kK == ${SAIL}.0) { float s = abs(fract(kG.y / 1.9) - 0.5) * 2.0; al *= (0.95 + 0.07 * f.g) * (1.0 - 0.14 * smoothstep(0.93, 0.99, s)); kR = 0.85; por = 0.3; }
-        else if (kK == ${SHADE}.0) { al *= 0.95 + 0.08 * f.g; kR = 0.90; por = 0.5; }${UNDER_PAINT}`,
+        else if (kK == ${SHADE}.0) { al *= 0.95 + 0.08 * f.g; kR = 0.90; por = 0.5; }${PLASTER_PAINT}${QUAY_PAINT}${UNDER_PAINT}`,
   // a palm's leaves swing more the longer they are (kG.x: metres from the crown); a sail goes up its mast (kG.y: metres above the boom, kG.x: how far along it, 0..1); a sunshade opens from its pole
-  move: /* glsl */`
+  move: PLASTER_MOVE + /* glsl */`
    if (kK == ${FROND}.0 || kK == ${SAIL}.0 || kK == ${SHADE}.0) { vec2 r = transformed.xz;
    #ifdef USE_INSTANCING
      r = instanceMatrix[3].xz;
