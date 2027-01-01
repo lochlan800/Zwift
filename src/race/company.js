@@ -42,7 +42,7 @@ function swan() {
 /** where they have their places, how they come, beat their wings (how often a second, how far, the outer half behind the inner one) and glide */
 export const COMPANY = {
   swallow: {
-    n: 9, size: 3.3, parts: swallow, elbow: 0.050, beat: 5.6, swing: [0.74, 0.56], rest: [0.20, -0.16], late: 0.7, lift: 0.34, glides: true, spring: 2.1, through: 0.26,
+    n: 9, size: 2.85, parts: swallow, elbow: 0.050, beat: 5.6, swing: [0.74, 0.56], rest: [0.20, -0.16], late: 0.7, lift: 0.34, glides: true, spring: 2.1, through: 0.26,
     place: (i, r) => ({ l: (i % 2 ? 1 : -1) * (1.45 + 0.36 * (i >> 1) + 0.3 * r()), u: [0.75, 1.9, 2.5, 1.1, 1.7, 2.9, 0.9, 2.2, 2.7][i], a: 2.0 + 0.86 * i, wl: 0.80, wu: 0.55, wa: 1.05, f: 0.60 + 0.4 * r() }),
     come: (i, r) => [(i % 2 ? 1 : -1) * (10 + 7 * r()), 5 + 5 * r(), 4 + 18 * r()], go: (i, r) => [(i % 2 ? 1 : -1) * (26 + 20 * r()), 12 + 10 * r(), 26 + 26 * r()],
   },

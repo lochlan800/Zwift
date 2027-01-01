@@ -10,6 +10,7 @@ const TAU = Math.PI * 2, TALL = 19, WIDE = 8.3, FOOT = 4.6;   // the envelope: h
 const CREAM = [0.82, 0.74, 0.58], DYES = [
   [[0.25, 0.095, 0.52], CREAM, 0], [[0.84, 0.42, 0.045], [0.62, 0.050, 0.035], 1], [[0.050, 0.34, 0.42], CREAM, 2], [[0.66, 0.045, 0.040], CREAM, 0], [[0.56, 0.20, 0.50], [0.88, 0.56, 0.20], 3], [[0.055, 0.105, 0.38], [0.90, 0.60, 0.12], 4], [[0.86, 0.60, 0.10], [0.25, 0.095, 0.52], 2], [[0.16, 0.36, 0.16], CREAM, 1], [[0.80, 0.26, 0.14], [0.90, 0.66, 0.20], 4], [[0.36, 0.22, 0.66], [0.72, 0.50, 0.74], 3],
 ];
+const AHEAD = 150;   // so many metres before you reach it a balloon begins to fill: it has to be in the sky when you get there
 const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function envelope(seg, ring) {
@@ -55,8 +56,8 @@ void main() {
 
 /** G.things.balloons: where they lie; lit: how bright lamps are. -> step(dt), draw(camera) */
 export function createBalloons({ scene, G, cfg, at }) {
-  const lite = cfg.lite || cfg.tier === 'low', meadow = G.things.balloons, list = [], rnd = (i, k) => (Math.abs(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1);
-  for (const q of meadow) list.push({ x: q.x, z: q.z, y0: at(q.x, q.z), yaw: q.yaw + Math.PI / 2 + (rnd(q.i, 1) - 0.5) * 1.1, full: 0, h: 0, goal: q.o < 60 ? 9 + 0.30 * q.o + 9 * rnd(q.i, 2) : 34 + 52 * rnd(q.i, 2), dye: q.i % DYES.length, n: q.i, free: false, t: rnd(q.i, 3) * 9, fire: 0, v: 0 });
+  const lite = cfg.lite || cfg.tier === 'low', meadow = G.things.balloons, { S, way } = G, list = [], rnd = (i, k) => (Math.abs(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1);
+  for (const q of meadow) { const w = way.at(Math.max(S.balloons - 100, q.s - AHEAD)); list.push({ wx: w.x, wz: w.z, x: q.x, z: q.z, y0: at(q.x, q.z), yaw: q.yaw + Math.PI / 2 + (rnd(q.i, 1) - 0.5) * 1.1, full: 0, h: 0, goal: q.o < 60 ? 9 + 0.30 * q.o + 9 * rnd(q.i, 2) : 34 + 52 * rnd(q.i, 2), dye: q.i % DYES.length, n: q.i, free: false, t: rnd(q.i, 3) * 9, fire: 0, v: 0 }); }
   const sky = lite ? 5 : 8, hill = G.HILL; for (let i = 0; i < sky; i++) { const a = -0.4 - 2.3 * (i + 0.5) / sky, r = 620 + 760 * rnd(i, 7), x = hill[0] + Math.cos(a) * r * 1.15, z = hill[1] + 260 + Math.sin(a) * r * (i % 2 ? -0.9 : 0.9); list.push({ x, z, y0: at(Math.max(-1800, Math.min(1800, x)), Math.max(-1800, Math.min(1800, z))), yaw: rnd(i, 4) * TAU, full: 1, h: 90 + 170 * rnd(i, 5), goal: 0, dye: (i * 3 + 1) % DYES.length, n: 20 + i, free: true, t: rnd(i, 6) * 9, fire: 0, v: 0 }); }
   const N = list.length, g = envelope(lite ? 24 : 48, lite ? 11 : 18), A = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), B = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), C = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3), D = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); A.setUsage(THREE.DynamicDrawUsage); B.setUsage(THREE.DynamicDrawUsage); list.forEach((b, i) => { const [c, d, p] = DYES[b.dye]; C.setXYZ(i, ...c); D.setXYZ(i, ...d); B.setXYZW(i, 0, 0, p, rnd(b.n, 9)); }); g.setAttribute('iA', A); g.setAttribute('iB', B); g.setAttribute('iC', C); g.setAttribute('iD', D); g.instanceCount = N; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
   const skin = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'Balloons', uniforms: { ...U }, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide })); skin.frustumCulled = false; skin.name = 'balloons'; const box = new THREE.InstancedMesh(basket().done(), material(), N), fire = new THREE.InstancedMesh(flame().done(), material(), N); box.frustumCulled = fire.frustumCulled = false; box.castShadow = true; box.name = 'baskets'; fire.name = 'flames'; scene.add(skin, box, fire);
@@ -66,7 +67,7 @@ export function createBalloons({ scene, G, cfg, at }) {
     step(dt) {
       time += dt; on = 0; list.forEach((b, i) => {
         b.t -= dt; if (!b.free) {   // those on the meadow: awake, they fill and go up; put to sleep again they lie where they were
-          const awake = awakeNow(b.x, b.z, 8) > 0.5; if (!awake) { b.full = 0; b.h = 0; b.v = 0; b.fire = 0; b.seen = true; } else { if (!b.seen) { b.full = 1; b.h = b.goal; } b.seen = true; b.full = Math.min(1, b.full + dt / (5.2 + 2.4 * rnd(b.n, 8))); const go = b.full >= 1 ? Math.min(3.0, 0.25 + (b.goal - b.h) * 0.12) : 0; b.v += (go - b.v) * Math.min(1, dt * 0.5); b.h = Math.min(b.goal, b.h + Math.max(0, b.v) * dt); }
+          const awake = awakeNow(b.wx, b.wz, 8) > 0.5; if (!awake) { b.full = 0; b.h = 0; b.v = 0; b.fire = 0; b.seen = true; } else { if (!b.seen) { b.full = 1; b.h = b.goal; } b.seen = true; b.full = Math.min(1, b.full + dt / (3.5 + 1.7 * rnd(b.n, 8))); const go = b.full < 0.9 ? 0 : b.h < b.goal ? Math.min(4.2, 0.7 + (b.goal - b.h) * 0.25) : 0.32; b.v += (go - b.v) * Math.min(1, dt * 1.1); b.h = Math.min(b.goal + 46, b.h + Math.max(0, b.v) * dt); }   // (up at once, and then slowly higher, so that one still has them at one's side on the hill)
           const wants = awake && (b.full < 1 || b.h < b.goal * 0.9) ? 1 : 0; if (wants) b.t = Math.max(b.t, 0.2);
         }
         if (b.t < -1.6) b.t = 4 + 6 * rnd(b.n, Math.floor(time)); const burn = (b.t < 0 || (!b.free && b.seen && b.full > 0 && (b.full < 1 || b.v > 0.6) && Math.sin(time * 1.9 + b.n * 2.1) > -0.35)) && (b.free || b.full > 0) ? 1 : 0; b.fire += (burn - b.fire) * Math.min(1, dt * (burn ? 9 : 2.6)); on = Math.max(on, b.free ? 0 : b.fire);

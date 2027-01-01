@@ -11,7 +11,7 @@ import { WAKE, WAKE_GLSL } from './wake.js';
 
 export const KINDS = { lavender: 1, sunflower: 2, vine: 3, stubble: 4 }, MOST = 16, SEG = 3;
 /** uRow: across the rows (x, z), 1 / distance from row to row, where the first one is; uCrop: what grows there */
-export const ROWS = { uniforms: { uRow: { value: Array.from({ length: MOST }, () => new THREE.Vector4(1, 0, 1, 0)) }, uCrop: { value: new Array(MOST).fill(0) } } };
+export const ROWS = { uniforms: { uRow: { value: Array.from({ length: MOST }, () => new THREE.Vector4(1, 0, 1, 0)) }, uCrop: { value: new Array(MOST).fill(0) }, uRowFar: { value: 0 } } };
 
 /** a field with what it takes to ask where it lies: cover(x, z) 0..1 */
 export function fieldOf(f, i, G) {
@@ -44,16 +44,16 @@ export function rowMap(G) {
 }
 // what the crops look like from further away, as the colour of the ground. so: the picture of the ground here
 export const CROP = /* glsl */`
-uniform vec4 uRow[${MOST}]; uniform float uCrop[${MOST}];
+uniform vec4 uRow[${MOST}]; uniform float uCrop[${MOST}], uRowFar;
 int fieldAt(vec2 p) { return int(texelFetch(uSoil, ivec2(clamp((p - uGridOrigin) / uGridRes + 0.5, vec2(0.0), uGridSize - 1.0)), 0).a * 255.0 / 16.0); }
 const vec3 LAV0 = vec3(0.115, 0.066, 0.330), LAV1 = vec3(0.250, 0.150, 0.560), BUDS = vec3(0.125, 0.142, 0.100), EARTH = vec3(0.330, 0.258, 0.178);
 vec4 cropGround(vec3 w, vec4 so, float px, vec4 n2, vec4 n3, vec4 n4) {
   if (so.r < 0.02) return vec4(0.0); int k = fieldAt(w.xz); if (k >= ${MOST}) return vec4(0.0); vec4 R = uRow[k]; float c = uCrop[k]; if (c < 0.5) return vec4(0.0);
   float q = dot(w.xz, R.xy) + R.w, f = abs(fract(q) - 0.5) * 2.0, fw = px / R.z * 2.2 + 0.03; vec3 v = cameraPosition - w; float flat_ = length(v.xz), up = max(v.y, 0.3) / max(flat_, 0.1), side = abs(dot(normalize(v.xz + 1e-4), R.xy * R.z)); vec3 e = EARTH * (0.72 + 0.36 * n4.a + 0.25 * n3.b), col = e;
-  // how far a row hides the soil behind it: tall rows, seen flat and from the side, close up
-  float tall = c < 1.5 ? 0.62 : c < 2.5 ? 1.5 : c < 3.5 ? 1.3 : 0.12, wide = c < 1.5 ? 0.68 : c < 2.5 ? 0.70 : c < 3.5 ? 0.38 : 0.55, hid = clamp(wide + tall * side / (up * R.z), 0.0, 1.0), near = 1.0 - smoothstep(0.25, 0.75, fw), row = mix(hid, mix(1.0 - smoothstep(wide - fw, wide + fw, f), 1.0, clamp((hid - wide) / (1.0 - wide + 1e-3), 0.0, 1.0)), near);
-  if (c < 1.5) { float aw = awakeAt(w.xz, 7.0); vec3 p = mix(LAV0, LAV1, clamp(n3.g * 0.55 + n4.a * 0.5 + 0.25 * (n2.g - 0.5), 0.0, 1.0)); p = mix(BUDS * (0.7 + 0.5 * n4.g), p, aw); p = mix(p, mix(p, vec3(0.060, 0.070, 0.036), 0.55), smoothstep(0.55, 1.0, f) * near * 0.7); col = mix(e, p * 0.92, row) + vec3(0.60, 0.34, 1.10) * 0.30 * waking(aw); }
-  else if (c < 2.5) { vec3 g = vec3(0.090, 0.110, 0.030), y = vec3(0.620, 0.370, 0.020); col = mix(e * 0.7, mix(g, y, smoothstep(0.30, 0.75, n4.a * 0.6 + n3.g * 0.4 + 0.10)), row); }
+  // how far a row hides the soil behind it: tall rows, seen flat and from the side. geo: as far as the plants themselves are drawn, and there the ground under them is only earth in their shade
+  float tall = c < 1.5 ? 0.62 : c < 2.5 ? 1.5 : c < 3.5 ? 1.3 : 0.12, wide = c < 1.5 ? 0.68 : c < 2.5 ? 0.70 : c < 3.5 ? 0.38 : 0.55, geo = 1.0 - smoothstep(uRowFar * 0.70, uRowFar * 0.98 + 0.01, flat_), hid = mix(clamp(wide + tall * side / (up * R.z), 0.0, 1.0), wide, geo), near = 1.0 - smoothstep(0.25, 0.75, fw), row = mix(hid, mix(1.0 - smoothstep(wide - fw, wide + fw, f), 1.0, clamp((hid - wide) / (1.0 - wide + 1e-3), 0.0, 1.0)), near);
+  if (c < 1.5) { float aw = awakeAt(w.xz, 7.0); vec3 p = mix(LAV0, LAV1, clamp(n3.g * 0.55 + n4.a * 0.5 + 0.25 * (n2.g - 0.5), 0.0, 1.0)); p = mix(BUDS * (0.7 + 0.5 * n4.g), p, aw); p = mix(p, mix(p, vec3(0.060, 0.070, 0.036), 0.55), smoothstep(0.55, 1.0, f) * near * 0.7); col = mix(e, mix(p * 0.92, e * 0.62 + p * 0.10, geo), row) + vec3(0.60, 0.34, 1.10) * 0.30 * waking(aw); }
+  else if (c < 2.5) { vec3 g = vec3(0.090, 0.110, 0.030), y = vec3(0.620, 0.370, 0.020); col = mix(e * 0.7, mix(mix(g, y, smoothstep(0.30, 0.75, n4.a * 0.6 + n3.g * 0.4 + 0.10)), e * 0.50, geo), row); }
   else if (c < 3.5) col = mix(mix(e, vec3(0.170, 0.150, 0.060), 0.4 * n3.g), mix(vec3(0.050, 0.082, 0.018), vec3(0.115, 0.150, 0.034), n4.a), row);
   else col = mix(vec3(0.480, 0.345, 0.150), vec3(0.620, 0.455, 0.215), n4.a * 0.6 + n3.g * 0.4) * mix(0.80, 1.04, row);
   return vec4(col, smoothstep(0.35, 0.65, so.r));
@@ -186,7 +186,7 @@ void main() {
 
 /** every row that stands near the road. -> update(camera), group */
 export function createRows({ scene, G, cfg, heightTex }) {
-  const group = new THREE.Group(), lite = cfg.lite || cfg.tier === 'low', R = cfg.lite ? { near: 9, far: 62 } : lite ? { near: 13, far: 84 } : cfg.mobile ? { near: 16, far: 110 } : cfg.tier === 'high' ? { near: 34, far: 190 } : { near: 24, far: 150 }; group.name = 'rows'; scene.add(group);
+  const group = new THREE.Group(), lite = cfg.lite || cfg.tier === 'low', R = cfg.lite ? { near: 9, far: 62 } : lite ? { near: 13, far: 84 } : cfg.mobile ? { near: 16, far: 110 } : cfg.tier === 'high' ? { near: 34, far: 190 } : { near: 24, far: 150 }; group.name = 'rows'; scene.add(group); ROWS.uniforms.uRowFar.value = R.far;
   const SORT = [['lavender', lavender, LAV, false, [0.66, 1, 1, 1]], ['sunflower', sunflowers, SUN, true, [1.72, 1, 0.9, 0]], ['vine', vines, VINE, true, [1.42, 1, 0.4, 0]]], all = [], CELL = 24; let count = 0;
   for (const [crop, draw, shape, srgb, size] of SORT) {
     const fields = G.fields.filter((f) => f.crop === crop && !f.plain); if (!fields.length) continue; const cells = new Map();

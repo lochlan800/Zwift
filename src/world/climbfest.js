@@ -133,6 +133,7 @@ function makeChalkAtlas(rnd) {
   return sent(t);
 }
 
+const TURN = Math.PI * 2;
 const SPONSORS = [
   { n: 'CALDER COLA', a: '#0a6d7c', b: '#18c0a8', f: '#fff6c8', logo: 'wave' },
   { n: 'HORBURY PIE CO.', a: '#e8a000', b: '#f6d040', f: '#3a1a0a', logo: 'pie' },
@@ -143,9 +144,10 @@ const SPONSORS = [
   { n: 'SUNROYD SPORTS', a: '#ff6a10', b: '#ffc21a', f: '#1a1a1a', logo: 'sun' },
   { n: 'QUARRY HILL BREWING', a: '#561828', b: '#b02c4c', f: '#ffe6b0', logo: 'hops' },
 ];
-function makeBannerAtlas() {
+/** list: eight made-up sponsors (a world of the levels has its own) */
+function makeBannerAtlas(list) {
   const c = canvas(2048, 512), ctx = c.getContext('2d');
-  SPONSORS.forEach((s, i) => {
+  list.forEach((s, i) => {
     const x0 = (i % 4) * 512, y0 = Math.floor(i / 4) * 256, W = 512, H = 188;
     const gr = ctx.createLinearGradient(x0, y0, x0 + W, y0 + H); gr.addColorStop(0, s.a); gr.addColorStop(1, s.b);
     ctx.fillStyle = gr; ctx.fillRect(x0, y0, W, H);
@@ -161,6 +163,12 @@ function makeBannerAtlas() {
     else if (s.logo === 'cup') { ctx.moveTo(lx - 36, ly - 26); ctx.lineTo(lx + 30, ly - 26); ctx.lineTo(lx + 22, ly + 32); ctx.lineTo(lx - 28, ly + 32); ctx.closePath(); ctx.fill(); ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(lx + 38, ly, 14, -1.2, 1.2); ctx.stroke(); }
     else if (s.logo === 'ridge') { ctx.moveTo(lx - 52, ly + 38); ctx.lineTo(lx - 12, ly - 38); ctx.lineTo(lx + 8, ly - 4); ctx.lineTo(lx + 28, ly - 28); ctx.lineTo(lx + 56, ly + 38); ctx.closePath(); ctx.fill(); }
     else if (s.logo === 'sun') { ctx.arc(lx, ly, 24, 0, 7); ctx.fill(); ctx.lineWidth = 7; ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; ctx.moveTo(lx + Math.cos(a) * 34, ly + Math.sin(a) * 34); ctx.lineTo(lx + Math.cos(a) * 50, ly + Math.sin(a) * 50); } ctx.stroke(); }
+    else if (s.logo === 'hive') { ctx.lineWidth = 7; for (const [u, v] of [[0, -25], [-24, 16], [24, 16]]) { for (let k = 0; k <= 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; ctx[k ? 'lineTo' : 'moveTo'](lx + u + Math.cos(a) * 25, ly + v + Math.sin(a) * 25); } } ctx.stroke(); }
+    else if (s.logo === 'mill') { for (let k = 0; k < 4; k++) { const a = 0.35 + k * Math.PI / 2, p = (r, o) => [lx + Math.cos(a) * r - Math.sin(a) * o, ly + Math.sin(a) * r + Math.cos(a) * o]; ctx.moveTo(...p(6, 0)); ctx.lineTo(...p(52, 0)); ctx.lineTo(...p(52, 17)); ctx.lineTo(...p(16, 17)); ctx.closePath(); } ctx.fill(); }
+    else if (s.logo === 'balloon') { ctx.arc(lx, ly - 14, 34, Math.PI * 0.82, Math.PI * 2.18); ctx.lineTo(lx + 9, ly + 30); ctx.lineTo(lx - 9, ly + 30); ctx.closePath(); ctx.fill(); ctx.fillRect(lx - 9, ly + 36, 18, 14); }
+    else if (s.logo === 'fish') { ctx.ellipse(lx - 6, ly, 38, 20, 0, 0, 7); ctx.moveTo(lx + 24, ly); ctx.lineTo(lx + 52, ly - 22); ctx.lineTo(lx + 52, ly + 22); ctx.closePath(); ctx.fill(); }
+    else if (s.logo === 'star') { for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 20 : 48; ctx[k ? 'lineTo' : 'moveTo'](lx + Math.cos(a) * r, ly + Math.sin(a) * r); } ctx.closePath(); ctx.fill(); }
+    else if (s.logo === 'flower') { for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * TURN / 5; ctx.moveTo(lx + Math.cos(a) * 26 + 17, ly + Math.sin(a) * 26); ctx.arc(lx + Math.cos(a) * 26, ly + Math.sin(a) * 26, 17, 0, 7); } ctx.fill(); }
     else { for (let k = 0; k < 3; k++) { ctx.moveTo(lx + (k - 1) * 30 + 14, ly); ctx.ellipse(lx + (k - 1) * 30, ly + (k === 1 ? -18 : 0), 15, 30, 0, 0, 7); } ctx.fill(); }
     // name (two lines when long)
     ctx.fillStyle = s.f; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -178,7 +186,7 @@ export const SPECTATORS = { low: 130, medium: 300, high: 520 };     // most on s
 
 export function createClimbFest(ctx) {
   const { scene, camera, route, features, hf, roadIdx, bIdx, cfg, humans, crowd } = ctx;
-  const crossings = ctx.crossings || [];
+  const crossings = ctx.crossings || [], sponsors = ctx.sponsors || SPONSORS;
   const rnd = mulberry32(20260321);
   const tier = cfg.tier;
   const CAP = { low: { bar: 160, conf: 300, R: 150, Rf: 150 }, medium: { bar: 340, conf: 900, R: 190, Rf: 180 }, high: { bar: 700, conf: 1800, R: 260, Rf: 260 } }[tier], NSPEC = SPECTATORS[tier];
@@ -313,7 +321,7 @@ export function createClimbFest(ctx) {
         for (const cr of crossings) if (Math.hypot(cr.x - x, cr.z - z) < 9) { nearX = true; break; }
         if (nearX) continue;
         const yaw = Math.atan2(-R.nx * side, -R.nz * side);
-        bx.push(x); by.push(sy); bz.push(z); byaw.push(yaw); bban.push(((bx.length + (c.s0 | 0)) % SPONSORS.length)); bs.push(s);
+        bx.push(x); by.push(sy); bz.push(z); byaw.push(yaw); bban.push(((bx.length + (c.s0 | 0)) % sponsors.length)); bs.push(s);
         // spectators behind the barrier: 2-3 rows on the steep parts, 3-4 near the summit, shoulder to shoulder
         const rowsF = 1.6 + 2.4 * sm01(c.s1 - 420, c.s1, s), rows = Math.floor(rowsF + rnd());
         const toRx = -R.nx * side, toRz = -R.nz * side, nx = R.nx * side, nz = R.nz * side, tx = R.tx, tz = R.tz, pave = R.pave;                       // towards the road
@@ -352,7 +360,7 @@ export function createClimbFest(ctx) {
   const nearClimb = (p) => { for (const b of boxes) if (p.x > b.x0 - PAD && p.x < b.x1 + PAD && p.z > b.z0 - PAD && p.z < b.z1 + PAD) return true; return false; };
 
   // ---- barrier mesh (instanced)
-  const banTex = makeBannerAtlas();
+  const banTex = makeBannerAtlas(sponsors);
   const barGeo = (() => {
     const mk = (g, kind) => { const n = g.attributes.position.count; g.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(n).fill(kind), 1)); g.setAttribute('aUv', g.attributes.uv.clone()); g.deleteAttribute('uv'); return g; };
     const parts = [];

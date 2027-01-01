@@ -3,19 +3,20 @@
 import * as THREE from 'three';
 import { Kit } from '../world/kit.js';
 import { U, AERIAL_GLSL } from '../world/shared.js';
-import { PAINT, METAL, GLOW, LACQUER, STONE, MARBLE, SLATE } from './things.js';
+import { PAINT, METAL, GLOW, LACQUER, STONE, MARBLE, SLATE, LIME } from './things.js';
 
 const TAU = Math.PI * 2, GOLD = [0.78, 0.48, 0.12];
 export const RING = 6.4;   // from the middle to the middle of the ring's tube; the road goes through its lower part
 /** the ring, its middle at (0, 0, 0), to be ridden through along z. o: { body, band, trim: colours, kind, bands, flower: [petals, colour, heart] } */
 export function ring({ body = [0.42, 0.05, 0.016], band = [0.05, 0.045, 0.05], trim = GOLD, kind = LACQUER, bands = 14, flower = null, foot = [0.285, 0.272, 0.245] } = {}) {
-  const K = new Kit(), R = RING; K.add(new THREE.TorusGeometry(R, 0.42, 12, 96), body, kind); K.add(new THREE.TorusGeometry(R - 0.43, 0.065, 8, 96), trim, METAL); K.add(new THREE.TorusGeometry(R + 0.43, 0.065, 8, 96), trim, METAL); for (const z of [-1, 1]) K.add(new THREE.TorusGeometry(R, 0.05, 6, 96), trim, METAL, { z: z * 0.42 });
+  const K = new Kit(), R = RING, base = kind === LIME ? LIME : STONE, tube = new THREE.TorusGeometry(R, 0.42, 12, 96).toNonIndexed(), U2 = tube.attributes.uv, blocks = []; if (kind === LIME) for (let i = 0; i < U2.count; i++) blocks.push(U2.getY(i) * 1.5, U2.getX(i) * TAU * R * 0.42);   // (blocks of stone, one on top of the other all round the ring)
+  K.add(tube, body, kind, kind === LIME ? { uv: blocks } : {}); K.add(new THREE.TorusGeometry(R - 0.43, 0.065, 8, 96), trim, METAL); K.add(new THREE.TorusGeometry(R + 0.43, 0.065, 8, 96), trim, METAL); for (const z of [-1, 1]) K.add(new THREE.TorusGeometry(R, 0.05, 6, 96), trim, METAL, { z: z * 0.42 });
   for (let i = 0; i < bands; i++) { const a = (i + 0.5) / bands * TAU, g = new THREE.TorusGeometry(R, 0.50, 10, 5, 0.11); g.rotateZ(a - 0.055); K.add(g, band, METAL); for (const d of [-0.062, 0.062]) { const q = new THREE.TorusGeometry(R, 0.53, 10, 2, 0.014); q.rotateZ(a + d - 0.007); K.add(q, trim, METAL); } }
   if (flower) {   // a flower on the brow of the ring and smaller ones down its sides
     const [n, col, heart] = flower, bloom = (x, y, s, turn) => { for (const z of [-1, 1]) { for (let i = 0; i < n; i++) { const a = turn + i / n * TAU, g = new THREE.SphereGeometry(1, 10, 6); g.scale(0.34 * s, 0.50 * s, 0.10 * s); g.translate(0, 0.52 * s, 0); g.rotateX(z * 0.22); g.rotateZ(a); g.translate(x, y, z * (0.50 + 0.04 * s)); K.add(g, col, LACQUER); } const h = new THREE.SphereGeometry(0.19 * s, 10, 6); h.scale(1, 1, 0.6); h.translate(x, y, z * (0.56 + 0.05 * s)); K.add(h, heart, METAL); } };
     bloom(0, R + 0.25, 1.75, 0); for (const s of [-1, 1]) { bloom(Math.sin(0.42) * R * s, Math.cos(0.42) * R, 0.95, 0.3 * s); bloom(Math.sin(0.78) * R * s, Math.cos(0.78) * R, 0.66, -0.2 * s); bloom(Math.sin(1.42) * R * s, Math.cos(1.42) * R, 0.80, 0.1 * s); }
   }
-  for (const s of [-1, 1]) { const x = s * (R - 0.55), y = -3.45; K.box(3.0, 0.5, 3.6, x + s * 0.7, y - 1.05, 0, foot, STONE); K.box(2.4, 0.6, 2.8, x + s * 0.7, y - 0.55, 0, foot, STONE); K.box(1.7, 1.5, 1.9, x + s * 0.62, y + 0.35, 0, foot, STONE); K.box(1.95, 0.18, 2.15, x + s * 0.62, y + 1.15, 0, trim, METAL); for (const z of [-1, 1]) { K.cyl(0.24, 0.20, 1.1, x + s * 1.35, y - 0.3, z * 1.55, foot, STONE, 8); K.ball(0.25, x + s * 1.35, y + 0.98, z * 1.55, [1.0, 0.66, 0.30], GLOW, 12, 8); } }
+  for (const s of [-1, 1]) { const x = s * (R - 0.55), y = -3.45; K.box(3.0, 0.5, 3.6, x + s * 0.7, y - 1.05, 0, foot, base); K.box(2.4, 0.6, 2.8, x + s * 0.7, y - 0.55, 0, foot, base); K.box(1.7, 1.5, 1.9, x + s * 0.62, y + 0.35, 0, foot, base); K.box(1.95, 0.18, 2.15, x + s * 0.62, y + 1.15, 0, trim, METAL); for (const z of [-1, 1]) { K.cyl(0.24, 0.20, 1.1, x + s * 1.35, y - 0.3, z * 1.55, foot, base, 8); K.ball(0.25, x + s * 1.35, y + 0.98, z * 1.55, [1.0, 0.66, 0.30], GLOW, 12, 8); } }
   return K;
 }
 /** what one sees through it. Each world may paint its own: GLSL vec3 glimpse(vec3 d, float t), d the direction one looks in */

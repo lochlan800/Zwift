@@ -85,7 +85,7 @@ function places({ way, S, D, H, road }) {
   const arch = { ...way.at(S.gate, 0) }; for (const o of [-6.5, 6.5]) { const p = way.at(S.gate, o); keep.push([p.x, p.z, 5]); }
   // the abbey, a stone hut in the lavender, the meadow with its balloons
   const abbey = { ...toRoad(S.abbey, 104), r: 34, soft: 26 }, hut = { ...toRoad(S.rows + 262, -62), r: 5, soft: 8 }; keep.push([abbey.x, abbey.z, 40], [hut.x, hut.z, 7]);
-  const balloons = []; for (let i = 0; i < 12; i++) { const s = S.balloons + 16 + 300 * (i + 0.5) / 12, o = -(27 + [4, 56, 24, 88, 0, 46, 74, 14, 100, 2, 62, 30][i]), q = toRoad(s, o); balloons.push({ x: q.x, z: q.z, yaw: q.yaw, i, o: -o }); keep.push([q.x, q.z, 15]); }
+  const balloons = []; for (let i = 0; i < 12; i++) { const s = S.balloons + 16 + 300 * (i + 0.5) / 12, o = -(27 + [4, 56, 24, 88, 0, 46, 74, 14, 100, 2, 62, 30][i]), q = toRoad(s, o); balloons.push({ x: q.x, z: q.z, yaw: q.yaw, i, o: -o, s }); keep.push([q.x, q.z, 15]); }
   // round bales in the stubble, bee hives by the lavender, stone posts at the corners of the fields
   const bales = []; for (let i = 0; i < 400 && bales.length < 54; i++) { const [a, b, o0, o1] = i % 2 ? [S.turn - 30, S.sun - 50, 11, 150] : [S.abbey - 190, S.abbey + 120, 16, 170], s = pick(a, b), o = -pick(o0, o1), p = way.at(s, o); if (road(p.x, p.z) < 9 || !free.free(p.x, p.z, 9)) continue; free.add(p.x, p.z, 9); bales.push({ x: p.x, z: p.z, yaw: rnd() * 6.3, stand: rnd() < 0.16 }); }
   const hives = []; for (const [s, o] of [[S.rows + 92, 10.5], [S.plain + 150, -10]]) for (let i = 0; i < 6; i++) { const p = way.at(s + i * 1.9, o * 1); hives.push({ x: p.x, z: p.z, yaw: p.yaw + (o > 0 ? -1 : 1) * Math.PI / 2 + pick(-0.1, 0.1), c: i }); keep.push([p.x, p.z, 1.6]); }
@@ -145,8 +145,8 @@ void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4
   vec3 dry = mix(vec3(0.300, 0.228, 0.098), vec3(0.215, 0.178, 0.072), n3.g) * (0.82 + 0.36 * n4.a); alb = mix(alb, dry, so.b * 0.42 * (1.0 - sa.g));
   float rock = smoothstep(0.84, 0.62, N.y + (n3.g - 0.5) * 0.18 + (n4.g - 0.5) * 0.08);   // pale stone, and the walls of the terraces: courses of flat stones
   if (rock > 0.0) { float y = w.y / 0.17 + (n3.r - 0.5) * 0.8, c = floor(y), x = dot(w.xz, normalize(vec2(-N.z, N.x) + 1e-4)) / 0.42 + soHash(vec2(c, 3.0)).x * 5.0; vec4 h = soHash(vec2(floor(x), c)); float j = max(1.0 - smoothstep(0.03, 0.12, min(fract(y), 1.0 - fract(y))), 1.0 - smoothstep(0.02, 0.07, min(fract(x), 1.0 - fract(x)))) * (1.0 - smoothstep(0.02, 0.09, px)); vec3 st = mix(vec3(0.300, 0.262, 0.200), vec3(0.480, 0.432, 0.350), h.x) * (0.72 + 0.36 * n4.a + 0.20 * n3.b) * (1.0 - 0.72 * j); alb = mix(alb, st, rock); veg *= 1.0 - rock; }
-  float d1 = smoothstep(0.46, 0.62, texture2D(uNoise, w.xz / 19.0).g), d2 = smoothstep(0.45, 0.65, texture2D(uNoise, w.xz / 27.0 + 0.4).b); vec3 fl = mix(vec3(0.52, 0.045, 0.014), mix(vec3(0.66, 0.50, 0.05), vec3(0.36, 0.24, 0.60), d2), d1);
-  alb = mix(alb, fl, so.g * mix(0.03, mix(0.15, 0.40, smoothstep(0.62, 1.0, so.g)), away) * (0.25 + 1.3 * n3.g) * (1.0 - sa.g) * (1.0 - rock) * (1.0 - so.r));   // poppies and broom
+  float d1 = smoothstep(0.46, 0.62, texture2D(uNoise, w.xz / 19.0).g), d2 = smoothstep(0.45, 0.65, texture2D(uNoise, w.xz / 27.0 + 0.4).b); vec3 fl = mix(vec3(0.50, 0.022, 0.012), mix(vec3(0.66, 0.50, 0.05), vec3(0.36, 0.24, 0.60), d2), d1);
+  float many = smoothstep(0.62, 1.0, so.g); fl = mix(fl, vec3(0.50, 0.022, 0.012), many * 0.75); alb = mix(alb, fl, clamp(so.g * mix(0.03, mix(0.15, 0.62, many), away) * (0.10 + 1.3 * n3.g + 0.9 * (n4.a - 0.4)), 0.0, 0.92) * (1.0 - sa.g) * (1.0 - rock) * (1.0 - so.r));   // poppies and broom
   if (sa.a > 0.02) {   // flagstones between the houses on the hill; raked gravel under the planes
     float hill = 1.0 - smoothstep(250.0, 280.0, distance(w.xz, vec2(${HILL[0].toFixed(1)}, ${HILL[1].toFixed(1)}))), yy; vec2 q = mat2(0.72, 0.69, -0.69, 0.72) * w.xz; yy = q.y / 0.66 + 0.10 * sin(q.x * 0.9); float r = floor(yy); vec4 a = soHash(vec2(r, 11.0)); float xx = q.x / (0.62 + 0.50 * a.x) + a.y * 9.0; vec4 h = soHash(vec2(floor(xx), r)); float j = (1.0 - smoothstep(0.02, 0.055, min(min(fract(xx), 1.0 - fract(xx)), min(fract(yy), 1.0 - fract(yy))))) * (1.0 - smoothstep(0.03, 0.12, px));
     vec3 st = mix(vec3(0.330, 0.285, 0.215), vec3(0.475, 0.420, 0.330), h.x) * (0.80 + 0.36 * n4.a) * (1.0 - 0.62 * j) * (0.86 + 0.28 * n3.g), gr = mix(vec3(0.300, 0.245, 0.170), vec3(0.420, 0.355, 0.255), n4.g * 0.6 + n3.b * 0.4) * (0.78 + 0.46 * n4.a); alb = mix(alb, mix(gr, st, hill), sa.a); veg *= 1.0 - sa.a; rgh = mix(rgh, 0.86, sa.a);
@@ -174,6 +174,11 @@ bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notc
   };
 };
 
+/** who pays for the barriers in the village street (all made up) */
+export const sponsors = [
+  { n: 'HIVE & HILL HONEY', a: '#d98a00', b: '#f7c433', f: '#3a1c05', logo: 'hive' }, { n: 'BLUE SHUTTER CAFÉ', a: '#1f4e96', b: '#5b92d6', f: '#fff8e6', logo: 'cup' }, { n: 'LAVENDER SOAP CO.', a: '#55309a', b: '#a57fe0', f: '#ffffff', logo: 'flower' }, { n: 'BALLOON POST', a: '#c02b22', b: '#f07a3c', f: '#fff3d6', logo: 'balloon' },
+  { n: 'WINDMILL FLOUR', a: '#e9dcc0', b: '#fbf5e6', f: '#54402a', logo: 'mill' }, { n: 'OLD BRIDGE OLIVES', a: '#3f5a22', b: '#8aa04a', f: '#fbf7e0', logo: 'hops' }, { n: 'CICADA RADIO', a: '#0f6a68', b: '#3ab8a4', f: '#fff6cf', logo: 'wave' }, { n: 'GOLDEN HOUR WHEELS', a: '#d1571a', b: '#ffb347', f: '#2a1408', logo: 'wheel' },
+];
 const SPRAY = { petals: 4, notch: 0.10, wide: 1.0 };
 /** umbrella pines, cypresses, olive trees, planes, poplars by the river, holm oaks, and broom in flower */
 export const trees = { kinds: {

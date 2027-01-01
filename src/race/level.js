@@ -27,7 +27,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
   let stage = 'title', hand = false, film = null, wind = 0, draft = 1, quiet = 0, calls = 0, waked = 0, result = null, roll = null, froze = false, touch = matchMedia?.('(pointer: coarse)').matches, tenth = true, clock = 0, sent = new Set();
   const me = { s: 0, v: 0, w: 0, t: 0, off: 0, x: 0, y: 0, z: 0, yaw: 0 }, side = new Map(), view = (r) => others.view.views.find((v) => v.r === r), watts = () => Math.round(me.w);
   const secs = (t) => (t < 60 ? `${t.toFixed(1)} s` : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`), th = (k) => `${k}${k % 10 === 1 && k !== 11 ? 'st' : k % 10 === 2 && k !== 12 ? 'nd' : k % 10 === 3 && k !== 13 ? 'rd' : 'th'}`;
-  const ear = { x: 0, z: 0, s: 0, on: 0 }; if (works.sound) audio?.addLayer((c, master) => ({ update: works.sound(soundKit(c, master), ear) })); if (company) audio?.addLayer((c, master) => ({ update: companyVoice(soundKit(c, master), company.look, () => company.count / company.n) }));
+  const ear = { x: 0, z: 0, s: 0, on: 0 }, sounds = [works.sound && ((c, master) => ({ update: works.sound(soundKit(c, master), ear) })), company && ((c, master) => ({ update: companyVoice(soundKit(c, master), company.look, () => company.count / company.n) }))].filter(Boolean); for (const f of sounds) audio?.addLayer(f);
   const call = (r, text) => { if (quiet > 0 || screen.talking || crane.place) return; const v = r && view(r); if (!v || !v.on || v.d > 30 || v.d < 2.5) return; screen.say(v, text); quiet = 5.5; };
   const nearest = (most = 24) => { let b = null, m = most; for (const v of others.view.views) if (v.on && v.r.rel > 1 && v.r.rel < m) { m = v.r.rel; b = v.r; } return b; };
 
@@ -37,8 +37,8 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
   const numbers = (m) => (m.kind === 'steady' ? { n: m.n, unit: `of ${m.of}`, good: m.calm > 0, fill: m.share, text: even(m) } : m.kind === 'wake' ? { n: watts(), unit: 'W', good: me.w >= m.need, fill: m.share, me: (me.s - m.s) / (m.to - m.s) } : m.kind === 'crane' ? { n: watts(), unit: 'W', good: me.w >= m.need * 0.9, fill: 1 - Math.min(1, m.gap / 46), me: 0.015, it: 0.985 - 0.95 * (1 - Math.min(1, m.gap / 46)) } : { n: (me.t - m.t0).toFixed(1), unit: 's', good: true, fill: (me.s - m.s) / (m.to - m.s) });
   const M = new Moments(T.moments, (more) => Math.round(race.watts * more), {
     start(m) {
-      const how = hand ? `Keep pushing, and it opens in front of you` : `Hold <b>${m.need} watts</b> and it opens in front of you`;
-      if (m.kind === 'wake') { doing = m; waked = m.front; screen.card({ kind: 'wake', title: m.title, text: how, ...numbers(m) }); const r = nearest(); if (r) call(r, one(SAYS.wake, calls++)); }
+      const how = hand ? `Keep pushing, and ${m.how || 'it opens in front of you'}` : `Hold <b>${m.need} watts</b> and ${m.how || 'it opens in front of you'}`;
+      if (m.kind === 'wake') { doing = m; waked = m.front; screen.card({ kind: 'wake', sign: m.sign, title: m.title, text: how, ...numbers(m) }); const r = nearest(); if (r) call(r, one(SAYS.wake, calls++)); }
       else if (m.kind === 'crane') { doing = m; crane.come(me.s); screen.card({ kind: 'crane', title: m.title, text: hand ? 'Push now! It brings you a tail wind' : `Above <b>${Math.round(m.need * 0.9)} watts</b> you come closer. It brings you a tail wind`, ...numbers(m) }); }
       else if (m.kind === 'steady') { m.of = company.n; stay = 0; doing = m; screen.card({ kind: 'steady', title: m.title, ...numbers(m), text: hand ? 'Leave the button alone for a while, and they come' : 'Find a pace you like and hold it. They come one by one' }); m.told = 0; }
       else if (m.kind === 'sprint') { doing = m; screen.card({ kind: 'sprint', title: m.title, text: 'Everybody gets a time here. Go!', ...numbers(m) }); tones.note(6, { vol: 0.05 }); }
@@ -69,7 +69,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
   screen.skip.addEventListener('click', () => L.skip());
 
   const L = {
-    n, W, R, race, push, moments: M, others, screen, wake, crane, company, get stage() { return stage; }, get hand() { return hand; }, get result() { return result; }, get film() { return film; }, off: () => false, keep: null,   // (keep: the place on the screen that the riders' names stay away from)
+    n, W, R, race, push, moments: M, others, screen, wake, crane, company, sounds, ear, get stage() { return stage; }, get hand() { return hand; }, get result() { return result; }, get film() { return film; }, off: () => false, keep: null,   // (keep: the place on the screen that the riders' names stay away from)
     /** the home page: everything awake, the gate open, everybody at the start */
     title() { stage = 'title'; result = null; film = roll = null; race.phase = 'off'; M.reset(); doing = null; wind = 0; wake.all(false); works.gate.set(1); crane.end(null); company?.clear(); screen.show(false); screen.titles(null); document.documentElement.classList.remove('filming'); field.lineUp(1, false, GRID); others.view.fresh(); push.reset(); hud.classList.remove('over'); },
     /** to the start. watts: what brings you in tenth; body: { kg (with the bike) }; byHand: nobody pedals */
