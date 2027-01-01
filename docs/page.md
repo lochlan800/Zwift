@@ -26,6 +26,17 @@ makes that one press ("Connect" and the trainer's name). Edge and Chrome can rem
 In this project it is the folder `play/`, which GitHub Pages shows at https://lochlan800.github.io/Zwift/play/ (a minute or two after a push).
 Rides and settings are kept by the browser under the site's address, so the address must stay the same.
 
+## Newer versions
+
+The page looks for a newer version when it opens and every time somebody comes back to it (an app on a phone is rarely closed, it only lies in the
+background). If nobody is doing anything on the first page it changes over by itself. It never does while a watch or a trainer is being connected or is
+held, or during a ride: then the first page offers it ("Get it now"). The version in use stands at the very end of the first page.
+
+## When a device does not connect
+
+`src/devices/trouble.js` keeps the last steps with every device in words ("offers its heart rate after 0.9 s", "Turning on 0x2a37: refused").
+"Copy a report", at the bottom of "Pair devices" and in the heart rate ride, copies them and shows them in a box. Nothing is sent anywhere.
+
 ## Tests
 
 - `npm test`: the Bluetooth parts with made-up sensors.

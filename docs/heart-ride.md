@@ -15,6 +15,10 @@ and are spoken aloud. A trainer feels the hills too.
 | `src/made/setup.js` | The card on the home page: strap or watch, the number, help for each make of watch |
 | `src/made/aim.js` | What is kept of a ride: the number and the seconds each word stood there |
 
+A watch that broadcasts is often held by its maker's own app on the phone as well, and some refuse the first order on every connection.
+`src/devices/sensor.js` therefore asks several times, on each new connection in another way (at once; the battery first; after longer rests), remembers
+what worked, and when a connected watch stays silent asks more and more seldom. Every step can be copied ("Copy a report", see docs/page.md).
+
 Rules: nobody's heart rate or age is guessed or kept without being entered; without a heartbeat for 8 seconds the road goes level; more than 8 beats
 too fast and it never goes uphill; the pretend heart never counts for badges or records and is never written into a ride file. The ride file for
 Strava has no places in it, because the road is nowhere on earth (`src/ride/fitfile.js`).
