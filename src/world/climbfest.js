@@ -202,9 +202,11 @@ export function createClimbFest(ctx) {
       c.sz = Math.max(c.s0, z, c.s1 - 560);
       console.info(`climb zone: ${c.name} festival from ${Math.round(c.sz)} m`);
     } }
-  const api = { climbs, update() {}, info: { chalk: 0, barriers: 0, spectators: 0 }, chalkS: [] };
+  // (party: where else people stand and cheer, [from, to]: no writing on the road there, and the barriers go on for 40 m as they do after a summit)
+  const festive = [...climbs, ...(ctx.party || []).map(([a, b]) => ({ s0: a, sz: a, s1: b, len: b - a, avg: 0, name: 'party', party: true }))];
+  const api = { climbs, spans: festive, update() {}, info: { chalk: 0, barriers: 0, spectators: 0 }, chalkS: [] };
   const stand = ctx.stand || [];                 // people already placed by the cross-country dressing (xccourse.js)
-  if (!climbs.length && !stand.length) return api;
+  if (!festive.length && !stand.length) return api;
 
   // ---- road sampling helper (same idea as roads.js / placeRider)
   const q0 = { seg: null, d: 0, t: 0, y: 0 }, qB = { seg: null, d: 0, t: 0, y: 0 };
@@ -300,7 +302,7 @@ export function createClimbFest(ctx) {
   }
   const slope = (x, z) => [(hf.sample(x + 0.5, z) - hf.sample(x - 0.5, z)), (hf.sample(x, z + 0.5) - hf.sample(x, z - 0.5))].map((v) => Math.max(-0.35, Math.min(0.35, v)));
   const partyPts = [];
-  for (const c of climbs) {
+  for (const c of festive) {
     const L = c.s1 - c.sz;
     for (let s = c.sz + 6; s < c.s1 + 40; s += 2.5) {
       route.at(s, tmpV); route.at(s + 2, tmpV2); const ty = tmpV.y;
@@ -354,7 +356,7 @@ export function createClimbFest(ctx) {
   console.info(`climbfest: ${api.info.chalk} chalk messages, ${NB} barrier panels, ${NS} spectators, ${partyPts.length} confetti spots`);
 
   // climb proximity boxes (visibility gating)
-  const boxes = climbs.map((c) => { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (let s = c.sz - 40; s <= c.s1 + 60; s += 20) { route.at(s, tmpV); b.x0 = Math.min(b.x0, tmpV.x); b.x1 = Math.max(b.x1, tmpV.x); b.z0 = Math.min(b.z0, tmpV.z); b.z1 = Math.max(b.z1, tmpV.z); } return b; });
+  const boxes = festive.map((c) => { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (let s = c.sz - 40; s <= c.s1 + 60; s += 20) { route.at(s, tmpV); b.x0 = Math.min(b.x0, tmpV.x); b.x1 = Math.max(b.x1, tmpV.x); b.z0 = Math.min(b.z0, tmpV.z); b.z1 = Math.max(b.z1, tmpV.z); } return b; });
   if (stand.length) { const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }; for (const p of stand) { b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.z0 = Math.min(b.z0, p.z); b.z1 = Math.max(b.z1, p.z); } boxes.push(b); }
   const PAD = 420;
   const nearClimb = (p) => { for (const b of boxes) if (p.x > b.x0 - PAD && p.x < b.x1 + PAD && p.z > b.z0 - PAD && p.z < b.z1 + PAD) return true; return false; };

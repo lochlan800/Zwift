@@ -34,7 +34,7 @@ export function createScreen({ root, chase = 'crane' }) {
     /** who takes part: a dot for each of them, and one for you */
     riders(list) { dots.textContent = ''; marks = list.map((r) => { const e = el(r.who.boss ? 'boss' : '', r.who.boss ? svg(SIGN.crown) : '', 'i'); e.style.background = kitMark(r.who); dots.append(e); return { r, e }; }); const e = el('you', '', 'i'); dots.append(e); marks.push({ r: null, e }); last = []; },
     /** what the road is made of here: beside the name of the ride. A new one lights up for a moment */
-    road(name) { if (name === under) return; under = name; if (!line) { const home = root.querySelector('.routename'); if (!home) return; line = el('way', '', 'span'); home.append(line); } line.textContent = name || ''; line.classList.toggle('hidden', !name); if (name) { line.classList.remove('new'); void line.offsetWidth; line.classList.add('new'); } },
+    road(name) { if (name === under) return; under = name; if (!line) { const home = root.querySelector('.routename'); if (!home) return; line = el('way', '', 'span'); home.append(line); } line.textContent = name || ''; line.classList.toggle('hidden', !name); if (name) { line.classList.remove('lit'); void line.offsetWidth; line.classList.add('lit'); } },
     show(v) { on(top, v); if (v) { place = 0; acc = 1; through = null; had.clear(); tell_(`<b>Goal:</b> finish in the first ${GOES}`, 1e9); requestAnimationFrame(measure); } else { S.card(null); S.say(null); S.lights(null); S.ready(null); S.help(0); } },
     /** once a picture. race: race.js; gaps: { to: seconds to the tenth, back: seconds to the eleventh, win: to the first } */
     place(dt, race, gaps) {

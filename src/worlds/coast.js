@@ -125,7 +125,7 @@ export function land(seed = SEED) {
   for (const [ax, az, r] of STACKS) for (let j = Math.floor((az - r - 16 + HALF) / RES); j <= (az + r + 16 + HALF) / RES; j++) for (let i = Math.floor((ax - r - 16 + HALF) / RES); i <= (ax + r + 16 + HALF) / RES; i++) { const k = j * COLS + i; if (h[k] < -1) h[k] = Math.max(h[k], -1.0 - 0.62 * Math.max(0, Math.hypot(X(i) - ax, X(j) - az) - r + 1.5 * n(X(i) / 7, X(j) / 7))); }
   const H = reader(h), water = (x, z) => H(x, z) < SEA, shore = (x, z) => { const k = cell(x, z); return mask[k] === 1 ? dm.D[k] : mask[k] === 2 ? dr.D[k] : mask[k] === 3 ? di.D[k] : 0; };
   // ---- what the ground is. 0 grass, 2 wood, 4 under water, 5 sand, stone and paving (nothing grows), 6 mown, 7 scrub
-  const G = { seed, D, way, S, L, h, lc, H, things, water, far: shore, offRoad, alongRoad, over, sunk, road, mask, SEA, WIDE, ARC, ISLE, TOWN, coast: { main: cm, rock: cr, isle: ci, sandy, along: alongCoast, dm, dr, di }, islets, stacks: STACKS };
+  const G = { seed, D, way, S, L, h, lc, H, things, cellOf: cell, water, far: shore, offRoad, alongRoad, over, sunk, road, mask, SEA, WIDE, ARC, ISLE, TOWN, coast: { main: cm, rock: cr, isle: ci, sandy, along: alongCoast, dm, dr, di }, islets, stacks: STACKS };
   const wood = G.wood = (x, z) => { const c = shore(x, z), m = mask[cell(x, z)]; if (m === 2) return 0.20 + 1.1 * D.fbm(x / 120 + 3, z / 120, 3) - 0.8 * ease(60, 24, offRoad(x, z)); if (m === 3) return -1; return ease(60, 420, c) * 0.95 - 0.30 + 0.95 * D.fbm(x / 210 + 7, z / 210, 3) - 0.9 * ease(80, 26, offRoad(x, z)) - 1.1 * ease(330, 200, Math.hypot((x - TOWN[0]) / 1.25, z - TOWN[1])); };
   const sandAt = G.sand = (k) => { const m = mask[k]; if (h[k] < 0.15) return 1; if (m === 1) { const b = sandy[dm.I[k]] || 0; return b * ease(66, 58, dm.D[k]) * ease(3.4, 2.9, h[k]); } return m === 3 ? ease(34, 20, di.D[k] + 7 * n(X(k % COLS) / 13, X(Math.floor(k / COLS)) / 13)) : 0; };
   /** sea grass, and corals: how much of them there is on the bed of the sea beside the tube */
@@ -148,9 +148,10 @@ function places({ way, S, D, H, road, TOWN, ISLE: I }) {
   const villas = [[330, -372, 0.2], [-60, -470, 0.1], [-330, -452, -0.3], [-520, -420, -0.5], [640, -350, 0.3], [-806, -60, 1.9], [-820, 60, 1.4]]; for (const [x, z, yaw] of villas) if (road(x, z) > 30) house({ x, z, yaw }, { kind: int(0, 7), w: 9, villa: true, r: 8, soft: 12 }, 9);
   const light = { ...toRoad(S.top + 6, 24), r: 12, soft: 16 }; light.base = light.road; light.lo = 0.2; light.hi = 1.2; flat.push(light); keep.push([light.x, light.z, 16]);
   const chapel = { ...toRoad(S.head + 26, 15.5), r: 6.5, soft: 8 }; chapel.base = chapel.road; chapel.lo = -0.2; chapel.hi = 0.5; flat.push(chapel); keep.push([chapel.x, chapel.z, 9]);
+  const mills = [[596, -92], [650, -100], [706, -108], [764, -112], [906, -36]].map(([s, o]) => ({ ...toRoad(s, o), yaw: 0.62 + 0.0011 * (s - 596), r: 5, soft: 8 })); for (const q of mills) { flat.push(q); keep.push([q.x, q.z, 9]); }   // windmills on the hill, and one beside the road
   const ring = { ...way.at(S.ring, 0) }; for (const o of [0, 7, -7]) for (const d of [-7, 0, 7]) { const p = way.at(S.ring + d, o); keep.push([p.x, p.z, 3.6]); }
   const squares = [{ x: church.x + 8, z: church.z + 17, r: 15 }];
-  return { houses, church, villas, light, chapel, ring, squares, keep, flat, isle: { x: I[0], z: I[1] } };
+  return { houses, church, villas, light, chapel, mills, ring, squares, keep, flat, isle: { x: I[0], z: I[1] } };
 }
 
 // ---------------------------------------------------------------- the ground
@@ -219,6 +220,9 @@ export const ways = ({ S }) => [
   { s: S.via0, to: S.via1, kind: 'stone', name: 'The old bridge', own: 1 }, { s: S.top - 4, to: S.down - 8, kind: 'stone', name: 'Lighthouse stones', a: [0.400, 0.365, 0.300], b: [0.540, 0.500, 0.430], size: 1.2 }, { s: S.mouth + 8, to: S.slip - 34, kind: 'shells' },
   { s: S.slip - 34, to: S.dive, kind: 'stone', name: 'Stones of the mole', size: 1.5 }, { s: S.dive, to: S.land, kind: 'glass', own: 1, name: 'The glass road' }, { s: S.land, to: S.arc1 + 46, kind: 'stone', name: 'Stones of the mole', size: 1.5 }, { s: S.arc1 + 46, to: S.finish + 60, kind: 'sand' },
 ];
+
+/** where people stand and cheer, besides the climbs (metres of the ride): the end of the sprint, and before the gate */
+export const crowd = ({ S }) => [[S.prom - 128, S.prom - 76], [S.finish - 94, S.finish - 46]].map((q) => q.map((s) => s - S.start));
 
 /** climbs without people along both sides: nobody stands in the tube under the sea (metres of the ride) */
 export const quiet = (G) => (a, b) => b > G.S.dive - G.S.start;
