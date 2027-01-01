@@ -385,6 +385,9 @@ body.cine .bt-btn { opacity: .4; }
 .dv-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
 .dv-link { padding: 6px 0; border: 0; background: none; color: #9cc3ff; font-family: inherit; font-weight: 700; font-size: 12.5px; line-height: 1.3; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .dv-link:hover { color: #dbe8ff; }
+.dv-story { max-height: 210px; margin: 8px 0 0; padding: 10px 12px; overflow: auto; border-radius: 10px; background: rgba(0, 0, 0, .32); color: #d5dded; font: 11px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } .dv-story.hidden { display: none; }
+.newer { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(110, 170, 255, .4); background: #14233c; font-size: 13.5px; line-height: 1.4; } .newer.hidden { display: none; } .newer span { flex: 1; } .newer .dev-open { flex: none; width: auto; margin: 0; padding-left: 16px; padding-right: 16px; }
+.ver { font-size: 11px; color: var(--muted); text-align: right; }
 .dv-found { margin-top: 10px; } .dv-note { margin: 0 0 8px; font-size: 12.5px; color: var(--accent2); line-height: 1.4; }
 .dv-dev { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin-bottom: 6px; padding: 8px 14px; border-radius: 12px; cursor: pointer;
   border: 1px solid rgba(110, 170, 255, .35); background: rgba(70, 130, 255, .12); color: var(--ink); font-family: inherit; font-weight: 700; font-size: 14px; line-height: 1.2; text-align: left; }

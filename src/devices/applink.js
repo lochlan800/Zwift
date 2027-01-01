@@ -12,7 +12,7 @@ export function appDevices(app) {
   const trainer = blank(), hrm = blank(), radio = { bt: 'unknown', choosing: null, all: false, searching: false, wanted: null, found: [] };
   const api = makeDevices({
     trainer, hrm, support: app.support || (() => ({ ok: true })), connect: (kind) => app.send('connect', kind), disconnect: (kind) => app.send('disconnect', kind), grade: (g, crr) => app.send('grade', g, crr),
-    more: app.browser ? {} : { radio, choose: (kind, all) => app.send('choose', kind, !!all), pick: (id) => app.send('pick', id), done: () => app.send('done'), forget: (kind) => app.send('forget', kind), eager: () => app.send('eager'), settings: () => app.send('settings'), report: () => app.send('report') },
+    more: app.browser ? (app.story ? { story: app.story } : {}) : { radio, choose: (kind, all) => app.send('choose', kind, !!all), pick: (id) => app.send('pick', id), done: () => app.send('done'), forget: (kind) => app.send('forget', kind), eager: () => app.send('eager'), settings: () => app.send('settings'), report: () => app.send('report') },
   });
   app.on((what, a, b) => {
     if (what === 'data') { if (b) api.take(b); return; }

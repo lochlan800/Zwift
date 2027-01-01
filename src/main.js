@@ -426,7 +426,9 @@ if (around && around.install) { $('appPut').querySelector('span').textContent = 
 if (around && around.radio) around.radio.on((what, on) => {
   if (what === 'full') { inFull = !!on; const t = on ? 'Leave full screen' : 'Full screen'; $('fullBtn').querySelector('span').textContent = t; $('fullBtn').title = t; }
   if (what === 'install') $('appCard').classList.toggle('hidden', !on);
+  if (what === 'version') { $('newer').classList.toggle('hidden', !on.newer); $('ver').textContent = on.now ? 'Version ' + on.now : ''; }
 });
+$('newerBtn').addEventListener('click', () => { $('newerBtn').textContent = 'One moment\u2026'; around.radio.send('renew'); });
 window.addEventListener('pagehide', () => { if (rec && (state.mode === 'ride' || state.mode === 'paused')) saveRide(); });
 
 // ---------------------------------------------------------------- Bluetooth trainer / power meter / heart rate

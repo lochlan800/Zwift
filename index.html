@@ -270,6 +270,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
         <h1>Horbury <span>Ride</span></h1>
         <p class="desc" id="homeDesc">Four real rides rebuilt in 3D from 1&nbsp;m LiDAR: a road loop through Horbury, a cross-country lap round Thornes Park, a cross-country lap round Middleton Park in Leeds and a lap of the park paths at Springhead Park in Rothwell. Choose one to load it, or take the heart rate ride, where the road makes itself.</p>
 
+        <div class="newer hidden" id="newer" role="status"><span>A newer version of the game is ready. It takes a few seconds; a watch or trainer has to be connected again after it.</span><button type="button" class="dev-open" id="newerBtn">Get it now</button></div>
         <div class="cp-label" id="cpLabel">Choose your ride</div>
         <div class="course-pick" role="radiogroup" aria-labelledby="cpLabel" id="coursePick">
           <button class="cp-opt" role="radio" aria-checked="false" data-course="horbury">
@@ -389,6 +390,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <div class="card-h"><span>Last ride</span><span class="more">See all of it</span></div>
           <div id="hsLast"></div>
         </div>
+        <div class="ver" id="ver"></div>
       </aside>
     </main>
     <footer class="attrib" id="attrib"></footer>
@@ -440,7 +442,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
         <p id="dvHow">Without a device the rider holds a steady 220 W. Connect a trainer or power meter and your real watts drive the bike through the same road physics: your weight, gradient, rolling resistance and air drag. With only a speed sensor, the rider matches your wheel speed.</p>
       </div>
       <p class="dv-tip">Tip: wake the trainer by pedalling, and close other apps (Zwift, TrainerRoad, the maker’s app) that may already be connected to it.</p>
-      <p class="dv-tip hidden" id="dvReport">Something not working? <button type="button" class="dv-link">Copy a report</button><span></span></p>
+      <div class="dv-tip hidden" id="dvReport">Something not working? <button type="button" class="dv-link">Copy a report</button><span></span><pre class="dv-story hidden" tabindex="0"></pre></div>
     </div>
   </section>
 

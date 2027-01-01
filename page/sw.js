@@ -27,7 +27,7 @@ async function all() { const box = await caches.open(NAME); for (const path in F
 
 self.addEventListener('install', (e) => e.waitUntil(begin()));
 self.addEventListener('activate', (e) => e.waitUntil(clean()));
-self.addEventListener('message', (e) => { if (e.data === 'go') self.skipWaiting(); if (e.data === 'all') e.waitUntil(all()); });
+self.addEventListener('message', (e) => { if (e.data === 'go') self.skipWaiting(); if (e.data === 'all') e.waitUntil(all()); if (e.data === 'who' && e.ports[0]) e.ports[0].postMessage(VERSION); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== self.location.origin || !u.pathname.startsWith(HERE)) return;
   let path = decodeURIComponent(u.pathname.slice(HERE.length)); if (!path || path.endsWith('/')) path += 'index.html';

@@ -6,6 +6,7 @@
 
 import { FILTERS, SERVICES, realClock } from './sensor.js';
 import { Line } from './line.js';
+import { Diary } from './trouble.js';
 
 const KINDS = ['trainer', 'hr'];
 
@@ -31,9 +32,9 @@ const NONE = {
 };
 
 /** onData(values) · onChange(): a state changed · store { get, set }: remembers which devices were used last
- *  → { lines: { trainer, hr }, known(kind), connect(kind), disconnect(kind), grade(slope, crr), start() } */
-export function browserRadio({ onData, onChange = () => {}, log = () => {}, store = null, clock = realClock, bt = globalThis.navigator && navigator.bluetooth, support = bluetoothSupport }) {
-  const mem = (store && store.get()) || {}, lines = {};
+ *  → { lines: { trainer, hr }, known(kind), connect(kind), disconnect(kind), grade(slope, crr), start(), story() } */
+export function browserRadio({ onData, onChange = () => {}, log: out = () => {}, store = null, clock = realClock, bt = globalThis.navigator && navigator.bluetooth, support = bluetoothSupport }) {
+  const mem = (store && store.get()) || {}, lines = {}, diary = new Diary(clock), log = (...a) => { diary.add(a.join(' ')); out(...a); };
   // A browser that may remember devices hands them out again by itself, and tells when one is about. (Edge and Chrome: only once their
   // switch "web-bluetooth-new-permissions-backend" is on. Without it a device has to be picked again each time the page is opened)
   const again = !!(bt && bt.getDevices);
@@ -45,9 +46,9 @@ export function browserRadio({ onData, onChange = () => {}, log = () => {}, stor
 
   async function connect(kind) {
     const l = lines[kind], sup = support(); if (!sup.ok) { l.fail(SUPPORT_TEXT[sup.reason]); return; }
-    let device; try { device = await bt.requestDevice({ filters: FILTERS[kind], optionalServices: SERVICES[kind] }); }
+    let device; log(kind + ':', 'the list of devices is open'); try { device = await bt.requestDevice({ filters: FILTERS[kind], optionalServices: SERVICES[kind] }); }
     catch (e) {
-      const name = e && e.name, closed = name === 'NotFoundError' && /cancel/i.test(e.message || '');   // (the list was closed: nothing to say)
+      log(kind + ':', 'nothing picked:', e && e.name, e && e.message); const name = e && e.name, closed = name === 'NotFoundError' && /cancel/i.test(e.message || '');   // (the list was closed: nothing to say)
       l.fail(closed ? '' : name === 'SecurityError' ? SUPPORT_TEXT.policy : /adapter/i.test((e && e.message) || '') ? 'Bluetooth is switched off, or there is none in this device. Switch it on and press Connect again.' : name === 'NotFoundError' ? NONE[kind] : (e && e.message) || 'Could not connect'); return;
     }
     await l.take(device);
@@ -74,5 +75,5 @@ export function browserRadio({ onData, onChange = () => {}, log = () => {}, stor
 
   // a laptop that slept: don't sit out a long pause between two tries
   let last = Date.now(); const t = setInterval(() => { const now = Date.now(); if (now - last > 15000) for (const k in lines) lines[k].nudge(); last = now; }, 4000); if (t.unref) t.unref();
-  return { lines, known: (kind) => (mem[kind] ? mem[kind].name : ''), connect, disconnect, grade: (g, crr) => lines.trainer.sensor.setGrade(g, crr), start };
+  return { lines, known: (kind) => (mem[kind] ? mem[kind].name : ''), connect, disconnect, grade: (g, crr) => lines.trainer.sensor.setGrade(g, crr), start, story: () => diary.text() };
 }
