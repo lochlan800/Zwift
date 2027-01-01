@@ -97,9 +97,9 @@ export function createCompany({ scene, look }) {
 
 /** what one hears of them: the twitter of swallows, the singing wings of swans. kit: worlds/sounds.js; how(): 0..1, how many of them are there. -> step(dt) */
 export function companyVoice(kit, look, how) {
-  const { ctx, out } = kit; if (look === 'swan') { const b = kit.bed({ f: 590, q: 4.5, vol: 0.055, lfo: COMPANY.swan.beat, deep: 0.9 }); return () => b.set(how(), 0.6); }
+  const { ctx, out } = kit; if (look === 'swan') { const b = kit.bed({ f: 590, q: 4.5, vol: 0.10, lfo: COMPANY.swan.beat, deep: 0.9 }); return () => b.set(how(), 0.6); }
   let due = 0.4; return (dt) => {
     const k = how(); if (k <= 0 || ctx.state === 'suspended') return; due -= dt; if (due > 0) return; due = 0.35 + 1.5 * Math.random() * (1.4 - k); let t = ctx.currentTime + 0.02; const p = ctx.createStereoPanner(), n = 3 + Math.floor(Math.random() * 6); p.pan.value = Math.random() * 1.4 - 0.7; p.connect(out);
-    for (let i = 0; i < n; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), f = 3300 + 2300 * Math.random(), l = 0.035 + 0.045 * Math.random(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.6 ? 1.35 : 0.78), t + l); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.0085 * (0.6 + 0.4 * k), t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + l); o.connect(g).connect(p); o.start(t); o.stop(t + l + 0.02); t += l + 0.02 + 0.05 * Math.random(); } setTimeout(() => p.disconnect(), 2500);
+    for (let i = 0; i < n; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), f = 3300 + 2300 * Math.random(), l = 0.035 + 0.045 * Math.random(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.6 ? 1.35 : 0.78), t + l); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.026 * (0.6 + 0.4 * k), t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + l); o.connect(g).connect(p); o.start(t); o.stop(t + l + 0.02); t += l + 0.02 + 0.05 * Math.random(); } setTimeout(() => p.disconnect(), 2500);
   };
 }

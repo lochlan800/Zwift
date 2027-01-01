@@ -12,7 +12,7 @@ export function soundKit(ctx, master) {
     /** a bed of noise (water, fire, leaves): set(how loud 0..1) */
     bed({ type = 'bandpass', f = 1500, q = 0.5, vol = 0.02, at = 0, lfo = 0, deep = 0.22 }) { const g = ctx.createGain(); g.gain.value = 0; g.gain.aim = 0; loop(white, 0.8 + 0.4 * Math.random()).connect(filter(type, f, q)).connect(g).connect(pan(at)).connect(out); if (lfo) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = lfo; a.gain.value = vol * deep; o.connect(a); const gate = ctx.createGain(); gate.gain.value = 0; gate.gain.aim = 0; a.connect(gate).connect(g.gain); o.start(); return { set(v, secs) { glide(g.gain, vol * clamp(v), secs); glide(gate.gain, clamp(v), secs); } }; } return { set(v, secs) { glide(g.gain, vol * clamp(v), secs); } }; },
     /** cicadas in the trees on one side of the road: a dry, quick rhythm that swells and dies down */
-    cicadas({ at = 0, tempo = 6.1, f = 5600, vol = 0.012 }) {
+    cicadas({ at = 0, tempo = 6.1, f = 5600, vol = 0.042 }) {
       const N = 24, b = buffer(N / tempo, (d) => { for (let i = 0; i < d.length; i++) { const t = i / sr, u = (t * tempo) % 1, env = u < 0.58 ? Math.pow(Math.sin(Math.PI * u / 0.58), 0.7) : 0, tick = 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t * 6.2832 * 172)), 2); d[i] = (Math.random() * 2 - 1) * env * tick * (0.72 + 0.28 * Math.sin(Math.PI * t * tempo / N)); } }), g = ctx.createGain(); g.gain.value = 0; g.gain.aim = 0; loop(b, 1).connect(filter('bandpass', f, 2.2)).connect(filter('lowpass', 7600)).connect(g).connect(pan(at)).connect(out); return { set(v, secs) { glide(g.gain, vol * clamp(v), secs); } };
     },
     /** one stroke of a bell. f: its hum an octave up; near 0..1 */

@@ -27,7 +27,7 @@
     "badge": "Level 2",
     "icon": "p2p",
     "order": 102,
-    "hidden": true,
+    "hidden": false,
     "desc": "The last hour of a hot summer day: purple fields, a village on its hill, and balloons in the sky.",
     "blurb": ""
   },
