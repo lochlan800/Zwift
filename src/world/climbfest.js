@@ -191,7 +191,7 @@ export function createClimbFest(ctx) {
   const tier = cfg.tier;
   const CAP = { low: { bar: 160, conf: 300, R: 150, Rf: 150 }, medium: { bar: 340, conf: 900, R: 190, Rf: 180 }, high: { bar: 700, conf: 1800, R: 260, Rf: 260 } }[tier], NSPEC = SPECTATORS[tier];
 
-  const climbs = detectClimbs(route);
+  const climbs = detectClimbs(route).filter((c) => !(ctx.quiet && ctx.quiet(c.s0, c.s1)));   // (quiet: a made-up world says where nobody can stand)
   const nameAt = (s) => { const v = new THREE.Vector3(); route.at(s, v); const q = roadIdx.query(v.x, v.z, 3); return q && q.seg.ref.n ? q.seg.ref.n : 'unnamed road'; };
   for (const c of climbs) { c.name = nameAt((c.s0 + c.s1) / 2); console.info(`climb: ${c.name} ${Math.round(c.s0)}-${Math.round(c.s1)} m, ${Math.round(c.len)} m @ ${(c.avg * 100).toFixed(1)}%`); }
   // festival zone: concentrate the party on the steep finish (grade to the summit >= 7 %), at most 560 m

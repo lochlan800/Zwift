@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { U, AERIAL_GLSL, GRID_GLSL } from '../world/shared.js';
 import { SQUEEZE_GLSL } from './range.js';
 import { COLS, TAU, clamp, dice, ease } from './lay.js';
+import { TUBE_GLSL, LOOK_GLSL } from './tube.js';
 
 /** the long waves: metres from crest to crest, which way they run (degrees, 0 north, 90 east), how high */
 const WAVES = [[47, 348, 0.150], [33, 18, 0.110], [22, 332, 0.080], [14.5, 40, 0.050], [9.2, 300, 0.028]].map(([l, d, a]) => { const k = TAU / l, r = d * Math.PI / 180; return [k * Math.sin(r), -k * Math.cos(r), Math.sqrt(9.81 * k), a]; });
@@ -53,6 +54,13 @@ vec4 chartAt(vec2 p) { vec4 c = textureLod(uChart, gridUV(p), 0.0); c.x = c.x * 
 vec3 through(vec3 bed, vec3 light, float way, float down) { return bed * light * exp(-CLEAR * (way + down)) + BODY * light * (1.0 - exp(-(CLEAR + vec3(0.06, 0.05, 0.05)) * way)); }
 float threads(vec2 p, float t) { float a = texture2D(uLace, p / 5.1 + vec2(0.021, 0.013) * t).g, b = texture2D(uLace, p / 4.3 - vec2(0.016, 0.022) * t).b; return min(a, b) * 2.6 + a * b * 3.0; }   // light gathered by the waves
 `;
+/** the same surface from underneath: straight up one sees the sky through it, gathered into a bright round window that the waves tug at; further out it is a mirror of the deep */
+const BELOW = /* glsl */`
+vec3 below(vec3 w, vec3 V, float dist, vec2 s) {
+  vec3 N = normalize(vec3(-s.x, 1.0, -s.y)), T = refract(V, -N, 1.333), deep = seaVeil(0.5, -abs(V.y) - 0.15, 70.0, mix(uEye.y, 1.0, 0.3)) * 1.15, c = deep; float way = seaWay(V, dist, false);
+  if (dot(T, T) > 0.5) { float ct = max(dot(T, N), 0.0), Fr = 0.02 + 0.98 * pow(1.0 - ct, 4.0), g = max(dot(T, uSunDir), 0.0); vec3 sky = skyLUT(normalize(vec3(T.x, max(T.y, 0.03), T.z))) * 1.12 + vec3(0.02, 0.10, 0.11) + uSunColor * uSunI * (0.060 * pow(g, 26.0) + 1.3 * pow(g, 700.0)); c = mix(sky, deep, Fr); }
+  return c * exp(-SEA_EX * way * 0.92) + seaVeil(-cameraPosition.y, V.y, way, uEye.y);
+}`;
 const VS = (near) => /* glsl */`
 attribute vec2 aR; varying vec3 vW; varying float vUp; ${GRID_GLSL} uniform sampler2D uChart; uniform float uWxTime;
 ${SQUEEZE_GLSL} ${SWELL_GLSL} ${near || ''}
@@ -60,16 +68,17 @@ void main() {
   float r = aR.y; vec2 p = cameraPosition.xz + vec2(sin(aR.x), cos(aR.x)) * r; vec4 c = textureLod(uChart, gridUV(p), 0.0); float y = swell(p, uWxTime, c.x * c.x * 30.0, c.y * 102.0, c.a) * (1.0 - smoothstep(140.0, 420.0, r)); ${near ? 'y += seaEdge(p, y);' : ''}
   vW = vec3(p.x, y, p.y); vUp = y; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); squeeze(gl_Position);
 }`;
-const FS = (near, lite) => /* glsl */`
+const FS = (near, lite, under) => /* glsl */`
 #include <common>
-varying vec3 vW; varying float vUp; uniform sampler2D uNoise; ${AERIAL_GLSL} ${GRID_GLSL} ${WATER_GLSL} ${near || ''}
+varying vec3 vW; varying float vUp; uniform sampler2D uNoise; ${AERIAL_GLSL} ${GRID_GLSL} ${WATER_GLSL} ${near || ''} ${under ? TUBE_GLSL + LOOK_GLSL + BELOW : ''}
 void main() {
-  vec3 w = vW, V = w - cameraPosition; float dist = length(V), t = uWxTime; V /= max(dist, 1e-3); ${near ? 'if (seaGap(w.xz)) discard;' : ''}
+  vec3 w = vW, V = w - cameraPosition; float dist = length(V), t = uWxTime; V /= max(dist, 1e-3); ${near ? 'if (seaGap(w.xz)) discard;' : ''} ${under ? 'if (tbIn(tbAt(w), TB_R)) discard;   // (no water inside the tube)' : ''}
   vec4 c = chartAt(w.xz); float deep = c.x + w.y * step(0.001, c.x), g = c.y, e = c.a; vec4 big = texture2D(uNoise, w.xz / 410.0 + t * 0.0016);
   if (any(lessThan(gridUV(w.xz), vec2(0.0))) || any(greaterThan(gridUV(w.xz), vec2(1.0)))) { deep = 30.0; g = 102.0; e = 1.0; c.z = 0.0; }
   // how the surface leans: three sizes of small waves that run into each other, more of them where the wind comes down
   vec2 s1 = texture2D(uRipple, w.xz / 37.0 + t * vec2(0.021, -0.034)).rg - 0.502, s2 = texture2D(uRipple, mat2(0.80, 0.60, -0.60, 0.80) * w.xz / 13.0 + t * vec2(-0.052, -0.061)).ba - 0.502; float wind = mix(0.55, 1.25, smoothstep(0.34, 0.66, big.g)) * (0.35 + 0.65 * e);
   ${lite ? 'vec2 s = (s1 * 0.60 + s2 * 0.50) * wind;' : 'vec2 s3 = texture2D(uRipple, mat2(0.28, 0.96, -0.96, 0.28) * w.xz / 4.1 + t * vec2(0.110, -0.090)).rg - 0.502, s4 = texture2D(uRipple, w.xz / 171.0 + t * vec2(-0.006, -0.008)).rg - 0.502; vec2 s = (s1 * 0.55 + s2 * 0.42 + s3 * 0.30 * (1.0 - smoothstep(20.0, 120.0, dist)) + s4 * 0.35) * wind;'}
+  ${under ? 'if (cameraPosition.y < w.y) { gl_FragColor = vec4(below(w, V, dist, s * (2.1 + 2.2 * smoothstep(6.0, 40.0, dist)) * (1.0 - 0.45 * smoothstep(60.0, 190.0, dist))), 1.0); return; }' : ''}
   float far = smoothstep(30.0, 900.0, dist); s *= 1.0 - 0.72 * far; vec3 N = normalize(vec3(-s.x, 1.0, -s.y)); float cosv = clamp(dot(-V, N), 0.02, 1.0);
   float sun = bakedSun(w); vec3 L = uSunColor * uSunI * RECIPROCAL_PI * sun, light = L * (uSunDir.y + 0.10) * 0.96 + uSkyAmb * 0.85;
   // through the surface: the bed, with threads of light on it, and the water between
@@ -95,13 +104,13 @@ void main() {
   gl_FragColor = vec4(applyAerial(col, w), smoothstep(0.0, 0.085, deep + 0.05 * foam));
 }`;
 
-/** near: more words for both programs (parted.js) { glsl, uniforms } */
-export function createSea({ G, scene, renderer, cfg, near = null }) {
+/** near: more words for both programs { glsl, uniforms }; under: there is a way down into it (tube.js, under.js) */
+export function createSea({ G, scene, renderer, cfg, near = null, under = false }) {
   const t0 = performance.now(), [ripple, lace] = pictures(), C = chart(G), lite = !!cfg.lite, na = lite ? 96 : cfg.tier === 'low' ? 112 : 160, nr = lite ? 46 : cfg.tier === 'low' ? 56 : 76, P = new Float32Array((na + 1) * (nr + 1) * 2), I = [];
   const far = [0]; for (let j = 1; j <= nr; j++) far.push(0.9 * (Math.exp(j / nr * 7.2) - 1) / (Math.exp(1 / nr * 7.2) - 1) * (1 / (1 + 0))); const last = far[nr], k0 = Math.log(62000 / last) / nr; for (let j = 1; j <= nr; j++) far[j] *= Math.exp(k0 * j);
   for (let j = 0, k = 0; j <= nr; j++) for (let i = 0; i <= na; i++, k++) { P[k * 2] = (i + (j % 2) * 0.5) / na * TAU; P[k * 2 + 1] = far[j]; if (i < na && j < nr) { const a = k, b = k + 1, c = k + na + 1, d = c + 1; if (j) I.push(a, c, b); I.push(b, c, d); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('aR', new THREE.BufferAttribute(P, 2)); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((na + 1) * (nr + 1) * 3), 3)); g.setIndex(I);
-  const own = { uChart: { value: C.texture }, uRipple: { value: ripple }, uLace: { value: lace } }, mat = new THREE.ShaderMaterial({ name: 'Sea', uniforms: { ...U, ...own, ...(near && near.uniforms) }, vertexShader: VS(near && near.glsl), fragmentShader: FS(near && near.glsl, lite), transparent: true, depthWrite: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  const own = { uChart: { value: C.texture }, uRipple: { value: ripple }, uLace: { value: lace } }, mat = new THREE.ShaderMaterial({ name: 'Sea', uniforms: { ...U, ...own, ...(near && near.uniforms) }, vertexShader: VS(near && near.glsl), fragmentShader: FS(near && near.glsl, lite, under), transparent: true, depthWrite: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   const mesh = new THREE.Mesh(g, mat); mesh.name = 'sea'; mesh.frustumCulled = false; mesh.renderOrder = -5; mesh.castShadow = false; scene.add(mesh); console.info('sea', (performance.now() - t0).toFixed(0), 'ms', na, 'x', nr);
   const at = (x, z) => { const i = clamp(Math.round((x + 1900) / 4), 0, COLS - 1), j = clamp(Math.round((z + 1900) / 4), 0, COLS - 1), k = (j * COLS + i) * 4, m = C.map; return swell(x, z, U.uWxTime.value, (m[k] / 255) ** 2 * 30, m[k + 1] / 255 * 102, m[k + 3] / 255); };
   return { mesh, mat, uniforms: own, at, chart: C };

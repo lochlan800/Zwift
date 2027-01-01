@@ -2,15 +2,16 @@
 //
 // The whole ride goes round one bay, and where it ends can be seen from the start: the island in the middle of the water, with the gate on top of it. Out of the white
 // harbour town, along the rocks, past a beach that is just being opened, up the cliffs, over a viaduct to the lighthouse, down on the outer side, back through a narrow
-// channel underneath the same viaduct, and then there is only water in front of you. The sea opens (parted.js), and you ride to the island over its bed.
+// channel underneath the same viaduct, and then there is only water in front of you. The road goes down into it: a tube of glass leads to the island over the bed of the
+// sea, past a sunken temple, over a canyon that nobody has seen the bottom of, and up again through a garden of corals (tube.js, under.js).
 import { crown } from './dress.js';
 import { RES, HALF, COLS, TAU, X, clamp, lerp, ease, dice, curve, profile, Way, nearest, inside, reader, level, Room } from './lay.js';
+import { ARC, LEN, TUBE, dip, inTube } from './tube.js';
+import { seaAir } from './under.js';
 export { build } from './coast-things.js';
 export { story } from './coast-story.js';
 
 export const SEA = 0, WIDE = 6.4, SEED = 20270103;
-/** the road on the sea bed is a piece of one large circle: in a shader that is two lines to find out how far along it one is, and how far beside it */
-export const ARC = { x: -105, z: -1103, r: 1400, a: 0.272 };
 const onArc = (a) => [ARC.x + ARC.r * Math.sin(a), ARC.z + ARC.r * Math.cos(a)];
 const ROAD = [[1340, 8], [1230, -14], [1110, -34], [990, -62],                                                                                     // 0: the harbour
   [870, -112], [758, -178], [640, -230], [510, -256], [380, -262], [250, -280],                                                                     // 4: along the rocks
@@ -19,7 +20,7 @@ const ROAD = [[1340, 8], [1230, -14], [1110, -34], [990, -62],                  
   [-680, 275], [-690, 385], [-668, 492], [-632, 592], [-634, 700], [-698, 794], [-806, 838],                                                       // 20: over the viaduct and up to the lighthouse
   [-912, 812], [-984, 730], [-1012, 624], [-996, 512], [-1002, 402], [-1016, 316],                                                                 // 27: down on the outer side
   [-978, 254], [-880, 240], [-760, 240], [-650, 240], [-562, 241],                                                                                 // 33: through the channel
-  ...Array.from({ length: 13 }, (_, i) => onArc(-ARC.a + 2 * ARC.a * i / 12)),                                                                      // 38: over the bed of the sea
+  ...Array.from({ length: 13 }, (_, i) => onArc(-ARC.a + 2 * ARC.a * i / 12)),                                                                      // 38: under the sea
   [336, 226], [404, 202], [480, 176]];                                                                                                             // 51: the island
 const ISLE = [410, 198, 116];
 
@@ -57,15 +58,16 @@ vec3 rangeLook(vec3 p, float far, float gully, float open, inout vec3 n, inout f
 // ---------------------------------------------------------------- the land
 /** everything main.js builds a ride from (data.js), made up */
 export function land(seed = SEED) {
-  const D = dice(seed), { n } = D, flat = curve(ROAD, { soft: 10 }), plan = new Way(flat, () => 0);
+  const D = dice(seed), { n } = D, flat = curve(ROAD, { soft: 10 }); for (const p of flat) { const [u] = inTube(p[0], 0, p[1]), q = Math.hypot(p[0] - ARC.x, p[1] - ARC.z), k = Math.abs(q - ARC.r) < 6 ? ease(-14, 2, u) * ease(LEN + 14, LEN - 2, u) : 0; if (k) { const g = 1 + k * (ARC.r / q - 1); p[0] = ARC.x + (p[0] - ARC.x) * g; p[1] = ARC.z + (p[1] - ARC.z) * g; } }   // (under the sea it lies exactly on the circle)
+  const plan = new Way(flat, () => 0);
   const find = (i) => { const [x, z] = ROAD[i]; let b = 0, m = 1e9; for (let k = 0; k < flat.length; k++) { const d = Math.hypot(flat[k][0] - x, flat[k][1] - z); if (d < m) { m = d; b = plan.s[k]; } } return b; }, first = (from, ok) => { let k = flat.length - 1; for (let i = 0; i < flat.length; i++) if (plan.s[i] >= from && ok(flat[i])) { k = i; break; } return plan.s[k]; };
   const S = { start: 76, quay: find(3) + 46, rocks: find(4) + 30, head: find(8), beach: find(10) - 24, prom: find(14) + 34, climb: find(15) - 34 };
   S.via0 = first(find(18), (p) => p[1] > 168); S.via1 = first(S.via0, (p) => p[1] > 270); S.top = find(26) - 30; S.down = S.top + 70; S.arch = find(29) + 40; S.mouth = find(33) - 20; S.under = first(S.mouth, (p) => p[0] > -677); S.slip = find(37) - 24; S.arc0 = find(38); S.arc1 = find(50);
-  const L0 = plan.len; S.finish = find(52) + 2; S.ring = S.finish + 8; const DEEP = -4.7;
-  const high = profile([[0, 3.6], [S.start + 60, 2.9], [S.quay - 90, 2.8], [S.quay, 3.6], [S.rocks + 90, 5.0], [S.rocks + 190, 3.4], [S.head - 110, 5.6], [S.head, 10.6], [S.head + 84, 9.0], [S.beach + 20, 4.0], [S.beach + 90, 3.5], [S.prom - 60, 3.5], [S.prom, 4.2],
+  const L0 = plan.len; S.finish = find(52) + 2; S.ring = S.finish + 8; S.dive = S.arc0 + TUBE.u0; S.land = S.arc0 + TUBE.u1;   // where the glass begins, and where it ends
+  const dry = profile([[0, 3.6], [S.start + 60, 2.9], [S.quay - 90, 2.8], [S.quay, 3.6], [S.rocks + 90, 5.0], [S.rocks + 190, 3.4], [S.head - 110, 5.6], [S.head, 10.6], [S.head + 84, 9.0], [S.beach + 20, 4.0], [S.beach + 90, 3.5], [S.prom - 60, 3.5], [S.prom, 4.2],
     [S.climb, 5.6], [S.climb + 100, 10.0], [S.climb + 210, 14.6], [S.via0 - 20, 19.8], [S.via1, 22.9], [S.via1 + 90, 27.2], [S.via1 + 170, 33.0], [S.via1 + 290, 40.6], [S.via1 + 390, 44.6], [S.via1 + 480, 49.2], [S.via1 + 570, 54.6], [S.top, 56.6], [S.top + 50, 56.6],
-    [S.down + 40, 53.4], [S.down + 140, 44.0], [S.down + 260, 33.0], [S.down + 370, 22.4], [S.down + 470, 12.4], [S.mouth - 30, 5.2], [S.mouth + 30, 3.0], [S.under, 2.6], [S.slip, 2.6], [S.slip + 100, DEEP + 0.5], [S.slip + 170, DEEP], [S.slip + 330, DEEP - 0.5], [S.slip + 520, DEEP + 0.4], [S.arc1 - 120, DEEP], [S.arc1 - 60, -2.3], [S.arc1 + 10, 2.2], [S.finish - 30, 6.0], [S.finish, 6.7], [L0, 6.8]], 34);
-  const way = new Way(flat, high), L = way.len; S.dive = first(S.slip, (p) => p[0] > -2000); for (let s = S.slip; s < L; s += 0.5) if (high(s) < SEA - 0.05) { S.dive = s; break; } for (let s = S.arc1 + 40; s > S.dive; s -= 0.5) if (high(s) < SEA - 0.05) { S.land = s; break; }   // where the road goes into the water, and where it comes out again
+    [S.down + 40, 53.4], [S.down + 140, 44.0], [S.down + 260, 33.0], [S.down + 370, 22.4], [S.down + 470, 12.4], [S.mouth - 30, 5.2], [S.mouth + 30, 3.0], [S.under, 2.6], [S.slip, dip(0)], [S.arc1 + 44, dip(0)], [S.finish - 30, 6.0], [S.finish, 6.7], [L0, 6.8]], 34), high = (s) => (s > S.arc0 && s < S.arc1 ? dip((s - S.arc0) * LEN / (S.arc1 - S.arc0)) : dry(s));
+  const way = new Way(flat, high), L = way.len;
   const cell = (x, z) => clamp(Math.round((z + HALF) / RES), 0, COLS - 1) * COLS + clamp(Math.round((x + HALF) / RES), 0, COLS - 1), road = nearest(flat, 420), offRoad = (x, z) => road.D[cell(x, z)], alongRoad = (x, z) => { const i = road.I[cell(x, z)]; return i < 0 ? -1 : way.s[i]; };
   const part = (a, b) => { const P = [], I = []; flat.forEach((p, i) => { if (way.s[i] >= a && way.s[i] <= b) { P.push(p); I.push(i); } }); return { P, I }; }, over = (s) => s > S.via0 && s < S.via1, sunk = (s) => s > S.dive && s < S.land;
 
@@ -104,8 +106,16 @@ export function land(seed = SEED) {
   lay(bed0, before.I, (s) => over(s), 6.4, 9, 0.14); lay(up, upper.I, (s) => over(s), 6.8, 8, 0.14); lay(low, lower.I, never, 4.6, 4, 0.14);
   // (no straight edges down there: one kind of sea bed runs softly into the next)
   { const wide = 9, a = h.slice(), b = new Float32Array(h.length); for (let pass = 0; pass < 2; pass++) for (const [from, to, along, step] of [[a, b, 1, COLS], [b, a, COLS, 1]]) for (let r = 0; r < COLS; r++) { let sum = 0; const o = r * step; for (let i = -wide; i <= wide; i++) sum += from[o + clamp(i, 0, COLS - 1) * along]; for (let i = 0; i < COLS; i++) { to[o + i * along] = sum / (2 * wide + 1); sum += from[o + Math.min(COLS - 1, i + wide + 1) * along] - from[o + Math.max(0, i - wide) * along]; } } for (let k = 0; k < h.length; k++) if (mask[k] === 0 && h[k] < -2) h[k] = lerp(h[k], Math.min(a[k], -2), ease(-2, -6, h[k])); }
-  // the bank of sand that the road over the bed of the sea lies on: from the cliffs one sees it as a pale line through the blue
-  for (let k = 0; k < h.length; k++) { const d = bed1.D[k], i = bed1.I[k]; if (i < 0) continue; const s = way.s[sea.I[i]]; if (s < S.slip + 20) continue; const y = way.pts[sea.I[i]][1], x = X(k % COLS), z = X(Math.floor(k / COLS)); if (sunk(s) || h[k] < y) h[k] = d < 9.5 ? y - 0.14 : Math.max(h[k] > y ? lerp(y, h[k], ease(9.5, 24, d)) : h[k], y - 0.14 - 0.9 * ease(9.5, 26, d) - ease(18, 185, d) * 26 - 0.5 * n(x / 19, z / 19) * ease(12, 30, d)); else h[k] = lerp(y - 0.14, h[k], ease(6.6, 15, d)); }
+  // a mole of stones out to where the glass begins; then the bed of the sea beside the tube: banks of sand with the tube in a trough between them, a canyon that it hangs over, and a
+  // reef on both sides where it climbs out again. (From the cliffs one sees all that as a pale line through the blue)
+  const rift = (u, o) => ease(78, 54, Math.abs(u - 376 - 15 * n(o / 61, 3.3) - 5 * n(o / 17, 8.1))) * (1 - 0.35 * ease(60, 190, Math.abs(o))) * ease(188, 112, Math.abs(o)), banks = profile([[0, 0.6], [70, 1.2], [150, 2.6], [250, 4.2], [300, 3.4], [450, 3.2], [520, 5.2], [640, 4.4], [700, 2.2], [LEN, 0.6]], 24);
+  for (let k = 0; k < h.length; k++) {
+    const d = bed1.D[k], i = bed1.I[k]; if (i < 0) continue; const s = way.s[sea.I[i]]; if (s < S.slip + 20) continue; const y = way.pts[sea.I[i]][1], x = X(k % COLS), z = X(Math.floor(k / COLS));
+    if (!sunk(s)) { h[k] = h[k] < y ? (d < 6.0 ? y - 0.14 : Math.max(h[k], lerp(y - 0.14, -2.6, ease(6.0, 13, d)) - 30 * ease(13, 72, d))) : lerp(y - 0.14, h[k], ease(6.6, 15, d)); continue; }
+    const [u, o] = inTube(x, 0, z), e = Math.abs(o), side = o > 0 ? 7 : 13, stones = 2.6 * ease(0.05, 0.34, D.fbm(x / 21 + 3, z / 21, 3)) * ease(13, 24, e) * ease(40, 120, u); let t = y - 1.15 + (banks(u) * (1 + 0.55 * n(u / 41, side)) + stones) * ease(7.5, 25, e) + 0.45 * n(x / 9, z / 9) * ease(7, 13, e);
+    const wide = ease(5, 70, u) * ease(LEN - 5, LEN - 70, u); t = lerp(t, Math.min(h[k], t), ease(lerp(13, 34, wide), lerp(72, 130, wide), e)); t = lerp(t, -47 + 5 * n(x / 40, z / 40), rift(u, o)); if (e > 5) t = Math.min(t, lerp(y - 1.15, -2.3, ease(5, 10.5, e))); h[k] = Math.max(t, h[k] > -2 ? lerp(t, h[k], ease(6, 20, e)) : -60);
+  }
+  const under = (x, z) => { const [u, o] = inTube(x, 0, z), e = Math.abs(o); return e > 190 || u < 0 || u > LEN ? null : { u, o, e, rift: rift(u, o) }; };
   const things = places({ way, S, D, H: reader(h), h, road: offRoad, edge, TOWN, ISLE }); for (const q of things.flat) q.y = level(h, q.x, q.z, q.r, q.soft, q.base !== undefined ? clamp(reader(h)(q.x, q.z), q.base + q.lo, q.base + q.hi) : undefined);
   for (let k = 0; k < h.length; k++) { for (const [q, I, w] of [[bed0, before.I, 5.4], [up, upper.I, 5.6], [low, lower.I, 4.4]]) { const i = q.I[k]; if (i >= 0 && q.D[k] < w && !over(way.s[I[i]])) h[k] = way.pts[I[i]][1] - 0.14; } }
   const H = reader(h), water = (x, z) => H(x, z) < SEA, shore = (x, z) => { const k = cell(x, z); return mask[k] === 1 ? dm.D[k] : mask[k] === 2 ? dr.D[k] : mask[k] === 3 ? di.D[k] : 0; };
@@ -113,6 +123,9 @@ export function land(seed = SEED) {
   const G = { seed, D, way, S, L, h, lc, H, things, water, far: shore, offRoad, alongRoad, over, sunk, road, mask, SEA, WIDE, ARC, ISLE, TOWN, coast: { main: cm, rock: cr, isle: ci, sandy, along: alongCoast, dm, dr, di }, islets };
   const wood = G.wood = (x, z) => { const c = shore(x, z), m = mask[cell(x, z)]; if (m === 2) return 0.20 + 1.1 * D.fbm(x / 120 + 3, z / 120, 3) - 0.8 * ease(60, 24, offRoad(x, z)); if (m === 3) return -1; return ease(60, 420, c) * 0.95 - 0.30 + 0.95 * D.fbm(x / 210 + 7, z / 210, 3) - 0.9 * ease(80, 26, offRoad(x, z)) - 1.1 * ease(330, 200, Math.hypot((x - TOWN[0]) / 1.25, z - TOWN[1])); };
   const sandAt = G.sand = (k) => { const m = mask[k]; if (h[k] < 0.15) return 1; if (m === 1) { const b = sandy[dm.I[k]] || 0; return b * ease(66, 58, dm.D[k]) * ease(3.4, 2.9, h[k]); } return m === 3 ? ease(34, 20, di.D[k] + 7 * n(X(k % COLS) / 13, X(Math.floor(k / COLS)) / 13)) : 0; };
+  /** sea grass, and corals: how much of them there is on the bed of the sea beside the tube */
+  G.under = under; G.weed = (x, z) => { const q = under(x, z); if (!q || q.e < 6 || h[cell(x, z)] > -1.2) return 0; return clamp(ease(-0.04, 0.20, D.fbm(x / 27 + 3, z / 27, 3)) * (ease(26, 64, q.u) * ease(318, 270, q.u) + 0.8 * ease(610, 660, q.u)) * (1 - q.rift) * ease(150, 90, q.e), 0, 1); };
+  G.reef = (x, z) => { const q = under(x, z); if (!q || q.e < 6 || h[cell(x, z)] > -1.0) return 0; return clamp(ease(-0.12, 0.10, D.fbm(x / 19 + 11, z / 19, 3)) * (ease(430, 500, q.u) * ease(752, 715, q.u) + 0.55 * ease(36, 60, q.u) * ease(180, 130, q.u) + 0.6 * ease(250, 285, q.u) * ease(360, 320, q.u)) * ease(170, 80, q.e), 0, 1); };
   const paved = G.paved = (x, z, k) => { const d = road.D[k], s = d < 60 ? way.s[road.I[k]] : -1; return d < 15 && s >= 0 && s < S.quay + 12 || d < 9 && s > S.beach - 10 && s < S.prom + 20 || Math.hypot(x - things.light.x, z - things.light.z) < 13 || Math.hypot(x - ISLE[0], z - ISLE[1]) < 21 || things.squares.some((q) => Math.hypot(x - q.x, z - q.z) < q.r); };
   for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), g = i > 0 && i < COLS - 1 ? (h[k + 1] - h[k - 1]) / 8 : 0, f = j > 0 && j < COLS - 1 ? (h[k + COLS] - h[k - COLS]) / 8 : 0, steep = Math.hypot(g, f); lc[k] = h[k] < SEA - 0.1 ? 4 : sandAt(k) > 0.4 || paved(x, z, k) || steep > 1.15 ? 5 : wood(x, z) > 0.34 ? 2 : road.D[k] < 7 ? 6 : n(x / 40, z / 40 + 9) > 0.25 || steep > 0.55 ? 7 : 0; }
   G.names = { start: 'Turquoise Coast' }; return G;
@@ -139,9 +152,9 @@ function places({ way, S, D, H, road, TOWN, ISLE: I }) {
 /** r: sand; g: wild flowers; b: how dry the grass is; a: paving */
 export const soil = (G) => {
   const { D, S, road, way, wood, h } = G, { n, fbm } = D, map = new Uint8Array(COLS * COLS * 4);
-  for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), q = k * 4, wet = h[k] < 0.1, d = road.D[k]; map[q] = 255 * G.sand(k); map[q + 1] = wet ? 0 : 255 * clamp(ease(0.05, 0.40, fbm(x / 70 + 3, z / 70, 3) + 0.34 * ease(30, 7, d)) * ease(0.40, 0.10, wood(x, z)), 0, 1); map[q + 2] = 255 * clamp(0.40 + 0.9 * fbm(x / 130 + 9, z / 130, 3), 0, 1); map[q + 3] = G.paved(x, z, k) ? 255 : 0; }
+  for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), q = k * 4, wet = h[k] < 0.1, d = road.D[k]; map[q] = 255 * G.sand(k); map[q + 1] = wet ? 255 * G.weed(x, z) : 255 * clamp(ease(0.05, 0.40, fbm(x / 70 + 3, z / 70, 3) + 0.34 * ease(30, 7, d)) * ease(0.40, 0.10, wood(x, z)), 0, 1); map[q + 2] = wet ? 255 * G.reef(x, z) : 255 * clamp(0.40 + 0.9 * fbm(x / 130 + 9, z / 130, 3), 0, 1); map[q + 3] = G.paved(x, z, k) ? 255 : 0; }
   return {
-    map,
+    map, air: seaAir(),
     grass: /* glsl */`vec3 soilGrass(vec3 g, vec4 a, vec4 b, vec4 c, float rough) { return mix(g, mix(vec3(0.215, 0.190, 0.082), vec3(0.105, 0.138, 0.040), smoothstep(0.28, 0.66, b.g * 0.6 + c.b * 0.4)), 0.66); }   // a dry coast: pale grass, green where there is a little shade`,
     land: /* glsl */`
 vec3 coastRock(vec3 w, vec3 N, vec4 n2, vec4 n3, vec4 n4) {   // limestone in layers, rusty where water runs down it, dark where the waves reach
@@ -149,8 +162,18 @@ vec3 coastRock(vec3 w, vec3 N, vec4 n2, vec4 n3, vec4 n4) {   // limestone in la
   c *= 1.0 - 0.38 * (1.0 - smoothstep(0.0, 0.12, l)); c = mix(c, vec3(0.400, 0.235, 0.110), smoothstep(0.56, 0.74, texture2D(uNoise, vec2(dot(w.xz, normalize(vec2(-N.z, N.x) + 1e-4)) / 9.0, w.y / 41.0)).g) * 0.45); c = mix(c, c * vec3(0.66, 0.66, 0.64), smoothstep(0.58, 0.76, n2.b) * 0.6);
   return mix(vec3(0.060, 0.055, 0.042) * (0.7 + 0.6 * n4.g), c, smoothstep(0.3, 1.5, w.y + 0.5 * (n3.g - 0.5)));
 }
+// the bed of the sea: bright sand in ripples, dark meadows of sea grass, and rock that everything has grown on
+void seaBed(vec3 w, vec3 N, float px, vec4 so, vec4 n2, vec4 n3, vec4 n4, inout vec3 alb, inout float rgh) {
+  float rip = sin(dot(w.xz, vec2(7.9, 4.3)) + 6.0 * n3.g + 3.0 * n2.r + 1.6 * n4.g), fine = 1.0 - smoothstep(0.03, 0.13, px); vec3 sand = mix(vec3(0.560, 0.490, 0.370), vec3(0.700, 0.640, 0.510), n3.g * 0.5 + n4.a * 0.5) * (0.96 + 0.22 * (n2.g - 0.5)) * (1.0 + 0.11 * rip * fine);
+  float shell = smoothstep(0.78, 0.84, n4.b) * fine; sand = mix(sand, vec3(0.80, 0.74, 0.66), shell * 0.7); alb = mix(sand, mix(vec3(0.040, 0.072, 0.026), vec3(0.085, 0.115, 0.040), n4.g), smoothstep(0.24, 0.62, so.g + 0.42 * (n3.g - 0.5)) * 0.88);
+  float rock = max(smoothstep(0.84, 0.66, N.y + (n3.g - 0.5) * 0.16), smoothstep(0.52, 0.66, so.b * 0.62 + 0.55 * n3.b)); if (rock > 0.0) {
+    vec3 r = mix(vec3(0.120, 0.108, 0.088), vec3(0.255, 0.225, 0.180), n3.g * 0.6 + n4.g * 0.4) * (0.68 + 0.55 * n4.a); float live = 0.30 + 0.70 * so.b; vec4 k = texture2D(uNoise, w.xz / 3.1 + w.y * 0.21);
+    r = mix(r, vec3(0.420, 0.110, 0.180) * (0.6 + 0.8 * n4.a), smoothstep(0.55, 0.66, k.g) * live * 0.85); r = mix(r, vec3(0.500, 0.235, 0.060) * (0.6 + 0.8 * n4.a), smoothstep(0.58, 0.68, k.b) * live * 0.85); r = mix(r, vec3(0.200, 0.130, 0.360) * (0.6 + 0.8 * n4.a), smoothstep(0.60, 0.70, 1.0 - k.g) * live * 0.75); r = mix(r, vec3(0.420, 0.400, 0.110), smoothstep(0.62, 0.72, 1.0 - k.b) * live * 0.6);
+    alb = mix(alb, r, rock); }
+  rgh = 0.92;
+}
 void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4 n2, vec4 n3, vec4 n4, inout vec3 alb, inout float veg, inout float rgh) {
-  vec4 so = texture2D(uSoil, uv); float away = smoothstep(9.0, 46.0, distance(w, cameraPosition));
+  vec4 so = texture2D(uSoil, uv); if (w.y < -0.45) { seaBed(w, N, px, so, n2, n3, n4, alb, rgh); veg = 0.0; return; } float away = smoothstep(9.0, 46.0, distance(w, cameraPosition));
   alb = mix(alb, mix(vec3(0.120, 0.082, 0.042), vec3(0.195, 0.138, 0.070), n3.b * 0.6 + n4.g * 0.4) * (0.80 + 0.40 * n4.a), sa.g * 0.78); veg = mix(veg, 0.5, sa.g * 0.8);   // pine needles
   vec3 dry = mix(vec3(0.340, 0.286, 0.170), vec3(0.235, 0.205, 0.100), n3.g) * (0.82 + 0.36 * n4.a); alb = mix(alb, dry, so.b * 0.55 * (1.0 - sa.g));
   float d1 = smoothstep(0.46, 0.60, texture2D(uNoise, w.xz / 17.0).g), d2 = smoothstep(0.45, 0.62, texture2D(uNoise, w.xz / 23.0 + 0.4).b); vec3 fl = mix(vec3(0.62, 0.10, 0.26), mix(vec3(0.74, 0.60, 0.10), vec3(0.72, 0.68, 0.62), d2), d1); alb = mix(alb, fl, clamp(so.g * mix(0.04, 0.26, away) * (0.10 + 1.3 * n3.g + 0.9 * (n4.a - 0.4)), 0.0, 0.8) * (1.0 - sa.g) * (1.0 - so.r));
@@ -164,15 +187,10 @@ void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4
   }
 }`,
     road: /* glsl */`
-float coastBed(vec2 p) { vec2 q = p - vec2(${G.ARC.x.toFixed(1)}, ${G.ARC.z.toFixed(1)}); return length(q) - ${G.ARC.r.toFixed(1)}; }
-void soilRoad(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) {   // smooth pale tarmac with a white edge; big wet slabs on the bed of the sea
+void soilRoad(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) {   // smooth pale tarmac with a white edge
   float in_ = hw - abs(v), near = 1.0 - smoothstep(0.005, 0.030, px), fu = px * 0.8 + 1e-4, lane = exp(-pow((abs(v) - hw * 0.46) / 0.62, 2.0));
   c = vec3(0.150, 0.147, 0.145) * (0.90 + 0.20 * n2.g) * (1.0 + (n5.a - 0.5) * 0.46 * near) * (1.0 + 0.10 * lane); c = mix(c, vec3(0.400, 0.345, 0.260) * (0.8 + 0.4 * n5.g), smoothstep(0.42, 0.05, in_ + 0.7 * (n3.g - 0.5)) * 0.75);
   float line = smoothstep(0.36 - fu, 0.38, in_) * (1.0 - smoothstep(0.48, 0.50 + fu, in_)) * (0.70 + 0.25 * n5.g); c = mix(c, vec3(0.66, 0.65, 0.62), line * clamp(0.12 / max(fu, 1e-4), 0.0, 1.0)); rough = 0.88;
-  float sea = smoothstep(0.9, -0.3, w.y); if (sea > 0.0) {   // (the only road below the water is the one the sea opens for)
-    vec2 q = vec2(u / 1.9, v / 1.55); float r = floor(q.x); q.y += 0.5 * mod(r, 2.0); vec2 id = vec2(r, floor(q.y)), f = abs(fract(q) - 0.5); vec4 h = soHash(mod(id, 2048.0)); float j = smoothstep(0.455, 0.492, max(f.x, f.y) + 0.012 * (n5.g - 0.5)) * (1.0 - smoothstep(0.05, 0.20, px)); vec3 st = mix(vec3(0.330, 0.345, 0.330), vec3(0.500, 0.505, 0.465), h.x) * (0.80 + 0.35 * n5.g) * (1.0 - 0.60 * j);
-    float weed = smoothstep(0.60, 0.74, n3.g * 0.6 + n2.b * 0.4); st = mix(st, vec3(0.085, 0.130, 0.050), weed * 0.55); st = mix(st, vec3(0.500, 0.430, 0.320), smoothstep(0.60, 0.10, in_ + 1.1 * (n3.b - 0.5)) * 0.85); float pud = smoothstep(0.52, 0.60, n3.r * 0.6 + n2.g * 0.4); c = mix(c, st * mix(0.62, 0.50, pud), sea); rough = mix(rough, mix(0.34, 0.06, pud), sea);
-  }
 }`,
     flower: /* glsl */`
 bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notch, out float cup, out vec3 petal, out vec3 mid) {
@@ -186,6 +204,8 @@ bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notc
   };
 };
 
+/** climbs without people along both sides: nobody stands in the tube under the sea (metres of the ride) */
+export const quiet = (G) => (a, b) => b > G.S.dive - G.S.start;
 /** who pays for the barriers on the promenade (all made up) */
 export const sponsors = [
   { n: 'PELICAN POST', a: '#d5332a', b: '#ff8a5c', f: '#fff6e0', logo: 'wave' }, { n: 'BLUE DOOR BAKERY', a: '#15539c', b: '#5aa6e6', f: '#ffffff', logo: 'cup' }, { n: 'LEMON TREE SODA', a: '#e0b000', b: '#ffe26a', f: '#2f4a12', logo: 'flower' }, { n: 'SEVEN SAILS', a: '#0d7f86', b: '#4fd0c4', f: '#ffffff', logo: 'wave' },
@@ -229,7 +249,7 @@ export function plant(G) {
 /** roads and trees, as main.js knows them from the map of a real ride (the sea is not among them: sea.js draws it) */
 export function features(G) {
   const { way, S, L, over } = G, roads = [], piece = (a, b, more) => { const p = [], m = Math.max(1, Math.round((b - a) / 3)); for (let i = 0; i <= m; i++) { const q = way.at(a + (b - a) * i / m); p.push([q.x, q.y, q.z]); } roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, p, ...more }); };
-  const cut = [0, S.via0, S.via1, S.slip, L]; for (let i = 0; i + 1 < cut.length; i++) { const own = over((cut[i] + cut[i + 1]) / 2), a = cut[i], b = cut[i + 1], m = Math.max(1, Math.round((b - a) / 190)); for (let k = 0; k < m; k++) piece(a + (b - a) * k / m, a + (b - a) * (k + 1) / m, own ? { br: 1, _own: 1 } : {}); }
+  const cut = [0, S.via0, S.via1, S.dive, S.land, L]; for (let i = 0; i + 1 < cut.length; i++) { const m0 = (cut[i] + cut[i + 1]) / 2, own = over(m0) || G.sunk(m0), a = cut[i], b = cut[i + 1], m = Math.max(1, Math.round((b - a) / 190)); for (let k = 0; k < m; k++) piece(a + (b - a) * k / m, a + (b - a) * (k + 1) / m, own ? { br: 1, _own: 1 } : {}); }
   const line = []; for (let s = 0; s <= L; s += 2) { const q = way.at(s, 1.2); line.push([q.x, q.y, q.z]); }   // (the rider keeps to the left of the middle)
   return { buildings: [], roads, rail: [], water: [], waterways: [], trees: plant(G), walls: [], courses: { coast: { name: 'Turquoise Coast', len: L, side: 'left', surface: 'road', closed: false, pts: line } } };
 }

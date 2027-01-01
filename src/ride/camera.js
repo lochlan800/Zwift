@@ -228,6 +228,7 @@ export class ChaseCamera {
       }
     }
     if (!(sh === SH.FPV && this.blendT >= 1)) this._ground(cp, this.gc);
+    if (this.hall) this.hall(cp, riderPos);   // (a made-up world with a road that has walls and a roof: the camera stays inside)
     this.oLook.copy(cl);
     const cam = this.cam;
     cam.position.copy(cp); cam.lookAt(cl);

@@ -10,8 +10,9 @@
 //   blade   vec4 soilBlade(vec2 p)                                             the colour of what flowers at the tips of the grass here, and how much of it does
 //   flower  bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notch, out float cup, out vec3 petal, out vec3 mid)
 //   litter  { tint: GLSL vec3, size: GLSL float, much: GLSL float soilLitter(vec2 p), air: how many of them are still on their way down }
+//   air     { glsl, call, uniforms }   what lies between the eye and a place, where that is not air (under the sea): call(col, haze) -> GLSL for the finished colour, glsl the words it needs
 import * as THREE from 'three';
-import { SOIL, CALM_GLSL } from '../world/shared.js';
+import { SOIL, U, CALM_GLSL } from '../world/shared.js';
 import { GROUND } from '../world/ground.js';
 import { COLS } from './lay.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
@@ -45,7 +46,8 @@ vec4 soPetalsRoad(vec2 p, float u, float v, float much, float px, vec3 c0, vec3 
 const put = (t, a, b, name) => { const i = t.indexOf(a); if (i < 0 || t.indexOf(a, i + 1) >= 0) throw new Error('soil: ' + name); return t.slice(0, i) + b + t.slice(i + a.length); };
 
 /** before any material of the ground is made */
-export function dressSoil({ map, grass, land, road, blade, flower, litter, uniforms }) {
+export function dressSoil({ map, grass, land, road, blade, flower, litter, uniforms, air = null }) {
+  if (air) Object.assign(U, air.uniforms);
   const tex = new THREE.DataTexture(map, COLS, COLS, THREE.RGBAFormat, THREE.UnsignedByteType); tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
   GROUND.uSoil = { value: tex }; Object.assign(GROUND, WAKE, uniforms);   /* (uniforms: what else its paints ask for) */ SOIL.still = { uStep: { value: 0 }, ...Object.fromEntries(Object.entries(WAKE).map(([k, u]) => [k, { value: u.value.map((v) => v.clone()) }])) };   // (still: the light way paints its land once, as it is when everything is awake)
   const common = COMMON.replaceAll('uniform sampler2D uNoise;', ''), done = new Set();
@@ -78,6 +80,10 @@ export function dressSoil({ map, grass, land, road, blade, flower, litter, unifo
       t = put(t, 'mix(0.052, 0.105, r.x * r.x)', litter.size, 'litter size'); t = put(t, 'vTint = mix(vec3(0.40, 0.36, 0.34), vec3(1.05, 1.0, 0.95), r.x * 0.75 + 0.25 * q2);', `vTint = 4.0 + ${litter.tint};`, 'litter tint'); done.add('litter');
     }
     if (t.includes('vec3 alb = a.rgb * vTint * (1.0 - 0.24 * uWet);') && litter) t = put(t, 'vec3 alb = a.rgb * vTint * (1.0 - 0.24 * uWet);', 'vec3 alb = (vTint.r > 3.0 ? vTint - 4.0 : a.rgb * vTint) * (1.0 - 0.24 * uWet);', 'litter paint');
+    if (air) for (const [a, col] of [['applyAerial(gl_FragColor.rgb, vAerialWorld);', 'gl_FragColor.rgb'], ['ltC * vLk + vLf', 'ltC']]) if (t.includes(a)) {
+      const own = a.replace(';', ''), has = (type, name) => new RegExp('uniform\\s+(?:(?:highp|mediump|lowp)\\s+)?' + type + '\\s[^;]*\\b' + name + '\\b').test(t); t = put(t, own, air.call(col, own), 'air');
+      t = put(t, 'void main() {', `${has('sampler2D', 'uNoise') ? '' : 'uniform sampler2D uNoise;\n'}${has('float', 'uWxTime') ? '' : 'uniform float uWxTime;\n'}${air.glsl}\nvoid main() {`, 'air words'); done.add('air'); break;
+    }
     return t;
   };
   return { done };

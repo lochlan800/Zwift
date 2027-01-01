@@ -4,13 +4,14 @@ import * as THREE from 'three';
 import { Kit, PLANT, LIGHT, GLAZE, IRON } from '../world/kit.js';
 import { PAINT, WOOD, METAL, CLOTH, GLOW, STONE, PAPER, MARBLE, LIME, SLAT, sheet, extend } from './things.js';
 import { dice, plate, hole, lit, pane, shutters, flowers, creeper, tiles, archway, flags, CUT, TERRA, DARK, OAK, WARM, GREEN } from './masonry.js';
+import { UNDER_PAINT, UNDER_GLOW, UNDER_GLOW_END, UNDER_PARS } from './under.js';
 
 /** materials only this coast has: white wash, rock of the cliffs, leaves of palms, sails that are hoisted and sunshades that open when the coast wakes up */
 export const CHALK = 23, CLIFF = 24, FROND = 25, SAIL = 26, SHADE = 27;
 const TAU = Math.PI * 2;
 export const WHITE = [0.74, 0.725, 0.69], LEMON = [0.78, 0.63, 0.36], ROSE = [0.76, 0.47, 0.39], PEACH = [0.80, 0.545, 0.35], MIST = [0.52, 0.635, 0.69], BLUE = [0.022, 0.115, 0.400], AQUA = [0.030, 0.235, 0.270], SAGE = [0.170, 0.270, 0.190], CORAL = [0.74, 0.205, 0.120], GOLD = [0.78, 0.50, 0.14], PINK = [0.66, 0.060, 0.300], SAND = [0.60, 0.53, 0.42], DUSK = [0.050, 0.060, 0.075];
 
-export const coastKinds = () => extend({ leaf: FROND,
+export const coastKinds = () => extend({ leaf: FROND, pars: UNDER_PARS, glow: UNDER_GLOW + UNDER_GLOW_END,
   paint: /* glsl */`
         else if (kK == ${CHALK}.0) { float st = texture2D(uNoise, vec2(kG.x * 0.90, kG.y * 0.10)).g, br = texture2D(uNoise, kG * vec2(0.70, 1.90)).a; al *= 0.94 + 0.08 * n.g + 0.07 * (br - 0.5); al = mix(al, al * vec3(0.80, 0.75, 0.68), smoothstep(0.56, 0.82, st) * 0.34 + smoothstep(0.9, 0.0, kP.y) * 0.30 * n.b); kR = 0.90; por = 0.35; }
         else if (kK == ${CLIFF}.0) { vec4 c1 = texture2D(uNoise, vec2(w.x + w.z * 0.6, w.y * 1.6) / 9.0), c2 = texture2D(uNoise, vec2(w.x - w.z * 0.7, w.y * 1.3) / 2.6), c3 = texture2D(uNoise, vec2(w.x + w.z, w.y) / 0.7), c4 = texture2D(uNoise, w.xz / 11.0); float y = w.y + 1.7 * (c4.g - 0.5) + 0.6 * (c2.r - 0.5), k = floor(y / 2.3), l = fract(y / 2.3), h = fract(sin(k * 12.9898 + 4.1) * 43758.5453), up = normalize(vNormal * mat3(viewMatrix)).y * (gl_FrontFacing ? 1.0 : -1.0);
@@ -19,7 +20,7 @@ export const coastKinds = () => extend({ leaf: FROND,
           float green = smoothstep(0.52, 0.86, up + 0.34 * (c2.g - 0.5)) * smoothstep(3.0, 7.0, w.y); al = mix(al, mix(vec3(0.190, 0.165, 0.080), vec3(0.070, 0.095, 0.030), c2.b) * (0.7 + 0.6 * c3.g), green * 0.85); float wet = smoothstep(1.9, 0.5, w.y + 0.9 * (c2.g - 0.5)); al = mix(al, vec3(0.058, 0.055, 0.040) * (0.7 + 0.8 * c2.g), wet); kR = mix(0.94, 0.34, wet); por = 0.3; }
         else if (kK == ${FROND}.0) { kR = 0.52; al *= 0.80 + 0.36 * f.g; por = 0.1; }
         else if (kK == ${SAIL}.0) { float s = abs(fract(kG.y / 1.9) - 0.5) * 2.0; al *= (0.95 + 0.07 * f.g) * (1.0 - 0.14 * smoothstep(0.93, 0.99, s)); kR = 0.85; por = 0.3; }
-        else if (kK == ${SHADE}.0) { al *= 0.95 + 0.08 * f.g; kR = 0.90; por = 0.5; }`,
+        else if (kK == ${SHADE}.0) { al *= 0.95 + 0.08 * f.g; kR = 0.90; por = 0.5; }${UNDER_PAINT}`,
   // a palm's leaves swing more the longer they are (kG.x: metres from the crown); a sail goes up its mast (kG.y: metres above the boom, kG.x: how far along it, 0..1); a sunshade opens from its pole
   move: /* glsl */`
    if (kK == ${FROND}.0 || kK == ${SAIL}.0 || kK == ${SHADE}.0) { vec2 r = transformed.xz;
