@@ -33,7 +33,7 @@ const go = (a, b, name) => `data-a="${a.toFixed(1)}" data-b="${b.toFixed(1)}" da
 /** root: the page's own section; reg: the courses; rides(): all saved rides, newest first; tapes: ui/tapes.js; on.again(), on.close(), on.remove(ride) */
 export function createReport({ root, reg, rides, tapes, on = {} }) {
   let T = null, R = null, chart = null, rmap = null, fresh = false, lit = null, turn = 0, seen = null, tab = null, cv = null, D = null;
-  const $ = (s) => root.querySelector(s), nameOf = (id) => { const c = reg && reg.get(id); return c ? c.name : 'Ride'; }, isOpen = () => !root.classList.contains('hidden');
+  const $ = (s) => root.querySelector(s), nameOf = (id) => { const c = reg && reg.get(id); return c ? c.name : 'Ride'; }, race = (r) => { const c = reg && reg.get(r.course); return !!c && !!c.level; }, isOpen = () => !root.classList.contains('hidden');
 
   /** ride: a saved ride; opt.tape: the recorder, when the ride has only just ended; opt.map: its street map; opt.fresh: straight after the ride */
   async function open(ride, opt = {}) {
@@ -55,7 +55,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
   function firsts() {
     const all = earlier(), old = alike(), out = [], here = old.filter((r) => r.course === R.course), top = (f, list = old) => list.reduce((m, r) => Math.max(m, f(r) || 0), 0), add = (k, a, b) => out.push(`<span class="badge">${ic(k)}<span><b>${a}</b>${b ? `<small>${b}</small>` : ''}</span></span>`);
     if (!all.length) add('flag', 'Your first ride', 'The next one can beat it'); else if (!old.length && yours(R)) add('flag', 'The first ride you pedalled', 'The next one can beat it'); else if (!here.length) add('flag', R.aim ? 'Your first heart rate ride' : 'First ride here', R.aim ? '' : esc(nameOf(R.course)));
-    if (R.bestLap && here.length) { const l = here.filter((r) => r.layout === R.layout && r.bestLap).reduce((m, r) => Math.min(m, r.bestLap), Infinity); if (l === Infinity) add('trophy', 'First full lap here', clock(R.bestLap)); else if (R.bestLap < l - 0.05) add('trophy', `Fastest lap here: ${clock(R.bestLap)}`, `${(l - R.bestLap).toFixed(1)} seconds faster than before`); }
+    if (R.bestLap && here.length) { const l = here.filter((r) => r.layout === R.layout && r.bestLap).reduce((m, r) => Math.min(m, r.bestLap), Infinity); if (l === Infinity) add('trophy', race(R) ? 'First time over the line here' : 'First full lap here', clock(R.bestLap)); else if (R.bestLap < l - 0.05) add('trophy', `${race(R) ? 'Your best time here' : 'Fastest lap here'}: ${clock(R.bestLap)}`, `${(l - R.bestLap).toFixed(1)} seconds faster than before`); }
     if (R.bestBack && here.length) { const l = here.filter((r) => r.layout === R.layout && r.bestBack).reduce((m, r) => Math.min(m, r.bestBack), Infinity); if (l === Infinity) add('trophy', 'First lap the other way round', clock(R.bestBack)); else if (R.bestBack < l - 0.05) add('trophy', `Fastest the other way round: ${clock(R.bestBack)}`, `${(l - R.bestBack).toFixed(1)} seconds faster than before`); }
     { const was = all.filter(heartRide), m = was.reduce((s, r) => Math.max(s, r.aim.perfect), 0); if (heartRide(R) && was.length && R.aim.perfect > m && m) add('heart', `Longest on “Perfect”: ${clock(R.aim.perfect)}`, `${words(R.aim.perfect - m)} longer than before`); }
     if (old.length) {
@@ -86,7 +86,7 @@ export function createReport({ root, reg, rides, tapes, on = {} }) {
       tile(fmtKcal(kcal), '', 'Calories burnt'), tile(`<span class="nb">${fmtBars(kcal)}${chocolate()}</span>`, '', 'Chocolate bars'), ...(R.bestLap || R.bestBack ? [tile(clock(R.bestLap || R.bestBack), '', 'Best lap', R.bestLap ? `${R.laps} lap${R.laps === 1 ? '' : 's'}` : 'the other way round')] : R.maxV ? [tile(kmh(R.maxV), 'km/h', 'Top speed')] : [])];
     if (tiles.length % 2) tiles.push(P && P.turns ? tile(n0(P.turns), '', 'Turns of the pedals', by ? 'by your legs' : 'by the rider’s legs') : tile(n0(R.time ? kcal / R.time * 3600 : 0), '', 'Calories an hour'));   // (two full rows)
     const say = by === FROM_SPEED ? 'Your trainer sends its speed but not its watts, so the power on this page is worked out from the speed.' : by === MEASURED ? '' : T || R.by === 0 ? 'No trainer was connected on this ride, so the power and the RPM are the game rider’s own. Connect your trainer before a ride and this page shows your real power, how fast your legs went round, your best efforts and how hard you worked.' : '';
-    const tale = story({ R: { ...R, hr: hr && hr.map(Math.round) }, T, laps, old: D.old, kcal: fmtKcal(kcal), bars: fmtBars(kcal), place: place ? resultWords(place, of, board) : '' });
+    const tale = story({ R: { ...R, hr: hr && hr.map(Math.round) }, T, laps, old: D.old, kcal: fmtKcal(kcal), bars: fmtBars(kcal), place: place ? resultWords(place, of, board, race(R) && !R.bestLap) : '' });
     root.innerHTML = `<div class="st-wrap rp">${head()}${firsts()}
       <div class="rp-hero${T ? '' : ' alone'}">${T ? '<div class="st-sec rp-map"><div id="rpMap"></div></div>' : ''}<section class="st-sec rp-tale"><h3>Your ride in short</h3><ul>${tale.map((s) => `<li>${ic(s.k)}<span>${s.html}</span></li>`).join('')}</ul></section></div>
       <div class="tiles rp-tiles m${tiles.length % 3}" style="--c:${tiles.length / 2}">${tiles.join('')}</div>

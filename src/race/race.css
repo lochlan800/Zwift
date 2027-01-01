@@ -39,7 +39,7 @@
 html.filming .lb { transform: none; transition-duration: .8s; } html.filming .hud-top, html.filming .hud-rider, html.filming .minimap, html.filming .profile, html.filming .board, html.filming .tags, html.filming .race, html.filming .push, html.filming #hud > .icon-btn:not(#pauseBtn), html.filming .cam-btn { opacity: 0; pointer-events: none; }
 
 /* in a level the rest of the screen makes room */
-html.level .ghost-chip, html.level #ghostBtn, html.level #othersBtn, html.level .route-card:not(.lv-card) { display: none; } html.level .pedal-prompt { top: 40%; }
+html.level .ghost-chip, html.level #ghostBtn, html.level #othersBtn, html.level .route-card:not(.lv-card) { display: none; } html.level .pedal-prompt { top: max(40%, calc(264px + var(--sat))); } .waits .mo, .waits .wind { visibility: hidden; }
 .board li.cut { margin-bottom: 9px; position: relative; } .board li.cut::after { content: ""; position: absolute; left: 7px; right: 7px; bottom: -5px; border-bottom: 2px solid #4fd58a; border-radius: 2px; }
 @media (min-width: 981px) { .race { left: max(50%, 602px); } }
 @media (max-width: 980px) { .race { top: calc(112px + var(--sat)); } }
@@ -48,12 +48,12 @@ html.level .burn-pop { top: calc(226px + var(--sat)); } @media (max-width: 980px
   .race { top: calc(100px + var(--sat)); gap: 6px; } .rs { padding: 6px 12px 8px 11px; gap: 0 11px; border-radius: 15px; } .rs-place { min-width: 54px; } .rs-place b { font-size: 31px; } .rs-place sup { font-size: 13px; vertical-align: 12px; } .rs-place span { font-size: 10.5px; } .rs-dots { height: 23px; } .rs-dots i { width: 10px; height: 10px; margin: -5px 0 0 -5px; } .rs-dots i.you { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-width: 3px; } .rs-dots i.boss { width: 12px; height: 12px; margin: -6px 0 0 -6px; } .rs-say { font-size: 12.5px; }
   .mo { padding: 7px 12px 8px 9px; gap: 0 10px; } .mo-i { width: 34px; height: 34px; } .mo-i svg { width: 21px; height: 21px; } .mo-t b { font-size: 15.5px; } .mo-t span { font-size: 12.5px; } .mo-n b { font-size: 23px; }
   html.level .minimap, html.level .board { display: none; } .push { right: calc(20px + var(--sar)); bottom: calc(92px + var(--sab)); } html.hand .cam-btn { bottom: calc(222px + var(--sab)); } html.hand #muteBtn { bottom: calc(284px + var(--sab)) !important; } .wind { left: calc(16px + var(--sal)); bottom: calc(186px + var(--sab)); font-size: 13px; }
-  html.level .burn-pop { --x: 0%; left: calc(10px + var(--sal)); top: calc(262px + var(--sat)); } .film { left: calc(20px + var(--sal)); bottom: calc(108px + var(--sab)); }
+  html.level .burn-pop { --x: 0%; left: calc(10px + var(--sal)); top: calc(262px + var(--sat)); } .film { left: calc(20px + var(--sal)); bottom: calc(14vh + 14px + var(--sab)); } .fi-skip { bottom: calc(7vh - 21px + var(--sab)); }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .race { left: calc(277px + var(--sal)); right: calc(124px + var(--sar)); top: calc(10px + var(--sat)); width: auto; max-width: 440px; transform: none; gap: 5px; } .rs { padding: 5px 12px 6px; gap: 0 11px; } .rs-place b { font-size: 29px; } .rs-place sup { font-size: 13px; vertical-align: 11px; } .rs-dots { height: 21px; } .rs-dots i { width: 10px; height: 10px; margin: -5px 0 0 -5px; } .rs-dots i.you { width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; border-width: 3px; } .rs-say { font-size: 12px; margin-top: 2px; }
   .mo { padding: 5px 11px 6px 8px; } .mo-i { width: 29px; height: 29px; } .mo-i svg { width: 18px; height: 18px; } .mo-t b { font-size: 14.5px; } .mo-t span { font-size: 12px; } .mo-n b { font-size: 20px; } .mo-bar { margin-top: 5px; height: 8px; }
-  html.level .minimap, html.level .board { display: none; } .push { width: 96px; height: 96px; right: calc(150px + var(--sar)); bottom: calc(22px + var(--sab)); } html.hand .profile { right: calc(270px + var(--sar)); } .wind { bottom: calc(112px + var(--sab)); } html.level .burn-pop { --x: 0%; left: calc(10px + var(--sal)); right: auto; top: calc(104px + var(--sat)); } .film { bottom: calc(34px + var(--sab)); }
+  html.level .minimap, html.level .board { display: none; } .push { width: 96px; height: 96px; right: calc(150px + var(--sar)); bottom: calc(22px + var(--sab)); } html.hand .profile { right: calc(270px + var(--sar)); } .wind { bottom: calc(112px + var(--sab)); } html.level .burn-pop { --x: 0%; left: calc(10px + var(--sal)); right: auto; top: calc(104px + var(--sat)); } .film { bottom: calc(34px + var(--sab)); } html.level .pedal-prompt { top: 56%; }
 }
 @media (prefers-reduced-motion: reduce) { .rs .rs-place b, .mo.pops, .film.pops { animation: none !important; } .rs-dots i { transition: none; } }
 

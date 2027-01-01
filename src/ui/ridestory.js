@@ -33,7 +33,7 @@ export function story({ R, T, laps = [], old = [], kcal, bars, where, place = ''
   if (T && T.turns && T.turns.some((q) => q[1] > 0)) { const n = T.turns.filter((q) => q[1] > 0); put('laps', `You turned round ${n.length === 1 ? 'once' : n.length === 2 ? 'twice' : `${n.length} times`}, ${n.length === 1 ? 'after' : 'the first time after'} ${b(`${(n[0][1] / 1000).toFixed(1)} km`)}, and rode ${n.length === 1 ? 'on the other way' : 'back and forth'}.`); }
   else if (T && T.turns && T.turns.length) put('laps', 'You rode this course the other way round.');
   if (R.bestLap) {
-    const rec = here.filter((r) => r.layout === R.layout && r.bestLap).reduce((m, r) => Math.min(m, r.bestLap), Infinity), than = rec === Infinity ? '' : R.bestLap < rec - 0.05 ? ` That is your best lap here ever, ${gap(rec - R.bestLap)} quicker than before.` : ` Your best here is ${b(clock(rec))}.`;
+    const rec = here.filter((r) => r.layout === R.layout && r.bestLap).reduce((m, r) => Math.min(m, r.bestLap), Infinity), than = rec === Infinity ? '' : R.bestLap < rec - 0.05 ? ` That is your best ${T && !T.closed ? 'time' : 'lap'} here ever, ${gap(rec - R.bestLap)} quicker than before.` : ` Your best here is ${b(clock(rec))}.`;
     if (done.length > 1) { const q = done.reduce((m, l) => (l.time < m.time ? l : m)), s = done.reduce((m, l) => (l.time > m.time ? l : m)); put('laps', (s.time - q.time < 1 ? `Your laps were all the same: ${b(clock(q.time))}.` : `Lap ${q.no} was your fastest: ${b(clock(q.time))}, ${b(gap(s.time - q.time))} quicker than lap ${s.no}.`) + than); }
     else put('laps', `${R.laps > 1 ? 'Your fastest lap took' : T && !T.closed ? 'From start to finish it took you' : 'You finished a full lap in'} ${b(clock(R.bestLap))}.${than}`);
   }

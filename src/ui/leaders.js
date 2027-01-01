@@ -15,10 +15,10 @@ function body(list, me, cells) {
   list.forEach((x, i) => { const on = near(i); if (!on && !gap) out += '<tr class="dots" aria-hidden="true"><td colspan="6">···</td></tr>'; gap = !on; out += line(x, i + 1, cells(x), on ? '' : ' cut'); }); return `<tbody>${out}</tbody>`;
 }
 
-/** where you came, in words: "You finished 28th of 61." and who was next to you. list: readStanding(), or null when only the place is known */
-export function resultWords(place, of, list) {
+/** where you came, in words: "You finished 28th of 61." and who was next to you. list: readStanding(), or null when only the place is known; left: a race that was not ridden to the end */
+export function resultWords(place, of, list, left = false) {
   const me = list ? list.findIndex((x) => !x.who) : -1, up = me > 0 ? list[me - 1] : null, down = me >= 0 ? list[me + 1] : null, say = (x) => about(Math.abs(x.gap)), of2 = `${of} riders`;
-  return `You finished ${b(place === 1 ? `first of ${of2}` : `${ordinal(place)} of ${of2}`)}.${up && down ? ` ${b(safe(up.who.name))} was ${say(up)} in front of you and ${b(safe(down.who.name))} ${say(down)} behind.` : up ? ` ${b(safe(up.who.name))} was ${say(up)} in front of you.` : down ? ` ${b(safe(down.who.name))} was ${say(down)} behind you.` : ''}`;
+  return `${left ? 'You stopped before the finish. At that moment you were' : 'You finished'} ${b(place === 1 ? `first of ${of2}` : `${ordinal(place)} of ${of2}`)}.${up && down ? ` ${b(safe(up.who.name))} was ${say(up)} in front of you and ${b(safe(down.who.name))} ${say(down)} behind.` : up ? ` ${b(safe(up.who.name))} was ${say(up)} in front of you.` : down ? ` ${b(safe(down.who.name))} was ${say(down)} behind you.` : ''}`;
 }
 /** the leaderboard on the page after the ride. time: how long you rode; watts: what was pushed on average; mine: whether it was you who pushed; small: a narrow screen */
 export function resultHtml({ list, time, watts, mine, small }) {

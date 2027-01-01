@@ -11,10 +11,10 @@ export function soloTime(lane, { kg, cda = 0.32, crr = 0.004 }, watts) {
   for (let n = 0; n < 60000; n++) { const i = Math.min(lane.n - 1, Math.floor(s / STEP)); p.step(dt, lane.g[i]); if (p.v > lane.vm[i]) p.v = lane.vm[i]; const m = p.v * dt; if (s + m >= lane.length) return t + (lane.length - s) / p.v; s += m; t += dt; }
   return Infinity;
 }
-// how long one of the riders takes from where they stand now, if nobody is in their way
-function runOut(field, r, w) {
+// how long one of the riders takes from where they stand now, if nobody is in their way. note: their times along the way are written down too
+function runOut(field, r, w, note = false) {
   const lane = field.lane, q = { ...r, who: { ...r.who, w }, body: Object.assign(Object.create(Object.getPrototypeOf(r.body)), r.body), cap: Infinity, push: 0 }; let t = field.t; if (!field.going) { q.body.v = 0.5; q.body.P = 0; }
-  while (q.d < lane.length && t < 9000) { t += 0.25; field._ride(q, 0.25, t, lane); } return q.d < lane.length ? Infinity : t - (q.d - lane.length) / Math.max(0.5, q.body.v);
+  while (q.d < lane.length && t < 9000) { const d0 = q.d; t += 0.25; field._ride(q, 0.25, t, lane); if (note) field._note(r.marks, d0, q.d, t - 0.25, t); } return q.d < lane.length ? Infinity : t - (q.d - lane.length) / Math.max(0.5, q.body.v);
 }
 /** gives every rider the watts they need to come in after exactly so many seconds; times: one for each rider, in the order of the list */
 export function setTimes(field, times) {
@@ -48,11 +48,11 @@ export class Race {
   step(dt) { if (this.phase !== 'go') return; this.t += dt; this.place = this.field.place; if (this.place < this.best) this.best = this.place; }
   /** the seconds between you and the rider in this place among the others (1 the first): + they are ahead */
   gapTo(place) { const R = [...this.field.riders].sort((a, b) => b.d - a.d), r = R[place - 1]; return r ? { r, s: this.field.gap(r) } : null; }
-  /** your time over a stretch against everybody who has ridden it already: { time, place, of } */
-  stretch(s0, s1, time) { const F = this.field; let n = 1, of = 1; for (const r of F.riders) if (r.d >= s1) { of++; if (F._when(r.marks, s1, r.d) - F._when(r.marks, s0, r.d) < time) n++; } return { time, place: n, of }; }
+  /** your time over a stretch against everybody who has ridden it already (once you are over the line: against everybody): { time, place, of } */
+  stretch(s0, s1, time) { const F = this.field, all = this.phase === 'done'; let n = 1, of = 1; for (const r of F.riders) if (all || r.d >= s1) { of++; const d = all ? Infinity : r.d; if (F._when(r.marks, s1, d) - F._when(r.marks, s0, d) < time) n++; } return { time, place: n, of }; }
   /** you have crossed the line. Those behind you ride on to the end in no time, so that the whole list is there: [{ who (null: you), time }] */
   finish() {
-    const F = this.field, L = F.lanes[0].length; this.phase = 'done'; this.place = F.place; const all = F.riders.map((r) => ({ who: r.who, time: r.d >= L ? F._when(r.marks, L, r.d) : Math.max(this.t + 0.1, runOut(F, r, r.who.w)) }));
+    const F = this.field, L = F.lanes[0].length; this.phase = 'done'; this.place = F.place; const all = F.riders.map((r) => ({ who: r.who, time: r.d >= L ? F._when(r.marks, L, r.d) : Math.max(this.t + 0.1, runOut(F, r, r.who.w, true)) }));
     all.sort((a, b) => a.time - b.time); all.splice(this.place - 1, 0, { who: null, time: this.t }); this.order = all; return { place: this.place, time: this.t, stars: starsFor(this.place), passed: this.place <= GOES, order: all, woke: this.woke };
   }
 }

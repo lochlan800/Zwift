@@ -62,3 +62,8 @@ test('a part of the world wakes up in front of you when you push, and stays behi
 test('the crane: push and you have it, do not and it gets away; sprints are timed', () => {
   for (const [w, got] of [[190, 1], [100, 0]]) { const M = new Moments([{ kind: 'crane', s: 20 }, { kind: 'sprint', s: 500, to: 700 }], (k) => 125 * k); for (let t = 0, s = 0; s < 800; t += 0.05, s += 0.5) M.step(0.05, { s, v: 10, w, t }); assert.equal(M.caught, got); const q = M.list.find((m) => m.kind === 'sprint'); assert.ok(Math.abs(q.time - 20) < 0.11); }
 });
+test('once you are over the line a stretch is measured against everybody, also against those who have not ridden it yet', () => {
+  const r = race(1, 120, 5), e = ride(r, 260), slow = r.field.riders.filter((q) => q.d < 1300).length; assert.equal(e.place, 1); assert.ok(slow >= 3, `${slow} riders are still before the top`);
+  const times = e.order.filter((q) => q.who), at = (t) => r.stretch(800, 1300, t); assert.equal(at(1).of, 20); assert.equal(at(1).place, 1); assert.equal(at(1e4).place, 20); let was = 0; for (let t = 40; t < 400; t += 5) { const p = at(t).place; assert.ok(p >= was); was = p; }
+  for (const q of r.field.riders) { const a = r.field._when(q.marks, 800, Infinity), b = r.field._when(q.marks, 1300, Infinity), end = times.find((x) => x.who === q.who).time; assert.ok(b - a > 40 && b - a < 400 && b < end, `${q.who.name}: ${a.toFixed(0)} ${b.toFixed(0)} ${end.toFixed(0)}`); }
+});

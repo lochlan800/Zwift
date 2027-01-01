@@ -115,6 +115,7 @@ export class ChaseCamera {
   update(dt, riderPos, s, speed) {
     const route = this.route;
     this.lastS = s; this.clk += dt;
+    if (this.initialized && this.prevRider && this.prevRider.distanceToSquared(riderPos) > 400) this.initialized = false;   // (a picture that took seconds: start behind the rider again, rather than fly after them)
     if (this.initialized) {
       // fade-through-black cuts (before this frame's rider delta so snapshots stay consistent)
       if (this.pending >= 0) {

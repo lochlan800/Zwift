@@ -115,7 +115,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
     /** the trainer is gone for good in the middle of a race: on with the button */
     toHand() { hand = true; push.reset(); screen.ready(null); screen.hand(push, !touch); },
     /** the trainer has gone quiet in the middle of a race: everybody waits for it */
-    freeze(on) { froze = on; if (on) free(); }, get frozen() { return froze; }, lineFor: (how, legs) => lineFor(n, how, legs), OF,
+    freeze(on) { if (on !== froze) hud.classList.toggle('waits', on); froze = on; if (on) free(); }, get frozen() { return froze; }, lineFor: (how, legs) => lineFor(n, how, legs), OF,
   };
   L.title(); return L;
 }
