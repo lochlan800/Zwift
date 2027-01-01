@@ -1,0 +1,41 @@
+{
+  "id": "level-1",
+  "name": "Blossom Valley",
+  "region": "",
+  "kind": "road",
+  "topology": "p2p",
+  "laps": 0,
+  "made": true,
+  "level": 1,
+  "surface": {
+    "crr": 0.004
+  },
+  "world": {
+    "bundle": "made",
+    "line": "blossom"
+  },
+  "layout": 1,
+  "dressing": {
+    "riderAvoidsTraffic": false
+  },
+  "hud": {
+    "lapCounter": false
+  },
+  "picker": {
+    "label": "Blossom Valley",
+    "sub": "Level 1",
+    "badge": "Level 1",
+    "icon": "p2p",
+    "order": 101,
+    "hidden": true,
+    "desc": "A spring morning by a still lake, under cherry trees in full flower.",
+    "blurb": ""
+  },
+  "stats": {
+    "lengthM": 4270,
+    "climbM": 34
+  },
+  "source": {
+    "built": "2027-01-01"
+  }
+}

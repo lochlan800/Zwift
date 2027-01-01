@@ -34,7 +34,7 @@ function resample(p, step) {
 }
 
 export async function createWalls(features, slicer, castShadow = true, roadIdx = null, tier = 'high') {
-  const list = features.walls || [], bridges = features.roads.filter((r) => r.br && !r.tu && roadInfo(r) && r.p.length > 1);
+  const list = features.walls || [], bridges = features.roads.filter((r) => r.br && !r.tu && !r._own && roadInfo(r) && r.p.length > 1);
   if (!list.length && !bridges.length) return null;
   const pos = new Grow(), at = new Grow(), idx = new Grow(Uint32Array), around = new Grow();   // around: metres over the profile from the foot (from either side), for the pictures
   let v = 0;

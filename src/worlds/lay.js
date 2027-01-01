@@ -1,0 +1,102 @@
+// Tools for laying out a made-up world: smooth noise, a road through a few points, water with a shore, and a land that goes with them.
+// Plain sums, no drawing: everything here can be tried out in Node (tests/worlds.test.js, tools/worlds/map.mjs).
+import { mulberry32 } from '../world/heightfield.js';
+import { bumps } from '../made/land.js';
+
+export const RES = 4, HALF = 1900, COLS = HALF * 2 / RES + 1, TAU = Math.PI * 2;
+export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t, ease = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+export const X = (i) => -HALF + i * RES;                    // where column (or row) i of the land lies
+
+/** all the chance in a world comes from one number */
+export function dice(seed) {
+  const rnd = mulberry32(seed >>> 0), n = bumps(rnd);
+  return {
+    rnd, n,
+    pick: (a, b) => a + (b - a) * rnd(), int: (a, b) => a + Math.floor(rnd() * (b - a + 1)), one: (list) => list[Math.floor(rnd() * list.length)],
+    /** bumps of several sizes, each half as big and half as high as the one before, -1 .. 1 */
+    fbm(x, z, octaves = 4, gain = 0.5) { let a = 1, s = 0, t = 0; for (let i = 0; i < octaves; i++) { s += a * n(x, z); t += a; a *= gain; const q = x * 1.62 + z * 1.21 + 31.7; z = z * 1.62 - x * 1.21 + 17.3; x = q; } return s / t; },
+    /** sharp ridges, 0 .. 1 */
+    ridge(x, z, octaves = 4) { let a = 1, s = 0, t = 0, w = 1; for (let i = 0; i < octaves; i++) { let v = 1 - Math.abs(n(x, z)); v *= v * w; w = clamp(v * 1.6, 0, 1); s += a * v; t += a; a *= 0.5; const q = x * 1.62 + z * 1.21 + 31.7; z = z * 1.62 - x * 1.21 + 17.3; x = q; } return s / t; },
+  };
+}
+
+/** a smooth curve through points [x, z], in steps of `step` metres */
+export function curve(P, { closed = false, step = 2, soft = 6 } = {}) {
+  const n = P.length, at = (i) => (closed ? P[((i % n) + n) % n] : i < 0 ? [2 * P[0][0] - P[1][0], 2 * P[0][1] - P[1][1]] : i >= n ? [2 * P[n - 1][0] - P[n - 2][0], 2 * P[n - 1][1] - P[n - 2][1]] : P[i]), raw = [];
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), T = (p, q) => Math.sqrt(Math.hypot(q[0] - p[0], q[1] - p[1])) || 1e-3, t1 = T(a, b), t2 = t1 + T(b, c), t3 = t2 + T(c, d), m = Math.max(2, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / step));
+    for (let k = 0; k < m; k++) { const t = t1 + (t2 - t1) * k / m, L = (p, q, u, v) => [0, 1].map((e) => p[e] * (v - t) / (v - u) + q[e] * (t - u) / (v - u)), A1 = L(a, b, 0, t1), A2 = L(b, c, t1, t2), A3 = L(c, d, t2, t3), B1 = L(A1, A2, 0, t2), B2 = L(A2, A3, t1, t3); raw.push(L(B1, B2, t1, t2)); }   // (centripetal: no loops, no overshooting)
+  }
+  if (!closed) raw.push(P[n - 1].slice());
+  let R = even(raw, step, closed); for (let t = 0; t < soft; t++) R = R.map((p, i) => { const a = closed ? R[(i + R.length - 1) % R.length] : R[Math.max(0, i - 1)], b = closed ? R[(i + 1) % R.length] : R[Math.min(R.length - 1, i + 1)]; return i === 0 && !closed || i === R.length - 1 && !closed ? p : [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; });
+  return even(R, step, closed);
+}
+function even(P, step, closed) {
+  const n = P.length, m0 = closed ? n : n - 1, d = [0]; for (let i = 0; i < m0; i++) { const p = P[i], q = P[(i + 1) % n]; d.push(d[i] + Math.hypot(q[0] - p[0], q[1] - p[1])); }
+  const m = Math.max(1, Math.round(d[m0] / step)), out = []; for (let i = 0, k = 0; i < (closed ? m : m + 1); i++) { const s = d[m0] * i / m; while (k < m0 - 1 && d[k + 1] < s) k++; const t = clamp((s - d[k]) / Math.max(1e-9, d[k + 1] - d[k]), 0, 1), p = P[k], q = P[(k + 1) % n]; out.push([lerp(p[0], q[0], t), lerp(p[1], q[1], t)]); } return out;
+}
+
+/** heights along a road from a few marks [metres, height]: no corner where two slopes meet */
+export function profile(marks, soft = 45) {
+  const at = (s) => { let i = 0; while (i < marks.length - 2 && marks[i + 1][0] < s) i++; const [a, h] = marks[i], [b, g] = marks[i + 1]; return lerp(h, g, clamp((s - a) / (b - a), 0, 1)); };
+  return (s) => { let v = 0, w = 0; for (let k = -6; k <= 6; k++) { const q = 1 - (k / 7) ** 2, g = q * q; v += g * at(s + k / 6 * soft); w += g; } return v / w; };   // (the straight pieces, seen through a soft window)
+}
+
+/** A road: points [x, y, z] every two metres, and where a place beside it lies */
+export class Way {
+  constructor(flat, high) {
+    this.s = [0]; for (let i = 1; i < flat.length; i++) this.s.push(this.s[i - 1] + Math.hypot(flat[i][0] - flat[i - 1][0], flat[i][1] - flat[i - 1][1]));
+    this.len = this.s[flat.length - 1]; this.flat = flat; this.pts = flat.map((p, i) => [p[0], high(this.s[i]), p[1]]); this.high = high;
+  }
+  _i(s) { const n = this.flat.length; let i = clamp(Math.floor(s / this.len * (n - 1)), 0, n - 2); while (i > 0 && this.s[i] > s) i--; while (i < n - 2 && this.s[i + 1] < s) i++; return i; }
+  /** s metres along, o metres to the left of it -> { x, y, z, tx, tz, yaw } */
+  at(s, o = 0) {
+    const i = this._i(s), a = this.pts[i], b = this.pts[i + 1], t = (s - this.s[i]) / Math.max(1e-9, this.s[i + 1] - this.s[i]), p = this.flat[Math.max(0, i - 2)], q = this.flat[Math.min(this.flat.length - 1, i + 3)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, tx = (q[0] - p[0]) / l, tz = (q[1] - p[1]) / l;
+    return { x: lerp(a[0], b[0], t) + tz * o, y: lerp(a[1], b[1], t), z: lerp(a[2], b[2], t) - tx * o, tx, tz, yaw: Math.atan2(tx, tz) };
+  }
+}
+
+/** For every point of the land the distance to a line of [x, z] (up to `reach`), and which of its points is the nearest.
+ *  (first the nearest point for every place, by the lower envelope of parabolas, one direction after the other; then the true distance to the line there) */
+export function nearest(P, reach, closed = false) {
+  const N = COLS, n = P.length, F = 1e12, seed = new Int32Array(N * N).fill(-1), D = new Float32Array(N * N).fill(reach), I = new Int32Array(N * N).fill(-1);
+  for (let k = 0; k < n; k++) { const i = Math.round((P[k][0] + HALF) / RES), j = Math.round((P[k][1] + HALF) / RES); if (i >= 0 && j >= 0 && i < N && j < N) seed[j * N + i] = k; }
+  const g = new Float64Array(N * N), G = new Int32Array(N * N), v = new Int32Array(N), z = new Float64Array(N + 1);
+  for (let i = 0; i < N; i++) { let last = -1e6, by = -1; for (let j = 0; j < N; j++) { const q = j * N + i; if (seed[q] >= 0) { last = j; by = seed[q]; } const d = j - last; g[q] = by < 0 ? F : d * d; G[q] = by; } last = 1e7; by = -1; for (let j = N - 1; j >= 0; j--) { const q = j * N + i; if (seed[q] >= 0) { last = j; by = seed[q]; } const d = last - j; if (by >= 0 && d * d < g[q]) { g[q] = d * d; G[q] = by; } } }
+  const most = (reach / RES + 2) ** 2, near = (k, x, y) => { let m = 1e9, at = k; for (let o = -2; o < 2; o++) { let a = k + o, b = a + 1; if (closed) { a = (a + n) % n; b = (b + n) % n; } else if (a < 0 || b >= n) continue; const p = P[a], q = P[b], dx = q[0] - p[0], dz = q[1] - p[1], L = dx * dx + dz * dz || 1e-9, t = clamp(((x - p[0]) * dx + (y - p[1]) * dz) / L, 0, 1), d = Math.hypot(p[0] + dx * t - x, p[1] + dz * t - y); if (d < m) { m = d; at = t < 0.5 ? a : b; } } near.i = at; return m; };
+  for (let j = 0; j < N; j++) {
+    const o = j * N; let k = -1; for (let q = 0; q < N; q++) { const f = g[o + q]; if (f >= F) continue; if (k < 0) { k = 0; v[0] = q; z[0] = -1e9; z[1] = 1e9; continue; } let s; for (;;) { const r = v[k]; s = (f + q * q - g[o + r] - r * r) / (2 * q - 2 * r); if (s <= z[k]) { if (--k < 0) { k = 0; v[0] = q; z[0] = -1e9; s = null; break; } } else break; } if (s === null) { z[1] = 1e9; continue; } k++; v[k] = q; z[k] = s; z[k + 1] = 1e9; }
+    if (k < 0) continue; let c = 0; for (let q = 0; q < N; q++) { while (z[c + 1] < q) c++; const r = v[c], d2 = (q - r) * (q - r) + g[o + r]; if (d2 > most) continue; const d = near(G[o + r], X(q), X(j)); if (d < reach) { D[o + q] = d; I[o + q] = near.i; } }
+  }
+  return { D, I };
+}
+/** which points of the land lie inside a ring of [x, z]: 1 inside */
+export function inside(ring, out = new Uint8Array(COLS * COLS), value = 1) {
+  const n = ring.length; for (let j = 0; j < COLS; j++) {
+    const z = X(j) + 1e-4, cut = []; for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n]; if ((a[1] > z) !== (b[1] > z)) cut.push(a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); } cut.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < cut.length; k += 2) for (let i = Math.max(0, Math.ceil((cut[k] + HALF) / RES)); i <= Math.min(COLS - 1, Math.floor((cut[k + 1] + HALF) / RES)); i++) out[j * COLS + i] = value;
+  } return out;
+}
+export const within = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+
+/** reads the land between its points, on the same two triangles to a square as it is drawn with */
+export const reader = (h) => (x, z) => {
+  const fx = clamp((x + HALF) / RES, 0, COLS - 1.001), fz = clamp((z + HALF) / RES, 0, COLS - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * COLS + i; return u + v < 1 ? h[k] + (h[k + 1] - h[k]) * u + (h[k + COLS] - h[k]) * v : h[k + COLS + 1] + (h[k + COLS] - h[k + COLS + 1]) * (1 - u) + (h[k + 1] - h[k + COLS + 1]) * (1 - v);
+};
+
+/** brings the land to a road: level with it for `flat` metres to each side, then up or down to what it was, no steeper than `slope`.
+ *  free(s): true where the road stands above the land on its own (a bridge) */
+export function roadbed(h, way, { flat = 6, slope = 0.42, reach = 90, drop = 0.12, free = null } = {}) {
+  const near = nearest(way.flat, reach); for (let k = 0; k < h.length; k++) {
+    const d = near.D[k]; if (d >= reach) continue; const i = near.I[k]; if (free && free(way.s[i])) continue; const y = way.pts[i][1] - drop, off = Math.max(0, d - flat), most = off * slope * ease(-2, 10, off + 2), v = h[k], w = ease(reach, reach * 0.55, d);
+    h[k] = lerp(v, clamp(v, y - most, y + most), w);
+  } return near;
+}
+
+/** keeps things apart: put(x, z, r) is true if nothing else stands within r there */
+export class Room {
+  constructor(cell = 8) { this.c = cell; this.m = new Map(); }
+  free(x, z, r) { const c = this.c, k = Math.ceil(r / c), i0 = Math.floor(x / c), j0 = Math.floor(z / c); for (let j = j0 - k; j <= j0 + k; j++) for (let i = i0 - k; i <= i0 + k; i++) { const a = this.m.get(i * 73856 + j); if (a) for (const p of a) if (Math.hypot(p[0] - x, p[1] - z) < r + p[2]) return false; } return true; }
+  add(x, z, r = 0) { const k = Math.floor(x / this.c) * 73856 + Math.floor(z / this.c); let a = this.m.get(k); if (!a) this.m.set(k, a = []); a.push([x, z, r]); }
+  put(x, z, r, own = 0) { if (!this.free(x, z, r)) return false; this.add(x, z, own); return true; }
+}

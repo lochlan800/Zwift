@@ -693,7 +693,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
   const tmp = { seg: null, d: 0, t: 0, y: 0 };
   for (const r of features.roads) {
     const K = KIND[r.k];
-    if (!K || r.tu || r.p.length < 2) continue;
+    if (!K || r.tu || r._own || r.p.length < 2) continue;   // (_own: drawn by the world it belongs to)
     const p = r.p, F = frames(p), hw = r._w / 2;
     const lift = K.lift;
     // where the road crosses the ride it lies in the slope of the ride (crossings.js): how much higher it is o metres to the left of point i

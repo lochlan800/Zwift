@@ -12,6 +12,7 @@ export function normalize(s) {
   const p = s.picker || {}, sf = s.surface || {}, w = s.world || {}, d = s.dressing || {}, h = s.hud || {}, st = s.stats || {};
   const topology = s.topology === 'p2p' ? 'p2p' : 'loop';
   const layout = Math.max(1, Math.floor(Number(s.layout) || 1));
+  const level = Math.max(0, Math.floor(Number(s.level) || 0));
   const c = {
     id: s.id,
     name: String(s.name || s.id),
@@ -19,7 +20,9 @@ export function normalize(s) {
     kind: KINDS.has(s.kind) ? s.kind : 'road',
     topology,
     laps: topology === 'p2p' ? 1 : Math.max(0, Math.floor(Number(s.laps) || 0)),   // 0 = the lap repeats for as long as you ride
-    made: !!s.made,   // its land is made up as you ride (src/made/): no map file, no laps, no ghost, and it is not one of the real rides in the list
+    made: !!s.made,   // its land is made up by the game: no map file, no ghost, and it is not one of the real rides in the list
+    level,            // one of the levels (src/worlds/): a race through a made-up world; 0 = no level
+    heart: !!s.made && !level,   // the heart rate ride (src/made/): its road makes itself as you ride, no laps
     surface: { crr: Number(sf.crr) > 0 ? Number(sf.crr) : 0.004, cornerMu: Number(sf.cornerMu) > 0 ? Number(sf.cornerMu) : null },
     // line = the course's line in the area's world data; from/to (metres along it) ride only part of that line
     world: { bundle: String(w.bundle || 'wakefield'), line: String(w.line || s.id),
@@ -55,7 +58,8 @@ export function buildRegistry(specs) {
     get: (id) => (typeof id === 'string' && byId.has(id) ? byId.get(id) : null),   // own-key lookup: '__proto__' etc. are just unknown
     layout: (id) => (byId.has(id) ? byId.get(id).layout : null),
     visible: (dev = false) => list.filter((c) => !c.made && (dev || !c.picker.hidden)),
-    made: () => list.filter((c) => c.made && !c.picker.hidden),
+    made: () => list.filter((c) => c.heart && !c.picker.hidden),
+    levels: (dev = false) => list.filter((c) => c.level && (dev || !c.picker.hidden)).sort((a, b) => a.level - b.level),
   };
 }
 

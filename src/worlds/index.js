@@ -1,0 +1,19 @@
+// The made-up worlds of the levels (docs/levels.md). Each one is a file of its own here; this one hands main.js whatever it builds a ride from,
+// in the same shape as the map of a real ride, together with everything that is particular to the world: its sky, its plants, its landmarks.
+import { HALF, COLS, RES } from './lay.js';
+
+const E0 = 400000, N0 = 300000;   // (only numbers: these places are on no map)
+const WORLDS = { blossom: () => import('./blossom.js') };
+
+/** level: the course spec of a level. -> the world, before anything of the ride is made */
+export async function createWorld(C, cfg, renderer) {
+  const W = await WORLDS[C.world.line](), t0 = performance.now(), G = W.land(), features = W.features(G), { way, h, lc } = G;
+  let lo = 1e9, hi = -1e9; for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const meta = { E0, N0, Emin: E0 - HALF, Emax: E0 + HALF, Nmin: N0 - HALF, Nmax: N0 + HALF, res: RES, cols: COLS, rows: COLS, hMin: lo, hScale: 0.01, attribution: 'The land of this ride is made up by the game.' };
+  C.world.from = G.S.start; C.world.to = G.S.finish;
+  console.info('world', C.world.line, Math.round(performance.now() - t0), 'ms, road', Math.round(way.len), 'm, trees', features.trees.length);
+  return {
+    level: C.level, G, W, mood: W.mood, land: { meta, height: h, landcover: lc, features, herds: [] },
+    dress() {}, ride() {}, reset() {}, step() {}, draw() {},
+  };
+}
