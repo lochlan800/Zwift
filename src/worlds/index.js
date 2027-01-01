@@ -2,6 +2,7 @@
 // in the same shape as the map of a real ride, together with everything that is particular to the world: its sky, its plants, its landmarks.
 import { HALF, COLS, RES } from './lay.js';
 import { dressTrees } from './dress.js';
+import { dressSoil } from './soil.js';
 import { createMirror } from './mirror.js';
 
 const E0 = 400000, N0 = 300000;   // (only numbers: these places are on no map)
@@ -13,10 +14,11 @@ export async function createWorld(C, cfg, renderer) {
   let lo = 1e9, hi = -1e9; for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
   const meta = { E0, N0, Emin: E0 - HALF, Emax: E0 + HALF, Nmin: N0 - HALF, Nmax: N0 + HALF, res: RES, cols: COLS, rows: COLS, hMin: lo, hScale: 0.01, attribution: 'The land of this ride is made up by the game.' };
   if (W.trees) dressTrees(W.trees);
+  const ground = W.soil ? dressSoil(W.soil(G, features)) : null;
   C.world.from = G.S.start; C.world.to = G.S.finish;
   console.info('world', C.world.line, Math.round(performance.now() - t0), 'ms, road', Math.round(way.len), 'm, trees', features.trees.length);
   return {
-    level: C.level, G, W, mood: W.mood, range: W.range, mirror: W.mirror ? createMirror(W.mirror) : null, land: { meta, height: h, landcover: lc, features, herds: [] },
+    level: C.level, G, W, ground, mood: W.mood, range: W.range, mirror: W.mirror ? createMirror(W.mirror) : null, land: { meta, height: h, landcover: lc, features, herds: [] },
     dress() {}, ride() {}, reset() {}, step() {}, draw() {},
   };
 }

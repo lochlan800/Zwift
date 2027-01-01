@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, GRID_GLSL } from './shared.js';
+import { U, SOIL, GRID_GLSL } from './shared.js';
 import { GROUND, GROUND_MEAN as MEAN } from './ground.js';
 
 // The light paints (render/lite.js): what land, roads and paths look like when there are only a few hundred small sums for every dot of the picture.
@@ -21,7 +21,7 @@ export function landPicture(renderer, mat, uniforms, pars) {
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `#include <common>
       varying vec2 vUv;
-      ${pars}
+      ${SOIL.text(pars)}
       uniform sampler2D uHeight;
       void main() { vec2 xz = (vUv * uGridSize - 0.5) * uGridRes + uGridOrigin; terrainSurface(vec3(xz.x, 0.0, xz.y)); gl_FragColor = vec4(sqrt(clamp(tAlb, 0.0, 1.0)), tVeg); }` });
   const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), was = renderer.getRenderTarget(); q.frustumCulled = false; sc.add(q); renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(was); q.geometry.dispose(); m.dispose(); return rt.texture;

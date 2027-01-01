@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, LITE, AERIAL_GLSL, SKY_LUT_GLSL, GRID_GLSL, OCC_GLSL } from '../world/shared.js';
+import { U, LITE, SOIL, AERIAL_GLSL, SKY_LUT_GLSL, GRID_GLSL, OCC_GLSL } from '../world/shared.js';
 
 // The light way of drawing, for computers whose graphics chip cannot manage the full one (chosen by fit.js, `lite` in quality.js).
 //
@@ -256,7 +256,7 @@ void main() {
   #endif
   gl_FragColor = vec4(hbShow(ltC * vLk + vLf), ${mat.transparent || mat.alphaToCoverage ? 'diffuseColor.a' : '1.0'});   // (the screen has no use for it: 1, or some browsers show the colour brighter)
 }`;
-    shader.vertexShader = tidy(vs); shader.fragmentShader = tidy((L.normal ? '#define LT_N\n' : '') + fs);
+    shader.vertexShader = tidy(vs); shader.fragmentShader = tidy(SOIL.text((L.normal ? '#define LT_N\n' : '') + fs));
     if (opts.onShader) opts.onShader(shader);
   };
   return mat;

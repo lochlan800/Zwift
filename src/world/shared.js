@@ -209,6 +209,9 @@ const AERIAL_VARYING = 'varying vec3 vAerialWorld;\n';
  * - opts.vertex: { chunkName: replacementCode } (use '$' to refer to original include)
  * - opts.fragment: same for fragment shader
  */
+/** the words a made-up world puts into the paints of the ground (worlds/soil.js). On the real rides they stay as they are */
+export const SOIL = { text: (t) => t };
+
 export function patchMaterial(mat, opts = {}) {
   if (LITE.on) return LITE.patch(mat, opts);
   const key = opts.key || mat.type;
@@ -248,7 +251,7 @@ export function patchMaterial(mat, opts = {}) {
       }`);
     fs = fs.replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyAerial(gl_FragColor.rgb, vAerialWorld);');
     shader.vertexShader = vs;
-    shader.fragmentShader = fs;
+    shader.fragmentShader = SOIL.text(fs);
     if (opts.onShader) opts.onShader(shader);
   };
   return mat;

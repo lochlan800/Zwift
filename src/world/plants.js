@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, AERIAL_GLSL, FINE_GLSL } from './shared.js';
+import { U, SOIL, AERIAL_GLSL, FINE_GLSL } from './shared.js';
 import { FIELD_GLSL, SIDE_CUT, places } from './field.js';
 import { LEAFLIGHT } from './treemesh.js';
 import { cutoutPicture } from '../render/diet.js';
@@ -146,7 +146,7 @@ void main() {
 export function createPlants({ cfg, renderer, add, own, pic }) {
   const Q = SIZE[cfg.tier]; if (!Q) return { put() {}, setRadius() {}, count: () => 0 };
   const n = cfg.mobile ? Math.ceil(Q.n * 0.6) : Q.n, nl = cfg.mobile ? Math.ceil(Q.lf * 0.6) : Q.lf, uni = { uPlants: { value: null }, uPx: { value: 2048 }, uHerbR: { value: Q.r }, uLeafR: { value: Q.lr } };
-  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own, ...uni }, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: PLANT_FRAG });
+  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own, ...uni }, lights: true, side: THREE.DoubleSide, vertexShader: SOIL.text(vs), fragmentShader: SOIL.text(PLANT_FRAG) });
   const P = places(n, 53), PL = places(nl, 71), M1 = mat(PLANT_VERT), M2 = mat(LITTER_VERT);
   const near = add(plantGeometry(P, n, n, 4, 3), M1, 220), mid = add(plantGeometry(P, n, n, 2, 2), M1, 900), leaves = add(litterGeometry(PL, nl, nl), M2, 420); let ready = false, R = Q.r, RL = Q.lr;
   Promise.resolve(pic).then((im) => {

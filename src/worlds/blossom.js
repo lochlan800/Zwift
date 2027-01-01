@@ -53,12 +53,74 @@ vec3 rangeLook(vec3 p, float far, float gully, float open, inout vec3 n, inout f
 }`,
 };
 
+// ---------------------------------------------------------------- the ground
+/** what has fallen from the cherry trees (r), where the meadows flower (g), where moss phlox covers the ground in bands of colour (b) */
+function soilMap(G, trees) {
+  const { D, S, way, road, wet, offRoad, alongRoad, wood, far } = G, { n, fbm } = D, r = new Float32Array(COLS * COLS), map = new Uint8Array(COLS * COLS * 4);
+  for (const t of trees) { if (t[6] !== 'oak' && t[6] !== 'birch' && t[6] !== 'ash') continue; const R = t[4] * 1.75 + 1, ci = (t[0] + HALF - 1.2) / RES, cj = (t[2] + HALF + 0.8) / RES, q = R / RES; for (let j = Math.max(0, Math.ceil(cj - q)); j <= Math.min(COLS - 1, Math.floor(cj + q)); j++) for (let i = Math.max(0, Math.ceil(ci - q)); i <= Math.min(COLS - 1, Math.floor(ci + q)); i++) { const d = Math.hypot(i - ci, j - cj) / q; r[j * COLS + i] += 0.95 * (1 - d * d) ** 1.2; } }
+  for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) {
+    const x = X(i), z = X(j), q = k * 4; if (wet[k]) { map[q] = Math.min(120, r[k] * 60); continue; } const dr = road.D[k], s = road.I[k] < 0 ? -1 : way.s[road.I[k]], w = wood(x, z);
+    map[q] = Math.min(255, r[k] * 235);
+    map[q + 1] = 255 * clamp(ease(0.30, 0.62, fbm(x / 120 + 3, z / 120, 3) + 0.20 * ease(60, 8, dr)) * ease(0.34, 0.05, w), 0, 1);
+    const hill = ease(S.climb - 60, S.climb + 60, s) * ease(S.down + 60, S.down - 40, s) * ease(150, 95, dr), lawn = (ease(S.shore + 250, S.shore + 300, s) * ease(S.shore + 560, S.shore + 500, s) + ease(S.pier - 190, S.pier - 150, s) * ease(S.pier + 30, S.pier - 10, s)) * ease(74, 50, dr) * ease(0.02, 0.10, n(x / 60 + 9, z / 60) + 0.16);
+    map[q + 2] = 255 * clamp(Math.max(hill, lawn) * ease(4.2, 6.5, dr) * ease(1.5, 4, far(x, z)), 0, 1);
+  }
+  return map;
+}
+const PHLOX = /* glsl */`
+vec4 soCarpet(vec2 p) {   // moss phlox in winding bands, each of them one colour, a thin green line between two
+  float b = textureLod(uSoil, gridUV(p), 0.0).b; if (b < 0.05) return vec4(0.0); vec4 n = textureLod(uNoise, p / 61.0, 0.0), m = textureLod(uNoise, p / 5.3, 0.0);
+  float q = dot(p, vec2(0.42, 0.91)) / 4.6 + n.r * 7.5 + (m.g - 0.5) * 0.35, id = floor(q), f = fract(q), h = soHash(vec2(mod(id, 512.0), 3.0)).x;
+  vec3 c = h < 0.30 ? vec3(0.560, 0.085, 0.290) : h < 0.58 ? vec3(0.740, 0.330, 0.500) : h < 0.80 ? vec3(0.800, 0.740, 0.780) : vec3(0.430, 0.290, 0.640);
+  return vec4(c, smoothstep(0.34, 0.60, b + (m.b - 0.5) * 0.25) * smoothstep(0.03, 0.10, min(f, 1.0 - f)));
+}
+`, C0 = 'vec3(0.740, 0.440, 0.520)', C1 = 'vec3(0.860, 0.690, 0.730)';
+/** the ground's own words (soil.js) */
+export const soil = (G, features) => ({
+  map: soilMap(G, features.trees),
+  grass: /* glsl */`vec3 soilGrass(vec3 g, vec4 a, vec4 b, vec4 c, float rough) { return mix(g, g * vec3(0.98, 1.24, 0.72) + vec3(0.006, 0.016, 0.0), 0.80); }   // the fresh green of April`,
+  land: PHLOX + /* glsl */`
+void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4 n2, vec4 n3, vec4 n4, inout vec3 alb, inout float veg, inout float rgh) {
+  vec4 so = texture2D(uSoil, uv); float away = smoothstep(9.0, 42.0, distance(w, cameraPosition));
+  alb = mix(alb, mix(vec3(0.046, 0.072, 0.018), vec3(0.090, 0.130, 0.030), n3.b * 0.6 + n4.g * 0.4) * (0.80 + 0.40 * n4.a), sa.g * 0.78); veg = mix(veg, 0.9, sa.g * 0.78);   // moss and young green on the floor of the wood
+  float rock = smoothstep(0.80, 0.60, N.y + (n3.g - 0.5) * 0.18 + (n4.g - 0.5) * 0.08);
+  if (rock > 0.0) { float y = w.y + (n2.r - 0.5) * 9.0; vec3 c = mix(vec3(0.110, 0.100, 0.094), vec3(0.250, 0.228, 0.205), texture2D(uNoise, vec2(y / 11.0, n2.g * 0.6)).g) * (0.62 + 0.42 * n4.a + 0.34 * n3.b); c = mix(c, vec3(0.052, 0.072, 0.022), smoothstep(0.50, 0.66, n3.r * 0.6 + n4.b * 0.4) * 0.7); alb = mix(alb, c, rock); veg *= 1.0 - rock; }
+  // meadows in flower: too far away to draw each flower, their colour lies on the land
+  float d1 = smoothstep(0.42, 0.62, texture2D(uNoise, w.xz / 23.0).g), d2 = smoothstep(0.45, 0.65, texture2D(uNoise, w.xz / 31.0 + 0.4).b); vec3 fl = mix(vec3(0.62, 0.60, 0.50), mix(vec3(0.66, 0.50, 0.05), vec3(0.50, 0.30, 0.56), d2), d1);
+  alb = mix(alb, fl, so.g * mix(0.06, 0.24, away) * (0.45 + 1.1 * n3.g) * (1.0 - sa.g) * (1.0 - rock));
+  vec4 car = soCarpet(w.xz); alb = mix(alb, car.rgb * (0.62 + 0.30 * n4.a + 0.34 * n3.b), car.a * mix(0.80, 0.94, away) * (1.0 - rock)); veg *= 1.0 - 0.35 * car.a;
+  vec4 pe = soPetals(w.xz, so.r * (1.0 - 0.75 * sa.g), px, ${C0}, ${C1}, 2); alb = mix(alb, pe.rgb * 0.92, pe.a * (1.0 - rock) * 0.9); veg *= 1.0 - 0.6 * pe.a;
+}`,
+  road: /* glsl */`
+void soilRoad(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) {   // smooth pale tarmac between two rows of flat stones, petals blown to its sides
+  float in_ = hw - abs(v), near = 1.0 - smoothstep(0.005, 0.030, px), fu = px * 0.8 + 1e-4, so = texture2D(uSoil, gridUV(w.xz)).r, lane = exp(-pow((abs(v) - hw * 0.46) / 0.62, 2.0));
+  c = vec3(0.114, 0.108, 0.107) * (0.90 + 0.20 * n2.g) * (1.0 + (n5.a - 0.5) * 0.42 * near) * (0.95 + 0.10 * texture2D(uNoise, vec2(u / 19.0, v / 6.0)).b) * (1.0 + 0.07 * lane);
+  float L = 0.58, q = u / L, id = floor(q), h = soHash(vec2(mod(id, 2048.0), v < 0.0 ? 3.0 : 7.0)).x, e = 1.0 - smoothstep(0.29 - fu, 0.29 + fu, in_), jt = max(1.0 - smoothstep(0.008, 0.010 + fu, min(fract(q), 1.0 - fract(q)) * L), 1.0 - smoothstep(0.010, 0.012 + fu, abs(in_ - 0.29))) * clamp(0.016 / max(fu, 1e-4), 0.0, 1.0);
+  c = mix(c, mix(vec3(0.215, 0.200, 0.184), vec3(0.330, 0.312, 0.288), h) * (0.72 + 0.30 * n5.g + 0.26 * n3.a), e); c = mix(c, vec3(0.046, 0.052, 0.026), jt * step(in_, 0.31) * 0.85);
+  float side = smoothstep(1.55, 0.10, in_ + 1.1 * (n3.g - 0.5)); vec4 pe = soPetals(w.xz, clamp(so * (0.20 + 0.34 * (1.0 - lane) * n2.b + 0.95 * side), 0.0, 1.0), px, ${C0}, ${C1}, 3); c = mix(c, pe.rgb, pe.a); rough = 0.86;
+}`,
+  blade: PHLOX + /* glsl */`vec4 soilBlade(vec2 p) { vec4 c = soCarpet(p); return vec4(c.rgb * 1.08, c.a * 0.96); }`,
+  flower: PHLOX + /* glsl */`
+bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notch, out float cup, out vec3 petal, out vec3 mid) {
+  vec4 so = textureLod(uSoil, gridUV(p), 0.0), car = soCarpet(p); notch = 0.62; cup = 0.08; R = 0.0125; H = m.y * 0.95 + 0.016; petal = vec3(0.84, 0.82, 0.80); mid = vec3(0.78, 0.50, 0.02); bool tall = m.z > 0.5;
+  if (car.a > 0.3) { petal = car.rgb * 1.15; mid = car.rgb * 0.5; R = 0.013; H = m.y * (0.75 + 0.3 * r.x) + 0.012; notch = 0.70; return true; }
+  if (r.w < so.r * 0.62) { petal = mix(${C0}, ${C1}, r.x) * 1.05; mid = petal * 0.9; R = 0.0135; H = m.y * (0.45 + 0.4 * r.y) + 0.006; notch = 0.30; cup = 0.20; return true; }   // petals that came to lie on the grass
+  float f1 = textureLod(uNoise, p / 8.3, 0.0).g, f2 = textureLod(uNoise, p / 12.1 + 0.5, 0.0).b, f3 = textureLod(uNoise, p / 15.7 + 0.2, 0.0).g, f4 = textureLod(uNoise, p / 19.0 + 0.7, 0.0).g, more = 0.20 * so.g; if (tall) H = m.y * (0.85 + 0.45 * r.x);
+  if (f1 + more > 0.46 + 0.26 * r.y) { if (tall) { R = 0.024; mid = vec3(0.72, 0.42, 0.02); } return true; }                                                                      // white daisies
+  if (f3 + more > 0.50 + 0.26 * r.w) { petal = vec3(0.56, 0.34, 0.66); mid = vec3(0.70, 0.62, 0.30); R = tall ? 0.020 : 0.0125; notch = 0.80; cup = 0.35; return true; }            // pale violet
+  if (f2 + more > 0.50 + 0.26 * r.y) { petal = vec3(0.90, 0.64, 0.020); mid = vec3(0.74, 0.50, 0.02); R = tall ? 0.017 : 0.0120; notch = 0.90; cup = 0.5; H *= 1.15; return true; }   // buttercups
+  if (f4 + more > 0.54 + 0.26 * r.w) { petal = vec3(0.82, 0.30, 0.44); mid = vec3(0.80, 0.62, 0.10); R = tall ? 0.024 : 0.0135; notch = 0.86; cup = 0.3; return true; }              // pink ones
+  return false;
+}`,
+  litter: { tint: `mix(${C0}, ${C1}, r.x) * (0.85 + 0.3 * q2)`, size: 'mix(0.020, 0.032, r.x)', much: 'float soilLitter(vec2 p) { return textureLod(uSoil, gridUV(p), 0.0).r * 0.9; }', air: 0.10 },
+});
+
 const FLOWER = { petals: 5, notch: 0.16, wide: 0.86, heart: [0.50, 0.060, 0.130], stalk: [0.075, 0.050, 0.030] };
 /** cherry trees of three sorts, azaleas, the first green of the woods and dark cedars */
 export const trees = { kinds: {
-  oak: { petals: true, bark: 4, shape: crown(0.46, 0.55), seeds: [3, 8], grow: { H: 9.0, R: 5.4, base: 0.20, trunk: 0.30, n1: 22, a0: 74, a1: 20, lift: 0.26, gnarl: 0.40, gap2: 0.42, l2: 0.50, gap3: 0.235, spray: 0.80, flat: 0.26, droop: 0.20, bare: 0.50, leader: 0.66 }, look: { col: [0.70, 0.40, 0.50], size: 0.072, n: 9, gap: 0.036, spread: 1.0, tilt: 0.7, tuft: 3, sub: 3, flower: { ...FLOWER, n: 3, cup: 0.34, leaf: [0.105, 0.075, 0.030], much: 0.035 } } },
-  birch: { petals: true, bark: 4, shape: crown(0.40, 0.62), seeds: [3], grow: { H: 8.5, R: 3.6, base: 0.26, trunk: 0.22, n1: 30, a0: 58, a1: 22, lift: 0.06, gnarl: 0.30, gap2: 0.36, l2: 0.50, gap3: 0.215, spray: 0.86, flat: 0.03, droop: 1.15, bare: 0.44, leader: 0.84 }, look: { col: [0.72, 0.36, 0.47], size: 0.066, n: 10, gap: 0.034, spread: 0.72, tilt: 0.7, tuft: 2, sub: 2, flower: { ...FLOWER, n: 2, cup: 0.42, leaf: [0.090, 0.090, 0.030], much: 0.03 } } },
-  ash: { petals: true, bark: 4, shape: crown(0.50, 0.48), seeds: [1], grow: { H: 8.0, R: 3.9, base: 0.22, trunk: 0.21, n1: 20, a0: 60, a1: 14, lift: 0.34, gnarl: 0.24, gap2: 0.40, l2: 0.46, gap3: 0.235, spray: 0.78, flat: 0.18, droop: 0.14, bare: 0.46, leader: 0.82 }, look: { col: [0.72, 0.56, 0.60], size: 0.070, n: 9, gap: 0.036, spread: 0.95, tilt: 0.7, tuft: 3, sub: 2, flower: { ...FLOWER, n: 3, cup: 0.30, heart: [0.45, 0.14, 0.18], leaf: [0.085, 0.120, 0.035], much: 0.05 } } },
+  oak: { petals: true, bark: 4, shape: crown(0.46, 0.55), seeds: [3, 8], grow: { H: 9.0, R: 5.4, base: 0.20, trunk: 0.30, n1: 22, a0: 74, a1: 20, lift: 0.26, gnarl: 0.40, gap2: 0.42, l2: 0.50, gap3: 0.235, spray: 0.80, flat: 0.26, droop: 0.20, bare: 0.50, leader: 0.66 }, look: { col: [0.78, 0.54, 0.61], size: 0.072, n: 9, gap: 0.036, spread: 1.0, tilt: 0.7, tuft: 3, sub: 3, flower: { ...FLOWER, n: 3, cup: 0.34, leaf: [0.105, 0.075, 0.030], much: 0.035 } } },
+  birch: { petals: true, bark: 4, shape: crown(0.40, 0.62), seeds: [3], grow: { H: 8.5, R: 3.6, base: 0.26, trunk: 0.22, n1: 30, a0: 58, a1: 22, lift: 0.06, gnarl: 0.30, gap2: 0.36, l2: 0.50, gap3: 0.215, spray: 0.86, flat: 0.03, droop: 1.15, bare: 0.44, leader: 0.84 }, look: { col: [0.78, 0.47, 0.57], size: 0.066, n: 10, gap: 0.034, spread: 0.72, tilt: 0.7, tuft: 2, sub: 2, flower: { ...FLOWER, n: 2, cup: 0.42, leaf: [0.090, 0.090, 0.030], much: 0.03 } } },
+  ash: { petals: true, bark: 4, shape: crown(0.50, 0.48), seeds: [1], grow: { H: 8.0, R: 3.9, base: 0.22, trunk: 0.21, n1: 20, a0: 60, a1: 14, lift: 0.34, gnarl: 0.24, gap2: 0.40, l2: 0.46, gap3: 0.235, spray: 0.78, flat: 0.18, droop: 0.14, bare: 0.46, leader: 0.82 }, look: { col: [0.78, 0.68, 0.70], size: 0.070, n: 9, gap: 0.036, spread: 0.95, tilt: 0.7, tuft: 3, sub: 2, flower: { ...FLOWER, n: 3, cup: 0.30, heart: [0.45, 0.14, 0.18], leaf: [0.085, 0.120, 0.035], much: 0.05 } } },
   thorn: { petals: true, seeds: [1, 6], look: { col: [0.62, 0.22, 0.36], size: 0.105, n: 9, gap: 0.050, spread: 1.0, tilt: 0.8, tuft: 3, sub: 2, flower: { ...FLOWER, n: 2, petals: 5, wide: 0.95, cup: 0.62, notch: 0.04, heart: [0.40, 0.030, 0.090], leaf: [0.040, 0.085, 0.022], much: 0.16, long: 1.0 } } },
   sycamore: { look: { col: [0.082, 0.150, 0.026] } },
   conifer: { grow: { H: 18.0, R: 3.3 }, look: { col: [0.026, 0.056, 0.026] } },

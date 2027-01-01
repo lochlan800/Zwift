@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U } from './shared.js';
+import { U, SOIL } from './shared.js';
 import { GROUND, createTurfMap } from './ground.js';
 import { FIELD_GLSL, SIDE_CUT, TILE, places } from './field.js';
 import { createPlants } from './plants.js';
@@ -134,7 +134,7 @@ export function createGrass({ hf, lc, roadIdx, bIdx, features, trees, cfg, rende
   const Q = SIZE[cfg.lite ? 'lite' : cfg.tier] || SIZE.medium, turf = createTurfMap({ hf, lc, roadIdx, bIdx, features, trees, gardens, shore, feet, yard, corners }), group = new THREE.Group(); group.name = 'grass';
   const n = cfg.mobile ? Math.round(Q.n * 0.7) : Q.n, own = { uHeight: { value: heightTex }, uPix: { value: 0.001 }, uWide: { value: Math.pow(1350 / n, 0.42) }, uZoom: { value: 1 }, uFlowerR: { value: Q.fr }, ...GROUND };
   GROUND.uBladeR.value = Q.r;
-  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own, ...(cfg.lite ? LU : null) }, defines: cfg.lite ? { LITE: 1 } : {}, lights: true, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: FRAG });   // lights: for the sun's shadow map
+  const mat = (vs) => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U, ...own, ...(cfg.lite ? LU : null) }, defines: cfg.lite ? { LITE: 1 } : {}, lights: true, side: THREE.DoubleSide, vertexShader: SOIL.text(vs), fragmentShader: FRAG });   // lights: for the sun's shadow map
   const P = places(n, 11), PF = places(Q.fl, 29), M1 = mat(BLADE_VERT), M2 = mat(FLOWER_VERT), sets = [];
   const add = (g, m, cap) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aT', a); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; group.add(mesh); const S = { g, a, cap, n: 0, mesh }; sets.push(S); return S; };
   const near = add(bladeGeometry(P, n, n, cfg.lite ? 2 : 4), M1, 260), mid = add(bladeGeometry(P, n, Math.ceil(n * MID), cfg.lite ? 1 : 2), M1, 900), far = add(bladeGeometry(P, n, Math.ceil(n * FAR), 1), M1, 3200), fl = add(flowerGeometry(PF, Q.fl, Q.fl), M2, 1200);
