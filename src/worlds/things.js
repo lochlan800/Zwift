@@ -7,7 +7,7 @@ import { WAKE, WAKE_GLSL } from './wake.js';
 
 export { PAINT, WOOD, METAL, CLOTH, SLATE, PRINT };
 /** materials of the worlds: roof tiles, thatch, things that glow, lacquer, hewn stone, lit paper, cloth that streams in the wind, marble */
-export const TILE = 10, THATCH = 11, GLOW = 12, LACQUER = 13, STONE = 14, PAPER = 15, STREAM = 16, MARBLE = 17;
+export const TILE = 10, THATCH = 11, GLOW = 12, LACQUER = 13, STONE = 14, PAPER = 15, STREAM = 16, MARBLE = 17, BLOOM = 18;
 export const LAMP = { value: 0.55 };   // how brightly lamps burn in this world: little by day, much at night
 
 const PAINTS = /* glsl */`
@@ -17,15 +17,22 @@ const PAINTS = /* glsl */`
         else if (kK == ${LACQUER}.0) { al *= 0.86 + 0.22 * n.g; kR = 0.22 + 0.10 * f.g; por = 0.0; }
         else if (kK == ${STONE}.0) { float q = texture2D(uNoise, vec2(kP.x + kP.z, kP.y * 1.3) * 0.9).g; al *= 0.64 + 0.40 * q + 0.34 * (f.a - 0.2); al = mix(al, vec3(0.072, 0.092, 0.032), smoothstep(0.54, 0.76, n.b * 0.5 + f.r * 0.5) * 0.62); kR = 0.92; por = 0.5; }
         else if (kK == ${MARBLE}.0) { float q = texture2D(uNoise, vec2(kP.x + kP.z * 0.7, kP.y) * 0.33).g; al *= 0.90 + 0.14 * f.g; al = mix(al, al * vec3(0.66, 0.66, 0.72), smoothstep(0.035, 0.0, abs(q - 0.5)) * 0.5); kR = 0.24; por = 0.05; }
-        else if (kK == ${STREAM}.0) { kR = 0.9; al *= 0.94 + 0.10 * f.g; }`;
-const GLOWS = `\n if (kK == ${GLOW}.0) totalEmissiveRadiance += kC * uLamp * lampOn(vAerialWorld.xz) * 6.0; else if (kK == ${PAPER}.0) totalEmissiveRadiance += kC * uLamp * lampOn(vAerialWorld.xz) * (0.75 + 0.5 * texture2D(uNoise, kG * 0.7).g) * 1.6;`;
+        else if (kK == ${STREAM}.0) { kR = 0.9; al *= 0.94 + 0.10 * f.g; }
+        else if (kK == ${BLOOM}.0) { al = mix(vec3(0.90, 0.84, 0.80), al, smoothstep(0.10, 0.95, kG.y)) * (0.94 + 0.08 * f.g); kR = 0.55; por = 0.0; }`;
+const GLOWS = `\n if (kK == ${GLOW}.0) totalEmissiveRadiance += kC * uLamp * lampOn(vAerialWorld.xz) * 6.0; else if (kK == ${PAPER}.0) totalEmissiveRadiance += kC * uLamp * lampOn(vAerialWorld.xz) * (0.75 + 0.5 * texture2D(uNoise, kG * 0.7).g) * 1.6; else if (kK == ${BLOOM}.0) totalEmissiveRadiance += kC * (0.05 + 0.9 * waking(awakeAt(vAerialWorld.xz, 4.0)));`;
 // cloth that streams from a pole: kG.x is how far from where it is held (metres), kG.y goes round or across it
 const MOVES = `\n if (kK == ${STREAM}.0) { float d = kG.x, q = uWxTime * 5.2 - d * 2.7 + aK.y * 7.0;
    #ifdef USE_INSTANCING
      q += instanceMatrix[3].x * 0.7 + instanceMatrix[3].z;
    #endif
-   float w = min(1.0, d * 0.55); transformed.x += sin(q) * 0.16 * w * d * 0.55; transformed.y += (cos(q * 0.77 + 1.0) * 0.10 - 0.10) * w * d * 0.6; }`;
-const more = () => ({ uniforms: { uLamp: LAMP, ...WAKE }, pars: ` uniform float uLamp;${WAKE_GLSL} float lampOn(vec2 p) { float a = awakeAt(p, 2.5); return a * (1.0 + 2.4 * waking(a)); }`, paint: PAINTS, glow: GLOWS, move: MOVES });
+   float w = min(1.0, d * 0.55); transformed.x += sin(q) * 0.16 * w * d * 0.55; transformed.y += (cos(q * 0.77 + 1.0) * 0.10 - 0.10) * w * d * 0.6; }
+   // a water flower: drawn open; asleep its petals stand up together in a small bud
+   if (kK == ${BLOOM}.0) { vec2 r = vec2(0.0);
+   #ifdef USE_INSTANCING
+     r = instanceMatrix[3].xz;
+   #endif
+   float a = smoothstep(0.0, 1.0, awakeAt(r, 4.5)), l = length(transformed); vec3 bud = vec3(transformed.xz * (0.30 - 0.20 * kG.y), l * 0.96).xzy; transformed = mix(bud * 0.66, transformed, a) * (1.0 + 0.22 * a * (1.0 - a) * 4.0); }`;
+const more = () => ({ uniforms: { uLamp: LAMP, ...WAKE }, vertexPars: WAKE_GLSL, pars: ` uniform float uLamp;${WAKE_GLSL} float lampOn(vec2 p) { float a = awakeAt(p, 2.5); return a * (1.0 + 2.4 * waking(a)); }`, paint: PAINTS, glow: GLOWS, move: MOVES });
 let own = null;
 /** the one material of everything in a world (print: a picture for signs) */
 export const material = (print = null) => (own ||= kitMaterial(print, 'world', more()));
@@ -34,7 +41,7 @@ export const material = (print = null) => (own ||= kitMaterial(print, 'world', m
 // picture, but takes the distance of the spot of water one sees it in, so banks and boats in front of that spot hide it. Little shows where one looks steeply down
 let other = null;
 function twinMaterial(level, print) {
-  if (other) return other; const m = more(); m.uniforms.uLevel = { value: level }; m.vertexPars = ' varying vec4 vTw; uniform float uLevel; '; m.pars += ' varying vec4 vTw;';
+  if (other) return other; const m = more(); m.uniforms.uLevel = { value: level }; m.vertexPars = WAKE_GLSL + ' varying vec4 vTw; uniform float uLevel; '; m.pars += ' varying vec4 vTw;';
   m.vertex = { fog_vertex: `$\n { vec3 a = vAerialWorld, v = vec3(a.x, 2.0 * uLevel - a.y, a.z), C = cameraPosition; float up = max(C.y - uLevel, 0.05), t = up / max(C.y - v.y, 0.05); vec3 w = C + (v - C) * t;
       float far = distance(v, w); vec2 ph = vec2(w.x * 1.9 + uWxTime * 1.3, w.z * 2.3 - uWxTime * 1.1); v.x += (sin(ph.x + w.z * 0.9) + 0.6 * sin(ph.y * 2.3)) * 0.022 * min(far, 9.0); v.y += sin(ph.y + w.x * 1.1) * 0.030 * min(far, 9.0);
       vec4 c = projectionMatrix * viewMatrix * vec4(v, 1.0), d = projectionMatrix * viewMatrix * vec4(w, 1.0); gl_Position = vec4(c.xy, (d.z / d.w - 0.00002) * c.w, c.w); float k = up / max(distance(C, w), 0.05); vTw = vec4(a.y - uLevel, 0.02 + 0.98 * pow(1.0 - clamp(k, 0.0, 1.0), 5.0), 0.0, 0.0); }` };

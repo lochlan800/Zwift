@@ -1191,7 +1191,7 @@ function frame(now, manual) {
     let finished = false;
     if (world.raceLen > 0 && v > 0 && state.dist + v * rdt >= world.raceLen) { rdt = Math.max(0, (world.raceLen - state.dist) / v); finished = true; }
     if (turn.busy) state.s = turn.go(state.s, v * rdt, state.off + (state.offX || 0), roadFree); else state.s = route.advance(state.s, v * rdt);
-    state.dist = finished ? world.raceLen : state.dist + v * rdt; if (world.made) { if (C.heart) heartStep(rdt); world.made.step(rdt, state); if (C.heart) coach.update(vdt, heart.steer); }
+    state.dist = finished ? world.raceLen : state.dist + v * rdt; if (C.heart) { heartStep(rdt); world.made.step(rdt, state); coach.update(vdt, heart.steer); }
     if (L ? !stand && !lost : !state.held) state.time += rdt;
     if (turn.busy || turn.done) turning(v);
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
@@ -1292,7 +1292,7 @@ function frame(now, manual) {
   }
   if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, (state.mode === 'title' && !state.trial) || (L && (L.film || L.stage === 'gate')) ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1, others() ? others().view.order : null);
   if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
-  if (world.made) world.made.draw(camera, rider.root.position, renderer.domElement.height);
+  if (world.made) { if (!C.heart && state.mode !== 'paused') world.made.step(vdt); world.made.draw(camera, rider.root.position, renderer.domElement.height); }   // (petals fall on the first page and in the film too)
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();

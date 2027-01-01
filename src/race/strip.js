@@ -50,8 +50,8 @@ export function createScreen({ root, title, name, when }) {
     /** something helps you: 1 somebody's slipstream, 2 a tail wind, 0 nothing */
     help(k) { const w = k === 2 ? 'Tail wind' : k === 1 ? 'Slipstream' : ''; if (had.get(speed) === w) return; had.set(speed, w); on(speed, !!w); if (w) { speed.lastChild.textContent = w; speed.classList.toggle('strong', k === 2); } },
     /** somebody calls something: view (fieldview.js) is the rider; null: quiet */
-    say(view, text, secs = 3.2) { talk = view ? { view, t: secs } : null; on(bub, false); if (view) bub.textContent = text; },
-    talk(dt, camera) { if (!talk) return; talk.t -= dt; const r = talk.view; if (talk.t <= 0 || !r.on) { talk = null; on(bub, false); return; } v.set(r.x, r.y + 2.05 * r.r.who.size, r.z).project(camera); const ok = v.z < 1 && Math.abs(v.x) < 0.9 && v.y < 0.8 && v.y > -0.6; on(bub, ok); if (ok) bub.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((0.5 - v.y * 0.5) * innerHeight - 20).toFixed(1)}px, 0) translate(-50%, -100%)`; },
+    say(view, text, secs = 3.2) { talk = view ? { view, t: secs, look: 0, room: 0 } : null; on(bub, false); if (view) bub.textContent = text; },
+    talk(dt, camera) { if (!talk) return; talk.t -= dt; const r = talk.view; if (talk.t <= 0 || !r.on) { talk = null; on(bub, false); return; } v.set(r.x, r.y + 2.05 * r.r.who.size, r.z).project(camera); const ok = v.z < 1 && Math.abs(v.x) < 0.9 && v.y < 0.8 && v.y > -0.6; on(bub, ok); if (ok && (talk.look -= dt) <= 0) { talk.look = 0.4; const b = top.getBoundingClientRect(); talk.room = b.bottom + 10 + bub.offsetHeight + 8; } if (ok) bub.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${Math.max(talk.room, (0.5 - v.y * 0.5) * innerHeight - 20).toFixed(1)}px, 0) translate(-50%, -100%)`; },
     get talking() { return !!talk; },
     /** a title of the film: [small, big, under it], or null */
     titles(t) { on(film, !!t); if (t) { [...film.children].forEach((e, i) => { e.innerHTML = t[i] || ''; }); film.classList.remove('pops'); void film.offsetWidth; film.classList.add('pops'); } },

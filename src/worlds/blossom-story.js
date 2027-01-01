@@ -25,7 +25,7 @@ export function story(G) {
       { kind: 'climb', s: climb, to: top, name: 'Tower Hill', title: 'Tower Hill' },
       { kind: 'view', s: top + 46, secs: 7, title: 'The top!', text: 'You did that. Now let it roll' },
       { kind: 'last', s: end - 1000, secs: 6, title: 'The last kilometre', text: 'The long bridge, and then the gate' },
-      { kind: 'wake', part: 2, s: pier - 34, to: isle, name: 'The long bridge', title: 'Light the lanterns!', won: 'Every lantern burns!', more: 1.18 },
+      { kind: 'wake', part: 2, s: pier - 34, to: isle, name: 'The long bridge', title: 'Wake up the lake!', won: 'Every lotus is open!', more: 1.18 },
       { kind: 'final', s: end - 190, secs: 30, title: 'The gate!', text: 'Everything you have left' },
     ],
   };

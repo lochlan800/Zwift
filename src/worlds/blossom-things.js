@@ -1,11 +1,11 @@
 // What people have built in Blossom Valley: a village of timber houses, a gate with lanterns, a red wooden bridge far out across the lake, a round bridge to a tiny
 // island, a tower of five roofs over the terraces, stone lanterns along the road and boats on the water. All of it drawn for this game.
 import { CircleGeometry } from 'three';
-import { Kit } from '../world/kit.js';
+import { Kit, PLANT } from '../world/kit.js';
 import { createDrift } from './drift.js';
 import { createFalls } from './falls.js';
 import { ring, createGate } from './gate.js';
-import { Yard, createPrint, PAINT, WOOD, METAL, CLOTH, SLATE, PRINT, TILE, THATCH, GLOW, LACQUER, STONE, PAPER, STREAM, roof, wall, sheet, paperLantern } from './things.js';
+import { Yard, createPrint, PAINT, WOOD, METAL, CLOTH, SLATE, PRINT, TILE, THATCH, GLOW, LACQUER, STONE, PAPER, STREAM, BLOOM, roof, wall, sheet, paperLantern } from './things.js';
 
 const TAU = Math.PI * 2, RED = [0.50, 0.060, 0.018], DARK = [0.060, 0.038, 0.026], OAK = [0.25, 0.155, 0.085], GREY = [0.235, 0.195, 0.150], ROOF = [0.070, 0.084, 0.100], STRAW = [0.205, 0.158, 0.100], ROCK = [0.285, 0.272, 0.245], GOLD = [0.78, 0.48, 0.12], WARM = [1.0, 0.62, 0.26], INDIGO = [0.020, 0.045, 0.145], CREAM = [0.74, 0.69, 0.59];
 const four = (K, w, d, y, h, [front, right, back, left], o) => { wall(K, [w / 2, d / 2], [-w / 2, d / 2], y, h, front, o); wall(K, [w / 2, -d / 2], [w / 2, d / 2], y, h, right, o); wall(K, [-w / 2, -d / 2], [w / 2, -d / 2], y, h, back, o); wall(K, [-w / 2, d / 2], [-w / 2, -d / 2], y, h, left, o); return K; };
@@ -66,6 +66,14 @@ export function stoneLantern() {
   for (let i = 0; i < 6; i++) { const a = (i + 0.5) / 6 * TAU, b = (i + 1.5) / 6 * TAU, r = 0.215, p = [Math.sin(a) * r, 1.04, Math.cos(a) * r], q = [Math.sin(b) * r, 1.04, Math.cos(b) * r]; K.rod(p, [p[0], 1.36, p[2]], 0.030, ROCK, STONE, 4); const m = 0.90; K.face([p[0] * m, 1.05, p[2] * m], [q[0] * m, 1.05, q[2] * m], [q[0] * m, 1.35, q[2] * m], [p[0] * m, 1.35, p[2] * m], WARM, PAPER, { uv: [0, 1, 1, 0] }); }
   K.lathe([[0.02, 1.36], [0.44, 1.345], [0.47, 1.40], [0.28, 1.50], [0.13, 1.60], [0.07, 1.63]], 0, 0, 0, ROCK, STONE, 6); K.lathe([[0.06, 1.62], [0.105, 1.69], [0.085, 1.77], [0.01, 1.86]], 0, 0, 0, ROCK, STONE, 8); return K;
 }
+/** a water flower, open; a good deal bigger than life, like everything in a picture book */
+export function lotus(col = [0.86, 0.26, 0.42], lite = false) {
+  const K = new Kit(), T = lite ? [0, 0.5, 1] : [0, 0.30, 0.64, 1], W = lite ? [0.3, 1, 0.03] : [0.26, 0.82, 1, 0.03];
+  for (const [n, len, wide, lift, turn] of [[9, 0.44, 0.115, 0.24, 0], [8, 0.40, 0.110, 0.66, 0.2], [6, 0.31, 0.090, 1.08, 0.1]]) for (let i = 0; i < n; i++) { const a = turn + i / n * TAU, c = Math.cos(a), s = Math.sin(a), at = (t, w, q) => { const r = 0.03 + len * Math.cos(lift) * t, y = 0.03 + len * Math.sin(lift) * t + len * 0.20 * t * t + 0.10 * w * (q ? 1 : 1); return [s * r + c * w * q, y, c * r - s * w * q]; }; for (let k = 0; k + 1 < T.length; k++) K.face(at(T[k], wide * W[k], -1), at(T[k], wide * W[k], 1), at(T[k + 1], wide * W[k + 1], 1), at(T[k + 1], wide * W[k + 1], -1), col, BLOOM, { uv: [0, T[k + 1], 1, T[k]] }); }
+  K.cyl(0.05, 0.075, 0.13, 0, 0.03, 0, [0.80, 0.55, 0.10], PAINT, 8); return K;
+}
+/** a round leaf on the water with its notch and a rim that bends up a little */
+export function pad() { const K = new Kit(), N = 11, p = (r, i, y) => { const a = 0.16 + (TAU - 0.32) * i / N; return [Math.sin(a) * r, y, Math.cos(a) * r]; }; for (let i = 0; i < N; i++) { const c = i % 2 ? 0.92 : 1.06, g = [0.075 * c, 0.165 * c, 0.042 * c]; K.face([0, 0.030, 0.06], p(0.46, i, 0.034), p(0.46, i + 1, 0.034), [0, 0.030, 0.06], g, PLANT, { tint: 1 }); K.face(p(0.46, i, 0.034), p(0.55, i, 0.060), p(0.55, i + 1, 0.060), p(0.46, i + 1, 0.034), g.map((v) => v * 1.25), PLANT, { tint: 1 }); } return K; }
 /** two strong posts, a roofed beam, two great lanterns and a board: the gate at the start. span: between the posts */
 export function villageGate(span = 8.8) {
   const K = new Kit(), h = 5.5; for (const s of [-1, 1]) { const x = s * span / 2; K.box(1.0, 0.5, 1.0, x, 0.15, 0, ROCK, STONE); K.box(0.46, h, 0.46, x, h / 2, 0, RED, LACQUER); K.box(0.52, 0.34, 0.52, x, 0.62, 0, DARK, METAL); for (const z of [-1, 1]) { K.box(0.26, 3.3, 0.26, x, 1.65, z * 1.25, RED, LACQUER); K.box(0.20, 0.20, 2.7, x, 2.75, 0, RED, LACQUER); K.box(0.55, 0.12, 0.60, x, 3.34, z * 1.25, ROOF, SLATE); } paperLantern(K, s * (span / 2 - 1.5), h - 0.58, 0, { r: 0.46, h: 1.15, col: [1.0, 0.26, 0.09] }); }
@@ -158,6 +166,11 @@ export async function build(G, { scene, hf, cfg, heightTex, rest = async () => {
   const low = LAKE + 0.30; Y.many(moonBridge(), [{ x: T.arch.x, y: low, z: T.arch.z, yaw: T.arch.yaw }], { twin: true, near: 620, name: 'round bridge' }); Y.many(teahouse(), T.teas.map((q) => ({ x: q.x, y: q.y, z: q.z, yaw: q.yaw })), { near: 420, name: 'tea houses' });
   Y.many(boat(), T.boats.map((q) => ({ ...q, y: LAKE })), { twin: true, near: 380, part: 3, name: 'boats' }); Y.many(floating(), T.lights.filter((q, i) => !lite || i % 2).map((q) => ({ ...q, y: LAKE })), { twin: true, near: 260, shadow: false, name: 'floating lights', part: 30 }); await rest();
   const long = bridge(way, S.pier - 3, S.isle + 3, { water: LAKE, foot: at }), small = bridge(way, S.bridge - 14, S.bridge + 14, { water: LAKE + 3, foot: at, lamp: 9 }); for (const [B, twin] of [[long, true], [small, false]]) { for (const p of B.parts) { Y.put(p.kit, { twin, near: 760, name: 'bridge' }); await rest(); } Y.many(postLantern(), B.lamps, { twin, near: lite ? 150 : 300, name: 'bridge lanterns', part: 8 }); }
+  // lotus on the lake, left and right of the long bridge (they open as you come) and round the little island
+  { let q = 4711; const rnd = () => ((q = (q * 16807) % 2147483647) / 2147483647), flowers = [[], [], []], leaves = [], wet = (x, z) => at(x, z) < LAKE - 0.45, bed = (x, z, n, R, far) => { for (let i = 0; i < n * 2.6; i++) { const a = rnd() * TAU, d = R * 1.35 * Math.sqrt(rnd()), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (wet(px, pz) && far(px, pz)) leaves.push({ x: px, y: LAKE, z: pz, yaw: rnd() * TAU, s: 0.8 + 0.9 * rnd(), c: [0.75 + 0.5 * rnd(), 0.8 + 0.4 * rnd(), 0.8 + 0.3 * rnd()] }); } for (let i = 0; i < n; i++) { const a = rnd() * TAU, d = R * Math.sqrt(rnd()), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (wet(px, pz) && far(px, pz)) flowers[Math.floor(rnd() * 3)].push({ x: px, y: LAKE + 0.02 + 0.10 * rnd(), z: pz, yaw: rnd() * TAU, s: 1.15 + 0.85 * rnd() }); } };
+    for (const side of [1, -1]) for (let s = S.pier + 8 + rnd() * 8; s < S.isle - 6; s += (lite ? 22 : 13) + 9 * rnd()) { const o = side * (6.6 + 10 * rnd() * rnd()), p = way.at(s, o), m = way.at(s, 0), ux = Math.sin(m.yaw), uz = Math.cos(m.yaw); bed(p.x, p.z, 5 + Math.floor(5 * rnd()), 3.2, (x, z) => { const a = (x - m.x) * ux + (z - m.z) * uz, e = way.at(s + a, 0); return Math.hypot(x - e.x, z - e.z) > 4.7; }); }
+    for (let i = 0; i < (lite ? 5 : 9); i++) { const a = rnd() * TAU, d = 13 + 9 * rnd(); bed(T.arch.x + Math.cos(a) * d, T.arch.z + Math.sin(a) * d, 6, 3.0, (x, z) => Math.hypot(x - T.arch.x, z - T.arch.z) > 9); }
+    const P = { near: lite ? 110 : 190, shadow: false, part: 40 }; [[0.86, 0.24, 0.42], [0.90, 0.50, 0.62], [0.88, 0.80, 0.74]].forEach((c, i) => flowers[i].length && Y.many(lotus(c, lite), flowers[i], { ...P, name: 'lotus' })); Y.many(pad(), leaves, { ...P, near: lite ? 90 : 150, name: 'lotus leaves', part: 60 }); await rest(); }
   // the tower of five roofs
   const t = [{ x: T.tower.x, y: T.tower.y, z: T.tower.z, yaw: T.tower.yaw }]; Y.many(tower(), t, { near: 420, name: 'tower' }); await rest(); Y.many(tower(true), t, { from: 420, near: 3000, name: 'tower far', shadow: false }); await rest();
   // the waterfall: it shoots over the lip and comes down in front of the rock

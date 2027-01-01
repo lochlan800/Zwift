@@ -96,7 +96,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
     gaps() { const f = (k) => { const g = race.gapTo(k); return g ? g.s : 0; }; return { to: f(GOES), back: f(GOES), win: f(1), back1: f(1) }; },
     /** you have crossed the line */
     finish(m) {
-      Object.assign(me, m); race.woke = M.woke; result = race.finish(); result.caught = M.caught; result.wakes = M.wakes; result.cranes = M.list.filter((x) => x.kind === 'crane').length; result.stretches = M.list.filter((x) => x.place); result.hand = hand; result.goal = race.goal; result.watts = race.watts; free(); doing = null; screen.card(null); screen.hand(null); screen.help(0);
+      Object.assign(me, m); race.woke = M.woke; result = race.finish(); result.caught = M.caught; result.wakes = M.wakes; result.cranes = M.list.filter((x) => x.kind === 'crane').length; result.stretches = M.list.filter((x) => x.place); for (const x of result.stretches) { const r = race.stretch(x.s, x.to, x.time); x.place = r.place; x.of = r.of; }   // (by now the others have ridden them too) result.hand = hand; result.goal = race.goal; result.watts = race.watts; free(); doing = null; screen.card(null); screen.hand(null); screen.help(0);
       stage = 'gate'; clock = 0; roll = { x: me.x, y: me.y, z: me.z, yaw: me.yaw, v: Math.max(3, me.v), d: 0, through: false }; if (!result.passed) works.gate.set(0); hud.classList.add('over'); return result;
     },
     /** after the line, once a picture: your rider rolls on into the gate, or stops in front of it. rider: what is drawn of you. -> true once the card may come */
