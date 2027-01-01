@@ -21,9 +21,9 @@ export const UNDER_PAINT = /* glsl */`
         else if (kK == ${SEALIGHT}.0) { kR = 0.4; por = 0.0; }
         else if (kK == ${PEARL}.0) { float a = abs(fract(kG.x) - 0.5) * 2.0, r = kG.y; vec3 rose = mix(vec3(0.78, 0.44, 0.36), vec3(0.80, 0.66, 0.50), smoothstep(0.0, 0.75, a)), pale = vec3(0.80, 0.76, 0.68); al *= mix(pale, rose, smoothstep(0.10, 0.85, r) * (0.55 + 0.45 * sin(r * 21.0 + 1.5 * n.g))) * (0.90 + 0.16 * n.g); al *= 1.0 + 0.07 * vec3(sin(n.b * 12.0), sin(n.b * 12.0 + 2.1), sin(n.b * 12.0 + 4.2)); al *= 1.0 - 0.30 * smoothstep(0.16, 0.0, a); kR = 0.28; por = 0.0; }
         else if (kK == ${PATH}.0) {   // like the inside of a shell; every line of it runs along the road: nothing that could flicker
-          float a = abs(kG.x), fu = max(fwidth(kG.x), 0.0015), p = n.b * 6.2832 + kG.x * 0.5; al = mix(vec3(0.330, 0.360, 0.355), vec3(0.440, 0.450, 0.430), n.g) * (0.90 + 0.18 * f.g) * (1.0 + 0.075 * vec3(sin(p), sin(p + 2.1), sin(p + 4.2)));
+          vec4 m_ = texture2D(uNoise, kG * 0.061), g_ = texture2D(uNoise, vec2(kG.x * 0.83, kG.y * 0.021)); float a = abs(kG.x), fu = max(fwidth(kG.x), 0.0015), p = m_.b * 7.0 + kG.x * 0.5; al = mix(vec3(0.168, 0.212, 0.216), vec3(0.262, 0.290, 0.284), smoothstep(0.3, 0.7, m_.g)) * (0.90 + 0.18 * g_.g) * (1.0 + 0.085 * vec3(sin(p), sin(p + 2.1), sin(p + 4.2)));
           float wave = kG.x - 0.17 * sin(kG.y * 0.5236), band = smoothstep(2.02 - fu, 2.02 + fu, a) * (1.0 - smoothstep(2.74 - fu, 2.74 + fu, a)), gold = (1.0 - smoothstep(0.014, 0.014 + fu * 1.5, abs(a - 1.94))) + (1.0 - smoothstep(0.014, 0.014 + fu * 1.5, abs(a - 2.82))), mid = 1.0 - smoothstep(0.055, 0.055 + fu * 1.5, abs(wave)), rim = 1.0 - smoothstep(0.012, 0.012 + fu * 1.5, abs(abs(wave) - 0.085));
-          al = mix(al, vec3(0.020, 0.120, 0.150) * (0.75 + 0.6 * f.g + 0.3 * n.a), max(band, mid) * 0.92); al = mix(al, vec3(0.520, 0.350, 0.130), min(gold + rim, 1.0) * clamp(0.030 / fu, 0.0, 1.0) * 0.92); kR = 0.30 + 0.20 * f.g; por = 0.0; }`,
+          al = mix(al, vec3(0.012, 0.090, 0.118) * (0.70 + 0.6 * g_.g + 0.35 * m_.a), max(band, mid) * 0.92); al = mix(al, vec3(0.520, 0.350, 0.130), min(gold + rim, 1.0) * clamp(0.030 / fu, 0.0, 1.0) * 0.92); kR = 0.30 + 0.20 * g_.g; por = 0.0; }`,
   UNDER_GLOW = /* glsl */`\n { vec3 g_ = vec3(0.0); if (kK == ${SEALIGHT}.0) g_ = kC * (1.5 + 3.2 * smoothstep(0.0, 1.0, awakeAt(vAerialWorld.xz, 12.0)));`, UNDER_GLOW_END = ' if (vAerialWorld.y < 0.02) seaGlow += g_; else totalEmissiveRadiance += g_; }', UNDER_PARS = '\n#define SEA_GLOWS\nvec3 seaGlow = vec3(0.0);\n';
 
 // ---------------------------------------------------------------- the tube
@@ -36,8 +36,8 @@ function floorPiece(a, b) {
   sweep(K, a, b, st, [[3.44, FLOOR + 0.02], [3.0, -0.72], [1.2, -0.95], [-1.2, -0.95], [-3.0, -0.72], [-3.44, FLOOR + 0.02]], dark, PAINT, true); return K;
 }
 const ribShape = (r, t, n, m) => { const g = new THREE.TorusGeometry(r, t, n, m, SIDE * 2); g.rotateZ(Math.PI / 2 - SIDE); g.translate(0, UP, 0); return g; };
-const rib = (lite) => { const K = new Kit(); K.add(ribShape(R + 0.03, 0.075, lite ? 4 : 5, lite ? 16 : 28), PEARL_C, PAINT); return K; };
-const ribBig = (lite) => { const K = new Kit(); K.add(ribShape(R + 0.03, 0.15, lite ? 4 : 6, lite ? 18 : 32), PEARL_C, PAINT); K.add(ribShape(R - 0.125, 0.030, 4, lite ? 18 : 32), LAMPS, SEALIGHT); return K; };
+const rib = (lite) => { const K = new Kit(); K.add(ribShape(R + 0.03, 0.075, lite ? 4 : 7, lite ? 18 : 52), PEARL_C, PAINT); return K; };
+const ribBig = (lite) => { const K = new Kit(); K.add(ribShape(R + 0.03, 0.15, lite ? 5 : 9, lite ? 20 : 60), PEARL_C, PAINT); K.add(ribShape(R - 0.125, 0.030, 4, lite ? 20 : 60), LAMPS, SEALIGHT); return K; };
 
 /** the shell one rides into: a scallop that stands open, fluted, with a pearl of light between every two of its rays. Its front looks to -z */
 function shell() {
@@ -72,11 +72,13 @@ void main() {
 
 // ---------------------------------------------------------------- the light down there
 /** what the sky is above the water: the water itself, all round the camera (everything further away than this has long gone into the blue) */
-function backdrop() { const m = new THREE.Mesh(new THREE.SphereGeometry(236, 24, 16), new THREE.ShaderMaterial({ name: 'Blue', side: THREE.BackSide, uniforms: { ...U, ...EYE }, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }', fragmentShader: `#include <common>\nvarying vec3 vD; uniform sampler2D uNoise; uniform float uWxTime; uniform vec3 uSunDir; ${TUBE_GLSL} ${LOOK_GLSL} void main() { vec3 d = normalize(vD); gl_FragColor = vec4(seaVeil(-cameraPosition.y, d.y, 420.0, uEye.y), 1.0); }` })); m.name = 'blue'; m.frustumCulled = false; m.renderOrder = -2; m.visible = false; return m; }
+function backdrop(sea) { const m = new THREE.Mesh(new THREE.SphereGeometry(236, 24, 16), new THREE.ShaderMaterial({ name: 'Blue', side: THREE.BackSide, uniforms: { ...U, ...EYE, uChart: sea.uniforms.uChart }, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }', fragmentShader: `#include <common>\nvarying vec3 vD; uniform sampler2D uNoise, uChart; uniform float uWxTime; uniform vec3 uSunDir; ${GRID_GLSL} ${SWELL_GLSL} ${TUBE_GLSL} ${LOOK_GLSL} void main() { vec3 d = normalize(vD);
+ if (uEye.x > 0.5) { vec3 o = cameraPosition - uEyeC, p = o - uEyeT * dot(o, uEyeT), q = d - uEyeT * dot(d, uEyeT); float a = max(dot(q, q), 1e-4), b = dot(p, q), c = dot(p, p) - TB_R * TB_R, t = min((-b + sqrt(max(b * b - a * c, 0.0))) / a, 160.0); if (cameraPosition.y + d.y * t > -1.6) { for (int i = 0; i < 3; i++) { vec3 k = tbAt(cameraPosition + d * t); t = clamp(t + (TB_R - length(k.yz)) / max(sqrt(a), 0.06), 0.1, 200.0); } vec3 e = cameraPosition + d * t; vec4 k = textureLod(uChart, gridUV(e.xz), 0.0); if (e.y > swell(e.xz, uWxTime, k.x * k.x * 30.0, k.y * 102.0, k.a)) discard; } }   // (up there one sees the sky)
+ gl_FragColor = vec4(seaVeil(-cameraPosition.y, d.y, 420.0, uEye.y), 1.0); }` })); m.name = 'blue'; m.frustumCulled = false; m.renderOrder = -2; m.visible = false; return m; }
 /** beams of light that stand slanting in the water, as the waves above let them through */
 function beams(n) {
   const g = new THREE.InstancedBufferGeometry(), A = [], B = [], r = dice(515), sun = U.uSunDir.value, k = Math.sin(Math.acos(Math.max(0.1, sun.y))) / 1.333, h = Math.hypot(sun.x, sun.z) || 1, D = new THREE.Vector3(-sun.x / h * k, -Math.sqrt(1 - k * k), -sun.z / h * k);
-  for (let i = 0; i < n; i++) { const left = i % 2 === 0, u = i % 5 < 3 ? 70 + 250 * r() : 490 + 210 * r(), L = 17 + 9 * r(), o = left ? 7.5 + 20 * r() : -(7.5 + L * Math.abs(D.z) + 17 * r()), p = spot(u, o, 0); A.push(p[0], -0.1, p[2], L); B.push(1.3 + 2.9 * r() * r(), r() * 40, 0.5 + 0.5 * r(), u); }
+  for (let i = 0; i < n; i++) { const left = i % 2 === 0, u = i % 5 < 3 ? 70 + 250 * r() : 490 + 210 * r(), L = 17 + 9 * r(), o = left ? 7.5 + 20 * r() : -(7.5 + L * Math.abs(D.z) + 17 * r()), p = spot(u, o, 0); A.push(p[0], -0.1, p[2], L); B.push(1.5 + 3.4 * r() * r(), r() * 40, 0.5 + 0.5 * r(), u); }
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('aA', new THREE.InstancedBufferAttribute(new Float32Array(A), 4)); g.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(B), 4)); g.instanceCount = n;
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'Beams', ...GLOWS, side: THREE.DoubleSide, uniforms: { ...U, ...EYE, uD: { value: D } }, vertexShader: /* glsl */`
 attribute vec4 aA, aB; uniform vec3 uD; varying vec3 vW; varying vec4 vQ; uniform float uWxTime;
@@ -84,7 +86,7 @@ void main() { vec3 m = aA.xyz + uD * aA.w * 0.5, s = normalize(cross(uD, m - cam
 #include <common>
 varying vec3 vW; varying vec4 vQ; uniform sampler2D uNoise; uniform float uWxTime; uniform vec3 uSunDir; ${TUBE_GLSL} ${LOOK_GLSL}
 void main() { vec3 v = vW - cameraPosition; float d = length(v), way = seaWay(v / d, d, false), x = 1.0 - vQ.x * vQ.x; x *= x; float n = texture2D(uNoise, vec2(vQ.x * 0.19 + vQ.z, uWxTime * 0.011 + vQ.z * 0.3)).g, b = 0.45 + 0.55 * sin(uWxTime * (0.31 + 0.2 * vQ.w) + vQ.z * 3.0);
-  float a = x * pow(1.0 - vQ.y, 1.4) * smoothstep(0.0, 0.06, vQ.y) * smoothstep(0.34, 0.66, n) * max(b, 0.0) * smoothstep(3.0, 11.0, way) * tbGloom(tbAt(vW).x); gl_FragColor = vec4(vec3(0.30, 0.86, 0.90) * exp(-SEA_EX * way * 0.9) * uEye.z, a * 0.42); }` })); m.name = 'beams'; m.frustumCulled = false; m.renderOrder = 2; m.visible = false; return m;
+  float a = x * pow(1.0 - vQ.y, 1.4) * smoothstep(0.0, 0.06, vQ.y) * smoothstep(0.34, 0.66, n) * max(b, 0.0) * smoothstep(3.0, 11.0, way) * tbGloom(tbAt(vW).x); gl_FragColor = vec4(vec3(0.30, 0.86, 0.90) * exp(-SEA_EX * way * 0.9) * uEye.z, a * 0.66); }` })); m.name = 'beams'; m.frustumCulled = false; m.renderOrder = 2; m.visible = false; return m;
 }
 /** bubbles that rise in strings out of the sand */
 function bubbles(list, per) {
@@ -98,20 +100,24 @@ varying vec3 vW; varying vec3 vQ; uniform sampler2D uNoise; uniform float uWxTim
 void main() { float r = length(vQ.xy); if (r > 1.0) discard; vec3 v = vW - cameraPosition; float d = length(v), way = seaWay(v / d, d, false), rim = smoothstep(0.55, 0.97, r), spot_ = smoothstep(0.34, 0.10, length(vQ.xy - vec2(-0.34, 0.42))); vec3 c = mix(vec3(0.30, 0.78, 0.86), vec3(0.85, 1.0, 1.0), spot_) * uEye.z * (0.35 + 0.65 * tbGloom(tbAt(vW).x)); gl_FragColor = vec4(c * exp(-SEA_EX * way) + seaVeil(-cameraPosition.y, v.y / d, way, uEye.y), (0.07 + 0.62 * rim * (0.6 + 0.4 * vQ.y) + 0.8 * spot_) * vQ.z); }` })); m.name = 'bubbles'; m.frustumCulled = false; m.renderOrder = 3; m.visible = false; return m;
 }
 
+/** what nobody can see from down there */
+const DRY = new Set(['roads', 'buildings', 'fleet', 'furniture', 'streetlife', 'trees', 'range', 'grass', 'dinghies', 'fishing boats', 'yachts', 'regatta', 'three-master', 'gate', 'drift', 'humans', 'dogs', 'birds', 'signs']);
+
 /** -> step(dt), draw(camera), hall(p, at): keeps a camera inside; deep: everything above the water may be left out of the picture */
 export async function createUnder({ G, scene, cfg, Y, sea, hf, rest = async () => {} }) {
   const lite = !!cfg.lite || cfg.tier === 'low', group = new THREE.Group(); group.name = 'under'; scene.add(group); const near = 300;
   for (let a = U0, n = 8, i = 0; i < n; i++) { const w = (U1 - U0) / n; Y.put(floorPiece(a + w * i, a + w * (i + 1)), { near, shadow: false, name: 'tube floor' }); } await rest();
   const small = [], big = [], NR = 92; for (let i = 0; i <= NR; i++) { const u = U0 + 0.4 + (U1 - U0 - 0.8) * i / NR, p = spot(u), g = (dip(u + 1) - dip(u - 1)) / 2; (i % 4 === 2 ? big : small).push({ x: p[0], y: p[1], z: p[2], yaw: headAt(u), tilt: -Math.atan(g) }); } Y.many(rib(lite), small, { near: 190, shadow: false, name: 'ribs', part: 6 }); Y.many(ribBig(lite), big, { near: 230, shadow: false, name: 'big ribs', part: 4 });
   { const S = shell(), a = spot(U0), b = spot(U1); Y.many(S, [{ x: a[0], y: a[1], z: a[2], yaw: headAt(U0) }, { x: b[0], y: b[1], z: b[2], yaw: headAt(U1) + Math.PI }], { near: 1500, name: 'shells', part: 1 }); } await rest();
-  const pane = glass(sea, lite), blue = backdrop(), light = beams(lite ? 26 : 64), vents = []; { const r = dice(77); for (let i = 0; i < (lite ? 8 : 18); i++) { const u = 60 + 640 * (i + r()) / (lite ? 8 : 18), p = spot(u, (i % 2 ? 1 : -1) * (6.6 + 5 * r())), y = hf.sample(p[0], p[2]); if (y < -3 && y > -30) vents.push({ x: p[0], y: y + 0.05, z: p[2], h: -y - 0.1 }); } } const air = bubbles(vents, lite ? 9 : 16); group.add(pane, blue, light, air);
-  const reef = await createReef({ G, scene, cfg, hf, Y, rest }); await rest(); const life = createSealife({ G, scene, cfg, hf }); scene.add(life.group); await rest();
-  const A = new THREE.Vector3(), B = new THREE.Vector3(), self = { group, deep: false, inside: false, u: -1, dry: [], parts: { pane, blue, light, air }, life, reef,
+  const pane = glass(sea, lite), blue = backdrop(sea), light = beams(lite ? 30 : 84), vents = []; { const r = dice(77); for (let i = 0; i < (lite ? 8 : 18); i++) { const u = 60 + 640 * (i + r()) / (lite ? 8 : 18), p = spot(u, (i % 2 ? 1 : -1) * (6.6 + 5 * r())), y = hf.sample(p[0], p[2]); if (y < -3 && y > -30) vents.push({ x: p[0], y: y + 0.05, z: p[2], h: -y - 0.1 }); } } const air = bubbles(vents, lite ? 9 : 16); group.add(pane, blue, light, air);
+  const reef = await createReef({ G, scene, cfg, hf, Y, rest }); await rest(); const life = createSealife({ G, scene, cfg, hf }); scene.add(life.group, life.outer); await rest();
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), self = { group, deep: false, inside: false, wet: false, u: -1, dry: null, parts: { pane, blue, light, air }, life, reef,
     step(dt) { life.step(dt); },
     /** at: where the rider is */
     draw(camera, at) {
       const p = camera.position, [u, o, y] = inTube(p.x, p.y, p.z), in_ = u > U0 - 0.2 && u < U1 + 0.2 && o * o + y * y < R * R, by = u > -40 && u < LEN + 40 && Math.abs(o) < 260, wet = p.y < 0 && by; EYE.uEye.value.set(in_ ? 1 : 0, by ? gloom(u) : 1, 1, 0); A.set(...spot(u, 0, UP)); EYE.uEyeC.value.copy(A); B.set(...spot(u + 1, 0, UP)).sub(A).normalize(); EYE.uEyeT.value.copy(B);
-      self.inside = in_; self.u = u; const deep = wet && dip(u) + UP + R < -0.7 && p.y < -1.2; blue.visible = wet && p.y < -0.4; light.visible = air.visible = by && Math.abs(o) < 60; pane.visible = by || p.y > 0; reef.draw(u); { const q = at ? inTube(at.x, at.y, at.z) : [u, 0]; life.draw(Math.abs(q[1]) < 30 ? { u: q[0] } : null); }
+      self.inside = in_; self.wet = in_ && p.y < 1.0 || wet; self.u = u; const deep = wet && dip(u) + UP + R < -0.7 && p.y < -1.2; blue.visible = wet && p.y < -0.4; light.visible = air.visible = by && Math.abs(o) < 60; pane.visible = by || p.y > 0; reef.draw(u); { const q = at ? inTube(at.x, at.y, at.z) : [u, 0]; life.draw(Math.abs(q[1]) < 30 ? { u: q[0] } : null); }
+      if (deep && !self.dry) self.dry = scene.children.filter((o) => DRY.has(o.name)).map((o) => ({ o, was: true }));
       if (deep !== self.deep) { self.deep = deep; for (const q of self.dry) if (deep) { q.was = q.o.visible; q.o.visible = false; } else q.o.visible = q.was; } else if (deep) for (const q of self.dry) if (q.o.visible) { q.was = true; q.o.visible = false; }
     },
     /** a camera that would be outside the glass is brought in; before the tube begins and after it the way in is as wide as a funnel. at: where the rider is */

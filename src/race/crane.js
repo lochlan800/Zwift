@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Kit } from '../world/kit.js';
 import { U } from '../world/shared.js';
 import { butterfly } from './butterfly.js';
+import { pelican } from './pelican.js';
 
 const WHITE = [0.84, 0.76, 0.62], RED = [0.50, 0.014, 0.014], DEEP = [0.34, 0.008, 0.014], GOLD = [0.66, 0.30, 0.035], PAPER = 0, SPARK = 1;
 // its own simple paint: paper and silk with the sun on them or shining through, and no white shine, so that the red stays red wherever the sun stands
@@ -65,7 +66,7 @@ function createTail(mat, { tail, tailKinds }) {
   };
 }
 /** what flies: every world has its own. The numbers are explained in butterfly.js */
-const LOOKS = { crane: { parts: paperCrane, hinge: 0.10, paint, ribbon: true, halo: [1.0, 0.60, 0.20], tail: [[0.90, 0.34, 0.48], [0.95, 0.52, 0.10], [0.98, 0.70, 0.26]], tailKinds: [PAPER, SPARK, SPARK], much: [24, 15], beat: [6, 8], rest: 0.20, swing: 0.50, bob: 0.10, nose: [0.66, 0.24], size: 1.15 }, butterfly };
+const LOOKS = { crane: { parts: paperCrane, hinge: 0.10, paint, ribbon: true, halo: [1.0, 0.60, 0.20], tail: [[0.90, 0.34, 0.48], [0.95, 0.52, 0.10], [0.98, 0.70, 0.26]], tailKinds: [PAPER, SPARK, SPARK], much: [24, 15], beat: [6, 8], rest: 0.20, swing: 0.50, bob: 0.10, nose: [0.66, 0.24], size: 1.15 }, butterfly, pelican };
 /** at(s, off): a place on the road, { x, y, z, yaw }; look: which of them */
 export function createCrane({ scene, at, look = 'crane' }) {
   const F = LOOKS[look] || LOOKS.crane, size = F.size, mat = F.paint(), g = new THREE.Group(), [body, l, r] = F.parts().map((geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; }); l.position.y = r.position.y = F.hinge; g.scale.setScalar(size); g.visible = false; g.name = 'crane'; const tail = createTail(mat, F), silk = F.ribbon ? createRibbon(mat) : null, halo = createHalo(F.halo), uH = halo.material.uniforms; scene.add(g, tail.mesh, halo); if (silk) scene.add(silk.mesh);
@@ -88,7 +89,7 @@ export function createCrane({ scene, at, look = 'crane' }) {
       else { gone += dt; const q = at(me.s + 60 + gone * 26, mode === 'off' ? 14 : -9); Q.set(q.x, q.y + 9 + gone * 9, q.z); P.lerp(Q, Math.min(1, dt * 1.3)); yaw = Math.atan2(Q.x - P.x, Q.z - P.z); if (gone > 3.4) { off(); tail.step(dt, P, 0, 1); return; } }
       // far away it is a good deal bigger than life, so that you see it over the rider's shoulder; and it flies with its breast up, so that you look onto its wings from behind
       big += ((mode === 'fly' ? 0.72 + 0.98 * Math.min(1, gap / 18) : mode === 'caught' ? 0.66 : 1.2) - big) * Math.min(1, dt * 2.5); nose += ((mode === 'fly' ? F.nose[0] : F.nose[1]) - nose) * Math.min(1, dt * 2); g.scale.setScalar(size * big); tail.step(dt, P, mode === 'caught' ? F.much[0] : F.much[1], size * big);
-      const f = Math.sin(beat), up = F.rest + F.swing * f; l.rotation.z = -up; r.rotation.z = up; side += ((mode === 'caught' ? 0.45 : Math.sin(t * 0.8) * 0.30) - side) * Math.min(1, dt * 3); g.position.copy(P); g.position.y -= F.bob * f; g.rotation.set(0, yaw, 0); g.rotateZ(side); g.rotateX(-nose);
+      F.move?.(mat, { dt, t, beat, fast, mode }); const f = Math.sin(beat), up = F.rest + F.swing * f; l.rotation.z = -up; r.rotation.z = up; side += ((mode === 'caught' ? 0.45 : Math.sin(t * 0.8) * 0.30) - side) * Math.min(1, dt * 3); g.position.copy(P); g.position.y -= F.bob * f; g.rotation.set(0, yaw, 0); g.rotateZ(side); g.rotateX(-nose);
       g.updateMatrixWorld(); K.set(0, 0.12, -0.42).applyMatrix4(g.matrixWorld); along.set(me.x, me.y, me.z).sub(was); was.set(me.x, me.y, me.z); const mine = mode === 'caught'; short += ((mine ? 0.72 : 1) - short) * Math.min(1, dt * 3); if (silk) silk.step(dt, K, size * big * 0.9, show, mine && along.length() < 2 ? along.multiplyScalar(0.93) : null, short); halo.position.copy(P); uH.uWide.value = 1.9 * size * big; uH.uMuch.value = show * (mode === 'caught' ? 0.30 : 0.20) * (0.9 + 0.1 * Math.sin(t * 6)) * Math.min(1, t * 1.5) * (mode === 'away' || mode === 'off' ? Math.max(0, 1 - gone / 2.5) : 1);
     },
   };

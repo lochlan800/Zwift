@@ -75,7 +75,7 @@ export function land(seed = SEED) {
   const off = profile([[0, 9], [S.quay, 9], [S.quay + 30, 12], [S.rocks + 60, 13], [S.rocks + 260, 11], [S.head - 40, 26], [S.head + 40, 27], [S.beach + 10, 50], [S.beach + 80, 62], [S.prom - 40, 62], [S.prom + 40, 50], [S.climb + 60, 40], [S.via0 - 60, 34], [S.via0, 32]], 24), edge = (s, o) => { const p = way.at(s, o); return [p.x, p.z]; };
   const main = [[1990, 130], [1800, 96], [1600, 60], [1460, 30]]; for (let s = 0; s < S.via0 - 24; s += 8) { const r = ease(S.quay, S.quay + 40, s) * (1 - ease(S.beach - 10, S.beach + 40, s) * ease(S.prom + 30, S.prom - 10, s)); main.push(edge(s, off(s) + r * (4.2 * n(s / 34, 7.7) + 1.8 * n(s / 12, 3.1)))); } const mainN = main.length;
   main.push([-630, 166], [-598, 178], [-572, 186], [-584, 197], [-640, 198], [-700, 196], [-790, 198], [-880, 195], [-960, 186], [-1020, 160], [-1080, 100], [-1130, 14], [-1210, -96], [-1330, -196], [-1500, -276], [-1700, -326], [-1990, -350]);
-  const rock = [[-520, 249], [-534, 262], [-556, 286], [-590, 308], [-626, 336]], lo = profile([[S.via1, 34], [S.via1 + 200, 33], [S.top - 120, 36], [S.top + 40, 40], [S.down + 160, 36], [S.mouth - 70, 30], [S.mouth - 10, 12], [S.mouth + 30, 6.2], [S.slip + 60, 6.2]], 20); for (let s = S.via1 + 74; s < S.slip + 24; s += 8) { const r = ease(S.mouth, S.mouth - 60, s); rock.push(edge(s, lo(s) + r * (4.6 * n(s / 32, 2.7) + 2.0 * n(s / 11, 9.1)))); }
+  const rock = [[-520, 249], [-534, 262], [-556, 286], [-590, 308], [-626, 336]], lo = profile([[S.via1, 34], [S.via1 + 200, 33], [S.top - 120, 36], [S.top + 40, 40], [S.down + 24, 33], [S.down + 110, 15], [S.mouth - 90, 14], [S.mouth - 10, 11.5], [S.mouth + 30, 6.2], [S.slip + 60, 6.2]], 20); for (let s = S.via1 + 74; s < S.slip + 24; s += 8) { const r = ease(S.mouth, S.mouth - 60, s) * (1 - 0.48 * ease(S.down + 24, S.down + 110, s)); rock.push(edge(s, lo(s) + r * (4.6 * n(s / 32, 2.7) + 2.0 * n(s / 11, 9.1)))); }
   const isle = Array.from({ length: 64 }, (_, i) => { const a = i / 64 * TAU, r = ISLE[2] * (1 + 0.12 * n(Math.sin(a) * 1.4 + 5, Math.cos(a) * 1.4) + 0.05 * n(Math.sin(a) * 4, Math.cos(a) * 4 + 3)); return [ISLE[0] + Math.sin(a) * r, ISLE[1] + Math.cos(a) * r]; });
   const soft = (P, closed) => curve(P, { step: 4, soft: 2, closed }), cm = soft(main, false), cr = soft(rock, true), ci = soft(isle, true), mask = inside([...cm, [-1990, -1990], [1990, -1990]]); inside(cr, mask, 2); inside(ci, mask, 3);
   const dm = nearest(cm, 1000), dr = nearest(cr, 420, true), di = nearest(ci, 420, true), islets = [[118, 640, 44, 15], [720, 430, 58, 21], [668, 486, 22, 7], [-300, 742, 26, 9], [176, 700, 18, 5]];
@@ -92,7 +92,9 @@ export function land(seed = SEED) {
       let t = 4.5 + hills + town + fine * ease(6, 60, c); if (bed0.I[k] >= 0) { const g = bed0.D[k]; t = lerp(t, yOf(bed0, before.I, k) + fine * ease(8, 40, g) * 0.8 + town * ease(12, 150, g) + hills * ease(30, 320, g), ease(300, 20, g)); }
       const w = clamp(t * 0.52, 3.2, 26), wall = cliff(c / w) * t - 1.6 * (1 - cliff(c / 3)); y = lerp(wall, Math.min(t, -0.15 + c * 0.047 + 0.25 * n(x / 21, z / 21) * ease(4, 20, c)), b * ease(190, 90, c));
     } else if (m === 2) {
-      const c = dr.D[k]; let t = (up.I[k] >= 0 ? yOf(up, upper.I, k) + 2.5 * ease(24, 70, up.D[k]) + 5 * n(x / 60, z / 60) * ease(14, 60, up.D[k]) : 30); t = lerp(7, t, ease(-556, -636, x) + ease(330, 300, z) * 0); if (low.I[k] >= 0) t = Math.min(t, yOf(low, lower.I, k) + Math.max(0, low.D[k] - 5.2) * 1.75 + fine * ease(7, 20, low.D[k])); y = cliff(c / clamp(t * 0.52, 3.0, 27)) * t - 1.6 * (1 - cliff(c / 3));
+      const c = dr.D[k]; let w = 0, t = (up.I[k] >= 0 ? yOf(up, upper.I, k) + 2.5 * ease(24, 70, up.D[k]) + 5 * n(x / 60, z / 60) * ease(14, 60, up.D[k]) : 30); t = lerp(7, t, ease(-556, -636, x) + ease(330, 300, z) * 0); if (low.I[k] >= 0) t = Math.min(t, yOf(low, lower.I, k) + Math.max(0, low.D[k] - 5.2) * 1.75 + fine * ease(7, 20, low.D[k]));
+      if (low.I[k] >= 0) { const i = lower.I[low.I[k]], a = flat[Math.max(0, i - 1)], b = flat[Math.min(flat.length - 1, i + 1)], left = (x - flat[i][0]) * (b[1] - a[1]) - (z - flat[i][1]) * (b[0] - a[0]); if (left > 0) { w = ease(S.down + 10, S.down + 110, way.s[i]); t = lerp(t, Math.min(t, way.pts[i][1] + 0.3 + 0.25 * fine), w); } }   // (nothing between that road and the sea is higher than the road)
+      y = cliff(c / lerp(clamp(t * 0.52, 3.0, 27), clamp(t * 0.24, 2.6, 8), w)) * t - 1.6 * (1 - cliff(c / 3));
     } else if (m === 3) { const c = di.D[k]; y = -0.15 + 6.6 * ease(0, 62, c) ** 0.9 * (0.75 + 0.25 * ease(0, 20, c)) + fine * 0.5 * ease(20, 50, c); } else {
       // the bed of the sea: gentle before a beach, steep under the cliffs, sand in long low banks
       const a = dm.D[k], b = sandy[dm.I[k]] || 0, e = dr.D[k], f = di.D[k], deep = -19 - 7 * D.fbm(x / 380 + 4, z / 380, 3) - 2.2 * n(x / 90, z / 90) - 9 * ease(300, 1700, z); const from = (d, be) => lerp(lerp(-1.6, -6.5, ease(0, 14, d)) + lerp(0, deep + 6.5, ease(14, 330, d)), lerp(-0.15 - d * 0.052, deep, ease(60, 400, d)), be);
@@ -104,6 +106,7 @@ export function land(seed = SEED) {
   // the roadbeds: the two roads that cross each other are laid one after the other
   const lay = (q, I, free, flatTo, wide, drop) => { for (let k = 0; k < h.length; k++) { const d = q.D[k], i = q.I[k]; if (i < 0 || d > flatTo + wide) continue; const p = I[i], s = way.s[p]; if (free(s)) continue; h[k] = lerp(way.pts[p][1] - drop, h[k], ease(flatTo, flatTo + wide, d)); } }, never = () => false;
   lay(bed0, before.I, (s) => over(s), 6.4, 9, 0.14); lay(up, upper.I, (s) => over(s), 6.8, 8, 0.14); lay(low, lower.I, never, 4.6, 4, 0.14);
+  for (let k = 0; k < h.length; k++) { const d = low.D[k]; if (!(d < 15)) continue; const i = lower.I[low.I[k]], s = way.s[i], a = flat[Math.max(0, i - 1)], b = flat[Math.min(flat.length - 1, i + 1)]; if ((X(k % COLS) - flat[i][0]) * (b[1] - a[1]) - (X(Math.floor(k / COLS)) - flat[i][1]) * (b[0] - a[0]) > 0) continue; const w = ease(S.down + 6, S.down + 60, s) * ease(S.mouth + 24, S.mouth - 20, s); if (w > 0) h[k] = Math.min(h[k], way.pts[i][1] - 0.14 + 2.6 * Math.max(0, d - lerp(4.6, 8.6, w))); }   // (room between the road and the wall it was cut into: grass and flowers, and the noses of the rock)
   // (no straight edges down there: one kind of sea bed runs softly into the next)
   { const wide = 9, a = h.slice(), b = new Float32Array(h.length); for (let pass = 0; pass < 2; pass++) for (const [from, to, along, step] of [[a, b, 1, COLS], [b, a, COLS, 1]]) for (let r = 0; r < COLS; r++) { let sum = 0; const o = r * step; for (let i = -wide; i <= wide; i++) sum += from[o + clamp(i, 0, COLS - 1) * along]; for (let i = 0; i < COLS; i++) { to[o + i * along] = sum / (2 * wide + 1); sum += from[o + Math.min(COLS - 1, i + wide + 1) * along] - from[o + Math.max(0, i - wide) * along]; } } for (let k = 0; k < h.length; k++) if (mask[k] === 0 && h[k] < -2) h[k] = lerp(h[k], Math.min(a[k], -2), ease(-2, -6, h[k])); }
   // a mole of stones out to where the glass begins; then the bed of the sea beside the tube: banks of sand with the tube in a trough between them, a canyon that it hangs over, and a
@@ -118,9 +121,11 @@ export function land(seed = SEED) {
   const under = (x, z) => { const [u, o] = inTube(x, 0, z), e = Math.abs(o); return e > 190 || u < 0 || u > LEN ? null : { u, o, e, rift: rift(u, o) }; };
   const things = places({ way, S, D, H: reader(h), h, road: offRoad, edge, TOWN, ISLE }); for (const q of things.flat) q.y = level(h, q.x, q.z, q.r, q.soft, q.base !== undefined ? clamp(reader(h)(q.x, q.z), q.base + q.lo, q.base + q.hi) : undefined);
   for (let k = 0; k < h.length; k++) { for (const [q, I, w] of [[bed0, before.I, 5.4], [up, upper.I, 5.6], [low, lower.I, 4.4]]) { const i = q.I[k]; if (i >= 0 && q.D[k] < w && !over(way.s[I[i]])) h[k] = way.pts[I[i]][1] - 0.14; } }
+  // the rocks that stand in the sea (rocks.js) stand on something: the bottom comes up to them
+  for (const [ax, az, r] of STACKS) for (let j = Math.floor((az - r - 16 + HALF) / RES); j <= (az + r + 16 + HALF) / RES; j++) for (let i = Math.floor((ax - r - 16 + HALF) / RES); i <= (ax + r + 16 + HALF) / RES; i++) { const k = j * COLS + i; if (h[k] < -1) h[k] = Math.max(h[k], -1.0 - 0.62 * Math.max(0, Math.hypot(X(i) - ax, X(j) - az) - r + 1.5 * n(X(i) / 7, X(j) / 7))); }
   const H = reader(h), water = (x, z) => H(x, z) < SEA, shore = (x, z) => { const k = cell(x, z); return mask[k] === 1 ? dm.D[k] : mask[k] === 2 ? dr.D[k] : mask[k] === 3 ? di.D[k] : 0; };
   // ---- what the ground is. 0 grass, 2 wood, 4 under water, 5 sand, stone and paving (nothing grows), 6 mown, 7 scrub
-  const G = { seed, D, way, S, L, h, lc, H, things, water, far: shore, offRoad, alongRoad, over, sunk, road, mask, SEA, WIDE, ARC, ISLE, TOWN, coast: { main: cm, rock: cr, isle: ci, sandy, along: alongCoast, dm, dr, di }, islets };
+  const G = { seed, D, way, S, L, h, lc, H, things, water, far: shore, offRoad, alongRoad, over, sunk, road, mask, SEA, WIDE, ARC, ISLE, TOWN, coast: { main: cm, rock: cr, isle: ci, sandy, along: alongCoast, dm, dr, di }, islets, stacks: STACKS };
   const wood = G.wood = (x, z) => { const c = shore(x, z), m = mask[cell(x, z)]; if (m === 2) return 0.20 + 1.1 * D.fbm(x / 120 + 3, z / 120, 3) - 0.8 * ease(60, 24, offRoad(x, z)); if (m === 3) return -1; return ease(60, 420, c) * 0.95 - 0.30 + 0.95 * D.fbm(x / 210 + 7, z / 210, 3) - 0.9 * ease(80, 26, offRoad(x, z)) - 1.1 * ease(330, 200, Math.hypot((x - TOWN[0]) / 1.25, z - TOWN[1])); };
   const sandAt = G.sand = (k) => { const m = mask[k]; if (h[k] < 0.15) return 1; if (m === 1) { const b = sandy[dm.I[k]] || 0; return b * ease(66, 58, dm.D[k]) * ease(3.4, 2.9, h[k]); } return m === 3 ? ease(34, 20, di.D[k] + 7 * n(X(k % COLS) / 13, X(Math.floor(k / COLS)) / 13)) : 0; };
   /** sea grass, and corals: how much of them there is on the bed of the sea beside the tube */
@@ -154,12 +159,13 @@ export const soil = (G) => {
   const { D, S, road, way, wood, h } = G, { n, fbm } = D, map = new Uint8Array(COLS * COLS * 4);
   for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), q = k * 4, wet = h[k] < 0.1, d = road.D[k]; map[q] = 255 * G.sand(k); map[q + 1] = wet ? 255 * G.weed(x, z) : 255 * clamp(ease(0.05, 0.40, fbm(x / 70 + 3, z / 70, 3) + 0.34 * ease(30, 7, d)) * ease(0.40, 0.10, wood(x, z)), 0, 1); map[q + 2] = wet ? 255 * G.reef(x, z) : 255 * clamp(0.40 + 0.9 * fbm(x / 130 + 9, z / 130, 3), 0, 1); map[q + 3] = G.paved(x, z, k) ? 255 : 0; }
   return {
-    map, air: seaAir(),
+    map, air: seaAir(), shade: 0.45,
     grass: /* glsl */`vec3 soilGrass(vec3 g, vec4 a, vec4 b, vec4 c, float rough) { return mix(g, mix(vec3(0.215, 0.190, 0.082), vec3(0.105, 0.138, 0.040), smoothstep(0.28, 0.66, b.g * 0.6 + c.b * 0.4)), 0.66); }   // a dry coast: pale grass, green where there is a little shade`,
     land: /* glsl */`
 vec3 coastRock(vec3 w, vec3 N, vec4 n2, vec4 n3, vec4 n4) {   // limestone in layers, rusty where water runs down it, dark where the waves reach
   float y = w.y + 1.6 * (n2.g - 0.5) + 0.5 * (n3.r - 0.5), l = fract(y / 2.3), k = floor(y / 2.3); vec3 c = mix(vec3(0.360, 0.322, 0.262), vec3(0.560, 0.520, 0.440), soHash(vec2(k, 7.0)).x * 0.6 + 0.4 * n3.g) * (0.74 + 0.34 * n4.a + 0.14 * n3.b);
   c *= 1.0 - 0.38 * (1.0 - smoothstep(0.0, 0.12, l)); c = mix(c, vec3(0.400, 0.235, 0.110), smoothstep(0.56, 0.74, texture2D(uNoise, vec2(dot(w.xz, normalize(vec2(-N.z, N.x) + 1e-4)) / 9.0, w.y / 41.0)).g) * 0.45); c = mix(c, c * vec3(0.66, 0.66, 0.64), smoothstep(0.58, 0.76, n2.b) * 0.6);
+  float d = distance(w, cameraPosition); if (d < 60.0) { vec4 g1 = texture2D(uNoise, w.xz / 0.83 + w.y * 0.31), g2 = texture2D(uNoise, w.xz / 2.9 - w.y * 0.17); float k_ = 1.0 - smoothstep(18.0, 60.0, d); c *= 1.0 + k_ * (0.62 * (g1.g - 0.5) + 0.34 * (g1.a - 0.5)); c = mix(c, vec3(0.545, 0.515, 0.430) * (0.8 + 0.4 * g1.a), k_ * 0.55 * smoothstep(0.60, 0.68, g2.b)); c = mix(c, vec3(0.170, 0.165, 0.080) * (0.7 + 0.6 * g1.g), k_ * 0.60 * smoothstep(0.56, 0.68, g2.g)); }
   return mix(vec3(0.060, 0.055, 0.042) * (0.7 + 0.6 * n4.g), c, smoothstep(0.3, 1.5, w.y + 0.5 * (n3.g - 0.5)));
 }
 // the bed of the sea: bright sand in ripples, dark meadows of sea grass, and rock that everything has grown on
@@ -186,11 +192,11 @@ void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4
     vec2 q = mat2(0.94, 0.34, -0.34, 0.94) * w.xz / vec2(0.92, 0.62); float r = floor(q.y); q.x += 0.5 * mod(r, 2.0); vec4 h = soHash(vec2(floor(q.x), r)); float j = (1.0 - smoothstep(0.015, 0.045, min(min(fract(q.x), 1.0 - fract(q.x)), min(fract(q.y), 1.0 - fract(q.y))))) * (1.0 - smoothstep(0.03, 0.12, px)); vec3 st = mix(vec3(0.440, 0.405, 0.345), vec3(0.560, 0.525, 0.460), h.x) * (0.84 + 0.30 * n4.a) * (1.0 - 0.50 * j) * (0.88 + 0.24 * n3.g); float s = smoothstep(0.35, 0.65, so.a); alb = mix(alb, st, s * (1.0 - rock)); veg *= 1.0 - s; rgh = mix(rgh, 0.78, s);
   }
 }`,
-    road: /* glsl */`
+    road: `${G.ways.words}\n` + /* glsl */`
 void soilRoad(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) {   // smooth pale tarmac with a white edge
   float in_ = hw - abs(v), near = 1.0 - smoothstep(0.005, 0.030, px), fu = px * 0.8 + 1e-4, lane = exp(-pow((abs(v) - hw * 0.46) / 0.62, 2.0));
   c = vec3(0.150, 0.147, 0.145) * (0.90 + 0.20 * n2.g) * (1.0 + (n5.a - 0.5) * 0.46 * near) * (1.0 + 0.10 * lane); c = mix(c, vec3(0.400, 0.345, 0.260) * (0.8 + 0.4 * n5.g), smoothstep(0.42, 0.05, in_ + 0.7 * (n3.g - 0.5)) * 0.75);
-  float line = smoothstep(0.36 - fu, 0.38, in_) * (1.0 - smoothstep(0.48, 0.50 + fu, in_)) * (0.70 + 0.25 * n5.g); c = mix(c, vec3(0.66, 0.65, 0.62), line * clamp(0.12 / max(fu, 1e-4), 0.0, 1.0)); rough = 0.88;
+  float line = smoothstep(0.36 - fu, 0.38, in_) * (1.0 - smoothstep(0.48, 0.50 + fu, in_)) * (0.70 + 0.25 * n5.g); c = mix(c, vec3(0.66, 0.65, 0.62), line * clamp(0.12 / max(fu, 1e-4), 0.0, 1.0)); rough = 0.88; roadWays(w, u, v, hw, px, n2, n3, n5, c, rough);
 }`,
     flower: /* glsl */`
 bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notch, out float cup, out vec3 petal, out vec3 mid) {
@@ -203,6 +209,16 @@ bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notc
 }`,
   };
 };
+
+/** rocks that stand out in the sea: x, z, how thick, how high, how much they lean (no height: only the two feet of the gate of rock) */
+export const STACKS = [[-1092, 560, 7.5, 27, 0.02], [-1124, 612, 5.2, 17, -0.03], [-1078, 690, 6.0, 21, 0.03], [-1150, 470, 4.4, 12, 0], [-1096, 392, 5.6, 15, -0.02], [-760, 930, 6.4, 22, 0.02], [-706, 968, 4.2, 13, 0.02], [392, -196, 5.0, 11, 0.02], [300, -206, 3.6, 7, -0.03], [452, -168, 4.0, 8.5, 0.0], [-1109.5, 775.3, 6.5], [-1126.5, 796.7, 6.5]];
+
+/** what the road is made of (ways.js) */
+export const ways = ({ S }) => [
+  { s: -9, to: S.quay + 5, kind: 'stone', name: 'Harbour stones' }, { s: S.beach - 20, to: S.beach + 318, kind: 'sand' }, { s: S.beach + 318, to: S.prom + 44, kind: 'stone', name: 'The promenade', a: [0.385, 0.330, 0.265], b: [0.520, 0.470, 0.395], size: 0.78 },
+  { s: S.via0, to: S.via1, kind: 'stone', name: 'The old bridge', own: 1 }, { s: S.top - 4, to: S.down - 8, kind: 'stone', name: 'Lighthouse stones', a: [0.400, 0.365, 0.300], b: [0.540, 0.500, 0.430], size: 1.2 }, { s: S.mouth + 8, to: S.slip - 34, kind: 'shells' },
+  { s: S.slip - 34, to: S.dive, kind: 'stone', name: 'Stones of the mole', size: 1.5 }, { s: S.dive, to: S.land, kind: 'glass', own: 1, name: 'The glass road' }, { s: S.land, to: S.arc1 + 46, kind: 'stone', name: 'Stones of the mole', size: 1.5 }, { s: S.arc1 + 46, to: S.finish + 60, kind: 'sand' },
+];
 
 /** climbs without people along both sides: nobody stands in the tube under the sea (metres of the ride) */
 export const quiet = (G) => (a, b) => b > G.S.dive - G.S.start;
@@ -220,7 +236,7 @@ export const trees = { kinds: {
   birch: { shape: crown(0.44, 0.58), grow: { H: 5.0, R: 2.6, base: 0.22, trunk: 0.20, n1: 30, a0: 60, a1: 18, lift: 0.40, gnarl: 0.60, droop: 0.30, leader: 0.6 }, look: { col: [0.150, 0.185, 0.120], size: 0.050 } },
   beech: { bark: 5, shape: (t) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t - 0.36) / 0.66, 2.6)), 0.55), seeds: [2], grow: { H: 13.5, R: 5.6, base: 0.60, trunk: 0.30, n1: 26, a0: 66, a1: 22, lift: 0.52, gnarl: 0.30, gap2: 0.40, l2: 0.50, gap3: 0.23, spray: 0.70, flat: 0.34, droop: 0.02, bare: 0.50, leader: 0.72 }, look: { col: [0.050, 0.086, 0.026], size: 0.066, n: 12, gap: 0.022, spread: 1.05, tilt: 0.9, tuft: 3, sub: 2 } },
   conifer: { shape: (t) => (t < 0.24 ? 0.60 + 0.40 * Math.sin(t / 0.24 * Math.PI / 2) : Math.pow(Math.max(0, 1 - (t - 0.24) / 0.76), 0.80)), grow: { H: 12, R: 0.86, base: 0.035, trunk: 0.16, n1: 150, a0: 30, a1: 7, lift: 0.60, droop: 0.0, flat: 0.06, l2: 0.40, gap2: 0.26, gap3: 0.20, spray: 0.46 }, look: { col: [0.026, 0.050, 0.020] } },
-  thorn: { petals: true, seeds: [1, 6], look: { col: [0.66, 0.060, 0.300], size: 0.056, n: 10, gap: 0.042, spread: 0.9, tilt: 0.8, tuft: 3, sub: 2, flower: { ...SPRAY, n: 3, cup: 0.5, heart: [0.86, 0.80, 0.62], stalk: [0.070, 0.105, 0.030], leaf: [0.060, 0.120, 0.034], much: 0.55 } } },
+  thorn: { petals: true, seeds: [1, 6], shape: (t) => Math.pow(Math.max(0, 1 - Math.pow(t, 2.4)), 0.5), grow: { H: 1.9, R: 1.35, base: 0.01, trunk: 0.036, n1: 26, a0: 88, a1: 14, lift: 0.52, gnarl: 0.46, gap2: 0.150, l2: 0.50, gap3: 0.088, spray: 0.30, flat: 0.08, droop: 0.30, bare: 0.34, leader: 0.62 }, look: { col: [0.66, 0.060, 0.300], size: 0.050, n: 12, gap: 0.026, spread: 1.0, tilt: 0.8, tuft: 3, sub: 2, flower: { ...SPRAY, n: 3, cup: 0.5, heart: [0.86, 0.80, 0.62], stalk: [0.070, 0.105, 0.030], leaf: [0.060, 0.120, 0.034], much: 0.55 } } },
 }, bark: [0.42, 0.33, 0.27] };
 
 // kinds: holm oak (oak), plane (sycamore), olive (ash), tamarisk (birch), umbrella pine (beech), cypress (conifer), bougainvillea and oleander (thorn)
@@ -248,7 +264,7 @@ export function plant(G) {
 
 /** roads and trees, as main.js knows them from the map of a real ride (the sea is not among them: sea.js draws it) */
 export function features(G) {
-  const { way, S, L, over } = G, roads = [], piece = (a, b, more) => { const p = [], m = Math.max(1, Math.round((b - a) / 3)); for (let i = 0; i <= m; i++) { const q = way.at(a + (b - a) * i / m); p.push([q.x, q.y, q.z]); } roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, p, ...more }); };
+  const { way, S, L, over } = G, roads = [], piece = (a, b, more) => { const p = [], m = Math.max(1, Math.round((b - a) / 3)); for (let i = 0; i <= m; i++) { const q = way.at(a + (b - a) * i / m); p.push([q.x, q.y, q.z]); } roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, u0: a, p, ...more }); };
   const cut = [0, S.via0, S.via1, S.dive, S.land, L]; for (let i = 0; i + 1 < cut.length; i++) { const m0 = (cut[i] + cut[i + 1]) / 2, own = over(m0) || G.sunk(m0), a = cut[i], b = cut[i + 1], m = Math.max(1, Math.round((b - a) / 190)); for (let k = 0; k < m; k++) piece(a + (b - a) * k / m, a + (b - a) * (k + 1) / m, own ? { br: 1, _own: 1 } : {}); }
   const line = []; for (let s = 0; s <= L; s += 2) { const q = way.at(s, 1.2); line.push([q.x, q.y, q.z]); }   // (the rider keeps to the left of the middle)
   return { buildings: [], roads, rail: [], water: [], waterways: [], trees: plant(G), walls: [], courses: { coast: { name: 'Turquoise Coast', len: L, side: 'left', surface: 'road', closed: false, pts: line } } };

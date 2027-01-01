@@ -52,7 +52,7 @@ export class ChaseCamera {
     this.sg = 1; this.sgT = 0; this.sd = 3.5; this.ang = 0; this.bobPh = 0; this.clk = 0;
     this.bend = null; this.snap = this.swing = this.hold = false; this.holdT = 0; this.hP = new THREE.Vector3(); this.hL = new THREE.Vector3();   // turning round, see turnRound()
     this.spot = new THREE.Vector3(); this.spotN = 0; this.spotGo = 0; this.spotStay = 28; this.spotTick = 0; this.hidden = 0; this.unseen = false; this.sight = null;
-    this.pending = -1; this.fade = 0; this.noPick = false; this.dR = new THREE.Vector3(); this.lean = 0; this.climbs = null; this.track = null; this.cars = null; this.fly = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
+    this.pending = -1; this.fade = 0; this.noPick = false; this.dR = new THREE.Vector3(); this.lean = 0; this.climbs = null; this.track = null; this.cars = null; this.fly = null; this.rush = 1; this.rough = 0; this.jolt = 0; this.vista = null; this.calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; this.cut = 0;   // track: where the side camera drives (sidetrack.js); cut: 1 while things between it and the rider are taken away
   }
   get high() { return this.mode === 1; }
   setMode(m) {
@@ -101,6 +101,8 @@ export class ChaseCamera {
     v.addScaledVector(this.tmp2, dt);
     p.addScaledVector(v, dt);
   }
+  /** a calm moment, at the top of a climb: the camera behind the rider rises (up), falls back (back) and turns a little towards what there is to see (turn: radians, + to the left; dip: metres it looks further down), and comes back again after secs */
+  lookOut({ secs = 8.5, up = 3.0, back = 4.5, turn = 0, dip = 0.6 } = {}) { if (!this.calm) this.vista = { t: 0, secs, up, back, turn, dip }; }
   // clearance limit for camera at distance d behind rider along back vector
   _clipDistance(rider, back, maxD) {
     const bi = this.bi;
@@ -207,6 +209,12 @@ export class ChaseCamera {
       cp.y += Math.sin(e * Math.PI) * this.lift;
       this.fovOut = this.fFov + (this.fovLive - this.fFov) * e;
     } else { cp.copy(lp); cl.copy(ll); this.fovOut = this.fovLive; }
+    if (this.vista) {
+      const V = this.vista; V.t += dt; if (V.t >= V.secs) this.vista = null; else if (sh === SH.CHASE || sh === SH.CLOSE) {
+        const k = smoother(Math.max(0, Math.min(1, V.t / 2.8, (V.secs - V.t) / 3.0))), dx = riderPos.x - cp.x, dz = riderPos.z - cp.z, r = Math.hypot(dx, dz) + V.back * k, yaw = Math.atan2(dx, dz) + V.turn * 0.72 * k, lx = cl.x - cp.x, lz = cl.z - cp.z, far = Math.hypot(lx, lz), y2 = Math.atan2(lx, lz) + V.turn * k, ly = cl.y - cp.y;
+        cp.set(riderPos.x - Math.sin(yaw) * r, cp.y + V.up * k, riderPos.z - Math.cos(yaw) * r); cl.set(cp.x + Math.sin(y2) * (far + V.back * k), cp.y + ly - (V.up * 0.72 + V.dip) * k, cp.z + Math.cos(y2) * (far + V.back * k)); this.fovOut *= 1 + 0.10 * k;
+      }
+    }
     let roll = 0;
     // rough ground shakes the camera that rides along, a centimetre at most (not for people who ask their device for less movement)
     { const want = this.calm || !(sh === SH.CHASE || sh === SH.FPV || sh === SH.CLOSE) ? 0 : this.rough * Math.min(1, Math.max(0, (speed - 2) / 10)); this.jolt += (want - this.jolt) * (1 - Math.exp(-dt * 4)); }

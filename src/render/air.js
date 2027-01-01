@@ -113,7 +113,7 @@ export class AirEffect extends Effect {
   setDepthTexture(t) { this.u.tDepth.value = t; }
   setSize(w, h) { this.u.uFull.value.set(w, h); const a = Math.max(1, Math.ceil(w / this.div)), b = Math.max(1, Math.ceil(h / this.div)); this.a.setSize(a, b); this.b.setSize(a, b); }
   update(renderer) {
-    const s = this.sun.shadow, on = this.k > 0.01 && s && s.map && s.map.depthTexture && U.uAir.value.x + U.uAir.value.y + U.uAir.value.w > 1e-5; this.uniforms.get('uOn').value = on ? 1 : 0; if (!on) return;
+    const s = this.sun.shadow, on = !this.off && this.k > 0.01 && s && s.map && s.map.depthTexture && U.uAir.value.x + U.uAir.value.y + U.uAir.value.w > 1e-5; this.uniforms.get('uOn').value = on ? 1 : 0; if (!on) return;
     const c = this.eye, m = this.march.uniforms, e = c.projectionMatrix.elements; m.uProj.value.set(e[0], e[5]); this.u.uNear.value = c.near; this.u.uFar.value = c.far; m.uCamW.value.copy(c.matrixWorld); m.uEye.value.setFromMatrixPosition(c.matrixWorld);
     m.uK.value = this.k; m.tSun.value = s.map.depthTexture; for (let i = 0; i < 2; i++) { m.uSunM.value[i].copy(s.getMatrix(i)); m.uSunC.value[i].copy(s._cascadeData[i]); } m.uReach.value = Math.min(130, s._cascadeData[1].y * 0.98);
     const w = U.uWxTime.value; m.uDrift.value.set(w * 0.0021, w * 0.0013, 0);

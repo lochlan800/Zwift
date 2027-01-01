@@ -24,7 +24,7 @@ vec3 seaGlow = vec3(0.0);
 ${LOOK_GLSL}
 void main() {
   vec3 N = normalize(vN), E = normalize(cameraPosition - vW); ${two ? 'if (dot(N, E) < 0.0) N = -N;' : ''} vec3 al = vC; float sheen = 0.0, thru = 0.0, al_ = 1.0;
-  ${colour}
+  { ${colour} }
   vec3 D = normalize(vec3(uSunDir.x * 0.6, uSunDir.y + 0.3, uSunDir.z * 0.6)), q = tbAt(vW); float nl = dot(N, D), day = max(nl, 0.0) * 0.85 + 0.11 + thru * max(-nl, 0.0), dk = 1.0 - tbGloom(q.x);
   vec3 sun = uSunColor * uSunI * 0.3183, c = al * (sun * day + uSkyAmb * (0.62 + 0.38 * N.y)); if (sheen > 0.0) { vec3 R = reflect(-E, N); c += sheen * sun * (pow(max(dot(R, D), 0.0), 9.0) * 1.3 + 0.30 * smoothstep(-0.2, 0.9, R.y)) * (0.35 + al); }
   if (dk > 0.0) { float r = length(q.yz); vec2 h = normalize(vW.xz - vec2(TB_X, TB_Z)); vec3 A = -vec3(h.x * q.y, q.z, h.y * q.y) / max(r, 0.1); seaGlow += (al + 0.25 * sheen) * vec3(0.55, 1.00, 0.94) * 1.5 * dk * (0.30 + 0.70 * max(dot(N, A), 0.0)) * exp(-max(r - TB_R, 0.0) / 7.5); }   // the lamps of the glass road

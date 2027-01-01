@@ -41,7 +41,7 @@ export const LOOK_GLSL = /* glsl */`
 #ifndef SEA_LOOK
 #define SEA_LOOK
 uniform vec4 uEye; uniform vec3 uEyeC, uEyeT;
-const vec3 SEA_DN = vec3(0.190, 0.040, 0.026), SEA_EX = vec3(0.165, 0.040, 0.029), SEA_OWN = vec3(0.0030, 0.0118, 0.0138);   // what each metre of depth takes from the daylight; what each metre of the way takes from a colour; what the water itself adds to it
+const vec3 SEA_DN = vec3(0.118, 0.036, 0.026), SEA_EX = vec3(0.098, 0.036, 0.029), SEA_OWN = vec3(0.0030, 0.0118, 0.0138);   // what each metre of depth takes from the daylight; what each metre of the way takes from a colour; what the water itself adds to it
 // metres of water between the eye and a place d metres away; in_: the place is inside the tube
 float seaWay(vec3 rd, float d, bool in_) {
   float air = 0.0;

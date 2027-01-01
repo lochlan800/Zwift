@@ -89,3 +89,7 @@ html.level .burn-pop { --x: 0%; left: calc(10px + var(--sal)); right: auto; top:
   #lvDone { align-items: center; justify-content: flex-end; background: linear-gradient(180deg, transparent 20%, rgba(6, 10, 18, .55)); } .dn { --dx: 16px; --dy: 16px; margin: 0; max-height: 74%; } .dn h2 { font-size: 33px; } .dn-st svg { width: 42px; height: 42px; } .dn-n b { font-size: 22px; } .wl-t .wl-s { flex-wrap: wrap; gap: 6px 12px; } }
 @media (max-height: 480px) and (orientation: landscape) { .dn { --dx: 18px; --dy: 11px; } .dn h2 { font-size: 28px; } .dn-st svg { width: 34px; height: 34px; } .dn-b { flex-wrap: nowrap; gap: 8px; padding-top: 11px; } .dn-b:has([data-do="pair"]) { flex-wrap: wrap; } .dn-b [data-do="pair"] { flex-basis: 100% !important; } .dn-b .ride-btn { flex: 1 1 auto; width: auto; height: 44px; font-size: 15px; white-space: nowrap; } .dn-b .ghost-btn { height: 44px; padding: 0 11px; font-size: 13px; white-space: nowrap; } }
 @media (prefers-reduced-motion: reduce) { .dn, #lvDone, .dn-st svg.on, .wl.no { animation: none !important; } }
+
+/* what the road is made of, beside the name of the ride above its profile */
+.routename .way { color: var(--ink); opacity: .78; } .routename .way::before { content: '\00b7'; margin: 0 .6em; color: var(--muted); } .routename .way.new { animation: way-new 4.5s ease both; }
+@keyframes way-new { 0%, 55% { color: var(--accent2); opacity: 1; } 100% { color: var(--ink); opacity: .78; } }

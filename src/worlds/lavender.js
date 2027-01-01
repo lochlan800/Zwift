@@ -224,6 +224,9 @@ export function plant(G) {
 }
 
 /** roads, water and trees, as main.js knows them from the map of a real ride */
+/** what one hears under the wheels (ways.js): the old bridge, and the street of the village */
+export const ways = ({ S }) => [{ s: S.bridge - 17, to: S.bridge + 17, kind: 'stone', name: 'The old bridge', own: 1 }, { s: S.gate - 8, to: S.square + 48, kind: 'stone', name: 'Village stones', own: 1 }];
+
 export function features(G) {
   const { way, S, L, over, river, WATER: y } = G, roads = [], piece = (a, b, more) => { const p = [], m = Math.max(1, Math.round((b - a) / 3)); for (let i = 0; i <= m; i++) { const q = way.at(a + (b - a) * i / m); p.push([q.x, q.y, q.z]); } roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, p, ...more }); };
   const cut = [0, S.bridge - 17, S.bridge + 17, L]; for (let i = 0; i + 1 < cut.length; i++) { const own = over((cut[i] + cut[i + 1]) / 2), a = cut[i], b = cut[i + 1], m = Math.max(1, Math.round((b - a) / 190)); for (let k = 0; k < m; k++) piece(a + (b - a) * k / m, a + (b - a) * (k + 1) / m, own ? { br: 1, _own: 1 } : {}); }

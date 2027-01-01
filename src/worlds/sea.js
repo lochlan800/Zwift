@@ -37,11 +37,11 @@ function pictures() {
 /** for every point of the land: how deep (r, as a root), how far from the land (g, 0..102 m), sea grass and dark stones on the bottom (b), how much of the open sea's waves get here (a) */
 function chart(G) {
   const { h, D, coast: C, mask, islets, S } = G, map = new Uint8Array(COLS * COLS * 4), surf = new Float32Array(COLS * COLS), { fbm, n } = D; for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) {
-    const x = -1900 + i * 4, z = -1900 + j * 4, d = Math.max(0, -h[k]); let g = mask[k] ? 0 : Math.min(C.dm.D[k], C.dr.D[k], C.di.D[k]), e = 1; for (const [ax, az, r] of islets) g = Math.min(g, Math.max(0, Math.hypot(x - ax, z - az) - r));
+    const x = -1900 + i * 4, z = -1900 + j * 4, d = Math.max(0, -h[k]); let g = mask[k] ? 0 : Math.min(C.dm.D[k], C.dr.D[k], C.di.D[k]), e = 1; for (const [ax, az, r] of islets) g = Math.min(g, Math.max(0, Math.hypot(x - ax, z - az) - r)); let rk = 99; for (const [ax, az, r] of G.stacks || []) rk = Math.min(rk, Math.max(0, Math.hypot(x - ax, z - az) - r));
     const s = C.along[C.dm.I[k]]; if (s !== undefined && C.dm.D[k] < 260 && s < S.quay + 60) e = 1 - 0.80 * ease(260, 120, C.dm.D[k]) * ease(S.quay + 60, S.quay - 40, s) * ease(1700, 1400, x);   // the harbour is calm
     e *= 1 - 0.75 * ease(30, 10, C.dr.D[k]) * ease(40, 24, C.dm.D[k]) * (z > 150 && z < 300 ? 1 : 0);   // and so is the channel between the cliffs
     const q = fbm(x / 64 + 5, z / 64, 4) + 0.20 * n(x / 15, z / 15), grass = ease(0.06, 0.20, q) * ease(2.2, 4.5, d) * ease(26, 14, d), stones = mask[k] ? 0 : ease(26, 8, g) * (1 - (C.sandy[C.dm.I[k]] || 0) * ease(300, 200, C.dm.D[k])) * (C.di.D[k] < 200 ? 0 : 1) * ease(-0.10, 0.10, fbm(x / 22, z / 22 + 9, 3) + 0.05);
-    surf[k] = e; map[k * 4] = 255 * Math.sqrt(Math.min(1, d / 30)); map[k * 4 + 1] = 255 * Math.min(1, g / 102); map[k * 4 + 2] = 255 * Math.max(grass, stones * 0.85); map[k * 4 + 3] = 255 * e;
+    surf[k] = e; map[k * 4] = 255 * Math.sqrt(Math.min(1, d / 30)); map[k * 4 + 1] = 255 * Math.min(1, g / 102); map[k * 4 + 2] = 255 * Math.max(grass * 0.85, stones * 0.85, ease(8, 1, rk)); map[k * 4 + 3] = 255 * e;
   }
   const t = new THREE.DataTexture(map, COLS, COLS, THREE.RGBAFormat, THREE.UnsignedByteType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return { texture: t, map };
 }
@@ -58,7 +58,7 @@ float threads(vec2 p, float t) { float a = texture2D(uLace, p / 5.1 + vec2(0.021
 const BELOW = /* glsl */`
 vec3 below(vec3 w, vec3 V, float dist, vec2 s) {
   vec3 N = normalize(vec3(-s.x, 1.0, -s.y)), T = refract(V, -N, 1.333), deep = seaVeil(0.5, -abs(V.y) - 0.15, 70.0, mix(uEye.y, 1.0, 0.3)) * 1.15, c = deep; float way = seaWay(V, dist, false);
-  if (dot(T, T) > 0.5) { float ct = max(dot(T, N), 0.0), Fr = 0.02 + 0.98 * pow(1.0 - ct, 4.0), g = max(dot(T, uSunDir), 0.0); vec3 sky = skyLUT(normalize(vec3(T.x, max(T.y, 0.03), T.z))) * 1.12 + vec3(0.02, 0.10, 0.11) + uSunColor * uSunI * (0.060 * pow(g, 26.0) + 1.3 * pow(g, 700.0)); c = mix(sky, deep, Fr); }
+  float k0 = dot(V, N), open_ = smoothstep(0.0, 0.34, 1.0 - 1.777 * (1.0 - k0 * k0)); if (dot(T, T) > 0.5) { float ct = max(dot(T, N), 0.0), Fr = 1.0 - open_ * (1.0 - (0.02 + 0.98 * pow(1.0 - ct, 4.0))), g = max(dot(T, uSunDir), 0.0); vec3 sky = skyLUT(normalize(vec3(T.x, max(T.y, 0.03), T.z))) * 1.12 + vec3(0.02, 0.10, 0.11) + uSunColor * uSunI * (0.060 * pow(g, 26.0) + 1.3 * pow(g, 700.0)); c = mix(sky, deep, Fr); }
   return c * exp(-SEA_EX * way * 0.92) + seaVeil(-cameraPosition.y, V.y, way, uEye.y);
 }`;
 const VS = (near) => /* glsl */`
@@ -97,7 +97,7 @@ void main() {
   // foam: on the waves that break on the land, left lying behind them, round the rocks, and here and there on a crest out at sea
   float f = 0.4833 * g + 1.05 * t + 1.6 * sin(w.x * 0.031 + w.z * 0.017) + 0.9 * sin(w.x * 0.083 - w.z * 0.061), ph = fract(f * 0.15915 - 0.25 + 0.05 * (m1.b - 0.5)), lace = texture2D(uLace, w.xz / 6.3 + 0.6 * s).r, fine = texture2D(uLace, w.xz / 2.3 - 0.4 * s).r, near_ = exp(-g / 15.0) * e;
   float crest = (smoothstep(0.90, 0.99, ph) + smoothstep(0.10, 0.0, ph)) * smoothstep(0.34, 0.62, texture2D(uNoise, w.xz / 29.0 + t * 0.008).r + 0.35 * near_), foam = near_ * (crest * (0.55 + 0.75 * lace) + exp(-ph * 4.2) * (0.20 + 0.95 * lace) * 0.85), line = smoothstep(0.16, 0.02, deep) * smoothstep(-0.02, 0.03, deep) * (0.35 + 0.65 * fine) * step(g, 40.0);
-  float rocky = smoothstep(0.35, 0.75, c.z) * smoothstep(9.0, 1.0, g) * e; foam += rocky * (0.25 + 0.95 * fine) * (0.5 + 0.5 * sin(t * 1.7 + w.x * 0.33 + w.z * 0.27)); foam = max(foam * smoothstep(0.02, 0.12, deep), line * 0.8 * e);
+  float rocky = smoothstep(0.35, 0.75, c.z) * smoothstep(9.0, 1.0, g) * e; foam += rocky * (0.25 + 0.95 * fine) * (0.5 + 0.5 * sin(t * 1.7 + w.x * 0.33 + w.z * 0.27)); { float pil = smoothstep(0.86, 1.0, c.z) * e; foam += pil * pil * (0.16 + 1.25 * fine * (0.35 + 0.9 * lace)) * (0.62 + 0.38 * sin(t * 1.5 + w.x * 0.41 - w.z * 0.37)); }   // (pil: round the pillars of rock) foam = max(foam * smoothstep(0.02, 0.12, deep), line * 0.8 * e);
   float cap = smoothstep(0.70, 0.86, texture2D(uNoise, w.xz / 23.0 + t * vec2(0.012, -0.020)).g * 0.7 + 0.42 * big.g) * smoothstep(0.02, 0.24, vUp + 0.10 * far) * e * (1.0 - smoothstep(500.0, 1600.0, dist)) * smoothstep(4.0, 12.0, d); foam += cap * (0.25 + 0.9 * lace) * 0.8;
   foam = smoothstep(0.16, 0.78, foam) * (0.72 + 0.28 * fine); col = mix(col, vec3(0.80, 0.84, 0.84) * (L * (uSunDir.y * 0.85 + 0.22) + uSkyAmb * 0.9), clamp(foam, 0.0, 0.94));
   ${near ? 'col = seaBrim(w, col, L, light);' : ''}

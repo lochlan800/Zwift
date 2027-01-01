@@ -694,7 +694,7 @@ export async function createRoads(features, hf, lc, roadIdx, slicer, bIdx = null
   for (const r of features.roads) {
     const K = KIND[r.k];
     if (!K || r.tu || r._own || r.p.length < 2) continue;   // (_own: drawn by the world it belongs to)
-    const p = r.p, F = frames(p), hw = r._w / 2;
+    const p = r.p, F = frames(p), hw = r._w / 2; if (r.u0) for (let i = 0; i < p.length; i++) F.L[i] += r.u0;   // (u0: a made-up road counts its metres on from one piece to the next)
     const lift = K.lift;
     // where the road crosses the ride it lies in the slope of the ride (crossings.js): how much higher it is o metres to the left of point i
     const land = r._land ? (i, ox, oz) => (hf.sample(p[i][0] + ox, p[i][2] + oz) - p[i][1]) * r._land[i] : null;   // (a worn path follows the land from side to side as well)

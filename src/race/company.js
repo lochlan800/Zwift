@@ -1,5 +1,5 @@
 // Who comes along when you ride evenly: the animals of a world join you one by one, fly beside you and in front of you, and leave again when your legs get restless.
-// In the lavender evening they are swallows, by the lake of the valley white swans. moments.js decides how many of them there are; here is what they look like and how
+// In the lavender evening they are swallows, by the lake of the valley white swans, along the coast gulls (and dolphins: those belong to worlds/sealife.js). moments.js decides how many of them there are; here is what they look like and how
 // they fly. Every one has a place of its own near you (to the left, up, ahead) and is drawn to it as if by a soft spring, so they swoop in and out in curves.
 import * as THREE from 'three';
 import { U, GRID_GLSL } from '../world/shared.js';
@@ -39,6 +39,13 @@ function swan() {
   for (const s of [-1, 1]) B.flat(s > 0 ? [[0.05 * s, -0.10, -0.30], [0.085 * s, -0.095, -0.44], [0.045 * s, -0.09, -0.64], [0.02 * s, -0.095, -0.44]] : [[0.05 * s, -0.10, -0.30], [0.02 * s, -0.095, -0.44], [0.045 * s, -0.09, -0.64], [0.085 * s, -0.095, -0.44]], BLACK, BLACK); return B.done();
 }
 
+const GREY = [0.34, 0.38, 0.42], TIP = [0.020, 0.020, 0.024], YOLK = [0.78, 0.44, 0.05], SNOW = [0.86, 0.85, 0.82];
+function gull() {
+  const B = new Bird(); B.body([[-0.255, 0.010, 0.010, 0.4], [-0.190, 0.030, 0.006, 0.55], [-0.090, 0.056, 0, 0.9], [0.015, 0.068, -0.004, 0.98], [0.095, 0.058, 0], [0.150, 0.040, 0.010], [0.190, 0.037, 0.018], [0.220, 0.030, 0.018], [0.236, 0.013, 0.012, 0.9], [0.272, 0.009, 0.008, 0.9], [0.288, 0.002, 0.002]], 10, (z, up) => (z > 0.232 ? YOLK : z > 0.196 && z < 0.215 && Math.abs(up) < 0.45 ? [0.05, 0.05, 0.05] : SNOW));
+  B.wings(0.034, 0.030, [[0, 0.085, -0.085, 0.012], [0.10, 0.120, -0.078, 0.018], [0.24, 0.142, -0.052, 0.018], [0.36, 0.118, -0.046, 0.013], [0.49, 0.062, -0.062, 0.008], [0.60, -0.010, -0.092, 0.004], [0.685, -0.092, -0.118, 0]], (t, k) => (t > 0.95 ? SNOW : t > 0.74 ? TIP : mix3(GREY, SNOW, k > 0.9 ? 0.85 : 0)), (t, k) => (t > 0.80 ? [0.10, 0.10, 0.11] : mix3([0.70, 0.71, 0.71], SNOW, k)));
+  for (const s of [-1, 1]) { const a = [0.003 * s, 0.006, -0.19], b = [0.040 * s, 0.006, -0.245], c = [0.062 * s, 0.004, -0.335], d = [0.002 * s, 0.004, -0.350]; B.flat(s > 0 ? [a, b, c, d] : [a, d, c, b], SNOW, SNOW); } return B.done();
+}
+
 /** where they have their places, how they come, beat their wings (how often a second, how far, the outer half behind the inner one) and glide */
 export const COMPANY = {
   swallow: {
@@ -50,6 +57,12 @@ export const COMPANY = {
     n: 5, size: 1.0, parts: swan, elbow: 0.46, beat: 2.15, swing: [0.46, 0.42], rest: [0.10, -0.12], late: 1.0, lift: 0.14, glides: false, spring: 1.15, through: 0.42,
     place: (i, r) => ({ l: [0.3, -2.5, 2.9, -4.9, 5.3][i], u: [4.5, 4.0, 4.1, 3.6, 3.7][i], a: [13.5, 10.9, 10.7, 8.0, 7.8][i], wl: 0.16, wu: 0.13, wa: 0.30, f: 0.42 + 0.1 * r() }),
     come: (i) => [-15 - 3 * i, 9 + 1.5 * i, 24 + 4 * i], go: (i) => [-34 - 3 * i, 15 + 2 * i, 52 + 3 * i],
+  },
+  // (lazy: they only beat their wings when this is less than a slow wave, and sail on bent wings in between)
+  gull: {
+    n: 7, size: 1.28, parts: gull, elbow: 0.24, beat: 2.6, swing: [0.50, 0.40], rest: [0.26, -0.34], late: 0.9, lift: 0.06, glides: true, lazy: 0.45, slow: 0.75, spring: 1.35, through: 0.34,
+    place: (i, r) => ({ l: [1.9, -2.3, 3.5, -3.9, 0.3, 5.2, -5.4][i], u: [1.9, 2.5, 2.9, 1.8, 3.7, 2.2, 3.1][i], a: [5.2, 6.4, 8.4, 8.8, 11.2, 10.4, 12.0][i], wl: 0.75, wu: 0.42, wa: 0.95, f: 0.34 + 0.2 * r() }),
+    come: (i, r) => [15 + 10 * r(), 7 + 5 * r(), -4 + 18 * r()], go: (i, r) => [24 + 20 * r(), 12 + 9 * r(), 20 + 26 * r()],
   },
 };
 
@@ -85,7 +98,7 @@ export function createCompany({ scene, look }) {
         const P = b.at, f = P.f, q = b.on === 1 ? [P.l + P.wl * Math.sin(time * f * 1.3 + b.k), P.u + P.wu * Math.sin(time * f * 1.9 + b.k * 2.3), P.a + P.wa * Math.sin(time * f + b.k * 1.7)] : b.to, w = b.on === 1 ? K.spring : K.spring * 0.55; let side = 0; for (let j = 0; j < 3; j++) { const a = w * w * (q[j] - b.o[j]) - 1.5 * w * b.v[j]; if (j === 0) side = a; b.v[j] += a * dt; b.o[j] += b.v[j] * dt; }
         const [l, u, a] = b.o, x = me.x + fx * a + fz * l, y = me.y + Math.max(0.5, u), z = me.z + fz * a - fx * l, go = Math.max(3, me.v), vx = fx * (go + b.v[2]) + fz * b.v[0], vz = fz * (go + b.v[2]) - fx * b.v[0], h = Math.hypot(vx, vz) || 1, soft = 1 - Math.exp(-dt * 7);
         b.x = x; b.y = y; b.z = z; const t = Math.atan2(vx, vz); b.yaw += Math.atan2(Math.sin(t - b.yaw), Math.cos(t - b.yaw)) * (b.t < 0.05 && b.size < 0.05 ? 1 : soft); b.nose += (clamp(Math.atan2(b.v[1], h) * 1.1, -0.7, 0.7) - b.nose) * soft; b.bank += (clamp(-side * 0.13, -1.1, 1.1) - b.bank) * soft; b.size += ((b.on === 2 && b.t > 2.6 ? 0 : 1) - b.size) * (1 - Math.exp(-dt * 3.2));
-        const hard = !K.glides ? 1 : b.v[1] > 0.5 || b.t < 0.8 || Math.sin(time * 1.7 + b.k * 3) > -0.15 ? 1 : 0.10; b.hard += (hard - b.hard) * (1 - Math.exp(-dt * 9)); b.phase += dt * TAU * K.beat * (0.94 + 0.12 * Math.sin(b.k * 5));
+        const hard = !K.glides ? 1 : b.v[1] > 0.5 || b.t < 0.8 || Math.sin(time * (K.slow ?? 1.7) + b.k * 3) > (K.lazy ?? -0.15) ? 1 : 0.10; b.hard += (hard - b.hard) * (1 - Math.exp(-dt * 9)); b.phase += dt * TAU * K.beat * (0.94 + 0.12 * Math.sin(b.k * 5));
         A.setXYZW(n, x, y, z, b.yaw); B.setXYZW(n, b.nose + K.lift, b.bank, b.phase, K.size * b.size); C.setXYZW(n, b.hard, 0, 0, 0); n++;
       }
       g.instanceCount = n; A.needsUpdate = B.needsUpdate = C.needsUpdate = true; if (!n && !want) { mesh.visible = false; yaw = null; }
@@ -95,9 +108,21 @@ export function createCompany({ scene, look }) {
   return api;
 }
 
-/** what one hears of them: the twitter of swallows, the singing wings of swans. kit: worlds/sounds.js; how(): 0..1, how many of them are there. -> step(dt) */
+/** the call of a gull: a few notes that rise a little and fall, each lower than the one before. far: 0 close, 1 far off (softer, duller) */
+export function mew({ ctx, out }, { vol = 0.02, pan = 0, far = 0, n = 1 + Math.floor(Math.random() * 4), f = 820 + 260 * Math.random() } = {}) {
+  let t = ctx.currentTime + 0.02; const p = ctx.createStereoPanner(), b = ctx.createBiquadFilter(), v = ctx.createGain(); p.pan.value = pan; b.type = 'bandpass'; b.frequency.value = 1650 - 550 * far; b.Q.value = 0.9; v.gain.value = vol * (1 - 0.6 * far); b.connect(v).connect(p).connect(out);
+  for (let i = 0; i < n; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), l = (i ? 0.21 : 0.44) * (0.9 + 0.3 * Math.random()), q = f * (1 - 0.05 * i); o.type = 'sawtooth'; o.frequency.setValueAtTime(q * 0.86, t); o.frequency.linearRampToValueAtTime(q * 1.22, t + l * 0.28); o.frequency.exponentialRampToValueAtTime(q * 0.74, t + l); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + l * 0.24); g.gain.setValueAtTime(0.9, t + l * 0.55); g.gain.exponentialRampToValueAtTime(0.001, t + l); o.connect(g).connect(b); o.start(t); o.stop(t + l + 0.03); t += l + 0.05 + 0.06 * Math.random(); } setTimeout(() => p.disconnect(), 4500);
+}
+/** a dolphin: a quick row of clicks, and now and then a whistle that runs up and down */
+export function chatter({ ctx, out }, { vol = 0.02, pan = 0 } = {}) {
+  let t = ctx.currentTime + 0.02; const p = ctx.createStereoPanner(), g0 = ctx.createGain(); p.pan.value = pan; g0.gain.value = vol; g0.connect(p).connect(out); const n = 7 + Math.floor(Math.random() * 12), gap = 0.030 + 0.03 * Math.random(); for (let i = 0; i < n; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), f = 2300 + 500 * Math.sin(i * 0.7); o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.014); g.gain.setValueAtTime(0.8, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.018); o.connect(g).connect(g0); o.start(t); o.stop(t + 0.02); t += gap * (1 - 0.4 * i / n); }
+  if (Math.random() < 0.7) { const o = ctx.createOscillator(), g = ctx.createGain(), f = 2600 + 900 * Math.random(), l = 0.38 + 0.3 * Math.random(); t += 0.05; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.7, t + l * 0.45); o.frequency.exponentialRampToValueAtTime(f * 1.05, t + l); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.42, t + 0.05); g.gain.linearRampToValueAtTime(0.30, t + l * 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + l); o.connect(g).connect(g0); o.start(t); o.stop(t + l + 0.02); } setTimeout(() => p.disconnect(), 3500);
+}
+
+/** what one hears of them: the twitter of swallows, the singing wings of swans, the calls of gulls. kit: worlds/sounds.js; how(): 0..1, how many of them are there. -> step(dt) */
 export function companyVoice(kit, look, how) {
   const { ctx, out } = kit; if (look === 'swan') { const b = kit.bed({ f: 590, q: 4.5, vol: 0.10, lfo: COMPANY.swan.beat, deep: 0.9 }); return () => b.set(how(), 0.6); }
+  const call = { gull: mew, dolphin: chatter }[look]; if (call) { let due = 0.7; return (dt) => { const k = how(); if (k <= 0 || ctx.state === 'suspended') return; due -= dt; if (due > 0) return; due = 1.8 + 4.2 * Math.random() * (1.5 - k); call(kit, { vol: 0.022 * (0.7 + 0.5 * k), pan: Math.random() * 1.3 - 0.5 }); }; }
   let due = 0.4; return (dt) => {
     const k = how(); if (k <= 0 || ctx.state === 'suspended') return; due -= dt; if (due > 0) return; due = 0.35 + 1.5 * Math.random() * (1.4 - k); let t = ctx.currentTime + 0.02; const p = ctx.createStereoPanner(), n = 3 + Math.floor(Math.random() * 6); p.pan.value = Math.random() * 1.4 - 0.7; p.connect(out);
     for (let i = 0; i < n; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), f = 3300 + 2300 * Math.random(), l = 0.035 + 0.045 * Math.random(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.6 ? 1.35 : 0.78), t + l); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.026 * (0.6 + 0.4 * k), t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + l); o.connect(g).connect(p); o.start(t); o.stop(t + l + 0.02); t += l + 0.02 + 0.05 * Math.random(); } setTimeout(() => p.disconnect(), 2500);

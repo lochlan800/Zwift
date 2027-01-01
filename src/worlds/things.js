@@ -45,10 +45,10 @@ const MOVES = `\n if (kK == ${STREAM}.0) { float d = kG.x, q = uWxTime * 5.2 - d
      r = instanceMatrix[3].xz;
    #endif
    float a = smoothstep(0.0, 1.0, awakeAt(r, 4.5)), l = length(transformed); vec3 bud = vec3(transformed.xz * (0.30 - 0.20 * kG.y), l * 0.96).xzy; transformed = mix(bud * 0.66, transformed, a) * (1.0 + 0.22 * a * (1.0 - a) * 4.0); }`;
-const OWN = { uniforms: {}, vertexPars: '', pars: '', paint: '', glow: '', move: '', leaf: null };
+const OWN = { uniforms: {}, vertexPars: '', pars: '', paint: '', glow: '', move: '', leaf: null, fragment: null };
 /** materials that only one world has: it says so before it builds anything (paint, glow, move: more of the chains above; leaf: the kind the sun shines through like a leaf) */
 export const extend = (o) => { Object.assign(OWN, o); };
-const more = () => ({ uniforms: { uLamp: LAMP, ...WAKE, ...OWN.uniforms }, vertexPars: WAKE_GLSL + OWN.vertexPars, pars: ` uniform float uLamp;${WAKE_GLSL} ${CALM_GLSL} float lampOn(vec2 p) { float a = awakeAt(p, 2.5); return a * (1.0 + 2.4 * waking(a)); }${OWN.pars}`, paint: PAINTS + OWN.paint, glow: GLOWS + OWN.glow, move: MOVES + OWN.move, leaf: OWN.leaf });
+const more = () => ({ uniforms: { uLamp: LAMP, ...WAKE, ...OWN.uniforms }, vertexPars: WAKE_GLSL + OWN.vertexPars, pars: ` uniform float uLamp;${WAKE_GLSL} ${CALM_GLSL} float lampOn(vec2 p) { float a = awakeAt(p, 2.5); return a * (1.0 + 2.4 * waking(a)); }${OWN.pars}`, paint: PAINTS + OWN.paint, glow: GLOWS + OWN.glow, move: MOVES + OWN.move, leaf: OWN.leaf, fragment: OWN.fragment });
 let own = null;
 /** the one material of everything in a world (print: a picture for signs) */
 export const material = (print = null) => (own ||= kitMaterial(print, 'world', more()));

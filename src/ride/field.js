@@ -18,7 +18,7 @@ export class Lane {
     const n = this.n = Math.max(2, Math.floor(line.length / STEP) + 1), a = () => new Float32Array(n), still = { set() { return this; } };
     this.line = line; this.lead = line.lead || 0; this.lap = line.lap; this.closed = line.closed; this.length = line.length; this.g = a(); this.vm = a(); this.k = a();
     // (walked along from the start, or each place would be looked for from the beginning)
-    line._seg = 0; for (let i = 0; i < n; i++) { const s = Math.min(i * STEP, line.length - 1e-3); line.at(s, still, true); this.g[i] = line.gradient(s); this.vm[i] = line.vmax(s); this.k[i] = line.bend(s); } line._seg = 0;
+    line._seg = 0; for (let i = 0; i < n; i++) { const s = Math.min(i * STEP, line.length - 1e-3); line.at(s, still, true); this.g[i] = line.gradient(s) + (line.drag ? line.drag(s) : 0); this.vm[i] = line.vmax(s); this.k[i] = line.bend(s); } line._seg = 0;
     const next = (i) => (i + 1 < n ? i + 1 : this.closed ? Math.ceil(this.lead / STEP) % n : n - 1);
     // the least there is over the next 24 m: nobody goes to a side that is about to end
     const least = (v) => { const o = a(); for (let i = 0; i < n; i++) { let m = Infinity, j = i; for (let k = 0; k < 24 / STEP; k++) { m = Math.min(m, typeof v === 'number' ? v : v[Math.min(j, v.length - 1)]); j = next(j); } o[i] = m; } return o; };

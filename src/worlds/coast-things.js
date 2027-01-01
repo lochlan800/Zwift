@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { createSea } from './sea.js';
 import { createUnder } from './under.js';
+import { createRocks } from './rocks.js';
 import { ring, createGate } from './gate.js';
 import { createDrift } from './drift.js';
-import { nearBy } from './sounds.js';
+import { coastSound } from './coast-sounds.js';
 import { Kit, IRON } from '../world/kit.js';
 import { Yard, createPrint, material, LAMP, PAINT, WOOD, METAL, CLOTH, PRINT, STONE, LIME } from './things.js';
 import { dice, CUT, DARK, OAK } from './masonry.js';
@@ -30,7 +31,7 @@ vec3 glimpse(vec3 d, float t) {
 export async function build(G, { scene, renderer, hf, cfg, heightTex, rest = async () => {} }) {
   coastKinds(); LAMP.value = 0.22; const T = G.things, { way, S, SEA, WIDE } = G, lite = cfg.lite || cfg.tier === 'low', at = (x, z) => hf.sample(x, z), R = dice(7177), stand = (q, more) => ({ ...q, y: at(q.x, q.z), ...more }), by = (s, o, turn = 0) => { const p = way.at(s, o); return { x: p.x, z: p.z, y: at(p.x, p.z), yaw: p.yaw + turn }; };
   const print = createPrint([{ text: 'TURQUOISE COAST', sub: 'LEVEL 3', bg: '#0f4f7a', fg: '#fff4dc' }, { text: 'CORAL BAY ICES', bg: '#e8557a', fg: '#ffffff' }]), Y = new Yard({ scene, print: print.texture });
-  const sea = createSea({ G, scene, renderer, cfg, under: true }); await rest(); const under = await createUnder({ G, scene, cfg, Y, sea, hf, rest });
+  const sea = createSea({ G, scene, renderer, cfg, under: true }); await rest(); const under = await createUnder({ G, scene, cfg, Y, sea, hf, rest }), rocks = await createRocks({ G, cfg, Y, rest });
   // ---- the town: whole streets of the same few houses, each near and far
   const near = lite ? 75 : cfg.tier === 'high' ? 180 : 120; for (let i = 0; i < HOUSES.length; i++) { const L = T.houses.filter((q) => q.kind === i).sort((a, b) => a.x - b.x).map((q) => ({ x: q.x, y: q.front ? q.road + 0.04 : q.y, z: q.z, yaw: q.yaw })); if (!L.length) continue; Y.many(house(i), L, { near, name: 'house', part: 3 }); Y.many(house(i, true), L, { from: near - 1, near: 2600, name: 'house far', part: 6, shadow: !lite }); await rest(); }
   const one = (k, q, o) => Y.many(k, [{ x: q.x, y: q.y, z: q.z, yaw: q.yaw }], o); one(church(), T.church, { near: 420, name: 'church' }); one(church(true), T.church, { from: 419, near: 4000, name: 'church far', shadow: false }); await rest();
@@ -61,7 +62,7 @@ export async function build(G, { scene, renderer, hf, cfg, heightTex, rest = asy
   const where = { x: r.x, y: ry + 4.25, z: r.z, yaw: r.yaw }; Y.many(ring({ body: [0.66, 0.60, 0.50], band: [0.10, 0.34, 0.36], trim: [0.80, 0.62, 0.40], kind: LIME, flower: [5, [0.80, 0.30, 0.14], GOLD], foot: [0.62, 0.56, 0.46] }), [where], { near: 1800, name: 'ring' }); const gate = createGate({ scene, at: where, cfg, glimpse: GLIMPSE, glow: [0.45, 1.0, 0.86] }); await rest();
   // ---- the start
   const a = way.at(S.start, 0); Y.many(startArch(9.4), [{ x: a.x, y: a.y, z: a.z, yaw: a.yaw }], { near: 420, name: 'start arch' }); Y.many(board(4.6, 0.94, print.uv[0]), [{ x: a.x, y: a.y + 4.35, z: a.z, yaw: a.yaw + Math.PI }], { near: 320, shadow: false, name: 'board' }); { const K = new Kit(), side = (s, o, y) => { const p = way.at(s, o); return [p.x, way.at(s, 0).y + y, p.z]; }, cols = [CORAL, WHITE, BLUE, LEMON, AQUA]; for (let s = S.start + 17, i = 0; s < S.quay - 30; s += 19, i++) flags(K, side(s, -WIDE / 2 - 6.4, 6.2), side(s + (i % 2 ? 6 : -6), QO - 1.7, 4.6), 15, 0.7, cols); for (let s = S.beach + 20, i = 0; s < S.prom; s += 48, i++) flags(K, side(s, -WIDE / 2 - 4.6, 5.4), side(s + 6, WIDE / 2 + 3.4, 5.0), 12, 0.6, cols); Y.put(K, { shadow: false, near: 700, name: 'flags' }); }
-  const spray = createDrift({ scene, cfg, heightTex, n: 420, box: [34, 8], size: 0.014, fall: 0.03, sway: 0.9, glow: 1.0, shape: 'spark', c0: [1.0, 0.96, 0.86], c1: [0.80, 0.95, 1.0], much: 'float driftMuch(vec2 p) { return 0.5; }' });
-  console.info('things', Y.list.length, 'parts,', Math.round(Y.list.reduce((n, q) => n + q.m.geometry.attributes.position.count / 3 * (q.m.count || 1), 0) / 1000), 'thousand triangles,', fleet.list.reduce((n, q) => n + q.at.length, 0), 'boats'); void nearBy; void PAINT; void METAL; void CLOTH; void OAK; void CHALK;
-  let t = 0; const k = lite ? 0.75 : 1; return { yard: Y, gate, sea, fleet, under, hide: [], hall: under.hall, step(dt) { t += dt; lamp.rotation.y = t * 0.9; gate.step(dt); spray.step(dt); fleet.step(dt); under.step(dt); }, draw(camera, tall, at) { Y.update(camera, k); fleet.draw(camera, k); spray.draw(camera, tall); under.draw(camera, at); } };
+  const spray = createDrift({ scene, cfg, heightTex, n: 300, box: [30, 7], size: 0.026, fall: 0.16, sway: 1.3, spin: 1.6, glow: 0, shape: 'petal', c0: [0.70, 0.085, 0.26], c1: [0.88, 0.40, 0.54], much: 'float driftMuch(vec2 p) { return 0.42; }' });   // petals of the bougainvilleas in the breeze
+  console.info('things', Y.list.length, 'parts,', Math.round(Y.list.reduce((n, q) => n + q.m.geometry.attributes.position.count / 3 * (q.m.count || 1), 0) / 1000), 'thousand triangles,', fleet.list.reduce((n, q) => n + q.at.length, 0), 'boats'); void PAINT; void METAL; void CLOTH; void OAK; void CHALK;
+  let t = 0; const k = lite ? 0.75 : 1; return { sound: coastSound(G, under), yard: Y, gate, sea, fleet, under, rocks, herds: { dolphin: under.life.escort }, hide: [], hall(p, at) { under.hall(p, at); rocks.hall(p, at); }, get wet() { return under.wet; }, step(dt) { t += dt; lamp.rotation.y = t * 0.9; gate.step(dt); spray.step(dt); fleet.step(dt); under.step(dt); }, draw(camera, tall, at) { Y.update(camera, k); fleet.draw(camera, k); spray.draw(camera, tall); under.draw(camera, at); } };
 }
