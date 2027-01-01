@@ -22,7 +22,7 @@ export class Lane {
     const next = (i) => (i + 1 < n ? i + 1 : this.closed ? Math.ceil(this.lead / STEP) % n : n - 1);
     // the least there is over the next 24 m: nobody goes to a side that is about to end
     const least = (v) => { const o = a(); for (let i = 0; i < n; i++) { let m = Infinity, j = i; for (let k = 0; k < 24 / STEP; k++) { m = Math.min(m, typeof v === 'number' ? v : v[Math.min(j, v.length - 1)]); j = next(j); } o[i] = m; } return o; };
-    this.left = least(typeof room === 'number' ? room : room.left); this.right = least(typeof room === 'number' ? room : room.right); this.road = !!room.road;
+    this.left = least(typeof room === 'number' ? room : room.left); this.right = least(typeof room === 'number' ? room : room.right); this.road = !!room.road; this.race = !!room.race;
   }
   /** the place in the tables of s metres along the line */
   i(s) { return Math.min(this.n - 1, Math.floor(this.line.wrapS(s) / STEP)); }
@@ -122,7 +122,7 @@ export class Field {
     const y = this.you; y.o = me.off || 0; y.to = me.to ?? y.o; y.v = me.v || 0; y.rel = 0;
   }
   // where somebody likes to ride when they are alone: on a road nearer to the kerb than you, so that you can go past on the right as you should; on a trail anywhere
-  _likes(r) { const l = this.lane, L = l.left[r.i]; return l.road ? Math.min(L, 0.1 + r.side * 0.95) : clamp((r.side * 2 - 1) * 0.6, -l.right[r.i], L); }
+  _likes(r) { const l = this.lane, L = l.left[r.i]; return l.race ? L - (L + l.right[r.i]) * (0.05 + 0.9 * r.side) : l.road ? Math.min(L, 0.1 + r.side * 0.95) : clamp((r.side * 2 - 1) * 0.6, -l.right[r.i], L); }
   // laid out afresh (you have just turned round): nobody where you are
   _settle(me) { for (const r of this.riders) { let o = this._likes(r); if (Math.abs(r.rel) < 5 && Math.abs(o - (me.off || 0)) < YOU_WIDE) o = (me.off || 0) + (r.n & 1 ? -1 : 1) * 0.98; r.o = r.to = o; r.ov = 0; r.cap = Infinity; r.push = r.thin = 0; } }
 

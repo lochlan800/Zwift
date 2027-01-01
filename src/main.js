@@ -1001,7 +1001,7 @@ function startRide() {
   setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
-  if (world.level) world.level.start({ watts: levels.line(), body: { kg: riderMass() }, byHand: !devices.driving, skipFilm: DEV && new URLSearchParams(location.search).get('film') === '0' });
+  if (world.level) world.level.start({ watts: levels.line(), body: { kg: riderMass() }, byHand: !devices.driving, again: !!(levels.progress.done[C.id] && levels.progress.done[C.id].tries), skipFilm: DEV && new URLSearchParams(location.search).get('film') === '0' });
 }
 ui.ride.addEventListener('click', startRide);
 // ---- turning round: the rider slows down, swings round in the road and rides back the other way (ride/turn.js)

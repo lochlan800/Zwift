@@ -255,10 +255,10 @@ void main() {
 const SHADOW_FRAG_LEAF = /* glsl */`uniform sampler2D uLeafA; varying vec2 vUv; void main() { if (texture2D(uLeafA, vUv).a < 0.5) discard; gl_FragColor = vec4(1.0); }`;
 
 export function treeMaterials(kind, atlas, bark, lod, rich = true) {
-  const uKind = { value: new THREE.Vector4(kind.base, kind.H, kind.R, kind.bark) }, uni = { ...U, uKind, uLod: lod.uLod, uEye: lod.uEye, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark } };
+  const uKind = { value: new THREE.Vector4(kind.base, kind.H, kind.R, kind.bark) }, uni = { ...U, uKind, uLod: lod.uLod, uEye: lod.uEye, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark }, ...(DRESS.uniforms || {}) };   // (DRESS.uniforms: what a made-up world's trees ask for)
   const D = DRESS.text, leaf = new THREE.ShaderMaterial({ uniforms: uni, defines: rich ? { RICH: 1 } : {}, vertexShader: D(LEAF_VERT), fragmentShader: D(LEAF_FRAG), side: THREE.DoubleSide }), wood = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: WOOD_VERT, fragmentShader: D(WOOD_FRAG) });
   if (LITE.on) { lightly(leaf, D(leafVert(LEAF_VERT)), D(LEAF_LITE), true); leaf.defines.THIN = thin(); lightly(wood, D(woodVert(WOOD_VERT)), WOOD_LITE); }
-  const shade = (share, w) => new THREE.ShaderMaterial({ uniforms: { ...uni, uLod: { value: new THREE.Vector4(0, 0, 1e9, share) } }, defines: { SHADOW: 1 }, vertexShader: w ? WOOD_VERT : LEAF_VERT, fragmentShader: w ? 'void main() { gl_FragColor = vec4(1.0); }' : SHADOW_FRAG_LEAF, side: THREE.DoubleSide });
+  const shade = (share, w) => new THREE.ShaderMaterial({ uniforms: { ...uni, uLod: { value: new THREE.Vector4(0, 0, 1e9, share) } }, defines: { SHADOW: 1 }, vertexShader: w ? WOOD_VERT : D(LEAF_VERT), fragmentShader: w ? 'void main() { gl_FragColor = vec4(1.0); }' : SHADOW_FRAG_LEAF, side: THREE.DoubleSide });
   return { leaf, wood, shadeLeaf: [shade(S1 * 0.83 * (LITE.on ? 0.7 : 1), false), shade(SHADOW_FAR_SHARE / 1.08, false)], shadeWood: shade(0, true) };
 }
 
@@ -296,6 +296,6 @@ export async function bakeFar(renderer, kinds, atlas, bark, tile) {
   const f = { a: sizedPicture(renderer, m[0], 4), b: mipTexture(tile > 128 ? m[1].slice(1) : m[1], 2), c: mipTexture(tile > 128 ? m[2].slice(1) : m[2], 2) }; renderer.initTexture(f.b); renderer.initTexture(f.c); return f;   // (directions and light of a far tree are fine at half the size)
 }
 export function farMaterial(kinds, far, lod) {
-  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: DRESS.text(FAR_VERT), fragmentShader: DRESS.text(FAR_FRAG), side: THREE.DoubleSide }); return LITE.on ? lightly(m, DRESS.text(farVert(FAR_VERT)), DRESS.text(FAR_LITE), true) : m;
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...(DRESS.uniforms || {}), uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: DRESS.text(FAR_VERT), fragmentShader: DRESS.text(FAR_FRAG), side: THREE.DoubleSide }); return LITE.on ? lightly(m, DRESS.text(farVert(FAR_VERT)), DRESS.text(FAR_LITE), true) : m;
 }
 export { leafAtlas };

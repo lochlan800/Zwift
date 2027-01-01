@@ -17,7 +17,7 @@ float ltHash(float x) { return fract(sin(x * 12.9898 + 4.1) * 43758.5453); }
 // The colour of the land from above, painted once by the full paint (terrain.js) with one dot for each reading of the map: fields, gardens, the floor of the woods, yards.
 export function landPicture(renderer, mat, uniforms, pars) {
   const w = Math.min(4096, U.uGridSize.value.x), h = Math.min(4096, U.uGridSize.value.y), rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
-  const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...uniforms, uTurfC: { value: new THREE.Vector3(1e7, 1e7, 64) } }, depthTest: false, depthWrite: false,
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, ...uniforms, ...(SOIL.still || {}), uTurfC: { value: new THREE.Vector3(1e7, 1e7, 64) } }, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `#include <common>
       varying vec2 vUv;

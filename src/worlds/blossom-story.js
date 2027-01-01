@@ -9,9 +9,9 @@ export function story(G) {
     // which stretches sleep until you wake them: reach = how far to both sides
     asleep: [{ s: 130, to: 430, reach: 46 }, { s: climb - 34, to: top + 14, reach: 120 }, { s: pier, to: isle, reach: 60 }],
     film: [
-      { secs: 4.2, fov: 52, from: [P(600, -26, 7.5), [moon.x + 6, moon.y + 6 || 66, moon.z - 30]], to: [P(662, -30, 4.2), [moon.x + 2, 65, moon.z - 14]], title: ['Level 1', 'Blossom Valley', 'A spring morning, and half of it is still asleep'] },
-      { secs: 3.6, fov: 46, from: [P(2330, 26, 15), P(2860, 30, 20)], to: [P(2470, 24, 14), P(2890, 30, 18)], title: ['Wake it up', '', 'Push hard, and the blossom opens in front of you'] },
-      { secs: 3.8, fov: 48, from: [P(end - 120, -16, 9), [ring.x, 67.5, ring.z]], to: [P(end - 46, -9, 4.4), [ring.x, 68, ring.z]], gate: true, title: ['The gate', '', 'It opens for the <b>first 10</b> of 20 riders'] },
+      { secs: 4.2, fov: 52, from: [P(600, -26, 7.5), [moon.x + 6, moon.y + 6 || 66, moon.z - 30]], to: [P(662, -30, 4.2), [moon.x + 2, 65, moon.z - 14]], title: ['Level 1', 'Blossom Valley', 'A spring morning by the lake'] },
+      { secs: 5, fov: 50, from: [[768, 117, -374], [850, 98, -222]], to: [[789, 111, -332], [850, 99, -222]], wave: [1, 380, 800], title: ['Wake it up', '', 'Parts of the valley are still asleep. <b>Push hard, and the blossom opens in front of you</b>'] },
+      { secs: 3.8, fov: 48, from: [P(end - 104, 0, 3.4), P(end + 8, -1.2, 4.4)], to: [P(end - 70, -0.6, 2.9), P(end + 8, -1.2, 4.8)], gate: true, title: ['The gate', '', 'It opens for the <b>first 10</b> of 20 riders'] },
     ],
     moments: [
       { kind: 'wake', part: 0, s: 96, to: 430, name: 'The avenue', title: 'Wake up the cherry trees!', won: 'The avenue is in flower!' },

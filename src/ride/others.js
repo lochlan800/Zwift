@@ -11,7 +11,7 @@ const wanted = () => { try { return localStorage.getItem(KEY) !== '0'; } catch (
 /** course: its settings; route, back: the lines of the ride there and back (back: or null); roads: all roads and paths; surface(line) -> (s, off): the height of the ground */
 export async function createOthers({ scene, cfg, course, route, back, roads, figure, surface, leanFor, seed, rivals = null }) {
   // in the parks the lap is short: two thirds of them are enough there. rivals: { who, kits }, other people than the club, who cannot be sent home (the levels)
-  const trail = !!course.surface.cornerMu, who = rivals ? rivals.who : trail ? CLUB.filter((_, i) => i % 3 !== 1) : CLUB, lane = (line) => new Lane(line, roomBeside(line, roads, trail));
+  const trail = !!course.surface.cornerMu, who = rivals ? rivals.who : trail ? CLUB.filter((_, i) => i % 3 !== 1) : CLUB, lane = (line) => new Lane(line, roomBeside(line, roads, trail, !!rivals));
   const field = new Field({ there: lane(route), back: back ? () => lane(back) : null, who, crr: course.surface.crr }), view = await createFieldView({ scene, cfg, field, figure, surface, leanFor, ...(rivals ? { who, kits: rivals.kits } : {}) });
   let on = !!rivals || wanted(), turned = false; const day = () => (seed ? seed : Math.floor(Math.random() * 1e9)), near = [], best = [], O = {
     field, view,

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { U, AERIAL_GLSL, GRID_GLSL } from '../world/shared.js';
 import { GROUND } from '../world/ground.js';
+import { WAKE, WAKE_GLSL } from './wake.js';
 
 const SHAPES = {
   petal: 'float d = length(vec2(q.x / 0.92, q.y / (0.60 + 0.34 * q.x))) + 0.5 * smoothstep(0.5, 0.95, q.x) * (1.0 - smoothstep(0.0, 0.18, abs(q.y))); if (d > 1.0) discard;',
@@ -17,18 +18,19 @@ export function createDrift({ scene, cfg, heightTex, n = 900, box = [34, 9], siz
   const N = Math.round(n * (cfg.lite ? 0.34 : cfg.tier === 'low' ? 0.4 : cfg.mobile ? 0.6 : cfg.tier === 'high' ? 1.6 : 1)), g = new THREE.InstancedBufferGeometry(), A = new Float32Array(N * 4); for (let i = 0; i < N * 4; i++) A[i] = Math.abs(Math.sin(i * 12.9898 + 3.7) * 43758.5453) % 1;
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('aP', new THREE.InstancedBufferAttribute(A, 4)); g.instanceCount = N;
   const soft = shape === 'flake' || shape === 'spark', v3 = (c) => `vec3(${c.map((x) => (+x).toFixed(4)).join(', ')})`, own = { uHeight: { value: heightTex }, uSoil: GROUND.uSoil || { value: null }, uMuch: { value: 1 }, uPx: { value: 0.001 }, uDT: { value: 0 }, uBlow: { value: new THREE.Vector2(0.9, 0.35) } };
-  const mat = new THREE.ShaderMaterial({ uniforms: { ...U, ...own }, transparent: soft, depthWrite: !soft, side: THREE.DoubleSide,
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...U, ...WAKE, ...own }, transparent: soft, depthWrite: !soft, side: THREE.DoubleSide,
     vertexShader: /* glsl */`
 #include <common>
 attribute vec4 aP; uniform highp sampler2D uHeight; uniform sampler2D uSoil; uniform float uMuch, uPx, uDT, uSunI; uniform vec2 uBlow; uniform vec3 uSkyAmb; varying vec3 vCol; varying vec3 vQ;
 ${AERIAL_GLSL}
 ${GRID_GLSL}
+${WAKE_GLSL}
 ${much}
 float landAt(vec2 p) { vec2 g = clamp((p - uGridOrigin) / uGridRes, vec2(0.0), uGridSize - 1.001), i = floor(g), f = g - i; ivec2 c = ivec2(i); return mix(mix(texelFetch(uHeight, c, 0).r, texelFetch(uHeight, c + ivec2(1, 0), 0).r, f.x), mix(texelFetch(uHeight, c + ivec2(0, 1), 0).r, texelFetch(uHeight, c + ivec2(1, 1), 0).r, f.x), f.y); }
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); vQ = vec3(0.0); const vec2 B = vec2(${box[0].toFixed(1)}, ${box[1].toFixed(1)}); float q = fract(aP.w * 7.31), t = uDT;
   vec2 xz = aP.xz * B.x + uBlow * t * (0.7 + 0.6 * q) + ${sway.toFixed(3)} * vec2(sin(t * (1.3 + q) + aP.w * 40.0), cos(t * (1.0 + aP.w) + q * 50.0)); xz = mod(xz - cameraPosition.xz + 0.5 * B.x, vec2(B.x)) - 0.5 * B.x + cameraPosition.xz;
-  float here = driftMuch(xz) * uMuch; if (q > here) return; float y = B.y * fract(aP.y - t * ${fall.toFixed(3)} * (0.75 + 0.5 * aP.w) / B.y), g = max(landAt(xz), ${level === null ? '-1e4' : level.toFixed(2)}); vec3 p = vec3(xz.x, g + y + ${low.toFixed(3)}, xz.y);
+  float aw = awakeAt(xz, 9.0), here = driftMuch(xz) * uMuch * aw + 0.9 * waking(aw); if (q > here) return; float y = B.y * fract(aP.y - t * ${fall.toFixed(3)} * (0.75 + 0.5 * aP.w) / B.y), g = max(landAt(xz), ${level === null ? '-1e4' : level.toFixed(2)}); vec3 p = vec3(xz.x, g + y + ${low.toFixed(3)}, xz.y);
   float far = distance(p, cameraPosition), s = ${size.toFixed(4)} * (0.75 + 0.55 * aP.w), e = smoothstep(0.0, 0.5, y) * smoothstep(B.y, B.y * 0.8, y) * (1.0 - smoothstep(B.x * 0.34, B.x * 0.49, far)) * smoothstep(0.7, 1.9, far); if (e <= 0.0) return;
   float least = 1.15 * far * uPx, thin = min(1.0, s / least); s = max(s, least);
   float a = t * ${spin.toFixed(2)} * (0.6 + q) + aP.w * 30.0, b = t * ${(spin * 0.7).toFixed(2)} * (0.6 + aP.w) + q * 30.0; vec3 X = vec3(cos(a) * cos(b), sin(b), sin(a) * cos(b)), Y = normalize(cross(X, vec3(sin(a * 0.7), 0.6, cos(b * 1.3)))), N = cross(X, Y);

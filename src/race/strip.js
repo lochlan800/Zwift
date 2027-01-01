@@ -38,7 +38,7 @@ export function createScreen({ root, title, name, when }) {
       html(say, !race.racing ? `<b>The first ${GOES} go through</b>` : n === 1 ? `<b>You are leading!</b> ${f(gaps.back1)} s in front` : ok ? `<b>You go through</b> · ${n <= 3 ? `${f(gaps.win)} s to the front` : `${f(gaps.back)} s in front of 11th`}` : `<b>${f(gaps.to)} s to 10th place</b> · the first ${GOES} go through`);
     },
     /** the card of a moment: { kind, title, text, n, unit, good, fill (0..1), me (0..1), it (0..1), ends: 'won' | 'lost', secs } or null */
-    card(c) { showing = c; if (!c) { on(M.box, false); hold = 0; return; } on(M.box, true); M.box.dataset.kind = c.kind; M.box.dataset.ends = c.ends || ''; html(M.i, svg(c.ends === 'won' ? SIGN.tick : c.ends === 'lost' ? SIGN.miss : SIGN[c.kind] || SIGN.view)); put(M.b, c.title); html(M.span, c.text || ''); S.tell(c); hold = c.secs || 0; holdT = 0; M.box.classList.remove('new'); void M.box.offsetWidth; M.box.classList.add('new'); },
+    card(c) { showing = c; if (!c) { on(M.box, false); hold = 0; return; } on(M.box, true); M.box.dataset.kind = c.kind; M.box.dataset.ends = c.ends || ''; html(M.i, svg(c.ends === 'won' ? SIGN.tick : c.ends === 'lost' ? SIGN.miss : SIGN[c.kind] || SIGN.view)); put(M.b, c.title); html(M.span, c.text || ''); S.tell(c); hold = c.secs || 0; holdT = 0; M.box.classList.remove('pops'); void M.box.offsetWidth; M.box.classList.add('pops'); },
     /** the same card with new numbers */
     tell(c) { on(M.n, c.n != null); if (c.n != null) { put(M.nb, String(c.n)); put(M.ne, c.unit || ''); M.n.classList.toggle('good', !!c.good); } on(M.bar, c.fill != null); if (c.fill != null) { const w = (x) => `${(100 * Math.max(0, Math.min(1, x))).toFixed(1)}%`; css(M.fill, 'width', w(c.fill)); on(M.me, c.me != null); on(M.it, c.it != null); if (c.me != null) css(M.me, 'left', w(c.me)); if (c.it != null) css(M.it, 'left', w(c.it)); } if (c.text != null) html(M.span, c.text); },
     step(dt) { if (hold > 0 && (holdT += dt) > hold) { const was = showing; S.card(null); return was; } return null; },
@@ -54,7 +54,7 @@ export function createScreen({ root, title, name, when }) {
     talk(dt, camera) { if (!talk) return; talk.t -= dt; const r = talk.view; if (talk.t <= 0 || !r.on) { talk = null; on(bub, false); return; } v.set(r.x, r.y + 2.05 * r.r.who.size, r.z).project(camera); const ok = v.z < 1 && Math.abs(v.x) < 0.9 && v.y < 0.8 && v.y > -0.6; on(bub, ok); if (ok) bub.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((0.5 - v.y * 0.5) * innerHeight - 20).toFixed(1)}px, 0) translate(-50%, -100%)`; },
     get talking() { return !!talk; },
     /** a title of the film: [small, big, under it], or null */
-    titles(t) { on(film, !!t); if (t) { [...film.children].forEach((e, i) => { e.innerHTML = t[i] || ''; }); film.classList.remove('new'); void film.offsetWidth; film.classList.add('new'); } },
+    titles(t) { on(film, !!t); if (t) { [...film.children].forEach((e, i) => { e.innerHTML = t[i] || ''; }); film.classList.remove('pops'); void film.offsetWidth; film.classList.add('pops'); } },
   };
   return S;
 }

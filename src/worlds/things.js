@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Kit, PAINT, WOOD, METAL, CLOTH, SLATE, PRINT, kitMaterial } from '../world/kit.js';
 import { U, LITE } from '../world/shared.js';
+import { WAKE, WAKE_GLSL } from './wake.js';
 
 export { PAINT, WOOD, METAL, CLOTH, SLATE, PRINT };
 /** materials of the worlds: roof tiles, thatch, things that glow, lacquer, hewn stone, lit paper, cloth that streams in the wind, marble */
@@ -17,14 +18,14 @@ const PAINTS = /* glsl */`
         else if (kK == ${STONE}.0) { float q = texture2D(uNoise, vec2(kP.x + kP.z, kP.y * 1.3) * 0.9).g; al *= 0.64 + 0.40 * q + 0.34 * (f.a - 0.2); al = mix(al, vec3(0.072, 0.092, 0.032), smoothstep(0.54, 0.76, n.b * 0.5 + f.r * 0.5) * 0.62); kR = 0.92; por = 0.5; }
         else if (kK == ${MARBLE}.0) { float q = texture2D(uNoise, vec2(kP.x + kP.z * 0.7, kP.y) * 0.33).g; al *= 0.90 + 0.14 * f.g; al = mix(al, al * vec3(0.66, 0.66, 0.72), smoothstep(0.035, 0.0, abs(q - 0.5)) * 0.5); kR = 0.24; por = 0.05; }
         else if (kK == ${STREAM}.0) { kR = 0.9; al *= 0.94 + 0.10 * f.g; }`;
-const GLOWS = `\n if (kK == ${GLOW}.0) totalEmissiveRadiance += kC * uLamp * 6.0; else if (kK == ${PAPER}.0) totalEmissiveRadiance += kC * uLamp * (0.75 + 0.5 * texture2D(uNoise, kG * 0.7).g) * 1.6;`;
+const GLOWS = `\n if (kK == ${GLOW}.0) totalEmissiveRadiance += kC * uLamp * lampOn(vAerialWorld.xz) * 6.0; else if (kK == ${PAPER}.0) totalEmissiveRadiance += kC * uLamp * lampOn(vAerialWorld.xz) * (0.75 + 0.5 * texture2D(uNoise, kG * 0.7).g) * 1.6;`;
 // cloth that streams from a pole: kG.x is how far from where it is held (metres), kG.y goes round or across it
 const MOVES = `\n if (kK == ${STREAM}.0) { float d = kG.x, q = uWxTime * 5.2 - d * 2.7 + aK.y * 7.0;
    #ifdef USE_INSTANCING
      q += instanceMatrix[3].x * 0.7 + instanceMatrix[3].z;
    #endif
    float w = min(1.0, d * 0.55); transformed.x += sin(q) * 0.16 * w * d * 0.55; transformed.y += (cos(q * 0.77 + 1.0) * 0.10 - 0.10) * w * d * 0.6; }`;
-const more = () => ({ uniforms: { uLamp: LAMP }, pars: ' uniform float uLamp;', paint: PAINTS, glow: GLOWS, move: MOVES });
+const more = () => ({ uniforms: { uLamp: LAMP, ...WAKE }, pars: ` uniform float uLamp;${WAKE_GLSL} float lampOn(vec2 p) { float a = awakeAt(p, 2.5); return a * (1.0 + 2.4 * waking(a)); }`, paint: PAINTS, glow: GLOWS, move: MOVES });
 let own = null;
 /** the one material of everything in a world (print: a picture for signs) */
 export const material = (print = null) => (own ||= kitMaterial(print, 'world', more()));

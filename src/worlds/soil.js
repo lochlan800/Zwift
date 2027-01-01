@@ -14,9 +14,10 @@ import * as THREE from 'three';
 import { SOIL } from '../world/shared.js';
 import { GROUND } from '../world/ground.js';
 import { COLS } from './lay.js';
+import { WAKE, WAKE_GLSL } from './wake.js';
 
 const COMMON = /* glsl */`
-uniform sampler2D uSoil;
+uniform sampler2D uSoil; ${WAKE_GLSL}
 vec4 soHash(vec2 p) { vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
 // petals lying about, each one where they are near, their colour further off: rgb, and in a how much of the ground they cover. much 0..1, px metres to a pixel
 vec4 soPetals(vec2 p, float much, float px, vec3 c0, vec3 c1, int layers) {
@@ -38,7 +39,7 @@ const put = (t, a, b, name) => { const i = t.indexOf(a); if (i < 0 || t.indexOf(
 /** before any material of the ground is made */
 export function dressSoil({ map, grass, land, road, blade, flower, litter }) {
   const tex = new THREE.DataTexture(map, COLS, COLS, THREE.RGBAFormat, THREE.UnsignedByteType); tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
-  GROUND.uSoil = { value: tex };
+  GROUND.uSoil = { value: tex }; Object.assign(GROUND, WAKE); SOIL.still = Object.fromEntries(Object.entries(WAKE).map(([k, u]) => [k, { value: u.value.map((v) => v.clone()) }]));   // (still: the light way paints its land once, as it is when everything is awake)
   const common = COMMON.replaceAll('uniform sampler2D uNoise;', ''), done = new Set();
   SOIL.done = done;
   SOIL.text = (t) => {
