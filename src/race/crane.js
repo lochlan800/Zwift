@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Kit } from '../world/kit.js';
 import { U } from '../world/shared.js';
+import { butterfly } from './butterfly.js';
 
 const WHITE = [0.84, 0.76, 0.62], RED = [0.50, 0.014, 0.014], DEEP = [0.34, 0.008, 0.014], GOLD = [0.66, 0.30, 0.035], PAPER = 0, SPARK = 1;
 // its own simple paint: paper and silk with the sun on them or shining through, and no white shine, so that the red stays red wherever the sun stands
@@ -43,16 +44,16 @@ function createRibbon(mat) {
 }
 
 // ---- a soft golden light round it, so that the eye finds it at once
-function createHalo() {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uMuch: { value: 0 }, uWide: { value: 1 } },
-    vertexShader: 'varying vec2 vQ; uniform float uWide; void main() { vQ = position.xy; vec4 c = viewMatrix * vec4(modelMatrix[3].xyz, 1.0); c.xy += position.xy * uWide; c.z -= uWide * 1.1; gl_Position = projectionMatrix * c; }', fragmentShader: 'varying vec2 vQ; uniform float uMuch; void main() { float r = length(vQ), a = pow(max(0.0, 1.0 - r), 2.4); gl_FragColor = vec4(vec3(1.0, 0.60, 0.20) * a * uMuch, 1.0); }' }));
+function createHalo(colour) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uMuch: { value: 0 }, uWide: { value: 1 }, uGlow: { value: new THREE.Vector3(...colour) } },
+    vertexShader: 'varying vec2 vQ; uniform float uWide; void main() { vQ = position.xy; vec4 c = viewMatrix * vec4(modelMatrix[3].xyz, 1.0); c.xy += position.xy * uWide; c.z -= uWide * 1.1; gl_Position = projectionMatrix * c; }', fragmentShader: 'varying vec2 vQ; uniform float uMuch; uniform vec3 uGlow; void main() { float r = length(vQ), a = pow(max(0.0, 1.0 - r), 2.4); gl_FragColor = vec4(uGlow * a * uMuch, 1.0); }' }));
   m.name = 'crane-halo'; m.frustumCulled = false; m.renderOrder = 4; m.visible = false; return m;
 }
 
-const TAIL = 46, PETALS = [[0.90, 0.34, 0.48], [0.95, 0.52, 0.10], [0.98, 0.70, 0.26]];
+const TAIL = 46;
 /** the petals and sparks it leaves behind: one thing with a few small faces that are put where the crane has just been. */
-function createTail(mat) {
-  const K = new Kit(); for (let i = 0; i < TAIL; i++) K.face([0, 0, 1], [0.6, 0, 0], [0, 0, -1], [-0.6, 0, 0], PETALS[i % 3], i % 3 ? SPARK : PAPER);
+function createTail(mat, { tail, tailKinds }) {
+  const K = new Kit(); for (let i = 0; i < TAIL; i++) K.face([0, 0, 1], [0.6, 0, 0], [0, 0, -1], [-0.6, 0, 0], tail[i % 3], tailKinds[i % 3]);
   const geo = K.done(), P = geo.attributes.position, home = P.array.slice(), each = home.length / 3 / TAIL, L = Array.from({ length: TAIL }, (_, i) => ({ t: 9, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, a: i * 2.4, b: i * 1.7, s: 0 })), mesh = new THREE.Mesh(geo, mat), u = new THREE.Vector3(), E = new THREE.Euler(), M = new THREE.Matrix4(); P.setUsage(THREE.DynamicDrawUsage); P.array.fill(0); mesh.frustumCulled = false; mesh.castShadow = false; mesh.name = 'crane-tail'; mesh.visible = false; let next = 0, due = 0;
   return {
     mesh, get on() { return L.some((q) => q.t < q.life); },
@@ -63,30 +64,32 @@ function createTail(mat) {
     },
   };
 }
-/** at(s, off): a place on the road, { x, y, z, yaw } */
-export function createCrane({ scene, at, size = 1.15 }) {
-  const mat = paint(), g = new THREE.Group(), [body, l, r] = paperCrane().map((geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; }); l.position.y = r.position.y = 0.10; g.scale.setScalar(size); g.visible = false; g.name = 'crane'; const tail = createTail(mat), silk = createRibbon(mat), halo = createHalo(), uH = halo.material.uniforms; scene.add(g, tail.mesh, silk.mesh, halo);
-  const P = new THREE.Vector3(), Q = new THREE.Vector3(), from = new THREE.Vector3(), K = new THREE.Vector3(), was = new THREE.Vector3(), along = new THREE.Vector3(); let t = 0, beat = 0, short = 1, mode = '', gone = 0, gap = 27, yaw = 0, fast = 0.4, side = 0, big = 1, nose = 0.5, show = 0;
-  const off = () => { g.visible = halo.visible = silk.mesh.visible = false; mode = ''; show = 0; };
+/** what flies: every world has its own. The numbers are explained in butterfly.js */
+const LOOKS = { crane: { parts: paperCrane, hinge: 0.10, paint, ribbon: true, halo: [1.0, 0.60, 0.20], tail: [[0.90, 0.34, 0.48], [0.95, 0.52, 0.10], [0.98, 0.70, 0.26]], tailKinds: [PAPER, SPARK, SPARK], much: [24, 15], beat: [6, 8], rest: 0.20, swing: 0.50, bob: 0.10, nose: [0.66, 0.24], size: 1.15 }, butterfly };
+/** at(s, off): a place on the road, { x, y, z, yaw }; look: which of them */
+export function createCrane({ scene, at, look = 'crane' }) {
+  const F = LOOKS[look] || LOOKS.crane, size = F.size, mat = F.paint(), g = new THREE.Group(), [body, l, r] = F.parts().map((geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; }); l.position.y = r.position.y = F.hinge; g.scale.setScalar(size); g.visible = false; g.name = 'crane'; const tail = createTail(mat, F), silk = F.ribbon ? createRibbon(mat) : null, halo = createHalo(F.halo), uH = halo.material.uniforms; scene.add(g, tail.mesh, halo); if (silk) scene.add(silk.mesh);
+  const P = new THREE.Vector3(), Q = new THREE.Vector3(), from = new THREE.Vector3(), K = new THREE.Vector3(), was = new THREE.Vector3(), along = new THREE.Vector3(); let t = 0, beat = 0, short = 1, mode = '', gone = 0, gap = 27, yaw = 0, fast = 0.4, side = 0, big = 1, nose = F.nose[0], show = 0;
+  const off = () => { g.visible = halo.visible = false; if (silk) silk.mesh.visible = false; mode = ''; show = 0; };
   const api = {
     room: 1,   // 0.5…1: how wide its circle round you may be (a phone held upright sees less to the sides)
     group: g, get on() { return g.visible || tail.mesh.visible; },
     /** where it is while it can still be caught (for its mark on the screen), or null */
     get place() { return mode === 'fly' && t > 0.5 ? P : null; }, get size() { return size * big; },
     /** it comes down out of the trees and flies in front of you */
-    come(s) { mode = 'fly'; gap = 27; gone = 0; g.visible = halo.visible = true; const q = at(s + 46, -6); P.set(q.x, q.y + 11, q.z); yaw = q.yaw; t = 0; show = 0; silk.lay(P, K.set(Math.sin(yaw), 0, Math.cos(yaw)), size); },
+    come(s) { mode = 'fly'; gap = 27; gone = 0; g.visible = halo.visible = true; const q = at(s + 46, -6); P.set(q.x, q.y + 11, q.z); yaw = q.yaw; t = 0; show = 0; if (silk) silk.lay(P, K.set(Math.sin(yaw), 0, Math.cos(yaw)), size); },
     /** how: 'caught', 'away' or null (nobody has to see how it ends) */
     end(how) { if (!how) { off(); tail.step(9, P, 0, 1); return; } mode = how; gone = 0; from.copy(P); },
     /** me: { s, x, y, z, yaw }; left: how many metres there are still between you */
     step(dt, me, left) {
-      if (left != null) gap += (left - gap) * Math.min(1, Math.max(dt, 1 / 60) * 4); if (!g.visible) { tail.step(dt, P, 0, 1); return; } if (!(dt > 0)) return; t += dt; show += ((mode === 'fly' || mode === 'caught' || mode === 'off' ? 1 : 0.6) - show) * Math.min(1, dt * 3); fast += ((mode === 'fly' ? 1.15 - Math.min(1, gap / 30) * 0.6 : 1) - fast) * Math.min(1, dt * 2); beat += dt * (6 + 8 * fast);
+      if (left != null) gap += (left - gap) * Math.min(1, Math.max(dt, 1 / 60) * 4); if (!g.visible) { tail.step(dt, P, 0, 1); return; } if (!(dt > 0)) return; t += dt; show += ((mode === 'fly' || mode === 'caught' || mode === 'off' ? 1 : 0.6) - show) * Math.min(1, dt * 3); fast += ((mode === 'fly' ? 1.15 - Math.min(1, gap / 30) * 0.6 : 1) - fast) * Math.min(1, dt * 2); beat += dt * (F.beat[0] + F.beat[1] * fast);
       if (mode === 'fly') { const far = Math.min(1, gap / 20), q = at(me.s + Math.max(3.2, gap), -0.5 - 2.9 * far * far + Math.sin(t * 0.8) * (0.25 + 0.5 * far)); Q.set(q.x, q.y + 1.95 + 0.5 * far + (0.12 + 0.14 * far) * Math.sin(t * 1.5), q.z);   /* to the right of your line and not much above your head: there the cards at the top do not cover it */ P.lerp(Q, Math.min(1, dt * (t < 1.6 ? 2.2 : 6))); yaw = q.yaw + Math.cos(t * 0.8) * 0.16; }
       else if (mode === 'caught') { gone += dt; const a = me.yaw + 0.3 + gone * 2.9, k = api.room, R = (1.5 + 0.12 * gone) * k, fx = Math.sin(me.yaw), fz = Math.cos(me.yaw), d = 2.9 + 0.3 * gone; Q.set(me.x + fx * d - fz * 0.9 * k + Math.sin(a) * R, me.y + 1.85 + gone * 0.34, me.z + fz * d + fx * 0.9 * k + Math.cos(a) * R);   /* rounds in front of you, where you see them */ P.lerp(Q, Math.min(1, dt * 9)); yaw = a + Math.PI / 2; if (gone > 4.4) { mode = 'off'; gone = 0; from.copy(P); } }
       else { gone += dt; const q = at(me.s + 60 + gone * 26, mode === 'off' ? 14 : -9); Q.set(q.x, q.y + 9 + gone * 9, q.z); P.lerp(Q, Math.min(1, dt * 1.3)); yaw = Math.atan2(Q.x - P.x, Q.z - P.z); if (gone > 3.4) { off(); tail.step(dt, P, 0, 1); return; } }
       // far away it is a good deal bigger than life, so that you see it over the rider's shoulder; and it flies with its breast up, so that you look onto its wings from behind
-      big += ((mode === 'fly' ? 0.72 + 0.98 * Math.min(1, gap / 18) : mode === 'caught' ? 0.66 : 1.2) - big) * Math.min(1, dt * 2.5); nose += ((mode === 'fly' ? 0.66 : 0.24) - nose) * Math.min(1, dt * 2); g.scale.setScalar(size * big); tail.step(dt, P, mode === 'caught' ? 24 : 15, size * big);
-      const f = Math.sin(beat), up = 0.20 + 0.50 * f; l.rotation.z = -up; r.rotation.z = up; side += ((mode === 'caught' ? 0.45 : Math.sin(t * 0.8) * 0.30) - side) * Math.min(1, dt * 3); g.position.copy(P); g.position.y += -0.10 * f; g.rotation.set(0, yaw, 0); g.rotateZ(side); g.rotateX(-nose);
-      g.updateMatrixWorld(); K.set(0, 0.12, -0.42).applyMatrix4(g.matrixWorld); along.set(me.x, me.y, me.z).sub(was); was.set(me.x, me.y, me.z); const mine = mode === 'caught'; short += ((mine ? 0.72 : 1) - short) * Math.min(1, dt * 3); silk.step(dt, K, size * big * 0.9, show, mine && along.length() < 2 ? along.multiplyScalar(0.93) : null, short); halo.position.copy(P); uH.uWide.value = 1.9 * size * big; uH.uMuch.value = show * (mode === 'caught' ? 0.30 : 0.20) * (0.9 + 0.1 * Math.sin(t * 6)) * Math.min(1, t * 1.5) * (mode === 'away' || mode === 'off' ? Math.max(0, 1 - gone / 2.5) : 1);
+      big += ((mode === 'fly' ? 0.72 + 0.98 * Math.min(1, gap / 18) : mode === 'caught' ? 0.66 : 1.2) - big) * Math.min(1, dt * 2.5); nose += ((mode === 'fly' ? F.nose[0] : F.nose[1]) - nose) * Math.min(1, dt * 2); g.scale.setScalar(size * big); tail.step(dt, P, mode === 'caught' ? F.much[0] : F.much[1], size * big);
+      const f = Math.sin(beat), up = F.rest + F.swing * f; l.rotation.z = -up; r.rotation.z = up; side += ((mode === 'caught' ? 0.45 : Math.sin(t * 0.8) * 0.30) - side) * Math.min(1, dt * 3); g.position.copy(P); g.position.y -= F.bob * f; g.rotation.set(0, yaw, 0); g.rotateZ(side); g.rotateX(-nose);
+      g.updateMatrixWorld(); K.set(0, 0.12, -0.42).applyMatrix4(g.matrixWorld); along.set(me.x, me.y, me.z).sub(was); was.set(me.x, me.y, me.z); const mine = mode === 'caught'; short += ((mine ? 0.72 : 1) - short) * Math.min(1, dt * 3); if (silk) silk.step(dt, K, size * big * 0.9, show, mine && along.length() < 2 ? along.multiplyScalar(0.93) : null, short); halo.position.copy(P); uH.uWide.value = 1.9 * size * big; uH.uMuch.value = show * (mode === 'caught' ? 0.30 : 0.20) * (0.9 + 0.1 * Math.sin(t * 6)) * Math.min(1, t * 1.5) * (mode === 'away' || mode === 'off' ? Math.max(0, 1 - gone / 2.5) : 1);
     },
   };
   return api;

@@ -11,6 +11,7 @@ import { Race } from './race.js';
 import { rivals, SAYS } from './rivals.js';
 import { createScreen } from './strip.js';
 import { createTones, scaleOf } from './tones.js';
+import { soundKit } from '../worlds/sounds.js';
 import { GOES, OF, WORLDS, lineFor } from './levels.js';
 
 const GRID = [1.2, -1.15, -2.3, -3.45];                                  // where they stand across the road, in metres to the left of your own line: the way in front of you is free
@@ -21,10 +22,11 @@ const ease = (t) => t * t * (3 - 2 * t), mix = (a, b, k) => a + (b - a) * k, one
 export async function createLevel({ C, cfg, scene, hud, route, roads, figure, surface, leanFor, made, audio, devices, seed }) {
   const n = C.level, W = WORLDS[n - 1], R = rivals(n), T = made.W.story(made.G), works = made.works, others = await createOthers({ scene, cfg, course: C, route, back: null, roads, figure, surface, leanFor, seed, rivals: R }), field = others.field, race = new Race({ field, n }), push = new Push();
   const q = new THREE.Vector3(), at = (s, off = 0) => { const d = Math.max(0, Math.min(route.length - 0.1, s)), on = s - d; route.at(d, q); const h = route.heading(d), x = Math.sin(h), z = Math.cos(h); return { x: q.x + z * off + x * on, y: route.groundY(d), z: q.z - x * off + z * on, yaw: h }; };
-  const words = { part: 'parts of the valley', all: 'You woke the whole valley', catch: 'Paper cranes caught', again: 'They come back if you ride here again', ...T.words }, wake = createWake(T.asleep, at), crane = createCrane({ scene, at, look: T.chase }), tones = createTones(audio, scaleOf(...T.scale)), screen = createScreen({ root: hud });
+  const words = { part: 'parts of the valley', all: 'You woke the whole valley', catch: 'Paper cranes caught', again: 'They come back if you ride here again', ...T.words }, wake = createWake(T.asleep, at), crane = createCrane({ scene, at, look: T.chase }), tones = createTones(audio, scaleOf(...T.scale)), screen = createScreen({ root: hud, chase: T.chase });
   let stage = 'title', hand = false, film = null, wind = 0, draft = 1, quiet = 0, calls = 0, waked = 0, result = null, roll = null, froze = false, touch = matchMedia?.('(pointer: coarse)').matches, tenth = true, clock = 0, sent = new Set();
   const me = { s: 0, v: 0, w: 0, t: 0, off: 0, x: 0, y: 0, z: 0, yaw: 0 }, side = new Map(), view = (r) => others.view.views.find((v) => v.r === r), watts = () => Math.round(me.w);
   const secs = (t) => (t < 60 ? `${t.toFixed(1)} s` : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`), th = (k) => `${k}${k % 10 === 1 && k !== 11 ? 'st' : k % 10 === 2 && k !== 12 ? 'nd' : k % 10 === 3 && k !== 13 ? 'rd' : 'th'}`;
+  const ear = { x: 0, z: 0, s: 0, on: 0 }; if (works.sound) audio?.addLayer((c, master) => ({ update: works.sound(soundKit(c, master), ear) }));
   const call = (r, text) => { if (quiet > 0 || screen.talking || crane.place) return; const v = r && view(r); if (!v || !v.on || v.d > 30 || v.d < 2.5) return; screen.say(v, text); quiet = 5.5; };
   const nearest = (most = 24) => { let b = null, m = most; for (const v of others.view.views) if (v.on && v.r.rel > 1 && v.r.rel < m) { m = v.r.rel; b = v.r; } return b; };
 
@@ -83,7 +85,7 @@ export async function createLevel({ C, cfg, scene, hud, route, roads, figure, su
     get air() { return wind > 0 ? HELP.tail : draft; },
     /** after everybody has moved. m: { s, v, w, off, x, y, z, yaw } */
     after(rdt, vdt, m) {
-      Object.assign(me, m); race.step(rdt); me.t = race.t; wake.step(vdt); if (stage !== 'race') { screen.place(vdt, race, L.gaps()); return; }
+      Object.assign(me, m); ear.x = m.x; ear.z = m.z; ear.s = m.s; ear.on = stage === 'race' ? 1 : 0; race.step(rdt); me.t = race.t; wake.step(vdt); if (stage !== 'race') { screen.place(vdt, race, L.gaps()); return; }
       // behind somebody: from a wheel's length to nine metres, and not beside them
       let d = 1; for (const r of field.riders) if (r.rel > 0.9 && r.rel < 9.5 && Math.abs(r.o - me.off) < 1.35) d = Math.min(d, mix(HELP.close, HELP.far, Math.max(0, (r.rel - 2.2) / 7.3))); draft += (d - draft) * Math.min(1, rdt * 1.6); wind = Math.max(0, wind - rdt);
       const gone = screen.step(vdt); M.step(rdt, me); screen.help(wind > 0 ? 2 : draft < 0.9 ? 1 : 0); if (gone && doing && !screen.moment) { const k = doing; screen.card({ kind: k.kind, title: k.title, text: '', ...numbers(k) }); }
