@@ -62,17 +62,20 @@ export class Field {
   get lane() { return this.way(this.turned ? 1 : 0) || this.lanes[0]; }
 
   /** Lined up for the start: two rows, left and right of you, the strong and the weak mixed, some in front of you and some behind. A ride that begins somewhere (it has a start section, or an end) has nothing behind its start: there they all stand in front.
-   *  seed: another day, another order and other legs */
-  lineUp(seed = 1, turned = false) {
+   *  seed: another day, another order and other legs. columns: a race: everybody in rows in front of you, in these places across the road (metres to the left of the line) */
+  lineUp(seed = 1, turned = false, columns = null) {
     const rnd = dice(seed), R = [...this.riders]; this.turned = turned; this.t = 0; this.going = false; this.dist = 0; this.mine = [0]; for (let i = R.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [R[i], R[j]] = [R[j], R[i]]; }
     const lane = this.lane, ahead = lane.closed && !lane.lead ? Math.ceil(R.length / 2) : R.length;
     R.forEach((r, j) => {
       const front = j < ahead, k = front ? j : j - ahead, side = k & 1 ? -1 : 1, wide = 0.95 + 0.1 * rnd();
-      r.d = (front ? 1 : -1) * (1.35 + 2.7 * Math.floor(k / 2) + 0.7 * (rnd() - 0.5)); r.side = rnd(); r.form = 1 + 0.045 * (rnd() + rnd() + rnd() - 1.5) / 0.75; r.wave = [rnd() * 6.28, rnd() * 6.28, 40 + 50 * rnd(), 150 + 150 * rnd()]; r.tired = 0.02 + 0.08 * rnd();
-      r.body.v = 0; r.body.P = 0; r.ov = 0; r.cap = Infinity; r.push = 0; r.thin = 0; r.show = 1; r.marks.length = 0; r.seen = 0; r.o = r.to = side * wide;
+      r.d = (front ? 1 : -1) * (1.35 + 2.7 * Math.floor(k / 2) + 0.7 * (rnd() - 0.5)); r.side = rnd(); if (columns) r.d = 1.2 + 2.5 * Math.floor(j / columns.length) + 0.5 * rnd(); r.form = 1 + 0.045 * (rnd() + rnd() + rnd() - 1.5) / 0.75; r.wave = [rnd() * 6.28, rnd() * 6.28, 40 + 50 * rnd(), 150 + 150 * rnd()]; r.tired = 0.02 + 0.08 * rnd();
+      r.body.v = 0; r.body.P = 0; r.ov = 0; r.cap = Infinity; r.push = 0; r.thin = 0; r.show = 1; r.marks.length = 0; r.seen = 0; r.o = r.to = columns ? columns[j % columns.length] + 0.16 * (rnd() - 0.5) : side * wide;
     });
-    this._place({ s: 0, dist: 0 }); for (const r of this.riders) r.o = r.to = clamp(r.o, -Math.max(0.95, lane.right[r.i]), Math.max(0.9, lane.left[r.i])); return this;
+    this._place({ s: 0, dist: 0 }); if (!columns) for (const r of this.riders) r.o = r.to = clamp(r.o, -Math.max(0.95, lane.right[r.i]), Math.max(0.9, lane.left[r.i])); return this;
   }
+
+  /** a race: they go when the lights say so, whether you do or not */
+  go() { if (this.going) return; this.going = true; for (const r of this.riders) r.body.v = 0.5; }
 
   /** One moment of the ride, dt seconds long. me: { s, dist, v, off, to, turned, busy }: where you are along the line and how far you have come, your speed, how far left of the
    *  line you ride and are about to ride (round a car), whether you ride the other way round, and whether you are just turning */
@@ -90,10 +93,12 @@ export class Field {
   _ride(r, dt, t, lane) {
     const b = r.body, i = lane.i(r.s), g = lane.g[i], w = r.wave;
     // the power of this moment: the day's form, the hill, a start that is a bit too fast, better and worse minutes, and legs that tire
-    const wish = r.who.w * r.form * effort(g, b.v) * (1 + 0.25 * clamp((60 - t) / 40, 0, 1)) * (1 + 0.03 * Math.sin(w[0] + t * 6.283 / w[2]) + 0.03 * Math.sin(w[1] + t * 6.283 / w[3])) * (1 - Math.min(0.25, r.tired * t / 3600));
+    const wish = r.who.w * r.form * effort(g, b.v) * (1 + 0.25 * clamp((60 - t) / 40, 0, 1)) * (1 + 0.03 * Math.sin(w[0] + t * 6.283 / w[2]) + 0.03 * Math.sin(w[1] + t * 6.283 / w[3])) * (1 - Math.min(0.25, r.tired * t / 3600)) * (r.who.style ? this._style(r.who.style, r.d / lane.length, g, lane.length - r.d) : 1);
     b.P += (wish - b.P) * ease(dt, 1.6); const v0 = b.v; b.step(dt, g); if (b.v > lane.vm[i]) b.v = lane.vm[i]; if (b.v > r.cap) b.v = Math.max(r.cap, Math.min(b.v, v0 - 4 * dt), 0); else if (b.v < r.push) b.v = Math.min(r.push, v0 + 3 * dt);
     const m = b.v * dt; r.d += m; r.s = lane.line.wrapS(r.s + m);
   }
+  // how somebody likes to race: [a fast start (+) or a fast end (-), strong uphill, a sprint for the line], each as a share of their power. u: how much of the way is done, left: metres to go
+  _style([early, climb, kick], u, g, left) { return (1 + early * (1 - 2 * clamp(u, 0, 1))) * (1 + climb * clamp((g - 0.015) / 0.04, 0, 1)) * (1 + kick * clamp((320 - left) / 80, 0, 1)) * (left < 0 ? 0.35 : 1); }
   // the times at which somebody came past every MARK metres
   _note(marks, d0, d1, t0, t1) { for (let k = Math.max(0, Math.floor(d0 / MARK) + 1); k * MARK <= d1; k++) marks[k] = t0 + (t1 - t0) * (k * MARK - d0) / Math.max(1e-6, d1 - d0); }
   _when(marks, d, now) {

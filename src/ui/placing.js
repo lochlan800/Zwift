@@ -3,8 +3,8 @@ import { CLUB, KITS } from '../ride/club.js';
 
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`, BY = new Map(CLUB.map((w) => [w.id, w]));
 /** the two main colours of a kit, as the background of a small mark; who: null is you */
-export const kitMark = (who) => { if (!who) return 'linear-gradient(115deg, #f0641e 56%, #16224a 57%)'; const k = KITS[who.kit]; return `linear-gradient(115deg, ${hex(k.a)} 56%, ${hex(k.b)} 57%)`; };
-export const townOf = (who) => { const t = KITS[who.kit].name; return t.charAt(0) + t.slice(1).toLowerCase(); };
+export const kitMark = (who) => { if (!who) return 'linear-gradient(115deg, #f0641e 56%, #16224a 57%)'; const k = who.dress || KITS[who.kit]; return `linear-gradient(115deg, ${hex(k.a)} 56%, ${hex(k.b)} 57%)`; };
+export const townOf = (who) => { const t = (who.dress || KITS[who.kit]).name; return t.charAt(0) + t.slice(1).toLowerCase(); };
 export const ordinal = (n) => { const t = n % 100, u = n % 10; return `${n}${t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`; };
 /** a gap in seconds, short enough to read while riding */
 export const fmtGap = (s) => { const n = Math.round(Math.abs(s)); return n < 60 ? `${n} s` : n < 3600 ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` : `${Math.floor(n / 3600)} h ${Math.floor(n % 3600 / 60)}`; };

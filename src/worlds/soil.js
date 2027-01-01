@@ -58,7 +58,7 @@ export function dressSoil({ map, grass, land, road, blade, flower, litter }) {
     }
     if (t.includes('const bool FEW = true;') && blade) {
       t = put(t, 'void main() {', common + blade + '\nvoid main() {', 'blade'); t = put(t, '  hw = max(hw, 0.46 * dist * uPix);', '  vec4 soB = soilBlade(rz); hw *= 1.0 + 1.1 * soB.a;\n  hw = max(hw, 0.46 * dist * uPix);', 'blade wide');
-      t = put(t, '  // light: sun on the side we see', '  alb = mix(alb, soB.rgb * (0.72 + 0.5 * r.x), soB.a * smoothstep(0.22, 0.50, t) * step(r.w, 0.92));\n\n  // light: sun on the side we see', 'blade colour'); done.add('blade');
+      t = put(t, '  // light: sun on the side we see', '  alb = mix(alb, soB.rgb * (0.72 + 0.5 * r.x), soB.a * smoothstep(0.22, 0.50, t) * mix(0.62, 1.0, step(r.w, 0.92)));\n\n  // light: sun on the side we see', 'blade colour'); done.add('blade');
     }
     if (t.includes('bool wild = m.z > 0.5;') && flower) {
       const a = t.indexOf('  bool wild = m.z > 0.5;'), b = t.indexOf('  R *= (0.80 + 0.45 * r.x) * s;'); if (a < 0 || b < a) throw new Error('soil: flowers');

@@ -27,10 +27,10 @@ const ZONE = { head: 0, limb: 1, jersey: 2, shorts: 3, glove: 4, sock: 5, helmet
 // ---------------------------------------------------------------- what they wear: three colours for each piece, one row a rider
 const SKIN = [[1, 1, 1], [0.86, 0.79, 0.72], [0.62, 0.52, 0.45], [0.42, 0.33, 0.28], [0.25, 0.18, 0.14]];        // what the photographed skin is multiplied by
 const HAIR = [0x3a2618, 0x5b3d24, 0xb48f58, 0x15120f, 0x96481f, 0x4a3222], GREY = 0xa3a19c, BLACK = 0x15110f;
-export function wardrobe() {
-  const d = new Uint8Array(COLS * CLUB.length * 4), c = new THREE.Color(), root = (v) => Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, v)))), lum = (h) => { c.set(h); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
-  CLUB.forEach((w, row) => {
-    const K = KITS[w.kit], h = (k) => { const x = Math.sin((w.id + 1) * 91.17 + k * 47.31) * 24634.6345; return x - Math.floor(x); };
+export function wardrobe(who = CLUB, kits = KITS) {
+  const d = new Uint8Array(COLS * who.length * 4), c = new THREE.Color(), root = (v) => Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, v)))), lum = (h) => { c.set(h); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
+  who.forEach((w, row) => {
+    const K = kits[w.kit], h = (k) => { const x = Math.sin((w.id + 1) * 91.17 + k * 47.31) * 24634.6345; return x - Math.floor(x); };
     const put = (zone, i, col, a = 0) => { const o = (row * COLS + zone * 3 + i) * 4; if (Array.isArray(col)) d.set(col.map(root), o); else { c.set(col); d.set([root(c.r), root(c.g), root(c.b)], o); } d[o + 3] = a; };
     const old = w.kg > 81 && w.w < 180, hair = w.skin > 1 ? BLACK : old || w.name.startsWith('Maureen') ? GREY : HAIR[Math.floor(h(1) * HAIR.length)], dark = lum(K.c) < 0.1 ? K.c : lum(K.b) < 0.1 ? K.b : 0x191c23, bright = [K.a, K.b, K.c].sort((a, b) => lum(b) - lum(a))[0], skin = SKIN[w.skin], smooth = w.smooth ? 255 : 0;
     put(ZONE.head, 0, skin, smooth); put(ZONE.head, 1, hair); put(ZONE.limb, 0, skin); put(ZONE.tail, 1, hair, w.tail ? 255 : 0);
@@ -112,7 +112,7 @@ vec3 dye(vec3 t, vec4 a, vec4 b, vec4 c, float zone, vec3 P, vec2 q) {
 }
 `;
 // The jersey is drawn, not painted: u runs up the back from the hips (0.6 at the neck), x to the rider's left, both in metres. cut: see KITS (club.js)
-const JERSEY = (arm, name) => /* glsl */`
+const JERSEY = (arm, name, kits) => /* glsl */`
 float band(float d, float half_, float e) { return 1.0 - smoothstep(half_ - e, half_ + e, abs(d)); }
 vec3 jersey(vec3 P, vec4 A, vec4 B, vec3 c) {
   vec3 a = A.rgb, b = B.rgb, D = a, E = a; int cut = int(A.a * 12.75 + 0.5); float x = P.x, u = (P.y - 1.04) * 0.656 + (P.z + 0.312) * 0.755, e = clamp(fwidth(u) + 0.5 * fwidth(x), 0.0012, 0.05), at = 0.235;
@@ -126,7 +126,7 @@ vec3 jersey(vec3 P, vec4 A, vec4 B, vec3 c) {
   vec3 S = vec3(abs(x), P.yz) - ${arm.S}; float t = dot(S, ${arm.d}), sl = smoothstep(-e, e, t - 0.004) * smoothstep(0.10, 0.14, abs(x)); D = mix(D, E, sl);
   D = mix(D, dot(E, vec3(0.3, 0.6, 0.1)) > 0.5 ? c : (cut == 0 || cut == 6 ? a : b), sl * band(t - 0.150, 0.0075, e));                                                                         // the end of the sleeve
   ${name ? `float w = (P.y - 1.04) * 0.755 - (P.z + 0.312) * 0.656; vec2 q = vec2(0.5 - x / 0.27, (u - at) / 0.062 + 0.5);
-  float ink = texture(uName, vec2(q.x, (floor(B.a * 12.75 + 0.5) + clamp(1.0 - q.y, 0.02, 0.98)) / ${KITS.length}.0)).r; if (w > 0.03 && abs(q.x - 0.5) < 0.5 && abs(q.y - 0.5) < 0.5) D = mix(D, dot(D, vec3(0.2126, 0.7152, 0.0722)) > 0.30 ? vec3(0.012, 0.013, 0.018) : vec3(0.86), ink * (1.0 - sl));` : ''}
+  float ink = texture(uName, vec2(q.x, (floor(B.a * 12.75 + 0.5) + clamp(1.0 - q.y, 0.02, 0.98)) / ${kits}.0)).r; if (w > 0.03 && abs(q.x - 0.5) < 0.5 && abs(q.y - 0.5) < 0.5) D = mix(D, dot(D, vec3(0.2126, 0.7152, 0.0722)) > 0.30 ? vec3(0.012, 0.013, 0.018) : vec3(0.86), ink * (1.0 - sl));` : ''}
   return D;
 }
 `;
@@ -134,9 +134,9 @@ const PARS = 'varying vec4 vC1; varying vec4 vC2; varying vec4 vC3; varying vec4
 const HIDE = 'if (vSee < 0.999 && ign(gl_FragCoord.xy) > vSee) discard;\n';
 
 // the names of the towns, one under the other
-function names() {
-  const cv = document.createElement('canvas'), n = KITS.length; cv.width = 384; cv.height = 32 * n; const c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  KITS.forEach((k, i) => { c.save(); c.font = '800 27px "Arial Black", "Segoe UI", Roboto, Arial, sans-serif'; const w = c.measureText(k.name).width, room = 360; c.translate(192, 32 * i + 17); c.scale(Math.min(1.35, room / w), 1); c.fillText(k.name, 0, 0); c.restore(); });
+function names(kits) {
+  const cv = document.createElement('canvas'), n = kits.length; cv.width = 384; cv.height = 32 * n; const c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  kits.forEach((k, i) => { c.save(); c.font = '800 27px "Arial Black", "Segoe UI", Roboto, Arial, sans-serif'; const w = c.measureText(k.name).width, room = 360; c.translate(192, 32 * i + 17); c.scale(Math.min(1.35, room / w), 1); c.fillText(k.name, 0, 0); c.restore(); });
   const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.flipY = false; t.needsUpdate = true; return t;
 }
 
@@ -185,21 +185,21 @@ class Rows {
 }
 
 /** field: the Field (field.js); figure: the loaded body of your own rider, after createRider has been through it; surface(line) -> (s, off): how high the ground is there;
- *  leanFor(v, bend): how far one leans */
-export async function createFieldView({ scene, cfg, field, figure, surface, leanFor }) {
+ *  leanFor(v, bend): how far one leans; who, kits: other people than the club, in other clothes (the levels): each has a `row`, their place in the list */
+export async function createFieldView({ scene, cfg, field, figure, surface, leanFor, who = CLUB, kits = KITS }) {
   const HINT = cfg.taa ? 0.18 : 0;   // (a few dots of somebody look like glass only where the temporal step smooths them, see render/temporal.js)
   const Q = SEE[cfg.lite ? 'lite' : cfg.tier] || SEE.medium, F = read(await gunzip(b64ToBytes(fieldB64))), B = bodyShape(F, figure), bumps = cfg.tier !== 'low';
   // ---- the pictures: how they pedal, what they wear, the names on their backs
   const wide = (BONES + 1) * 3, poses = new Float32Array(wide * PHASES * 2 * 4), baked = [0, LOW].map((low, k) => {
     const rows = new Float32Array(PHASES * BONES * 12), at = bakePose(PHASES, low, rows); for (let i = 0; i < PHASES; i++) { const o = (k * PHASES + i) * wide * 4; poses.set(rows.subarray(i * BONES * 12, (i + 1) * BONES * 12), o); poses.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], o + BONES * 12); } return at; });
   const data = (d, w, h, type) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, type); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
-  const own = { uPose: { value: data(poses, wide, PHASES * 2, THREE.FloatType) }, uLook: { value: data(wardrobe(), COLS, CLUB.length, THREE.UnsignedByteType) }, uNeck: { value: baked.map((b) => b.neck) }, uName: { value: names() }, ...figure.pics };
+  const own = { uPose: { value: data(poses, wide, PHASES * 2, THREE.FloatType) }, uLook: { value: data(wardrobe(who, kits), COLS, who.length, THREE.UnsignedByteType) }, uNeck: { value: baked.map((b) => b.neck) }, uName: { value: names(kits) }, ...figure.pics };
   const vec = (a) => `vec3(${a.map((v) => v.toFixed(4)).join(', ')})`, ARM = { S: vec(baked[0].shoulder), d: vec(baked[0].arm) }, lod = (Math.log2(figure.wide / 768) + 3).toFixed(1);
 
   // ---- how they are drawn
   const hooks = figureHooks(`diffuseColor.rgb = fColour(plain);`), body = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }); if (bumps) body.defines = { ...body.defines, RD_BUMPS: 1 };
   patchMaterial(body, { key: 'fieldBody' + (bumps ? 'B' : ''), uniforms: own, vertexPars: BODY, vertex: { beginnormal_vertex: 'fRide(); vec3 objectNormal = fN;', begin_vertex: 'vRUv = uv; vTint = aTint; vKind = aMat.xyz; fWear(aMat.w); vec3 transformed = fP; if (aMat.w > 10.5 && vC2.a < 0.5) transformed = vec3(iA.w, iB.w, iC.w);' },
-    fragmentPars: OCC_GLSL + PARS + hooks.fragmentPars.replace('flat varying', 'varying') + 'uniform sampler2D uName;\n' + DYE + JERSEY(ARM, true) + /* glsl */`
+    fragmentPars: OCC_GLSL + PARS + hooks.fragmentPars.replace('flat varying', 'varying') + 'uniform sampler2D uName;\n' + DYE + JERSEY(ARM, true, kits.length) + /* glsl */`
       vec3 fColour(bool plain) { vec3 t = texture(uCol, vRUv, uFine.y).rgb, J = jersey(vRest.xyz, vC1, vC2, vC3.rgb); float z = floor(vRest.w + 0.5); return z > 10.5 ? vC2.rgb * 1.2 : plain ? vTint.rgb * vTint.rgb : z == 2.0 ? J : dye(t, vC1, vC2, vC3, z, vRest.xyz, vRUv); }`,
     fragment: { ...hooks.fragment, map_fragment: HIDE + hooks.fragment.map_fragment } });
   const PART = /* glsl */`
@@ -220,7 +220,7 @@ void fRide(bool veil) {
     vertex: { beginnormal_vertex: 'fRide(false); vec3 objectNormal = fN;', begin_vertex: /* glsl */`fWear(aBi.w); vec3 t2 = aTint.rgb * aTint.rgb; vRough = aTint.a; vec3 transformed = fP; int z = int(aBi.w + 0.5);
       vPaint = z == ${ZONE.jersey} ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(z == ${ZONE.paint} ? vC1.rgb * t2.r + vC2.rgb * t2.g + vC3.rgb * t2.b : z == ${ZONE.tail} ? vC2.rgb : z > 7 ? t2 : dye(textureLod(uCol, uv, ${lod}).rgb, vC1, vC2, vC3, aBi.w, position, uv) * (z < 2 ? vec3(0.76, 0.65, 0.74) : vec3(1.0)), 0.0);
       if (z == ${ZONE.tail} && vC2.a < 0.5) transformed = vec3(iA.w, iB.w, iC.w);` },
-    fragmentPars: OCC_GLSL + PARS + 'varying vec4 vPaint; varying float vRough;\n' + JERSEY(ARM, false), fragment: { map_fragment: HIDE + 'vec3 fJ = jersey(vRest.xyz, vC1, vC2, vC3.rgb); diffuseColor.rgb = vPaint.a > 0.5 ? fJ : vPaint.rgb;', roughnessmap_fragment: 'float roughnessFactor = vRough;', metalnessmap_fragment: 'float metalnessFactor = 0.0;', opaque_fragment: '$\n gl_FragColor.a = 0.6;' }, lite: { matt: true } });
+    fragmentPars: OCC_GLSL + PARS + 'varying vec4 vPaint; varying float vRough;\n' + JERSEY(ARM, false, kits.length), fragment: { map_fragment: HIDE + 'vec3 fJ = jersey(vRest.xyz, vC1, vC2, vC3.rgb); diffuseColor.rgb = vPaint.a > 0.5 ? fJ : vPaint.rgb;', roughnessmap_fragment: 'float roughnessFactor = vRough;', metalnessmap_fragment: 'float metalnessFactor = 0.0;', opaque_fragment: '$\n gl_FragColor.a = 0.6;' }, lite: { matt: true } });
 
   // ---- the drawings
   const group = new THREE.Group(); group.name = 'field'; scene.add(group); const MAX = field.riders.length;
@@ -292,7 +292,7 @@ void fRide(bool veil) {
         // ---- the five fours
         const w = r.who, R = v.row, size = w.size, a = -Math.atan(v.tilt), b = -v.leanA, c = Math.cos(v.hdg + v.steer), n = Math.sin(v.hdg + v.steer), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
         R[0] = (c * cb + n * sa * sb) * size; R[1] = (-c * sb + n * sa * cb) * size; R[2] = n * ca * size; R[3] = x; R[4] = ca * sb * size; R[5] = ca * cb * size; R[6] = -sa * size; R[7] = v.y; R[8] = (-n * cb + c * sa * sb) * size; R[9] = (n * sb + c * sa * cb) * size; R[10] = c * ca * size; R[11] = z;
-        R[12] = v.low * PHASES + (Math.round(((v.legs.a % TAU) + TAU) % TAU / TAU * PHASES) & (PHASES - 1)); R[13] = v.turn; R[14] = w.id; R[15] = v.see; R[16] = v.look; R[17] = v.leanA * 0.6; R[18] = (v.fast ? 1 : 0) + (w.smooth ? 2 : 0); R[19] = w.build > 0 ? w.build * 0.017 : w.build * 0.009;
+        R[12] = v.low * PHASES + (Math.round(((v.legs.a % TAU) + TAU) % TAU / TAU * PHASES) & (PHASES - 1)); R[13] = v.turn; R[14] = w.row ?? w.id; R[15] = v.see; R[16] = v.look; R[17] = v.leanA * 0.6; R[18] = (v.fast ? 1 : 0) + (w.smooth ? 2 : 0); R[19] = w.build > 0 ? w.build * 0.017 : w.build * 0.009;
         if (inView) { order.push(v); v.seen = true; } if (d < 46) close.push(v);
         if (inView && d < Q.shade && shade.n < MAX) { const k = shade.n++ * 4, f = v.see * smooth(Q.shade, Q.shade * 0.7, d); shade.at[0].array.set([x, v.y, z, f], k); shade.at[1].array.set([c, n, -sa, ca], k); }
       }

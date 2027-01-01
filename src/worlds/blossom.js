@@ -122,7 +122,7 @@ void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4
   road: /* glsl */`
 void soilRoad(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) {   // smooth pale tarmac between two rows of flat stones, petals blown to its sides
   float in_ = hw - abs(v), near = 1.0 - smoothstep(0.005, 0.030, px), fu = px * 0.8 + 1e-4, so = texture2D(uSoil, gridUV(w.xz)).r, lane = exp(-pow((abs(v) - hw * 0.46) / 0.62, 2.0));
-  c = vec3(0.114, 0.108, 0.107) * (0.90 + 0.20 * n2.g) * (1.0 + (n5.a - 0.5) * 0.42 * near) * (0.95 + 0.10 * texture2D(uNoise, vec2(u / 19.0, v / 6.0)).b) * (1.0 + 0.07 * lane);
+  c = vec3(0.122, 0.110, 0.101) * (0.90 + 0.20 * n2.g) * (1.0 + (n5.a - 0.5) * 0.42 * near) * (0.95 + 0.10 * texture2D(uNoise, vec2(u / 19.0, v / 6.0)).b) * (1.0 + 0.07 * lane);
   float L = 0.58, q = u / L, id = floor(q), h = soHash(vec2(mod(id, 2048.0), v < 0.0 ? 3.0 : 7.0)).x, e = 1.0 - smoothstep(0.29 - fu, 0.29 + fu, in_), jt = max(1.0 - smoothstep(0.008, 0.010 + fu, min(fract(q), 1.0 - fract(q)) * L), 1.0 - smoothstep(0.010, 0.012 + fu, abs(in_ - 0.29))) * clamp(0.016 / max(fu, 1e-4), 0.0, 1.0);
   c = mix(c, mix(vec3(0.215, 0.200, 0.184), vec3(0.330, 0.312, 0.288), h) * (0.72 + 0.30 * n5.g + 0.26 * n3.a), e); c = mix(c, vec3(0.046, 0.052, 0.026), jt * step(in_, 0.31) * 0.85);
   float side = smoothstep(1.55, 0.10, in_ + 1.1 * (n3.g - 0.5)); vec4 pe = soPetals(w.xz, clamp(so * (0.20 + 0.34 * (1.0 - lane) * n2.b + 0.95 * side), 0.0, 1.0), px, ${C0}, ${C1}, 3); c = mix(c, pe.rgb, pe.a); rough = 0.86;
