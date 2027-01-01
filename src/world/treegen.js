@@ -24,7 +24,7 @@ const turn = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), kv = cross(k
 
 // outline of the crown: how far out it goes (0..1 of the radius) at a height t (0 bottom of the crown .. 1 top)
 const dome = (t, belly, low) => (t < belly ? low + (1 - low) * Math.sin((t / belly) * Math.PI / 2) : Math.sqrt(Math.max(0, 1 - ((t - belly) / (1 - belly)) ** 2)));
-const SHAPE = {
+export const SHAPE = {
   oak: (t) => dome(t, 0.34, 0.62), sycamore: (t) => dome(t, 0.40, 0.50), ash: (t) => dome(t, 0.55, 0.34),
   birch: (t) => dome(t, 0.30, 0.45) * (1 - 0.25 * t), beech: (t) => dome(t, 0.32, 0.66), conifer: (t) => Math.pow(1 - t, 0.82) * 0.96 + 0.04, thorn: (t) => dome(t, 0.42, 0.72),
 };

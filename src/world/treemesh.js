@@ -16,10 +16,12 @@ import { leafAtlas, CELL_OF, coverMips, tidyCells, mipTexture, sizedPicture, str
 // far picture was taken of the same tree under the same rules of light.
 // =====================================================================================
 
+// (a made-up world may dress these kinds as other trees: worlds/dress.js changes the lists here and in treegen.js and leaves.js before anything is drawn)
+export const DRESS = { on: false, text: (t) => t };
 export const VARIANTS = [['oak', 1], ['oak', 4], ['sycamore', 2], ['sycamore', 5], ['ash', 1], ['birch', 3], ['beech', 2], ['conifer', 1], ['thorn', 1], ['thorn', 6]];
 export const VAR_OF = { oak: [0, 1], sycamore: [2, 3], ash: [4], birch: [5], beech: [6], conifer: [7], thorn: [8, 9] };
-const BARK_OF = { oak: 0, sycamore: 1, ash: 2, birch: 3, beech: 4, conifer: 5, thorn: 0 };
-export const KIND_BASE = VARIANTS.map(([k]) => ({ kind: k, H: KINDS[k].H, R: KINDS[k].R, base: KINDS[k].base * KINDS[k].H, foot: KINDS[k].trunk * 1.66, bark: BARK_OF[k] }));   // foot: how wide the trunk is where it enters the ground
+export const BARK_OF = { oak: 0, sycamore: 1, ash: 2, birch: 3, beech: 4, conifer: 5, thorn: 0 };
+export const KIND_BASE = []; export const measure = () => { KIND_BASE.length = 0; KIND_BASE.push(...VARIANTS.map(([k]) => ({ kind: k, H: KINDS[k].H, R: KINDS[k].R, base: KINDS[k].base * KINDS[k].H, foot: KINDS[k].trunk * 1.66, bark: BARK_OF[k] }))); }; measure();   // foot: how wide the trunk is where it enters the ground
 export const S1 = 0.38, S2 = 0.21, SHADOW_FAR_SHARE = 0.05, GROW = 0.46;   // shares of the twigs: middle model starts / ends with, far shadows
 const VIEWS = 8, COLS = VIEWS + 1, thin = () => (LITE.on ? 0.55 : 1);   // the light way of drawing: only so many of the twigs, each a little larger
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -254,8 +256,8 @@ const SHADOW_FRAG_LEAF = /* glsl */`uniform sampler2D uLeafA; varying vec2 vUv; 
 
 export function treeMaterials(kind, atlas, bark, lod, rich = true) {
   const uKind = { value: new THREE.Vector4(kind.base, kind.H, kind.R, kind.bark) }, uni = { ...U, uKind, uLod: lod.uLod, uEye: lod.uEye, uLeafA: { value: atlas.color }, uLeafB: { value: atlas.facing }, uBark: { value: bark } };
-  const leaf = new THREE.ShaderMaterial({ uniforms: uni, defines: rich ? { RICH: 1 } : {}, vertexShader: LEAF_VERT, fragmentShader: LEAF_FRAG, side: THREE.DoubleSide }), wood = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: WOOD_VERT, fragmentShader: WOOD_FRAG });
-  if (LITE.on) { lightly(leaf, leafVert(LEAF_VERT), LEAF_LITE, true); leaf.defines.THIN = thin(); lightly(wood, woodVert(WOOD_VERT), WOOD_LITE); }
+  const D = DRESS.text, leaf = new THREE.ShaderMaterial({ uniforms: uni, defines: rich ? { RICH: 1 } : {}, vertexShader: D(LEAF_VERT), fragmentShader: D(LEAF_FRAG), side: THREE.DoubleSide }), wood = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: WOOD_VERT, fragmentShader: D(WOOD_FRAG) });
+  if (LITE.on) { lightly(leaf, D(leafVert(LEAF_VERT)), D(LEAF_LITE), true); leaf.defines.THIN = thin(); lightly(wood, D(woodVert(WOOD_VERT)), WOOD_LITE); }
   const shade = (share, w) => new THREE.ShaderMaterial({ uniforms: { ...uni, uLod: { value: new THREE.Vector4(0, 0, 1e9, share) } }, defines: { SHADOW: 1 }, vertexShader: w ? WOOD_VERT : LEAF_VERT, fragmentShader: w ? 'void main() { gl_FragColor = vec4(1.0); }' : SHADOW_FRAG_LEAF, side: THREE.DoubleSide });
   return { leaf, wood, shadeLeaf: [shade(S1 * 0.83 * (LITE.on ? 0.7 : 1), false), shade(SHADOW_FAR_SHARE / 1.08, false)], shadeWood: shade(0, true) };
 }
@@ -294,6 +296,6 @@ export async function bakeFar(renderer, kinds, atlas, bark, tile) {
   const f = { a: sizedPicture(renderer, m[0], 4), b: mipTexture(tile > 128 ? m[1].slice(1) : m[1], 2), c: mipTexture(tile > 128 ? m[2].slice(1) : m[2], 2) }; renderer.initTexture(f.b); renderer.initTexture(f.c); return f;   // (directions and light of a far tree are fine at half the size)
 }
 export function farMaterial(kinds, far, lod) {
-  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: FAR_VERT, fragmentShader: FAR_FRAG, side: THREE.DoubleSide }); return LITE.on ? lightly(m, farVert(FAR_VERT), FAR_LITE, true) : m;
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uLod: lod.uLod, uEye: lod.uEye, uFarA: { value: far.a }, uFarB: { value: far.b }, uFarC: { value: far.c }, uBox: { value: kinds.map((k) => new THREE.Vector4(k.half, k.top, k.base, k.H)) } }, vertexShader: DRESS.text(FAR_VERT), fragmentShader: DRESS.text(FAR_FRAG), side: THREE.DoubleSide }); return LITE.on ? lightly(m, DRESS.text(farVert(FAR_VERT)), DRESS.text(FAR_LITE), true) : m;
 }
 export { leafAtlas };

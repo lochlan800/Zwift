@@ -20,7 +20,7 @@ export const CELL_OF = { oak: 0, sycamore: 2, ash: 4, birch: 6, beech: 8, conife
 const TAU = Math.PI * 2, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 // half width of a leaf (share of its length) along the midrib, t = 0 stalk .. 1 tip
-const OUTLINE = {
+export const OUTLINE = {
   oak: (t) => 0.31 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.8) * (0.70 + 0.30 * Math.cos(t * Math.PI * 8.6 + 0.5)) * (0.55 + 0.45 * Math.min(1, t * 2.2)),
   birch: (t) => 0.40 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.52)), 1.1) * (1 + 0.10 * Math.cos(t * Math.PI * 24)),
   beech: (t) => 0.31 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.80)), 0.9) * (1 + 0.05 * Math.cos(t * Math.PI * 14)),
@@ -32,7 +32,7 @@ const OUTLINE = {
 const STEPS = { oak: 20, birch: 13, beech: 11, leaflet: 7, lobe: 9, thorn: 12, privet: 6 };
 
 // albedo (linear) of the leaves and how they are set on the twigs. size: leaf length as a share of the spray
-const LOOK = {
+export const LOOK = {
   oak:      { col: [0.060, 0.100, 0.021], size: 0.118, n: 9, gap: 0.040, spread: 1.00, tilt: 0.60, tuft: 4, sub: 2 },
   sycamore: { col: [0.050, 0.094, 0.025], size: 0.118, n: 8, gap: 0.070, spread: 1.02, tilt: 0.48, tuft: 3, sub: 1 },
   ash:      { col: [0.062, 0.110, 0.028], size: 0.200, n: 7, gap: 0.120, spread: 0.95, tilt: 0.45, tuft: 2, sub: 0 },
@@ -71,8 +71,28 @@ function twig(M, pts, r0, r1, col) {
   }
 }
 
+// a bunch of flowers instead of a leaf (the trees of a made-up world, worlds/dress.js): each has its petals round a darker heart, and looks its own way.
+// flower: { n: flowers in a bunch, petals, cup: how far they close, notch: of the petals' tips, wide: of a petal, heart: its colour, leaf: now and then a young leaf of this colour, much: how often }
+function flowers(M, x, y, z, ang, L, rnd, look) {
+  const F = look.flower, j = (a) => (rnd() * 2 - 1) * a; if (F.leaf && rnd() < F.much) { const k = 0.8 + rnd() * 0.4; leaf(M, 'beech', x, y, z, ang, L * (F.long || 1.5), j(0.5), j(0.6), 0.2, F.leaf.map((v) => v * k), 0.1); return; }
+  for (let q = 0; q < F.n; q++) {
+    const a = ang + j(0.9), st = L * (0.35 + rnd() * 0.75), cx = x + Math.cos(a) * st, cy = y + Math.sin(a) * st, cz = z + j(0.045), R = L * 0.5 * (0.80 + rnd() * 0.36), k = 0.86 + rnd() * 0.20, w = rnd(), turn = rnd() * TAU;
+    twig(M, [[x, y, z], [cx, cy, cz]], 0.0013, 0.0011, F.stalk || [0.070, 0.075, 0.030]);
+    // the way it looks: mostly towards us, some seen from the side
+    const ux = j(0.75), uy = j(0.75), uz = Math.sqrt(Math.max(0.12, 1 - ux * ux - uy * uy)), l = Math.hypot(ux, uy, uz), N = [ux / l, uy / l, uz / l]; let A = [1, 0, -N[0] / N[2]]; { const m = Math.hypot(...A); A = A.map((v) => v / m); } const B = [N[1] * A[2] - N[2] * A[1], N[2] * A[0] - N[0] * A[2], N[0] * A[1] - N[1] * A[0]];
+    const at = (r, t, h) => { const c = Math.cos(t) * r, s = Math.sin(t) * r; return [cx + A[0] * c + B[0] * s + N[0] * h, cy + A[1] * c + B[1] * s + N[1] * h, cz + A[2] * c + B[2] * s + N[2] * h]; }, look3 = (t, tilt) => { const c = Math.cos(t) * tilt, s = Math.sin(t) * tilt, v = [N[0] - A[0] * c - B[0] * s, N[1] - A[1] * c - B[1] * s, N[2] - A[2] * c - B[2] * s], m = Math.hypot(...v); return v.map((e) => e / m); };
+    const C = look.col, out = [C[0] * k, C[1] * k * (0.90 + 0.20 * w), C[2] * k * (0.94 + 0.12 * w)], inn = F.heart.map((v, i) => v * k * 0.75 + out[i] * 0.25), cup = F.cup * (0.6 + rnd() * 0.8), hi = R * cup;
+    for (let p = 0; p < F.petals; p++) {
+      const t = turn + (p + j(0.08)) * TAU / F.petals, W = F.wide * Math.PI / F.petals, n = look3(t, cup * 1.3), lift = (p % 2) * 0.0012, P = (r, o, c) => M.vert(at(R * r, t + o * W, hi * r * r + lift), n, [r, o * 0.9, 0.4, 0], c), mid = out.map((v, i) => v * 0.72 + inn[i] * 0.28);
+      const a0 = P(0.10, 0, inn), b0 = P(0.48, -0.78, mid), b1 = P(0.48, 0.78, mid), c0 = P(0.86, -0.80, out), c1 = P(0.86, 0.80, out), d0 = P(1.0, -0.34, out), d1 = P(1.0, 0.34, out), e = P(1 - F.notch, 0, out); M.tri(a0, b0, b1); M.tri(b0, c0, e); M.tri(b0, e, b1); M.tri(b1, e, c1); M.tri(c0, d0, e); M.tri(e, d1, c1);
+    }
+    for (let p = 0; p < 6; p++) { const t = turn + p * TAU / 6 + 0.4, r0 = R * 0.07, r1 = R * (0.22 + rnd() * 0.16), c = p % 2 ? F.heart : [0.80, 0.62, 0.30], v = M.vert(at(r0, t - 0.5, hi * 0.2 + 0.004), N, [0.2, 0, 0.4, 0], F.heart), u = M.vert(at(r0, t + 0.5, hi * 0.2 + 0.004), N, [0.2, 0, 0.4, 0], F.heart), o = M.vert(at(r1, t, hi * 0.3 + 0.006), N, [0.2, 0, 0.4, 0], c); M.tri(v, u, o); }   // stamens
+  }
+}
+
 // a leaf (or the many leaflets of an ash leaf, the lobes of a sycamore leaf) at the end of a short stalk
 function organ(M, kind, x, y, z, ang, L, rnd, look, wrap) {
+  if (look.flower && !wrap) return flowers(M, x, y, z, ang, L, rnd, look);
   const j = (a) => (rnd() * 2 - 1) * a, k = 0.72 + rnd() * 0.56, yl = rnd(), old = rnd() < 0.006;
   // each leaf its own green: some yellower and lighter (young), some bluer and darker
   const c0 = look.col, col = old ? [0.115, 0.095, 0.028] : [c0[0] * k * (0.86 + 0.42 * yl), c0[1] * k * (0.96 + 0.10 * yl), c0[2] * k * (1.18 - 0.36 * yl)];

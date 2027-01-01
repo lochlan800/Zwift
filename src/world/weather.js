@@ -758,6 +758,8 @@ export function createWeather(ctx) {
     releaseStrike() { strikeHold = false; },
     get lens() { return lensState; } };
   inst = api;
+  // a made-up world has one weather, its own
+  if (ctx.mood) { STATES.world = { ...STATES.sunny, ...ctx.mood.weather }; set('world', 0); pending = null; api.set = () => {}; return api; }
   // initial state (optionally from ?wx=)
   const q = new URLSearchParams(location.search).get('wx');
   if (pending) { const [n, s] = pending; pending = null; set(n, s); }

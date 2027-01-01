@@ -3,11 +3,14 @@ import { U, LITE } from './shared.js';
 import { skyLight, liteSky } from '../render/lite.js';
 import { detectTier } from '../render/quality.js';
 import { sent } from '../render/diet.js';
+import { skyText } from '../worlds/mood.js';
 import { WX_SKY_UNIFORMS, WX_SKY_GLSL, WX_SKY_UNIFORM_OBJECTS } from './weathersky.js'; // WEATHER: overcast/storm overlay
 
 // Bright, clear, late afternoon: a lowish warm sun in the WSW, deep-blue sky, big white cumulus.
 export const SUN_AZIMUTH_DEG = 244; // clockwise from north
 export const SUN_ELEVATION_DEG = 27;
+// a made-up world brings a light of its own (worlds/mood.js); none: the sky of the real rides
+let mood = null; export const setMood = (m) => { mood = m || null; };
 
 // ---------------------------------------------------------------------------------------------
 // The clouds are photographed (Poly Haven, CC0: hd/sky.webp): a map of how much cloud covers each point and how bright it
@@ -98,9 +101,9 @@ void main() {
 #endif
 }`;
 
-const SKY_FS = /* glsl */`
+const SKY_FS = (common) => /* glsl */`
 varying vec3 vDir;
-${SKY_COMMON}
+${common}
 uniform vec2 uWind;
 uniform float uCover;
 uniform float uEnv;
@@ -128,6 +131,7 @@ void main() {
   vec3 col = skyBase(d);
 #ifdef LUT
   if (uEnv > 0.5 && uPhoto > 0.5 && d.y > 0.0) { vec4 c = photoClouds(d); col = mix(col, c.rgb, c.a); }
+  if (uEnv > 0.5) { MOOD_SKY }
   if (uEnv > 0.5) col = min(col, vec3(4.0));                                  // the sun itself is the scene's own light
   float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(sl), uDesat) * uTint;
@@ -137,6 +141,7 @@ void main() {
   // sun disc (HDR, drives glow + light shafts) with a soft limb
   col += vec3(1.0, 0.93, 0.80) * 60.0 * smoothstep(0.99972, 0.99986, mu) * uSunDisc * uSunVis; // WEATHER: uSunVis
   if (d.y > 0.0) { vec4 c = uPhoto > 0.5 ? photoClouds(d) : drawnClouds(d); col = mix(col, c.rgb, c.a); }
+  MOOD_SKY
   col = wxSky(d, col); // WEATHER: overcast sheet, grey grade, lightning flash
 #endif
   gl_FragColor = vec4(min(col, vec3(60.0)), 1.0);
@@ -145,7 +150,7 @@ void main() {
 function skyMaterial({ lut, cloudOct }) {
   return new THREE.ShaderMaterial({
     name: lut ? 'SkyLUT' : 'SkyDome',
-    defines: { CLOUD_OCT: cloudOct, ...(lut ? { LUT: 1 } : {}) },
+    defines: { CLOUD_OCT: cloudOct, MOOD_SKY: mood && mood.over ? 'col = moodSky(d, col);' : '', ...(lut ? { LUT: 1 } : {}) },
     uniforms: {
       uSun: { value: new THREE.Vector3(0, 1, 0) },
       uScale: { value: SKY_SCALE },
@@ -159,7 +164,7 @@ function skyMaterial({ lut, cloudOct }) {
       uClouds: { value: null }, uPhoto: { value: 0 }, uTurn: { value: 0 }, uEnv: { value: 0 },
       ...WX_SKY_UNIFORM_OBJECTS, // WEATHER: shared weather uniforms
     },
-    vertexShader: SKY_VS, fragmentShader: SKY_FS,
+    vertexShader: SKY_VS, fragmentShader: SKY_FS(skyText(SKY_COMMON, mood)),
     side: lut ? THREE.FrontSide : THREE.BackSide,
     depthWrite: false, depthTest: !lut, depthFunc: THREE.LessEqualDepth, toneMapped: false,
   });
@@ -169,7 +174,7 @@ export const SUN_INTENSITY = 8.4;                        // (times 1.25 in sunny
 const TURN0 = -0.13, TURN_SWING = 0.075, TURN_TIME = 1500;   // clouds drift slowly to and fro (turns, seconds), never over the sun
 
 export function sunDirection() {
-  const az = THREE.MathUtils.degToRad(SUN_AZIMUTH_DEG), el = THREE.MathUtils.degToRad(SUN_ELEVATION_DEG);
+  const az = THREE.MathUtils.degToRad(mood ? mood.sun.az : SUN_AZIMUTH_DEG), el = THREE.MathUtils.degToRad(mood ? mood.sun.el : SUN_ELEVATION_DEG);
   return new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)).normalize();
 }
 
@@ -181,7 +186,7 @@ export function createSky(renderer, photo = null) {
   const low = cfg.tier === 'low';
 
   // Aerial perspective: keep the foreground crisp and let haze build with distance.
-  U.uFogDensity.value = 0.00013;
+  U.uFogDensity.value = mood ? mood.fog : 0.00013;
 
   let clouds = null;
   if (photo) {
@@ -219,7 +224,7 @@ export function createSky(renderer, photo = null) {
   // environment for sky light and reflections: sky with its clouds above, sunlit grass below
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envLut = lutRT.clone();
-  lu.uEnv.value = 1; lu.uGround.value.setRGB(0.36, 0.36, 0.20); lu.uDesat.value = 0.74; lu.uTint.value.setRGB(1.03, 1.0, 0.93);   // (light in the shade has already bounced about: less blue than the sky itself)
+  lu.uEnv.value = 1; lu.uGround.value.setRGB(...(mood?.ground || [0.36, 0.36, 0.20])); lu.uDesat.value = mood?.desat ?? 0.74; lu.uTint.value.setRGB(1.03, 1.0, 0.93);   // (light in the shade has already bounced about: less blue than the sky itself)
   renderer.setRenderTarget(envLut); renderer.render(sc, cam);
 
   // ambient estimate for the hand-written materials (grass, far trees): cosine-weighted upper half of that sky
@@ -244,7 +249,7 @@ export function createSky(renderer, photo = null) {
   envLut.dispose();
 
   // Sun colour: warm late-afternoon light
-  const sunCol = new THREE.Color().setRGB(1.0, 0.865, 0.665);
+  const sunCol = new THREE.Color().setRGB(...(mood ? mood.sun.color : [1.0, 0.865, 0.665]));
   U.uSunColor.value.copy(sunCol);
 
   const picture = LITE.on ? liteSky(renderer, dome) : null;   // (painted once; the dome only shows it)

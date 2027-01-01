@@ -6,7 +6,7 @@ import { loadData, mapFile } from './data.js';
 import { createFiles } from './files.js';
 import { HeightField, PolygonIndex, Slicer, nextFrame } from './world/heightfield.js';
 import { U, makeNoiseTexture } from './world/shared.js';
-import { createSky, SUN_INTENSITY } from './world/sky.js';
+import { createSky, setMood, SUN_INTENSITY } from './world/sky.js';
 import { hdImage, hdPanels, keepTrying } from './render/hd.js';
 import { createTerrain, makeHeightTexture, makeNormalTexture, makeSplatTextures } from './world/terrain.js';
 import { annotateRoads, buildRoadIndex, conformTerrain, createRoads, layWorn, roadInfo, wornPaths, loadAsphalt, ASPHALT, LINES } from './world/roads.js';
@@ -620,14 +620,14 @@ async function build() {
 
   progress(0.14, 'Building sky');
   await nextFrame();
-  const sky = createSky(renderer, await skyPhoto);
+  setMood(made?.mood); const sky = createSky(renderer, await skyPhoto);
   scene.add(sky.dome);
   scene.environment = sky.envMap;
-  scene.environmentIntensity = 2.5; // sky-lighting hook: open shade reads as shade, never as black
+  scene.environmentIntensity = made?.mood?.env ?? 2.5; // sky-lighting hook: open shade reads as shade, never as black
   U.uNoise.value = U.uCloudMap.value = makeNoiseTexture(256);
   world.sky = sky;
 
-  const sun = new SunLight(0xffffff, SUN_INTENSITY);
+  const sun = new SunLight(0xffffff, made?.mood ? made.mood.sun.power : SUN_INTENSITY);
   sun.color.copy(sky.sunColor);
   U.uSunI.value = sun.intensity;
   sun.position.copy(sky.sunDir);
@@ -783,7 +783,7 @@ async function build() {
     tooMuch() { const e = $('hudHint'); e.textContent = 'The full graphics are too much for this device. Your next ride starts with lighter ones, which run smoothly.'; e.classList.remove('hidden'); setTimeout(() => e.classList.add('hidden'), 12000); },
   });
   // WEATHER: state machine + rain/splash/leaf/lightning particles; drives sky/fog/light via shared uniforms
-  world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post });
+  world.weather = createWeather({ scene, camera, renderer, sun: world.sun, sky: world.sky, cfg, hf, heightTex, features, getPost: () => post, mood: made?.mood });
   try { world.spray = createSpray({ scene, cfg, rider, fleet: world.fleet, roadIdx }); } catch (e) { console.error('spray failed', e); }
   try { world.motes = createMotes({ scene, cfg, own: grass.own }); } catch (e) { console.error('dust failed', e); }
   world.audio?.bindWeather({ onWeatherEvent });

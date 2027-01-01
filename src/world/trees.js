@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hash2 } from './heightfield.js';
 import { LITE } from './shared.js';
-import { VAR_OF, KIND_BASE, buildKinds, treeMaterials, bakeFar, farMaterial, leafAtlas } from './treemesh.js';
+import { DRESS, VAR_OF, KIND_BASE, buildKinds, treeMaterials, bakeFar, farMaterial, leafAtlas } from './treemesh.js';
 import { shades, Watch, Sides, SLACK } from '../render/shades.js';
 
 // =====================================================================================
@@ -62,8 +62,9 @@ export async function createTrees(features, hf, opts) {
   const byRide = (x, z) => near.has(Math.floor(x / NC) * 100003 + Math.floor(z / NC));
 
   // denser woodland: understorey / filler trees tucked between existing trees in woodland patches
-  const trees = features.trees.slice();
-  {
+  // (a made-up world says of every tree what it is, and has no more of them than it planted: t[6] kind, t[7] tint)
+  const trees = features.trees.slice(), planted = trees.some((t) => t[6]);
+  if (!planted) {
     const baseN = trees.length;
     for (let i = 0; i < baseN; i++) {
       const [x, , z, h, r] = trees[i];
@@ -121,7 +122,7 @@ export async function createTrees(features, hf, opts) {
   if (bIdx) {
     const q = { d: 0, ref: null }; let n = 0;
     for (const t of trees) {
-      if (byRide(t[0], t[2]) && bIdx.near(t[0], t[2], 9, q)) { if (q.d < Math.max(0.8, 0.13 * t[3])) continue; if (t[4] * 1.12 > q.d) { trees[n++] = [t[0], t[1], t[2], t[3], q.d / 1.12, t[5]]; continue; } }
+      if (byRide(t[0], t[2]) && bIdx.near(t[0], t[2], 9, q)) { if (q.d < Math.max(0.8, 0.13 * t[3])) continue; if (t[4] * 1.12 > q.d) { trees[n++] = [t[0], t[1], t[2], t[3], q.d / 1.12, ...t.slice(5)]; continue; } }
       trees[n++] = t;
     }
     trees.length = n;
@@ -134,7 +135,7 @@ export async function createTrees(features, hf, opts) {
       const [x, , z, h] = t, foot = 0.35 + 0.03 * h; if (!byRide(x, z) || !roadIdx.query(x, z, foot, null, q)) { trees[n++] = t; continue; }
       const g = q.seg, dx = g.bx - g.ax, dz = g.bz - g.az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L, cx = g.ax + dx * q.t, cz = g.az + dz * q.t, sd = (x - cx) * nx + (z - cz) * nz >= 0 ? 1 : -1; let to = null;
       for (const s of [sd, -sd]) { for (const m of [0.15, 0.7, 1.5]) { const o = g.hw + foot + m, X = cx + nx * s * o, Z = cz + nz * s * o; if (roadIdx.query(X, Z, foot, null, q2) || toRide(X, Z, 6).d < 3.4 || (bIdx && bIdx.near(X, Z, 1.8))) continue; to = [X, Z]; break; } if (to || q.d > g.hw * 0.5) break; }
-      if (!to) { gone++; continue; } moved++; trees[n++] = [to[0], hf.sample(to[0], to[1]), to[1], h, t[4], t[5]];
+      if (!to) { gone++; continue; } moved++; trees[n++] = [to[0], hf.sample(to[0], to[1]), to[1], h, t[4], ...t.slice(5)];
     }
     trees.length = n; console.info('trees off the paths: moved', moved, 'left out', gone);
   }
@@ -144,17 +145,17 @@ export async function createTrees(features, hf, opts) {
   const crowd = (x, z) => { let n = 0; const cx = Math.floor(x / DC), cz = Math.floor(z / DC); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += dens.get((cx + i) * 100003 + cz + j) || 0; return n; };
   const tanEl = sunDir.y / Math.hypot(sunDir.x, sunDir.z), sl = Math.hypot(sunDir.x, sunDir.z), sx = sunDir.x / sl, sz = sunDir.z / sl;
   for (let i = 0; i < N; i++) {
-    const [x, y, z, h0, r0, bush] = trees[i], h = bush ? h0 : Math.max(2.4, h0), close = byRide(x, z);
-    let r = bush ? r0 : Math.min(h * (close ? 0.54 : 0.75), Math.max(1.1, r0 * 1.12 + 0.45));
+    const [x, y, z, h0, r0, bush, own, paint] = trees[i], h = bush || own ? h0 : Math.max(2.4, h0), close = byRide(x, z);
+    let r = bush || own ? r0 : Math.min(h * (close ? 0.54 : 0.75), Math.max(1.1, r0 * 1.12 + 0.45));
     const R = close ? toRide(x, z, 14) : ride; const rd = close ? R.d : 99, ry = R.y;
     const patch = noise2(x, z, 150), hu = hash2(z * 1.9 + 3, x * 0.7), hs = hash2(x, z), a = r / h; let kind;
     // the kind that has this shape: hawthorn and hazel when small, birch, ash and conifers when slim, oak and beech when broad
-    if (bush) kind = 'thorn'; else if (h < 7.2 && a > 0.33) kind = hu < 0.80 ? 'thorn' : hu < 0.90 ? 'birch' : 'sycamore';
+    if (own) kind = own; else if (bush) kind = 'thorn'; else if (h < 7.2 && a > 0.33) kind = hu < 0.80 ? 'thorn' : hu < 0.90 ? 'birch' : 'sycamore';
     else if (hs < (patch > 0.64 ? 0.13 : patch > 0.54 ? 0.06 : 0.02) || (a < 0.24 && hs < 0.25)) kind = 'conifer';
     else if (a < 0.30) kind = hu < 0.45 ? 'birch' : hu < 0.85 ? 'ash' : 'sycamore';
     else if (a < 0.42) kind = hu < 0.26 ? 'ash' : hu < 0.52 ? 'sycamore' : hu < 0.72 ? 'beech' : hu < 0.84 ? 'birch' : 'oak';
     else kind = hu < 0.42 ? 'oak' : hu < 0.68 ? 'sycamore' : hu < 0.90 ? 'beech' : 'ash';
-    if (kind === 'conifer') r = Math.min(r, h * 0.27); if (kind === 'birch') r = Math.min(r, h * 0.36);
+    if (kind === 'conifer') r = Math.min(r, h * 0.27); if (!own && kind === 'birch') r = Math.min(r, h * 0.36);
     const vs = VAR_OF[kind], v = vs[Math.floor(hash2(x * 5.1, z * 3.7) * vs.length)], K = KIND_BASE[v];
     // bare stems: street trees (clear of lorries), trees inside a wood (no light down there), and above the ride
     let lift = 0; const b = K.base / K.H, n = crowd(x, z);
@@ -170,8 +171,9 @@ export async function createTrees(features, hf, opts) {
     // tint: healthy greens, now and then a tree touched by early autumn
     const ta = hash2(x * 0.37, z * 0.71), tb = hash2(x * 1.3 + 9, z * 0.2), tc = hash2(z * 0.9, x * 1.1 + 5); const dk = 0.80 + 0.36 * hash2(x * 0.51, z * 1.7); let cr = (0.90 + 0.15 * tb) * dk, cg = (0.94 + 0.12 * tc) * dk, cb = (0.88 + 0.24 * ta) * dk;
     if (kind !== 'conifer') { const au = kind === 'birch' ? 0.92 : 0.975; if (ta > au) { const k = 0.22 + 0.30 * tb; cr += (1.75 - cr) * k; cg += (1.02 - cg) * k; cb += (0.60 - cb) * k; } }
+    if (paint) { const k = 0.94 + 0.12 * tb; cr = paint[0] * k; cg = paint[1] * k; cb = paint[2] * k; }
     const q = Math.floor(hs * 3.999), yaw = q * Math.PI / 2 + (hash2(x * 0.77, z * 1.9) - 0.5) * 0.9, sr = r / K.R, sh = h / K.H;
-    rough.set([x, y - 0.12, z, yaw, sr, sh, Math.min(1.7, Math.max(0.42, Math.cbrt(sr * sr * sh))), lift, cr, cg, cb, q, shade, hash2(x * 2.9, z * 0.31), v, 0], i * 16);
+    rough.set([x, y - 0.12, z, yaw, sr, sh, Math.min(1.7, Math.max(0.42, Math.cbrt(sr * sr * sh))), lift, cr, cg, cb, q, shade, hash2(x * 2.9, z * 0.31), v, DRESS.on && DRESS.petals[kind] ? 1 : 0], i * 16);
     rx[i] = x; ry_[i] = y; rz[i] = z; rh[i] = h; rr[i] = r; rv[i] = v;
   }
   // spatial grid

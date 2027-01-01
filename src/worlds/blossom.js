@@ -3,6 +3,7 @@
 // The road starts in a small village, follows the shore through an avenue of cherry trees, goes round the top of the lake through a light green
 // wood, over a stream, and climbs between blossom terraces to a tower that looks over everything. From there it drops to the water again and runs
 // out across the lake on a long wooden bridge, straight at the mountain, to an island where the gate to the next world stands.
+import { crown } from './dress.js';
 import { RES, HALF, COLS, TAU, X, clamp, lerp, ease, dice, curve, profile, Way, nearest, inside, within, reader, roadbed, Room } from './lay.js';
 
 export const LAKE = 60;                                     // how high the water stands
@@ -16,6 +17,25 @@ const ROAD = K([[-800, 1010], [-826, 900], [-800, 770], [-815, 600], [-878, 440]
 const SHORE = K([[330, -708], [436, -586], [560, -452], [642, -268], [655, -66], [612, 86], [574, 190], [590, 316], [504, 468], [330, 566], [120, 596], [-110, 642], [-306, 752], [-470, 890], [-628, 962], [-744, 880]]);   // the rest of the lake's edge, clockwise from the north-east
 const ISLE = K([[104, -190], [144, -226], [166, -300], [168, -380], [152, -450], [112, -500], [66, -486], [40, -410], [42, -320], [62, -236]]);
 const STREAM = [[206, -828], [176, -800], [150, -756], [104, -716], [74, -668], [62, -616], [72, -574], [84, -500]];
+
+/** a spring morning: the sun low in the east-north-east, the air soft, a little pink where the sky meets the land */
+export const mood = {
+  sun: { az: 68, el: 19, color: [1.0, 0.835, 0.655], power: 8.2 }, fog: 0.00010, ground: [0.40, 0.37, 0.27], desat: 0.62,
+  sky: { top: [0.120, 0.245, 0.590], rise: [0.78, 0.69, 0.60], fall: [0.150, 0.170, 0.235], halo: 1.05, glow: [1, 0.86, 0.66], near: 0.58, wide: 0.18, low: [1.34, 1.02, 0.80], lowK: 0.66, lowH: 0.13, far: [0.98, 0.74, 0.80], farK: 0.42, farH: 0.13 },
+  clouds: { shade: [0.80, 0.76, 0.92], lit: [1.0, 0.955, 0.93], gold: [1.08, 0.94, 0.84] },
+  weather: { haze: 0.22, fogMul: 1.15, wind: 0.40, shade: 0.40, sunMul: 1.22 },
+};
+
+const FLOWER = { petals: 5, notch: 0.16, wide: 0.86, heart: [0.50, 0.060, 0.130], stalk: [0.075, 0.050, 0.030] };
+/** cherry trees of three sorts, azaleas, the first green of the woods and dark cedars */
+export const trees = { kinds: {
+  oak: { petals: true, bark: 4, shape: crown(0.46, 0.55), seeds: [3, 8], grow: { H: 9.0, R: 5.4, base: 0.20, trunk: 0.30, n1: 22, a0: 74, a1: 20, lift: 0.26, gnarl: 0.40, gap2: 0.42, l2: 0.50, gap3: 0.235, spray: 0.80, flat: 0.26, droop: 0.20, bare: 0.50, leader: 0.66 }, look: { col: [0.70, 0.40, 0.50], size: 0.072, n: 9, gap: 0.036, spread: 1.0, tilt: 0.7, tuft: 3, sub: 3, flower: { ...FLOWER, n: 3, cup: 0.34, leaf: [0.105, 0.075, 0.030], much: 0.035 } } },
+  birch: { petals: true, bark: 4, shape: crown(0.40, 0.62), seeds: [3], grow: { H: 8.5, R: 3.6, base: 0.26, trunk: 0.22, n1: 30, a0: 58, a1: 22, lift: 0.06, gnarl: 0.30, gap2: 0.36, l2: 0.50, gap3: 0.215, spray: 0.86, flat: 0.03, droop: 1.15, bare: 0.44, leader: 0.84 }, look: { col: [0.72, 0.36, 0.47], size: 0.066, n: 10, gap: 0.034, spread: 0.72, tilt: 0.7, tuft: 2, sub: 2, flower: { ...FLOWER, n: 2, cup: 0.42, leaf: [0.090, 0.090, 0.030], much: 0.03 } } },
+  ash: { petals: true, bark: 4, shape: crown(0.50, 0.48), seeds: [1], grow: { H: 8.0, R: 3.9, base: 0.22, trunk: 0.21, n1: 20, a0: 60, a1: 14, lift: 0.34, gnarl: 0.24, gap2: 0.40, l2: 0.46, gap3: 0.235, spray: 0.78, flat: 0.18, droop: 0.14, bare: 0.46, leader: 0.82 }, look: { col: [0.72, 0.56, 0.60], size: 0.070, n: 9, gap: 0.036, spread: 0.95, tilt: 0.7, tuft: 3, sub: 2, flower: { ...FLOWER, n: 3, cup: 0.30, heart: [0.45, 0.14, 0.18], leaf: [0.085, 0.120, 0.035], much: 0.05 } } },
+  thorn: { petals: true, seeds: [1, 6], look: { col: [0.62, 0.22, 0.36], size: 0.105, n: 9, gap: 0.050, spread: 1.0, tilt: 0.8, tuft: 3, sub: 2, flower: { ...FLOWER, n: 2, petals: 5, wide: 0.95, cup: 0.62, notch: 0.04, heart: [0.40, 0.030, 0.090], leaf: [0.040, 0.085, 0.022], much: 0.16, long: 1.0 } } },
+  sycamore: { look: { col: [0.082, 0.150, 0.026] } },
+  conifer: { grow: { H: 18.0, R: 3.3 }, look: { col: [0.026, 0.056, 0.026] } },
+} };
 
 /** the land: everything main.js builds a ride from (data.js), made up */
 export function land(seed = SEED) {
@@ -66,7 +86,7 @@ export function land(seed = SEED) {
 // ---------------------------------------------------------------- trees
 // kinds (dress.js): cherry (oak, two of them), weeping cherry (birch), young cherry (ash), fresh green (sycamore), cedar (conifer), azalea (thorn)
 const PINK = [[1.0, 0.98, 1.0], [1.04, 0.86, 0.93], [1.0, 1.18, 1.14], [1.02, 0.74, 0.86], [1.0, 1.06, 1.06]];   // from rose to nearly white
-function trees(G) {
+export function plant(G) {
   const { D, way, S, H, offRoad, alongRoad, water, far, wood, over } = G, { rnd, pick, one, n } = D, T = [], room = new Room(10), tone = (q) => { const c = PINK[q ?? Math.floor(rnd() * PINK.length)], k = pick(0.92, 1.06); return [c[0] * k, c[1] * k, c[2] * k]; };
   const put = (x, z, kind, h, r, apart, tint) => { if (Math.abs(x) > HALF - 8 || Math.abs(z) > HALF - 8 || water(x, z) || far(x, z) < 1.6 || !room.put(x, z, apart, r * 0.35)) return false; T.push([x, H(x, z), z, h, r, false, kind, tint || null]); return true; };
   // the avenue: on the side of the lake with gaps, so that the water shows between the trunks
@@ -95,5 +115,5 @@ export function features(G) {
   const { way, S, L, over, lake, isle, LAKE: y } = G, roads = [], piece = (a, b, more) => { const p = []; const m = Math.max(1, Math.round((b - a) / 3)); for (let i = 0; i <= m; i++) { const q = way.at(a + (b - a) * i / m); p.push([q.x, q.y, q.z]); } roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, p, ...more }); };
   const cut = [0, S.bridge - 13, S.bridge + 13, S.pier, S.isle, L]; for (let i = 0; i + 1 < cut.length; i++) { const own = over((cut[i] + cut[i + 1]) / 2), a = cut[i], b = cut[i + 1], m = Math.max(1, Math.round((b - a) / 190)); for (let k = 0; k < m; k++) piece(a + (b - a) * k / m, a + (b - a) * (k + 1) / m, own ? { br: 1, _own: 1 } : {}); }
   const line = []; for (let s = 0; s <= L; s += 2) { const q = way.at(s, 1.2); line.push([q.x, q.y, q.z]); }   // (the rider keeps to the left of the middle)
-  return { buildings: [], roads, rail: [], water: [{ k: 'lake', y, p: [lake, isle] }], waterways: [], trees: trees(G), walls: [], courses: { blossom: { name: 'Blossom Valley', len: L, side: 'left', surface: 'road', closed: false, pts: line } } };
+  return { buildings: [], roads, rail: [], water: [{ k: 'lake', y, p: [lake, isle] }], waterways: [], trees: plant(G), walls: [], courses: { blossom: { name: 'Blossom Valley', len: L, side: 'left', surface: 'road', closed: false, pts: line } } };
 }
