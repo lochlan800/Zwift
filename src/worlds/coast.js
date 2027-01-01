@@ -1,0 +1,235 @@
+// Level 3, Turquoise Coast: a bright morning by a warm sea.
+//
+// The whole ride goes round one bay, and where it ends can be seen from the start: the island in the middle of the water, with the gate on top of it. Out of the white
+// harbour town, along the rocks, past a beach that is just being opened, up the cliffs, over a viaduct to the lighthouse, down on the outer side, back through a narrow
+// channel underneath the same viaduct, and then there is only water in front of you. The sea opens (parted.js), and you ride to the island over its bed.
+import { crown } from './dress.js';
+import { RES, HALF, COLS, TAU, X, clamp, lerp, ease, dice, curve, profile, Way, nearest, inside, reader, level, Room } from './lay.js';
+export { build } from './coast-things.js';
+export { story } from './coast-story.js';
+
+export const SEA = 0, WIDE = 6.4, SEED = 20270103;
+/** the road on the sea bed is a piece of one large circle: in a shader that is two lines to find out how far along it one is, and how far beside it */
+export const ARC = { x: -105, z: -1103, r: 1400, a: 0.272 };
+const onArc = (a) => [ARC.x + ARC.r * Math.sin(a), ARC.z + ARC.r * Math.cos(a)];
+const ROAD = [[1340, 8], [1230, -14], [1110, -34], [990, -62],                                                                                     // 0: the harbour
+  [870, -112], [758, -178], [640, -230], [510, -256], [380, -262], [250, -280],                                                                     // 4: along the rocks
+  [118, -314], [-20, -334], [-160, -342], [-300, -338], [-430, -312],                                                                              // 10: the beach
+  [-540, -254], [-612, -166], [-648, -60], [-664, 50], [-671, 160],                                                                                // 15: round the corner and up
+  [-680, 275], [-690, 385], [-668, 492], [-632, 592], [-634, 700], [-698, 794], [-806, 838],                                                       // 20: over the viaduct and up to the lighthouse
+  [-912, 812], [-984, 730], [-1012, 624], [-996, 512], [-1002, 402], [-1016, 316],                                                                 // 27: down on the outer side
+  [-978, 254], [-880, 240], [-760, 240], [-650, 240], [-562, 241],                                                                                 // 33: through the channel
+  ...Array.from({ length: 13 }, (_, i) => onArc(-ARC.a + 2 * ARC.a * i / 12)),                                                                      // 38: over the bed of the sea
+  [336, 226], [404, 202], [480, 176]];                                                                                                             // 51: the island
+const ISLE = [410, 198, 116];
+
+/** a bright morning: the sun in the south-east, over the open sea; nothing but blue and white */
+export const mood = {
+  sun: { az: 139, el: 36, color: [1.0, 0.925, 0.80], power: 9.6 }, fog: 0.00007, ground: [0.50, 0.46, 0.36], desat: 0.55, grade: { sat: 1.14 }, edge: 2.2,
+  sky: { top: [0.040, 0.170, 0.640], rise: [0.50, 0.62, 0.70], fall: [0.090, 0.150, 0.300], halo: 0.55, glow: [1, 0.92, 0.76], near: 0.42, wide: 0.10, low: [0.95, 1.02, 1.05], lowK: 0.45, lowH: 0.10, far: [0.52, 0.74, 0.98], farK: 0.35, farH: 0.12 },
+  clouds: { shade: [0.70, 0.79, 0.96], lit: [1.08, 1.05, 1.00], gold: [1.10, 1.00, 0.86] },
+  weather: { haze: 0.10, fogMul: 1.0, wind: 0.55, shade: 0.34, sunMul: 1.14 },
+};
+
+/** round about: pale mountains behind the town, nothing but sea in the south, and a few blue islands out there */
+export const range = {
+  reach: 15600, top: 1700, focus: [[0.2, 0.9, 0.8], [3.3, 0.9, 0.6]], cut: { wide: 1900, deep: 0.085, sharp: 0.66, start: 620 }, air: { see: 12500, high: 900, from: 20, tint: [0.66, 0.84, 1.10] },
+  shape: /* glsl */`
+vec2 rangeShape(vec2 p) {   // how high, and how deep the water has cut into it
+  float d = length(p), e = p.x / d, s = p.y / d; vec2 w = p + 900.0 * vec2(fbm(p / 2600.0, 3) - 0.5, fbm(p / 2600.0 + 31.0, 3) - 0.5);
+  float shore = (p.x > 0.0 ? 120.0 + 0.16 * (p.x - 1900.0) : -350.0 - 0.10 * (p.x + 1900.0)) + 900.0 * (fbm(vec2(p.x / 2300.0, 3.0), 3) - 0.5) * smoothstep(1900.0, 3400.0, abs(p.x)), in_ = shore - p.y;   // the coast goes on to both sides
+  float r = ridged(w / 4600.0 + 5.3, 4), land = smoothstep(0.0, 260.0, in_) * 26.0 + smoothstep(0.0, 2600.0, in_) * (110.0 + 190.0 * fbm(w / 1400.0 + 9.0, 4)) + smoothstep(900.0, 5600.0, in_) * 1250.0 * r * (0.55 + 0.45 * smoothstep(-1.0, 0.4, s * -1.0 + 0.3 * e));
+  float h = mix(-70.0, land, smoothstep(-60.0, 60.0, in_));
+  float isles = -70.0; isles = max(isles, -70.0 + cone(p, vec2(-3900.0, 6900.0), 560.0, 620.0, 60.0)); isles = max(isles, -70.0 + hump(p, vec2(-5200.0, 8300.0), 430.0, 1150.0)); isles = max(isles, -70.0 + hump(p, vec2(2300.0, 9800.0), 620.0, 1300.0)); isles = max(isles, -70.0 + hump(p, vec2(3900.0, 9000.0), 360.0, 900.0)); isles = max(isles, -70.0 + hump(p, vec2(-900.0, 11800.0), 520.0, 1500.0)); isles = max(isles, -70.0 + hump(p, vec2(5600.0, 4300.0), 330.0, 760.0));
+  isles += smoothstep(-60.0, 60.0, isles) * 150.0 * (ridged(p / 900.0 + 2.0, 4) - 0.35); return vec2(max(h, isles), mix(0.5, 1.0, smoothstep(0.0, 1500.0, in_)));
+}`,
+  look: /* glsl */`
+vec3 rangeLook(vec3 p, float far, float gully, float open, inout vec3 n, inout float soft) {
+  float n1 = fbm(p.xz / 1500.0, 4), n2 = fbm(p.xz / 260.0, 3), steep = 1.0 - n.y, y = p.y, fine = 1.0 - smoothstep(4200.0, 8500.0, far); vec2 tilt; float who = crowns(p.xz / 11.0, tilt);
+  vec3 alb = mix(vec3(0.330, 0.300, 0.255), vec3(0.560, 0.525, 0.465), noise(vec2(y / 26.0 + n2 * 3.0, n1 * 7.0)));                                                          // pale limestone in layers
+  vec3 heath = mix(vec3(0.190, 0.185, 0.090), vec3(0.085, 0.115, 0.046), smoothstep(0.35, 0.65, n2)); alb = mix(alb, heath, smoothstep(0.58, 0.34, steep) * smoothstep(1100.0, 700.0, y + (n1 - 0.5) * 300.0) * 0.9);
+  float wood = smoothstep(0.40, 0.56, n1 * 0.6 + n2 * 0.4 + (who - 0.5) * 0.10 - 0.16 * smoothstep(420.0, 900.0, y)) * smoothstep(0.58, 0.40, steep) * smoothstep(8.0, 30.0, y); vec3 leaf = mix(vec3(0.028, 0.050, 0.022), vec3(0.066, 0.094, 0.030), who);
+  alb = mix(alb, leaf, wood); n = normalize(n + vec3(tilt.x, 0.0, tilt.y) * 0.50 * wood * fine); soft = wood * 0.5;
+  alb = mix(vec3(0.52, 0.48, 0.40), alb, smoothstep(2.0, 16.0, y)); return alb;                                                                                              // a pale edge along the water
+}`,
+};
+
+// ---------------------------------------------------------------- the land
+/** everything main.js builds a ride from (data.js), made up */
+export function land(seed = SEED) {
+  const D = dice(seed), { n } = D, flat = curve(ROAD, { soft: 10 }), plan = new Way(flat, () => 0);
+  const find = (i) => { const [x, z] = ROAD[i]; let b = 0, m = 1e9; for (let k = 0; k < flat.length; k++) { const d = Math.hypot(flat[k][0] - x, flat[k][1] - z); if (d < m) { m = d; b = plan.s[k]; } } return b; }, first = (from, ok) => { let k = flat.length - 1; for (let i = 0; i < flat.length; i++) if (plan.s[i] >= from && ok(flat[i])) { k = i; break; } return plan.s[k]; };
+  const S = { start: 76, quay: find(3) + 46, rocks: find(4) + 30, head: find(8), beach: find(10) - 24, prom: find(14) + 34, climb: find(15) - 34 };
+  S.via0 = first(find(18), (p) => p[1] > 168); S.via1 = first(S.via0, (p) => p[1] > 270); S.top = find(26) - 30; S.down = S.top + 70; S.arch = find(29) + 40; S.mouth = find(33) - 20; S.under = first(S.mouth, (p) => p[0] > -677); S.slip = find(37) - 24; S.arc0 = find(38); S.arc1 = find(50);
+  const L0 = plan.len; S.finish = find(52) + 2; S.ring = S.finish + 8; const DEEP = -4.7;
+  const high = profile([[0, 3.6], [S.start + 60, 2.9], [S.quay - 90, 2.8], [S.quay, 3.6], [S.rocks + 90, 5.0], [S.rocks + 190, 3.4], [S.head - 110, 5.6], [S.head, 10.6], [S.head + 84, 9.0], [S.beach + 20, 4.0], [S.beach + 90, 3.5], [S.prom - 60, 3.5], [S.prom, 4.2],
+    [S.climb, 5.6], [S.climb + 100, 10.0], [S.climb + 210, 14.6], [S.via0 - 20, 19.8], [S.via1, 22.9], [S.via1 + 90, 27.2], [S.via1 + 170, 33.0], [S.via1 + 290, 40.6], [S.via1 + 390, 44.6], [S.via1 + 480, 49.2], [S.via1 + 570, 54.6], [S.top, 56.6], [S.top + 50, 56.6],
+    [S.down + 40, 53.4], [S.down + 140, 44.0], [S.down + 260, 33.0], [S.down + 370, 22.4], [S.down + 470, 12.4], [S.mouth - 30, 5.2], [S.mouth + 30, 3.0], [S.under, 2.6], [S.slip, 2.6], [S.slip + 100, DEEP + 0.5], [S.slip + 170, DEEP], [S.slip + 330, DEEP - 0.5], [S.slip + 520, DEEP + 0.4], [S.arc1 - 120, DEEP], [S.arc1 - 60, -2.3], [S.arc1 + 10, 2.2], [S.finish - 30, 6.0], [S.finish, 6.7], [L0, 6.8]], 34);
+  const way = new Way(flat, high), L = way.len; S.dive = first(S.slip, (p) => p[0] > -2000); for (let s = S.slip; s < L; s += 0.5) if (high(s) < SEA - 0.05) { S.dive = s; break; } for (let s = S.arc1 + 40; s > S.dive; s -= 0.5) if (high(s) < SEA - 0.05) { S.land = s; break; }   // where the road goes into the water, and where it comes out again
+  const cell = (x, z) => clamp(Math.round((z + HALF) / RES), 0, COLS - 1) * COLS + clamp(Math.round((x + HALF) / RES), 0, COLS - 1), road = nearest(flat, 420), offRoad = (x, z) => road.D[cell(x, z)], alongRoad = (x, z) => { const i = road.I[cell(x, z)]; return i < 0 ? -1 : way.s[i]; };
+  const part = (a, b) => { const P = [], I = []; flat.forEach((p, i) => { if (way.s[i] >= a && way.s[i] <= b) { P.push(p); I.push(i); } }); return { P, I }; }, over = (s) => s > S.via0 && s < S.via1, sunk = (s) => s > S.dive && s < S.land;
+
+  // ---- where the land ends. Its edge follows the road, which has the sea on its left all the way
+  const off = profile([[0, 9], [S.quay, 9], [S.quay + 30, 12], [S.rocks + 60, 13], [S.rocks + 260, 11], [S.head - 40, 26], [S.head + 40, 27], [S.beach + 10, 50], [S.beach + 80, 62], [S.prom - 40, 62], [S.prom + 40, 50], [S.climb + 60, 40], [S.via0 - 60, 34], [S.via0, 32]], 24), edge = (s, o) => { const p = way.at(s, o); return [p.x, p.z]; };
+  const main = [[1990, 130], [1800, 96], [1600, 60], [1460, 30]]; for (let s = 0; s < S.via0 - 24; s += 8) { const r = ease(S.quay, S.quay + 40, s) * (1 - ease(S.beach - 10, S.beach + 40, s) * ease(S.prom + 30, S.prom - 10, s)); main.push(edge(s, off(s) + r * (4.2 * n(s / 34, 7.7) + 1.8 * n(s / 12, 3.1)))); } const mainN = main.length;
+  main.push([-630, 166], [-598, 178], [-572, 186], [-584, 197], [-640, 198], [-700, 196], [-790, 198], [-880, 195], [-960, 186], [-1020, 160], [-1080, 100], [-1130, 14], [-1210, -96], [-1330, -196], [-1500, -276], [-1700, -326], [-1990, -350]);
+  const rock = [[-520, 249], [-534, 262], [-556, 286], [-590, 308], [-626, 336]], lo = profile([[S.via1, 34], [S.via1 + 200, 33], [S.top - 120, 36], [S.top + 40, 40], [S.down + 160, 36], [S.mouth - 70, 30], [S.mouth - 10, 12], [S.mouth + 30, 6.2], [S.slip + 60, 6.2]], 20); for (let s = S.via1 + 74; s < S.slip + 24; s += 8) { const r = ease(S.mouth, S.mouth - 60, s); rock.push(edge(s, lo(s) + r * (4.6 * n(s / 32, 2.7) + 2.0 * n(s / 11, 9.1)))); }
+  const isle = Array.from({ length: 64 }, (_, i) => { const a = i / 64 * TAU, r = ISLE[2] * (1 + 0.12 * n(Math.sin(a) * 1.4 + 5, Math.cos(a) * 1.4) + 0.05 * n(Math.sin(a) * 4, Math.cos(a) * 4 + 3)); return [ISLE[0] + Math.sin(a) * r, ISLE[1] + Math.cos(a) * r]; });
+  const soft = (P, closed) => curve(P, { step: 4, soft: 2, closed }), cm = soft(main, false), cr = soft(rock, true), ci = soft(isle, true), mask = inside([...cm, [-1990, -1990], [1990, -1990]]); inside(cr, mask, 2); inside(ci, mask, 3);
+  const dm = nearest(cm, 1000), dr = nearest(cr, 420, true), di = nearest(ci, 420, true), islets = [[118, 640, 44, 15], [720, 430, 58, 21], [668, 486, 22, 7], [-300, 742, 26, 9], [176, 700, 18, 5]];
+  // how sandy a piece of the coast is (1 a beach, 0 rock), and where a wall of stone stands in the water
+  const alongCoast = new Float32Array(cm.length), sandy = new Float32Array(cm.length); { let j = 0; for (let i = 0; i < cm.length; i++) { const k = road.I[cell(clamp(cm[i][0], -HALF, HALF), clamp(cm[i][1], -HALF, HALF))]; j = k < 0 ? j : way.s[k]; const s = i / cm.length < mainN / main.length ? j : 1e4; alongCoast[i] = s; sandy[i] = ease(S.beach - 30, S.beach + 40, s) * ease(S.prom + 46, S.prom - 10, s); } }
+  const upper = part(S.via1 - 30, S.down + 20), lower = part(S.down - 20, S.slip + 30), before = part(0, S.via0 + 2), up = nearest(upper.P, 420), low = nearest(lower.P, 420), bed0 = nearest(before.P, 320), sea = part(S.slip - 20, L), bed1 = nearest(sea.P, 200);
+
+  // ---- heights
+  const h = new Float32Array(COLS * COLS), lc = new Uint8Array(COLS * COLS), yOf = (q, I, k) => way.pts[I[q.I[k]]][1], cliff = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - (1 - t) ** 2.1), TOWN = [1030, -330];
+  for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) {
+    const x = X(i), z = X(j), m = mask[k], fine = 1.3 * n(x / 46, z / 46) + 0.5 * n(x / 17, z / 17); let y;
+    if (m === 1) {
+      const c = dm.D[k], s = alongCoast[dm.I[k]] ?? 1e4, b = sandy[dm.I[k]] || 0, hills = ease(70, 1000, c) * (36 + 165 * D.ridge(x / 760 + 3.1, z / 760 + 8.7, 4) * ease(-200, -1500, z)) + ease(40, 420, c) * 26 * (0.5 + D.fbm(x / 300, z / 300, 3)), town = 66 * Math.exp(-(((x - TOWN[0]) / 250) ** 2 + ((z - TOWN[1]) / 190) ** 2)) * ease(18, 130, c);
+      let t = 4.5 + hills + town + fine * ease(6, 60, c); if (bed0.I[k] >= 0) { const g = bed0.D[k]; t = lerp(t, yOf(bed0, before.I, k) + fine * ease(8, 40, g) * 0.8 + town * ease(12, 150, g) + hills * ease(30, 320, g), ease(300, 20, g)); }
+      const w = clamp(t * 0.52, 3.2, 26), wall = cliff(c / w) * t - 1.6 * (1 - cliff(c / 3)); y = lerp(wall, Math.min(t, -0.15 + c * 0.047 + 0.25 * n(x / 21, z / 21) * ease(4, 20, c)), b * ease(190, 90, c));
+    } else if (m === 2) {
+      const c = dr.D[k]; let t = (up.I[k] >= 0 ? yOf(up, upper.I, k) + 2.5 * ease(24, 70, up.D[k]) + 5 * n(x / 60, z / 60) * ease(14, 60, up.D[k]) : 30); t = lerp(7, t, ease(-556, -636, x) + ease(330, 300, z) * 0); if (low.I[k] >= 0) t = Math.min(t, yOf(low, lower.I, k) + Math.max(0, low.D[k] - 5.2) * 1.75 + fine * ease(7, 20, low.D[k])); y = cliff(c / clamp(t * 0.52, 3.0, 27)) * t - 1.6 * (1 - cliff(c / 3));
+    } else if (m === 3) { const c = di.D[k]; y = -0.15 + 6.6 * ease(0, 62, c) ** 0.9 * (0.75 + 0.25 * ease(0, 20, c)) + fine * 0.5 * ease(20, 50, c); } else {
+      // the bed of the sea: gentle before a beach, steep under the cliffs, sand in long low banks
+      const a = dm.D[k], b = sandy[dm.I[k]] || 0, e = dr.D[k], f = di.D[k], deep = -19 - 7 * D.fbm(x / 380 + 4, z / 380, 3) - 2.2 * n(x / 90, z / 90) - 9 * ease(300, 1700, z); const from = (d, be) => lerp(lerp(-1.6, -6.5, ease(0, 14, d)) + lerp(0, deep + 6.5, ease(14, 330, d)), lerp(-0.15 - d * 0.052, deep, ease(60, 400, d)), be);
+      y = Math.max(from(a, b), from(e, 0), from(f, 0.9)); const s = alongCoast[dm.I[k]] ?? 1e4; if (s < S.quay + 30 && a < 60) y = Math.min(y, lerp(-4.4, y, ease(20, 60, a)));
+    }
+    for (const [ax, az, r, top] of islets) { const q = Math.hypot(x - ax, z - az) * (1 + 0.16 * n((x - ax) / 24 + ax, (z - az) / 24)); if (q < r * 3) y = Math.max(y, q < r ? cliff((r - q) / (r * 0.34)) * top + fine * 0.5 : -1.2 - (q - r) * 0.30); }
+    h[k] = y;
+  }
+  // the roadbeds: the two roads that cross each other are laid one after the other
+  const lay = (q, I, free, flatTo, wide, drop) => { for (let k = 0; k < h.length; k++) { const d = q.D[k], i = q.I[k]; if (i < 0 || d > flatTo + wide) continue; const p = I[i], s = way.s[p]; if (free(s)) continue; h[k] = lerp(way.pts[p][1] - drop, h[k], ease(flatTo, flatTo + wide, d)); } }, never = () => false;
+  lay(bed0, before.I, (s) => over(s), 6.4, 9, 0.14); lay(up, upper.I, (s) => over(s), 6.8, 8, 0.14); lay(low, lower.I, never, 4.6, 4, 0.14);
+  // (no straight edges down there: one kind of sea bed runs softly into the next)
+  { const wide = 9, a = h.slice(), b = new Float32Array(h.length); for (let pass = 0; pass < 2; pass++) for (const [from, to, along, step] of [[a, b, 1, COLS], [b, a, COLS, 1]]) for (let r = 0; r < COLS; r++) { let sum = 0; const o = r * step; for (let i = -wide; i <= wide; i++) sum += from[o + clamp(i, 0, COLS - 1) * along]; for (let i = 0; i < COLS; i++) { to[o + i * along] = sum / (2 * wide + 1); sum += from[o + Math.min(COLS - 1, i + wide + 1) * along] - from[o + Math.max(0, i - wide) * along]; } } for (let k = 0; k < h.length; k++) if (mask[k] === 0 && h[k] < -2) h[k] = lerp(h[k], Math.min(a[k], -2), ease(-2, -6, h[k])); }
+  // the bank of sand that the road over the bed of the sea lies on: from the cliffs one sees it as a pale line through the blue
+  for (let k = 0; k < h.length; k++) { const d = bed1.D[k], i = bed1.I[k]; if (i < 0) continue; const s = way.s[sea.I[i]]; if (s < S.slip + 20) continue; const y = way.pts[sea.I[i]][1], x = X(k % COLS), z = X(Math.floor(k / COLS)); if (sunk(s) || h[k] < y) h[k] = d < 9.5 ? y - 0.14 : Math.max(h[k] > y ? lerp(y, h[k], ease(9.5, 24, d)) : h[k], y - 0.14 - 0.9 * ease(9.5, 26, d) - ease(18, 185, d) * 26 - 0.5 * n(x / 19, z / 19) * ease(12, 30, d)); else h[k] = lerp(y - 0.14, h[k], ease(6.6, 15, d)); }
+  const things = places({ way, S, D, H: reader(h), h, road: offRoad, edge, TOWN, ISLE }); for (const q of things.flat) q.y = level(h, q.x, q.z, q.r, q.soft, q.base !== undefined ? clamp(reader(h)(q.x, q.z), q.base + q.lo, q.base + q.hi) : undefined);
+  for (let k = 0; k < h.length; k++) { for (const [q, I, w] of [[bed0, before.I, 5.4], [up, upper.I, 5.6], [low, lower.I, 4.4]]) { const i = q.I[k]; if (i >= 0 && q.D[k] < w && !over(way.s[I[i]])) h[k] = way.pts[I[i]][1] - 0.14; } }
+  const H = reader(h), water = (x, z) => H(x, z) < SEA, shore = (x, z) => { const k = cell(x, z); return mask[k] === 1 ? dm.D[k] : mask[k] === 2 ? dr.D[k] : mask[k] === 3 ? di.D[k] : 0; };
+  // ---- what the ground is. 0 grass, 2 wood, 4 under water, 5 sand, stone and paving (nothing grows), 6 mown, 7 scrub
+  const G = { seed, D, way, S, L, h, lc, H, things, water, far: shore, offRoad, alongRoad, over, sunk, road, mask, SEA, WIDE, ARC, ISLE, TOWN, coast: { main: cm, rock: cr, isle: ci, sandy, along: alongCoast, dm, dr, di }, islets };
+  const wood = G.wood = (x, z) => { const c = shore(x, z), m = mask[cell(x, z)]; if (m === 2) return 0.20 + 1.1 * D.fbm(x / 120 + 3, z / 120, 3) - 0.8 * ease(60, 24, offRoad(x, z)); if (m === 3) return -1; return ease(60, 420, c) * 0.95 - 0.30 + 0.95 * D.fbm(x / 210 + 7, z / 210, 3) - 0.9 * ease(80, 26, offRoad(x, z)) - 1.1 * ease(330, 200, Math.hypot((x - TOWN[0]) / 1.25, z - TOWN[1])); };
+  const sandAt = G.sand = (k) => { const m = mask[k]; if (h[k] < 0.15) return 1; if (m === 1) { const b = sandy[dm.I[k]] || 0; return b * ease(66, 58, dm.D[k]) * ease(3.4, 2.9, h[k]); } return m === 3 ? ease(34, 20, di.D[k] + 7 * n(X(k % COLS) / 13, X(Math.floor(k / COLS)) / 13)) : 0; };
+  const paved = G.paved = (x, z, k) => { const d = road.D[k], s = d < 60 ? way.s[road.I[k]] : -1; return d < 15 && s >= 0 && s < S.quay + 12 || d < 9 && s > S.beach - 10 && s < S.prom + 20 || Math.hypot(x - things.light.x, z - things.light.z) < 13 || Math.hypot(x - ISLE[0], z - ISLE[1]) < 21 || things.squares.some((q) => Math.hypot(x - q.x, z - q.z) < q.r); };
+  for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), g = i > 0 && i < COLS - 1 ? (h[k + 1] - h[k - 1]) / 8 : 0, f = j > 0 && j < COLS - 1 ? (h[k + COLS] - h[k - COLS]) / 8 : 0, steep = Math.hypot(g, f); lc[k] = h[k] < SEA - 0.1 ? 4 : sandAt(k) > 0.4 || paved(x, z, k) || steep > 1.15 ? 5 : wood(x, z) > 0.34 ? 2 : road.D[k] < 7 ? 6 : n(x / 40, z / 40 + 9) > 0.25 || steep > 0.55 ? 7 : 0; }
+  G.names = { start: 'Turquoise Coast' }; return G;
+}
+
+// ---------------------------------------------------------------- what people have built: here only where it stands (coast-things.js draws it)
+function places({ way, S, D, H, road, TOWN, ISLE: I }) {
+  const { rnd, pick, int } = D, keep = [], flat = [], toRoad = (s, o, turn = 0) => { const p = way.at(s, o), q = way.at(s, 0); return { x: p.x, z: p.z, road: q.y, s, yaw: Math.atan2(q.x - p.x, q.z - p.z) + turn }; }, free = new Room(10), houses = [];
+  const house = (q, more, r = 6.5) => { keep.push([q.x, q.z, r]); const h = { ...q, r: 6, soft: 8, ...more }; houses.push(h); flat.push(h); free.add(q.x, q.z, r - 1); return h; };
+  // the front row, looking over the quay at the boats
+  for (let s = S.start - 70, last = -1; s < S.quay - 6;) { let kind = int(0, 7); if (kind === last) kind = (kind + 3) % 8; last = kind; const w = [8.4, 7.2, 9.6, 6.8, 8.0, 10.4, 7.6, 9.0][kind], q = toRoad(s + w / 2, -(WIDE / 2 + 6.6 + 4.6)); house(q, { kind, w, front: true, base: q.road, lo: 0, hi: 0, r: 7, soft: 9 }, 7); s += w + (rnd() < 0.20 ? pick(2.4, 4.2) : 0.04); }
+  // and one above the other up the hill
+  const slope = (x, z) => [(H(x + 4, z) - H(x - 4, z)) / 8, (H(x, z + 4) - H(x, z - 4)) / 8]; for (let i = 0; i < 7200 && houses.length < 138; i++) { const a = rnd() * TAU, r = 225 * Math.sqrt(rnd()), x = TOWN[0] + Math.sin(a) * r * 1.35, z = TOWN[1] + 40 + Math.cos(a) * r * 0.95; if (road(x, z) < 27 || H(x, z) < 6 || !free.free(x, z, 6.4)) continue; const [gx, gz] = slope(x, z), g = Math.hypot(gx, gz); if (g > 0.70) continue; const down = Math.atan2(-gx, -gz); if (Math.cos(down) < -0.2) continue; house({ x, z, yaw: g > 0.06 ? down + pick(-0.22, 0.22) : pick(-0.4, 0.4) }, { kind: int(0, 7), w: 8, r: 5, soft: 5 }, 6.4); }
+  const church = { x: TOWN[0] - 24, z: TOWN[1] + 6, yaw: 0.25, r: 13, soft: 14 }; flat.push(church); keep.push([church.x, church.z, 15]);
+  const villas = [[330, -372, 0.2], [-60, -470, 0.1], [-330, -452, -0.3], [-520, -420, -0.5], [640, -350, 0.3], [-806, -60, 1.9], [-820, 60, 1.4]]; for (const [x, z, yaw] of villas) if (road(x, z) > 30) house({ x, z, yaw }, { kind: int(0, 7), w: 9, villa: true, r: 8, soft: 12 }, 9);
+  const light = { ...toRoad(S.top + 6, 24), r: 12, soft: 16 }; light.base = light.road; light.lo = 0.2; light.hi = 1.2; flat.push(light); keep.push([light.x, light.z, 16]);
+  const chapel = { ...toRoad(S.head + 26, 15.5), r: 6.5, soft: 8 }; chapel.base = chapel.road; chapel.lo = -0.2; chapel.hi = 0.5; flat.push(chapel); keep.push([chapel.x, chapel.z, 9]);
+  const ring = { ...way.at(S.ring, 0) }; for (const o of [0, 7, -7]) for (const d of [-7, 0, 7]) { const p = way.at(S.ring + d, o); keep.push([p.x, p.z, 3.6]); }
+  const squares = [{ x: church.x + 8, z: church.z + 17, r: 15 }];
+  return { houses, church, villas, light, chapel, ring, squares, keep, flat, isle: { x: I[0], z: I[1] } };
+}
+
+// ---------------------------------------------------------------- the ground
+/** r: sand; g: wild flowers; b: how dry the grass is; a: paving */
+export const soil = (G) => {
+  const { D, S, road, way, wood, h } = G, { n, fbm } = D, map = new Uint8Array(COLS * COLS * 4);
+  for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), q = k * 4, wet = h[k] < 0.1, d = road.D[k]; map[q] = 255 * G.sand(k); map[q + 1] = wet ? 0 : 255 * clamp(ease(0.05, 0.40, fbm(x / 70 + 3, z / 70, 3) + 0.34 * ease(30, 7, d)) * ease(0.40, 0.10, wood(x, z)), 0, 1); map[q + 2] = 255 * clamp(0.40 + 0.9 * fbm(x / 130 + 9, z / 130, 3), 0, 1); map[q + 3] = G.paved(x, z, k) ? 255 : 0; }
+  return {
+    map,
+    grass: /* glsl */`vec3 soilGrass(vec3 g, vec4 a, vec4 b, vec4 c, float rough) { return mix(g, mix(vec3(0.215, 0.190, 0.082), vec3(0.105, 0.138, 0.040), smoothstep(0.28, 0.66, b.g * 0.6 + c.b * 0.4)), 0.66); }   // a dry coast: pale grass, green where there is a little shade`,
+    land: /* glsl */`
+vec3 coastRock(vec3 w, vec3 N, vec4 n2, vec4 n3, vec4 n4) {   // limestone in layers, rusty where water runs down it, dark where the waves reach
+  float y = w.y + 1.6 * (n2.g - 0.5) + 0.5 * (n3.r - 0.5), l = fract(y / 2.3), k = floor(y / 2.3); vec3 c = mix(vec3(0.360, 0.322, 0.262), vec3(0.560, 0.520, 0.440), soHash(vec2(k, 7.0)).x * 0.6 + 0.4 * n3.g) * (0.74 + 0.34 * n4.a + 0.14 * n3.b);
+  c *= 1.0 - 0.38 * (1.0 - smoothstep(0.0, 0.12, l)); c = mix(c, vec3(0.400, 0.235, 0.110), smoothstep(0.56, 0.74, texture2D(uNoise, vec2(dot(w.xz, normalize(vec2(-N.z, N.x) + 1e-4)) / 9.0, w.y / 41.0)).g) * 0.45); c = mix(c, c * vec3(0.66, 0.66, 0.64), smoothstep(0.58, 0.76, n2.b) * 0.6);
+  return mix(vec3(0.060, 0.055, 0.042) * (0.7 + 0.6 * n4.g), c, smoothstep(0.3, 1.5, w.y + 0.5 * (n3.g - 0.5)));
+}
+void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4 n2, vec4 n3, vec4 n4, inout vec3 alb, inout float veg, inout float rgh) {
+  vec4 so = texture2D(uSoil, uv); float away = smoothstep(9.0, 46.0, distance(w, cameraPosition));
+  alb = mix(alb, mix(vec3(0.120, 0.082, 0.042), vec3(0.195, 0.138, 0.070), n3.b * 0.6 + n4.g * 0.4) * (0.80 + 0.40 * n4.a), sa.g * 0.78); veg = mix(veg, 0.5, sa.g * 0.8);   // pine needles
+  vec3 dry = mix(vec3(0.340, 0.286, 0.170), vec3(0.235, 0.205, 0.100), n3.g) * (0.82 + 0.36 * n4.a); alb = mix(alb, dry, so.b * 0.55 * (1.0 - sa.g));
+  float d1 = smoothstep(0.46, 0.60, texture2D(uNoise, w.xz / 17.0).g), d2 = smoothstep(0.45, 0.62, texture2D(uNoise, w.xz / 23.0 + 0.4).b); vec3 fl = mix(vec3(0.62, 0.10, 0.26), mix(vec3(0.74, 0.60, 0.10), vec3(0.72, 0.68, 0.62), d2), d1); alb = mix(alb, fl, clamp(so.g * mix(0.04, 0.26, away) * (0.10 + 1.3 * n3.g + 0.9 * (n4.a - 0.4)), 0.0, 0.8) * (1.0 - sa.g) * (1.0 - so.r));
+  float rock = smoothstep(0.80, 0.60, N.y + (n3.g - 0.5) * 0.20 + (n4.g - 0.5) * 0.08); if (w.y < 2.2) rock = max(rock, (1.0 - so.r) * smoothstep(2.2, 1.0, w.y)); if (rock > 0.0) { alb = mix(alb, coastRock(w, N, n2, n3, n4), rock); veg *= 1.0 - rock; }
+  if (so.r > 0.02) {   // sand: pale and dry above, dark and smooth where the last wave has been, little ripples and the prints of feet
+    float s = smoothstep(0.30, 0.62, so.r + 0.30 * (n3.g - 0.5)), wet = smoothstep(0.62, 0.10, w.y + 0.14 * (n2.g - 0.5)), rip = texture2D(uNoise, vec2(w.x * 0.13 + w.z * 0.05, w.z * 0.13 - w.x * 0.05) * 2.2).g; vec3 sand = mix(vec3(0.520, 0.440, 0.318), vec3(0.640, 0.560, 0.430), n3.g * 0.5 + n4.a * 0.5) * (0.90 + 0.18 * (rip - 0.5) * (1.0 - wet)); sand = mix(sand, sand * vec3(0.52, 0.47, 0.42), wet);
+    alb = mix(alb, sand, s * (1.0 - rock)); veg *= 1.0 - s; rgh = mix(rgh, mix(0.95, 0.30, wet), s);
+  }
+  if (so.a > 0.02) {   // slabs of pale stone on the quay, by the beach, round the lighthouse
+    vec2 q = mat2(0.94, 0.34, -0.34, 0.94) * w.xz / vec2(0.92, 0.62); float r = floor(q.y); q.x += 0.5 * mod(r, 2.0); vec4 h = soHash(vec2(floor(q.x), r)); float j = (1.0 - smoothstep(0.015, 0.045, min(min(fract(q.x), 1.0 - fract(q.x)), min(fract(q.y), 1.0 - fract(q.y))))) * (1.0 - smoothstep(0.03, 0.12, px)); vec3 st = mix(vec3(0.440, 0.405, 0.345), vec3(0.560, 0.525, 0.460), h.x) * (0.84 + 0.30 * n4.a) * (1.0 - 0.50 * j) * (0.88 + 0.24 * n3.g); float s = smoothstep(0.35, 0.65, so.a); alb = mix(alb, st, s * (1.0 - rock)); veg *= 1.0 - s; rgh = mix(rgh, 0.78, s);
+  }
+}`,
+    road: /* glsl */`
+float coastBed(vec2 p) { vec2 q = p - vec2(${G.ARC.x.toFixed(1)}, ${G.ARC.z.toFixed(1)}); return length(q) - ${G.ARC.r.toFixed(1)}; }
+void soilRoad(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) {   // smooth pale tarmac with a white edge; big wet slabs on the bed of the sea
+  float in_ = hw - abs(v), near = 1.0 - smoothstep(0.005, 0.030, px), fu = px * 0.8 + 1e-4, lane = exp(-pow((abs(v) - hw * 0.46) / 0.62, 2.0));
+  c = vec3(0.150, 0.147, 0.145) * (0.90 + 0.20 * n2.g) * (1.0 + (n5.a - 0.5) * 0.46 * near) * (1.0 + 0.10 * lane); c = mix(c, vec3(0.400, 0.345, 0.260) * (0.8 + 0.4 * n5.g), smoothstep(0.42, 0.05, in_ + 0.7 * (n3.g - 0.5)) * 0.75);
+  float line = smoothstep(0.36 - fu, 0.38, in_) * (1.0 - smoothstep(0.48, 0.50 + fu, in_)) * (0.70 + 0.25 * n5.g); c = mix(c, vec3(0.66, 0.65, 0.62), line * clamp(0.12 / max(fu, 1e-4), 0.0, 1.0)); rough = 0.88;
+  float sea = smoothstep(0.9, -0.3, w.y); if (sea > 0.0) {   // (the only road below the water is the one the sea opens for)
+    vec2 q = vec2(u / 1.9, v / 1.55); float r = floor(q.x); q.y += 0.5 * mod(r, 2.0); vec2 id = vec2(r, floor(q.y)), f = abs(fract(q) - 0.5); vec4 h = soHash(mod(id, 2048.0)); float j = smoothstep(0.455, 0.492, max(f.x, f.y) + 0.012 * (n5.g - 0.5)) * (1.0 - smoothstep(0.05, 0.20, px)); vec3 st = mix(vec3(0.330, 0.345, 0.330), vec3(0.500, 0.505, 0.465), h.x) * (0.80 + 0.35 * n5.g) * (1.0 - 0.60 * j);
+    float weed = smoothstep(0.60, 0.74, n3.g * 0.6 + n2.b * 0.4); st = mix(st, vec3(0.085, 0.130, 0.050), weed * 0.55); st = mix(st, vec3(0.500, 0.430, 0.320), smoothstep(0.60, 0.10, in_ + 1.1 * (n3.b - 0.5)) * 0.85); float pud = smoothstep(0.52, 0.60, n3.r * 0.6 + n2.g * 0.4); c = mix(c, st * mix(0.62, 0.50, pud), sea); rough = mix(rough, mix(0.34, 0.06, pud), sea);
+  }
+}`,
+    flower: /* glsl */`
+bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notch, out float cup, out vec3 petal, out vec3 mid) {
+  vec4 so = textureLod(uSoil, gridUV(p), 0.0); notch = 0.80; cup = 0.35; R = 0.020; H = m.y * (0.85 + 0.45 * r.x); petal = vec3(0.78, 0.10, 0.30); mid = vec3(0.70, 0.46, 0.05); bool tall = m.z > 0.5; if (so.r > 0.25 || so.a > 0.25) return false;
+  float f1 = textureLod(uNoise, p / 8.3, 0.0).g, f2 = textureLod(uNoise, p / 12.1 + 0.5, 0.0).b, f3 = textureLod(uNoise, p / 15.7 + 0.2, 0.0).g, more = 0.20 * so.g;
+  if (f1 + more > 0.52 + 0.26 * r.y) { R = tall ? 0.030 : 0.019; return true; }                                                                                             // pink thrift
+  if (f3 + more > 0.52 + 0.26 * r.w) { petal = vec3(0.86, 0.72, 0.10); mid = vec3(0.60, 0.34, 0.02); R = tall ? 0.024 : 0.0145; notch = 0.60; cup = 0.15; return true; }   // yellow daisies
+  if (f2 + more > 0.52 + 0.26 * r.y) { petal = vec3(0.88, 0.86, 0.80); mid = vec3(0.78, 0.56, 0.05); R = tall ? 0.022 : 0.0125; notch = 0.62; cup = 0.08; return true; }   // white ones
+  return false;
+}`,
+  };
+};
+
+/** who pays for the barriers on the promenade (all made up) */
+export const sponsors = [
+  { n: 'PELICAN POST', a: '#d5332a', b: '#ff8a5c', f: '#fff6e0', logo: 'wave' }, { n: 'BLUE DOOR BAKERY', a: '#15539c', b: '#5aa6e6', f: '#ffffff', logo: 'cup' }, { n: 'LEMON TREE SODA', a: '#e0b000', b: '#ffe26a', f: '#2f4a12', logo: 'flower' }, { n: 'SEVEN SAILS', a: '#0d7f86', b: '#4fd0c4', f: '#ffffff', logo: 'wave' },
+  { n: 'LIGHTHOUSE LAMPS', a: '#b3262b', b: '#f4f1ea', f: '#1b2d4a', logo: 'wheel' }, { n: 'SALT & SUN HOTEL', a: '#f0efe9', b: '#cfe9f2', f: '#15539c', logo: 'flower' }, { n: 'CORAL BAY ICES', a: '#e8557a', b: '#ffb3a8', f: '#ffffff', logo: 'cup' }, { n: 'HARBOUR ROPE CO.', a: '#3a4756', b: '#8fa3b5', f: '#fff2d2', logo: 'wheel' },
+];
+const SPRAY = { petals: 4, notch: 0.10, wide: 1.0 };
+/** umbrella pines, cypresses, olive trees, holm oaks, tamarisks by the sea, and bougainvillea in flower */
+export const trees = { kinds: {
+  oak: { grow: { H: 8.5, R: 4.8, base: 0.16, trunk: 0.32 }, look: { col: [0.044, 0.064, 0.024], size: 0.080, n: 10 } },
+  sycamore: { grow: { H: 12.5, R: 6.0, base: 0.26, trunk: 0.40, a0: 66 }, look: { col: [0.090, 0.128, 0.032], size: 0.125 } },
+  ash: { bark: 0, shape: crown(0.46, 0.62), seeds: [4], grow: { H: 5.4, R: 2.9, base: 0.24, trunk: 0.27, n1: 19, a0: 72, a1: 20, lift: 0.30, gnarl: 0.80, gap2: 0.36, l2: 0.52, gap3: 0.215, spray: 0.66, flat: 0.10, droop: 0.34, bare: 0.44, leader: 0.55 }, look: { col: [0.135, 0.158, 0.104], size: 0.062, n: 11, gap: 0.030, spread: 0.72, tilt: 0.8, tuft: 2, sub: 3 } },
+  birch: { shape: crown(0.44, 0.58), grow: { H: 5.0, R: 2.6, base: 0.22, trunk: 0.20, n1: 30, a0: 60, a1: 18, lift: 0.40, gnarl: 0.60, droop: 0.30, leader: 0.6 }, look: { col: [0.150, 0.185, 0.120], size: 0.050 } },
+  beech: { bark: 5, shape: (t) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t - 0.36) / 0.66, 2.6)), 0.55), seeds: [2], grow: { H: 13.5, R: 5.6, base: 0.60, trunk: 0.30, n1: 26, a0: 66, a1: 22, lift: 0.52, gnarl: 0.30, gap2: 0.40, l2: 0.50, gap3: 0.23, spray: 0.70, flat: 0.34, droop: 0.02, bare: 0.50, leader: 0.72 }, look: { col: [0.050, 0.086, 0.026], size: 0.066, n: 12, gap: 0.022, spread: 1.05, tilt: 0.9, tuft: 3, sub: 2 } },
+  conifer: { shape: (t) => (t < 0.24 ? 0.60 + 0.40 * Math.sin(t / 0.24 * Math.PI / 2) : Math.pow(Math.max(0, 1 - (t - 0.24) / 0.76), 0.80)), grow: { H: 12, R: 0.86, base: 0.035, trunk: 0.16, n1: 150, a0: 30, a1: 7, lift: 0.60, droop: 0.0, flat: 0.06, l2: 0.40, gap2: 0.26, gap3: 0.20, spray: 0.46 }, look: { col: [0.026, 0.050, 0.020] } },
+  thorn: { petals: true, seeds: [1, 6], look: { col: [0.66, 0.060, 0.300], size: 0.056, n: 10, gap: 0.042, spread: 0.9, tilt: 0.8, tuft: 3, sub: 2, flower: { ...SPRAY, n: 3, cup: 0.5, heart: [0.86, 0.80, 0.62], stalk: [0.070, 0.105, 0.030], leaf: [0.060, 0.120, 0.034], much: 0.55 } } },
+}, bark: [0.42, 0.33, 0.27] };
+
+// kinds: holm oak (oak), plane (sycamore), olive (ash), tamarisk (birch), umbrella pine (beech), cypress (conifer), bougainvillea and oleander (thorn)
+export function plant(G) {
+  const { D, way, S, H, h, offRoad, far, wood, over, sunk, things, mask } = G, { rnd, pick, n } = D, T = [], room = new Room(10), bright = (k = 1) => { const v = pick(0.88, 1.14) * k; return [v * pick(0.94, 1.08), v, v * pick(0.9, 1.06)]; }, cell = (x, z) => clamp(Math.round((z + HALF) / RES), 0, COLS - 1) * COLS + clamp(Math.round((x + HALF) / RES), 0, COLS - 1);
+  const steep = (x, z) => Math.hypot(H(x + 5, z) - H(x - 5, z), H(x, z + 5) - H(x, z - 5)) / 10, put = (x, z, kind, tall, r, apart, tint) => { if (Math.abs(x) > HALF - 8 || Math.abs(z) > HALF - 8 || H(x, z) < 1.3 || G.sand(cell(x, z)) > 0.3 || !room.put(x, z, apart, r * 0.35)) return false; T.push([x, H(x, z), z, tall, kind === 'conifer' ? r * 0.66 : r, false, kind, tint || null]); return true; }, by = (s, o, kind, tall, r, apart, tint) => { const p = way.at(s, o); return put(p.x, p.z, kind, tall, r, apart, tint); };
+  for (const [x, z, r] of things.keep) room.add(x, z, r);
+  // umbrella pines lean over the shore road, tamarisks stand along the promenade
+  for (const [s, o, t, r] of [[S.rocks + 20, -9, 12, 6], [S.rocks + 52, -8, 13.5, 6.6], [S.rocks + 78, 9.4, 9.5, 4.6], [S.rocks + 118, -9.5, 12.5, 6.2], [S.rocks + 168, -8, 14, 6.8], [S.rocks + 214, 9, 9, 4.6], [S.head - 86, -9, 13, 6.4], [S.head - 44, -8.5, 14, 6.8], [S.head - 8, 10, 11, 5.6], [S.head + 62, -9, 13.5, 6.6], [S.head + 92, 11, 11, 5.4], [S.climb + 30, -9, 13, 6.4], [S.climb + 76, 11, 11, 5.4], [S.climb + 142, -9.5, 14, 6.6], [S.climb + 214, 11.5, 12, 5.8], [S.climb + 262, -9, 13, 6.2], [S.via1 + 50, -10, 12, 6], [S.via1 + 132, 12, 11, 5.2], [S.via1 + 226, -10, 13, 6.2], [S.via1 + 330, 12, 10.5, 5.2], [S.via1 + 428, -10.5, 12, 5.8], [S.via1 + 506, 12.5, 10, 5]]) by(s, o, 'beech', t, r, 5, bright());
+  for (let s = S.start - 60; s < S.quay - 20; s += 21) by(s, -(WIDE / 2 + 2.6), 'ash', pick(4.6, 5.4), pick(2.0, 2.5), 2, bright(1.1));   // small olive trees in front of the cafés
+  // bougainvillea and oleander where the gardens are, and along the road
+  for (let s = S.start - 40; s < S.finish + 30; s += 2.1) for (const side of [1, -1]) { if (over(s) || sunk(s) || (side > 0 && (s < S.quay + 14 || (s > S.beach - 20 && s < S.prom + 30) || s > S.mouth - 20)) || (s < S.quay && side < 0)) continue; const g = n(s / 31, side * 3 + 11); if (g < 0.12) continue; const p = way.at(s, side * (WIDE / 2 + pick(1.9, 3.4))); if (steep(p.x, p.z) > 0.8) continue; put(p.x, p.z, 'thorn', pick(1.0, 2.1), pick(0.9, 1.5), 1.2, g > 0.42 ? [1.25, 1.1, 1.3] : [1, pick(0.9, 1.1), 1]); }
+  for (const q of things.houses) for (let i = 0; i < 3; i++) { const a = q.yaw + pick(-1.9, 1.9), r = pick(6.6, 9.5), x = q.x + Math.sin(a) * r, z = q.z + Math.cos(a) * r; if (offRoad(x, z) < 9 || q.front) continue; const k = rnd(); if (k < 0.62) put(x, z, 'thorn', pick(1.4, 3.2), pick(1.2, 2.1), 2.0, rnd() < 0.3 ? [1.35, 1.9, 1.2] : [1, pick(0.9, 1.15), 1]); else if (k < 0.80) put(x, z, 'conifer', pick(8, 13), pick(1.0, 1.4), 2.6, bright()); else put(x, z, 'ash', pick(4, 5.6), pick(2, 2.8), 3.5, bright()); }
+  for (let i = 0; i < 1400; i++) { const a = rnd() * TAU, r = 330 * Math.sqrt(rnd()), x = G.TOWN[0] + Math.sin(a) * r * 1.3, z = G.TOWN[1] + Math.cos(a) * r, k = rnd(); if (offRoad(x, z) < 15 || steep(x, z) > 0.75) continue; if (k < 0.45) put(x, z, 'conifer', pick(8, 14), pick(1.0, 1.4), 8, bright()); else if (k < 0.75) put(x, z, 'beech', pick(9, 14), pick(4.2, 6), 10, bright()); else put(x, z, 'ash', pick(4, 5.8), pick(2.2, 3), 7, bright()); }
+  // the rock of the lighthouse and the headland: low, blown by the wind
+  for (let i = 0; i < 5200; i++) { const x = pick(-1180, -520), z = pick(-240, 900), m = mask[cell(x, z)]; if (!m || offRoad(x, z) < 9 || far(x, z) < 6 || steep(x, z) > 0.8) continue; const g = n(x / 52, z / 52 + 3), k = rnd(); if (g + 0.5 * k < 0.28) continue; if (k < 0.34) put(x, z, 'beech', pick(6.5, 10.5), pick(3.4, 5.2), 9, bright()); else if (k < 0.60) put(x, z, 'birch', pick(2.2, 3.8), pick(1.7, 2.6), 4.6, bright()); else if (k < 0.82) put(x, z, 'oak', pick(2.6, 5), pick(2, 3.4), 5.5, bright()); else put(x, z, 'thorn', pick(0.9, 1.7), pick(0.9, 1.5), 3, [1.1, 1.6, 0.9]); }
+  for (const [ax, az, r] of G.islets) for (let i = 0; i < r * 2; i++) { const a = rnd() * TAU, q = r * 0.62 * Math.sqrt(rnd()), x = ax + Math.sin(a) * q, z = az + Math.cos(a) * q; put(x, z, rnd() < 0.7 ? 'beech' : 'oak', pick(6.5, 11), pick(3.4, 5), 6.5, bright()); }
+  // single trees on the dry slopes, olive groves behind the beach
+  for (let i = 0; i < 2600; i++) { const x = pick(-HALF + 8, HALF - 8), z = pick(-HALF + 8, 0), k = rnd(); if (offRoad(x, z) < 12 || wood(x, z) > 0.34 || far(x, z) < 20 || n(x / 70 + 4, z / 70) < 0.12 || steep(x, z) > 0.8) continue; put(x, z, k < 0.30 ? 'oak' : k < 0.64 ? 'beech' : k < 0.84 ? 'ash' : 'conifer', k < 0.30 ? pick(4, 8) : k < 0.64 ? pick(9, 14) : k < 0.84 ? pick(4.2, 5.8) : pick(9, 13), k < 0.30 ? pick(2.6, 4.4) : k < 0.64 ? pick(4.4, 6.2) : k < 0.84 ? pick(2.3, 3.1) : 1.3, 8, bright()); }
+  for (let x = -420; x < 300; x += 8.6) for (let z = -640; z < -392; z += 9.2) { const a = x + pick(-0.8, 0.8), b = z + pick(-0.8, 0.8); if (n(x / 110, z / 110 + 2) < -0.05 || offRoad(a, b) < 34 || steep(a, b) > 0.5) continue; put(a, b, 'ash', pick(4.4, 6), pick(2.4, 3.2), 5.4, bright()); }
+  // the woods on the hills: pines and holm oaks
+  for (let i = 0; i < 42000; i++) { const x = pick(-HALF + 8, HALF - 8), z = pick(-HALF + 8, 60), w = wood(x, z); if (w < 0.34 || mask[cell(x, z)] !== 1 || offRoad(x, z) < 12 || steep(x, z) > 0.95) continue; const c = n(x / 150, z / 150 + 5) + 0.5 * rnd(); if (c > 0.10) put(x, z, 'beech', pick(9, 14.5), pick(4.4, 6.2), 8.4, bright()); else put(x, z, 'oak', pick(5, 9), pick(3.2, 5.2), 7.2, bright()); }
+  return T;
+}
+
+/** roads and trees, as main.js knows them from the map of a real ride (the sea is not among them: sea.js draws it) */
+export function features(G) {
+  const { way, S, L, over } = G, roads = [], piece = (a, b, more) => { const p = [], m = Math.max(1, Math.round((b - a) / 3)); for (let i = 0; i <= m; i++) { const q = way.at(a + (b - a) * i / m); p.push([q.x, q.y, q.z]); } roads.push({ k: 'unclassified', w: WIDE, n: '', open: 1, pace: 16, p, ...more }); };
+  const cut = [0, S.via0, S.via1, S.slip, L]; for (let i = 0; i + 1 < cut.length; i++) { const own = over((cut[i] + cut[i + 1]) / 2), a = cut[i], b = cut[i + 1], m = Math.max(1, Math.round((b - a) / 190)); for (let k = 0; k < m; k++) piece(a + (b - a) * k / m, a + (b - a) * (k + 1) / m, own ? { br: 1, _own: 1 } : {}); }
+  const line = []; for (let s = 0; s <= L; s += 2) { const q = way.at(s, 1.2); line.push([q.x, q.y, q.z]); }   // (the rider keeps to the left of the middle)
+  return { buildings: [], roads, rail: [], water: [], waterways: [], trees: plant(G), walls: [], courses: { coast: { name: 'Turquoise Coast', len: L, side: 'left', surface: 'road', closed: false, pts: line } } };
+}

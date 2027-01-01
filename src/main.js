@@ -300,7 +300,7 @@ function showCourse() {
 const toCard = () => requestAnimationFrame(() => $(C.level ? 'lvCard' : 'hrCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }));   // (the heart rate ride wants something done in its card: all of it in sight)
 function updateRideBtn() {
   const no = C && C.heart && setup ? setup.missing : C && C.level && levels ? levels.missing : null;
-  ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : no === 'heart' ? 'Connect first' : no === 'number' ? 'Pick a number' : no === 'legs' ? 'How strong are you?' : 'Ride';
+  ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : no === 'heart' ? 'Connect first' : no === 'number' ? 'Pick a number' : no === 'legs' ? 'How strong are you?' : no === 'level' ? `Pass level ${C.level - 1} first` : 'Ride';
 }
 function chooseCourse(id) {
   const pick = REG.get(id);
@@ -500,8 +500,9 @@ const devSheet = deviceSheet({ devices, pause: () => { if (state.mode === 'ride'
 const voice = createVoice({ silent: () => !!(world.audio && world.audio.isMuted()) }), coach = createCoach({ root: $('hud'), voice }); let heart = null;   // heart: while riding, { steer, pretend }
 setup = createSetup({ root: $('hrCard'), devices, voice, most: () => { const v = parseFloat(kept('hb.maxhr')); return v >= 100 && v <= 230 ? v : null; }, manage: () => devSheet.open(), changed: () => updateRideBtn() }); updateRideBtn();
 // ---- the levels (race/): the door on the home page, the ladder, the card of a level, and the card after a race
-levels = createLevels({ reg: REG, go: $('lvGo'), card: $('lvCard'), page: $('ladder'), rides: () => statsStore.all(), ftp: () => kept('hb.ftp'), devices, choose: (id) => chooseCourse(id), manage: () => devSheet.open(), changed: () => updateRideBtn() }); $('lvGo').classList.toggle('hidden', !REG.levels(DRAFTS).length); showCourse();
-const result = createResult($('lvDone'), { again: () => { toTitle(); startRide(); }, see: () => toTitle(true), home: () => toTitle(), next: () => { const w = WORLDS[C.level]; toTitle(); if (w) chooseCourse(w.id); } });
+const finished = (id) => REG.there(id, DRAFTS);   // (a world that is still being built is hidden: nobody gets there by winning the one before)
+levels = createLevels({ there: finished, go: $('lvGo'), card: $('lvCard'), page: $('ladder'), rides: () => statsStore.all(), ftp: () => kept('hb.ftp'), devices, choose: (id) => chooseCourse(id), manage: () => devSheet.open(), changed: () => updateRideBtn() }); $('lvGo').classList.toggle('hidden', !REG.levels(DRAFTS).length); showCourse();
+const result = createResult($('lvDone'), { again: () => { toTitle(); startRide(); }, see: () => toTitle(true), home: () => toTitle(), next: () => { const w = WORLDS[C.level]; toTitle(); if (w) chooseCourse(w.id); }, pair: () => { toTitle(); devSheet.open(); } });
 if (C && C.made) toCard();
 function heartFrom() { const t = setup.target; heart = { steer: new Steer(t), pretend: setup.pretend ? new Pretend(t, devices.driving ? pacerW : PACER_W) : null }; world.made.reset(); coach.show(heart.steer, !!heart.pretend); }
 function heartStep(dt) {
@@ -765,7 +766,7 @@ async function build() {
   try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root, world.ghost.mark); } catch (e) { console.error('ghost failed', e); }
   if (!made) try { world.others = await createOthers({ scene, cfg, course: C, route, back, roads: roadIdx, figure, surface: besideLine, leanFor, seed: DEV && +new URLSearchParams(location.search).get('seed') }); } catch (e) { console.error('other riders failed', e); }
   world.audio = createAudio(); // [audio hook]
-  if (C.level) { world.level = await createLevel({ C, cfg, scene, hud: $('hud'), route, roads: roadIdx, figure, surface: besideLine, leanFor, made, audio: world.audio, devices, seed: DEV && +new URLSearchParams(location.search).get('seed') }); world.others = world.level.others; world.level.off = () => state.mode !== 'ride'; board.cut = 10; }
+  if (C.level) { world.level = await createLevel({ C, cfg, scene, hud: $('hud'), route, roads: roadIdx, figure, surface: besideLine, leanFor, made, audio: world.audio, devices, there: finished, seed: DEV && +new URLSearchParams(location.search).get('seed') }); world.others = world.level.others; world.level.off = () => state.mode !== 'ride'; board.cut = 10; }
   setOthersOn(!!world.others && world.others.on);
   world.chase = new ChaseCamera(camera, hf, bIdx, ride);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
@@ -1002,7 +1003,7 @@ function startRide() {
   setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
-  if (world.level) world.level.start({ watts: levels.line(), body: { kg: riderMass() }, byHand: !devices.driving, again: !!(levels.progress.done[C.id] && levels.progress.done[C.id].tries), skipFilm: DEV && new URLSearchParams(location.search).get('film') === '0' });
+  if (world.level) world.level.start({ watts: levels.line(), known: levels.known, body: { kg: riderMass() }, again: !!(levels.progress.done[C.id] && levels.progress.done[C.id].tries), skipFilm: DEV && new URLSearchParams(location.search).get('film') === '0' });
 }
 ui.ride.addEventListener('click', startRide);
 // ---- turning round: the rider slows down, swings round in the road and rides back the other way (ride/turn.js)
@@ -1095,7 +1096,7 @@ function finishRide() {
   camMenu.close(); closed(pauseRide, resumeRide); opened(goHome);
   if (world.level) {   // (a race: the gate first, then the card: race/level.js, race/result.js)
     const L = world.level, p = world.rider.root.position, r = L.finish({ s: state.s, v: lastV, w: world.physics.P, off: state.off + state.offX, x: p.x, y: p.y, z: p.z, yaw: state.heading }); saveRide(); rec._over = true; updateCineClass();
-    r.rec = record(levels.progress, C.id, r.hand ? 'hand' : 'legs', { place: r.place, time: r.time, woke: r.woke }); levels.save(); r.mean = rec.time > 0 ? rec.kj * 1000 / rec.time : 0; return;
+    r.rec = null; if (r.counts) { levels.line(); r.rec = record(levels.progress, C.id, { place: r.place, time: r.time, woke: r.woke }); levels.save(); } r.mean = rec.time > 0 ? rec.kj * 1000 / rec.time : 0; return;
   }
   world.audio?.pause(); saveRide();
   const n = raceLaps(), best = statsStore.ghost();
@@ -1156,10 +1157,10 @@ function frame(now, manual) {
   if (state.mode === 'ride') {
     state.grade = route.gradient(state.s) * (turn.phase === 2 ? -turn.at.ahead : 1);
     let v, slowing = 0;
-    // a level: everybody waits for the lights, and for a trainer that has gone quiet; without one it is the button that pushes; whoever rides behind somebody has less wind
+    // a level: everybody waits for the lights, and for a trainer that has gone quiet; without one your rider pedals on their own; whoever rides behind somebody has less wind
     const pedalling = devices.driving && ((devices.get('power') ?? 0) > 15 || (devices.get('cadence') ?? 0) > 15 || (devices.source === 'speed' && (devices.get('speed') ?? 0) > 0.8));
-    if (L && L.stage === 'race' && !L.hand && !devices.driving) L.toHand(); const stand = !!L && L.before(rdt, vdt, pedalling), lost = !!L && !stand && !L.hand && devices.driving && devices.trainer.state !== 'connected'; if (L) { L.freeze(lost); physics.CdA = 0.32 * L.air; }
-    const src = L && L.hand ? null : devices.source, v0 = physics.v;
+    const stand = !!L && L.before(rdt, vdt, pedalling), lost = !!L && !stand && devices.driving && devices.trainer.state !== 'connected'; if (L) { L.freeze(lost); physics.CdA = 0.32 * L.air; }
+    const src = devices.source, v0 = physics.v;
     if (stand || lost) { if (stand) physics.v = 0; else rdt = 0; physics.P = stand && src === 'power' ? devices.get('power') ?? 0 : 0; v = 0; }
     else if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
       physics.P = devices.get('power') ?? 0; physics.minV = 0;
@@ -1167,14 +1168,14 @@ function frame(now, manual) {
     } else if (src === 'speed') {        // speed sensor only: match the wheel speed
       const target = devices.get('speed') ?? 0;
       physics.v += (target - physics.v) * Math.min(1, rdt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
-    } else { physics.P = L ? L.power(rdt, state.grade) : heart && heart.pretend ? heart.pretend.w : 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
+    } else { physics.P = L ? L.power(rdt) : heart && heart.pretend ? heart.pretend.w : 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
     // off-road: no faster round a bend than the grass grip allows (brake into it, then power out again)
     // (and at walking pace round the bend, to ride back the other way)
     { const vm = Math.min(route.vmax(state.s), turn.limit); if (physics.v > vm) { physics.v = vm; v = vm; slowing = rdt > 0 ? (v0 - vm) / rdt : 0; } }
     // with a trainer connected the rider only sets off once you pedal: standing still (start of the ride, or after
     // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
     if (stand || lost) state.held = lost;
-    else if (devices.driving && !(L && L.hand)) {
+    else if (devices.driving) {
       // stop pedalling and the rider eases to a halt within ~8-10 s (even downhill) instead of free-wheeling for ages:
       // after a 1 s grace the brake builds up over 2 s, and cancels any downhill pull so you always come to a stop
       state.coastT = pedalling ? 0 : (state.coastT || 0) + rdt;
@@ -1240,11 +1241,12 @@ function frame(now, manual) {
     devices.updateGrade(0);
     updateGhost(dt, false);
     if (L && state.mode === 'finished') {
-      if (L.roll(dt, rider.root) && !result.open && !report.isOpen()) { const r = L.result; result.show(r, { rec: r.rec, n: C.level, lane: world.others.field.lanes[0], body: { kg: riderMass(), cda: 0.32, crr: C.surface.crr }, watts: r.mean, ready: (id) => !!REG.get(id) }); }
+      if (L.roll(dt, rider.root) && !result.open && !report.isOpen()) { const r = L.result; result.show(r, { rec: r.rec, n: C.level, lane: world.others.field.lanes[0], body: { kg: riderMass(), cda: 0.32, crr: C.surface.crr }, watts: r.mean, ready: finished }); }
       rider.update(dt, L.speed, 0, L.speed > 0.5 ? 70 : 0); world.audio?.update(vdt, L.speed, 0, rider.root.position.x, rider.root.position.z);
     } else rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
   if (L && state.mode !== 'title') { const f = L.draw(state.mode === 'paused' ? 0 : vdt, camera, rider.root.position), d = f ? f.dark : 0; if (d !== filmDark) { filmDark = d; fadeEl.style.opacity = d.toFixed(3); } }
+  if (L) U.uStep.value += ((state.mode === 'ride' ? Math.min(0.6, state.speed * Math.min(0.1, rawDt)) : 0) - U.uStep.value) * 0.14;   // (how much road goes by from one picture to the next: what lies across it must not flicker)
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
   if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride' && !(L && state.mode === 'finished')); if (state.mode !== 'title' && world.others.on && !(L && L.stage !== 'race' && L.stage !== 'grid')) tags.also = L ? L.keep : null, tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER

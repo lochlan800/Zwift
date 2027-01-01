@@ -5,7 +5,7 @@ import { Kit, PLANT } from '../world/kit.js';
 import { createDrift } from './drift.js';
 import { createFalls } from './falls.js';
 import { ring, createGate } from './gate.js';
-import { Yard, createPrint, PAINT, WOOD, METAL, CLOTH, SLATE, PRINT, TILE, THATCH, GLOW, LACQUER, STONE, PAPER, STREAM, BLOOM, roof, wall, sheet, paperLantern } from './things.js';
+import { Yard, createPrint, PAINT, WOOD, METAL, CLOTH, SLATE, PRINT, TILE, THATCH, GLOW, LACQUER, STONE, PAPER, STREAM, BLOOM, DECK, roof, wall, sheet, paperLantern } from './things.js';
 
 const TAU = Math.PI * 2, RED = [0.50, 0.060, 0.018], DARK = [0.060, 0.038, 0.026], OAK = [0.25, 0.155, 0.085], GREY = [0.235, 0.195, 0.150], ROOF = [0.070, 0.084, 0.100], STRAW = [0.205, 0.158, 0.100], ROCK = [0.285, 0.272, 0.245], GOLD = [0.78, 0.48, 0.12], WARM = [1.0, 0.62, 0.26], INDIGO = [0.020, 0.045, 0.145], CREAM = [0.74, 0.69, 0.59];
 const four = (K, w, d, y, h, [front, right, back, left], o) => { wall(K, [w / 2, d / 2], [-w / 2, d / 2], y, h, front, o); wall(K, [w / 2, -d / 2], [w / 2, d / 2], y, h, right, o); wall(K, [-w / 2, -d / 2], [w / 2, -d / 2], y, h, back, o); wall(K, [-w / 2, d / 2], [-w / 2, -d / 2], y, h, left, o); return K; };
@@ -84,26 +84,27 @@ export function villageGate(span = 8.8) {
 export function board(w = 4.6, h = 0.95, uv = [0, 0, 1, 1]) { const K = new Kit(); K.box(w + 0.16, h + 0.16, 0.10, 0, 0, 0, DARK, WOOD); for (const s of [1, -1]) K.face([-s * w / 2, -h / 2, s * 0.056], [s * w / 2, -h / 2, s * 0.056], [s * w / 2, h / 2, s * 0.056], [-s * w / 2, h / 2, s * 0.056], [1, 1, 1], PRINT, { uv }); return K; }
 
 /** a wooden bridge that follows the road from a to b, in parts of about 60 m: planks, red rails, piles in the water, lanterns on its posts.
- *  water: how high it stands; foot(x, z): the bed of the lake; -> [{ kit, x, z }], lamps: where its lanterns are */
+ *  water: how high it stands; foot(x, z): the bed of the lake; -> [{ kit, posts, x, z }], lamps: where its lanterns are. (posts: apart, because they throw no shadow: one bar
+ *  after the other across the boards flickers in front of whoever rides there. The long shadows of the rails lie still) */
 export function bridge(way, a, b, { width = 7.3, water, foot, lamp = 18, step = 3, rise = null }) {
   const parts = [], lamps = [], n = Math.max(1, Math.round((b - a) / 60)), half = width / 2, at = (s, o) => { const p = way.at(s, o); return rise ? { ...p, y: p.y + rise(s) } : p; };
   for (let k = 0; k < n; k++) {
-    const s0 = a + (b - a) * k / n, s1 = a + (b - a) * (k + 1) / n, K = new Kit(), plank = 0.30, m = Math.round((s1 - s0) / plank);
-    for (let i = 0; i < m; i++) { const u = s0 + (s1 - s0) * i / m, v = s0 + (s1 - s0) * (i + 0.955) / m, p = at(u, half), q = at(u, -half), r = at(v, -half), t = at(v, half), c = 0.82 + 0.34 * ((i * 0.618 + k * 0.37) % 1); K.face([p.x, p.y, p.z], [q.x, q.y, q.z], [r.x, r.y, r.z], [t.x, t.y, t.z], [GREY[0] * c, GREY[1] * c, GREY[2] * c], WOOD, { uv: [0, i * 0.37, width, i * 0.37 + 0.28] }); }
+    const s0 = a + (b - a) * k / n, s1 = a + (b - a) * (k + 1) / n, K = new Kit(), N = new Kit(), m = Math.max(2, Math.round((s1 - s0) / 1.5)), deck = [], O = [half, half / 2, 0, -half / 2, -half];
+    for (let i = 0; i <= m; i++) deck.push(O.map((o) => { const p = at(s0 + (s1 - s0) * i / m, o); return [p.x, p.y, p.z]; })); sheet(K, deck, GREY, DECK, (i, j) => [O[i], s0 - a + (s1 - s0) * j / m]);   // (boards along the road: laid across it they flicker in front of whoever rides over them)
     const g = Math.max(1, Math.round((s1 - s0) / step)), strip = (o0, y0, o1, y1, col, kind) => { const A = [], B = []; for (let i = 0; i <= g; i++) { const s = s0 + (s1 - s0) * i / g, p = at(s, o0), q = at(s, o1); A.push([p.x, p.y + y0, p.z]); B.push([q.x, q.y + y1, q.z]); } sheet(K, [A, B], col, kind, (i, j) => [i * step, j * 0.3], { smooth: false }); };
     strip(half - 0.1, -0.05, -half + 0.1, -0.05, [0.05, 0.04, 0.032], WOOD);
     for (const s of [1, -1]) {
       const o = s * half, rail = (y, w, h, col) => { strip(o - w, y + h, o + w, y + h, col, LACQUER); strip(o - w, y, o - w, y + h, col, LACQUER); strip(o + w, y, o + w, y + h, col, LACQUER); strip(o - w, y, o + w, y, col, LACQUER); };
       rail(-0.34, 0.11, 0.37, DARK); rail(1.00, 0.060, 0.085, RED); rail(0.56, 0.038, 0.060, RED);
       for (let i = 0; i < g; i++) {
-        const u = s0 + (s1 - s0) * i / g, p = at(u, o), big = i % 2 === 0; K.at(p.x, p.y, p.z, p.yaw, () => {
-          K.box(big ? 0.20 : 0.11, big ? 1.28 : 1.02, big ? 0.20 : 0.11, 0, big ? 0.55 : 0.50, 0, RED, LACQUER); if (big) { K.lathe([[0.115, 1.19], [0.125, 1.25], [0.07, 1.29], [0.115, 1.36], [0.10, 1.44], [0.01, 1.54]], 0, 0, 0, DARK, METAL, 8); K.box(0.24, 0.09, 0.24, 0, 1.15, 0, DARK, METAL); }
+        const u = s0 + (s1 - s0) * i / g, p = at(u, o), big = i % 2 === 0; N.at(p.x, p.y, p.z, p.yaw, () => {
+          N.box(big ? 0.20 : 0.11, big ? 1.28 : 1.02, big ? 0.20 : 0.11, 0, big ? 0.55 : 0.50, 0, RED, LACQUER); if (big) { N.lathe([[0.115, 1.19], [0.125, 1.25], [0.07, 1.29], [0.115, 1.36], [0.10, 1.44], [0.01, 1.54]], 0, 0, 0, DARK, METAL, 8); N.box(0.24, 0.09, 0.24, 0, 1.15, 0, DARK, METAL); }
         });
         if (big && i % 4 === 0) { const e = foot ? foot(p.x, p.z) : water - 3; K.cyl(0.17, 0.15, p.y - e + 0.2, p.x, e - 0.3, p.z, [0.115, 0.085, 0.062], WOOD, 7); if (s > 0) { const q = at(u, -o); K.rod([p.x, p.y - 0.30, p.z], [q.x, q.y - 0.30, q.z], 0.14, DARK, WOOD, 5, { caps: true }); } }
       }
       for (let u = Math.ceil(s0 / lamp) * lamp; u < s1; u += lamp) { const p = at(u + (s > 0 ? 0 : lamp / 2), o + s * 0.02); if (u + (s > 0 ? 0 : lamp / 2) < b - 1) lamps.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw }); }
     }
-    const mid = at((s0 + s1) / 2, 0); parts.push({ kit: K, x: mid.x, z: mid.z });
+    const mid = at((s0 + s1) / 2, 0); parts.push({ kit: K, posts: N, x: mid.x, z: mid.z });
   }
   return { parts, lamps };
 }
@@ -165,7 +166,7 @@ export async function build(G, { scene, hf, cfg, heightTex, rest = async () => {
   // by the lake
   const low = LAKE + 0.30; Y.many(moonBridge(), [{ x: T.arch.x, y: low, z: T.arch.z, yaw: T.arch.yaw }], { twin: true, near: 620, name: 'round bridge' }); Y.many(teahouse(), T.teas.map((q) => ({ x: q.x, y: q.y, z: q.z, yaw: q.yaw })), { near: 420, name: 'tea houses' });
   Y.many(boat(), T.boats.map((q) => ({ ...q, y: LAKE })), { twin: true, near: 380, part: 3, name: 'boats' }); Y.many(floating(), T.lights.filter((q, i) => !lite || i % 2).map((q) => ({ ...q, y: LAKE })), { twin: true, near: 260, shadow: false, name: 'floating lights', part: 30 }); await rest();
-  const long = bridge(way, S.pier - 3, S.isle + 3, { water: LAKE, foot: at }), small = bridge(way, S.bridge - 14, S.bridge + 14, { water: LAKE + 3, foot: at, lamp: 9 }); for (const [B, twin] of [[long, true], [small, false]]) { for (const p of B.parts) { Y.put(p.kit, { twin, near: 760, name: 'bridge' }); await rest(); } Y.many(postLantern(), B.lamps, { twin, near: lite ? 150 : 300, name: 'bridge lanterns', part: 8 }); }
+  const long = bridge(way, S.pier - 3, S.isle + 3, { water: LAKE, foot: at }), small = bridge(way, S.bridge - 14, S.bridge + 14, { water: LAKE + 3, foot: at, lamp: 9 }); for (const [B, twin] of [[long, true], [small, false]]) { for (const p of B.parts) { Y.put(p.kit, { twin, near: 760, name: 'bridge' }); Y.put(p.posts, { twin, shadow: false, near: 760, name: 'bridge posts' }); await rest(); } Y.many(postLantern(), B.lamps, { twin, near: lite ? 150 : 300, name: 'bridge lanterns', part: 8 }); }
   // lotus on the lake, left and right of the long bridge (they open as you come) and round the little island
   { let q = 4711; const rnd = () => ((q = (q * 16807) % 2147483647) / 2147483647), flowers = [[], [], []], leaves = [], wet = (x, z) => at(x, z) < LAKE - 0.45, bed = (x, z, n, R, far) => { for (let i = 0; i < n * 2.6; i++) { const a = rnd() * TAU, d = R * 1.35 * Math.sqrt(rnd()), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (wet(px, pz) && far(px, pz)) leaves.push({ x: px, y: LAKE, z: pz, yaw: rnd() * TAU, s: 0.8 + 0.9 * rnd(), c: [0.75 + 0.5 * rnd(), 0.8 + 0.4 * rnd(), 0.8 + 0.3 * rnd()] }); } for (let i = 0; i < n; i++) { const a = rnd() * TAU, d = R * Math.sqrt(rnd()), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (wet(px, pz) && far(px, pz)) flowers[Math.floor(rnd() * 3)].push({ x: px, y: LAKE + 0.02 + 0.10 * rnd(), z: pz, yaw: rnd() * TAU, s: 1.15 + 0.85 * rnd() }); } };
     for (const side of [1, -1]) for (let s = S.pier + 8 + rnd() * 8; s < S.isle - 6; s += (lite ? 22 : 13) + 9 * rnd()) { const o = side * (6.6 + 10 * rnd() * rnd()), p = way.at(s, o), m = way.at(s, 0), ux = Math.sin(m.yaw), uz = Math.cos(m.yaw); bed(p.x, p.z, 5 + Math.floor(5 * rnd()), 3.2, (x, z) => { const a = (x - m.x) * ux + (z - m.z) * uz, e = way.at(s + a, 0); return Math.hypot(x - e.x, z - e.z) > 4.7; }); }

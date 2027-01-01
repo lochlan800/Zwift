@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 registerHooks({ load(url, ctx, next) { return url.endsWith('.json') ? next(url, { ...ctx, importAttributes: { type: 'json' } }) : next(url, ctx); } });
 const { WORLDS } = await import('../src/race/levels.js'), { reader, COLS, HALF } = await import('../src/worlds/lay.js');
-const courses = fs.readdirSync(new URL('../src/courses/', import.meta.url)).filter((f) => /^level-\d+\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(new URL(`../src/courses/${f}`, import.meta.url), 'utf8'))).sort((a, b) => a.level - b.level);
+const courses = fs.readdirSync(new URL('../src/courses/', import.meta.url)).filter((f) => /^level-\d+\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(new URL(`../src/courses/${f}`, import.meta.url), 'utf8'))).filter((c) => !c.picker.hidden || process.env.DRAFTS).sort((a, b) => a.level - b.level);   // (DRAFTS=1: those that are still being built too)
 
 test('the courses of the levels are numbered one after the other', () => { courses.forEach((c, i) => { assert.equal(c.level, i + 1); assert.equal(c.id, `level-${i + 1}`); assert.equal(c.name, WORLDS[i].name); }); });
 for (const c of courses) {

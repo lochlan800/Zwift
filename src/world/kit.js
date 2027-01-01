@@ -79,7 +79,7 @@ export function kitMaterial(picture = null, key = 'kit', more = null) {
       emissivemap_fragment: `$\n if (kK == ${LIGHT}.0) totalEmissiveRadiance += kC * mix(0.8, 7.0, clamp(uGrey + uHaze * 0.8, 0.0, 1.0));${more && more.glow || ''}`,
       // sun coming through the cloth, seen from underneath
       lights_fragment_end: `$
-      if (kK == ${CLOTH}.0 || kK == ${PLANT}.0) { vec3 nw = normalize(vec4(normal, 0.0) * viewMatrix).xyz; float thr = max(dot(-nw, uSunDir), 0.0); vec4 bk = texture2D(uShadowBake, gridUV(vAerialWorld.xz)); reflectedLight.directDiffuse += diffuseColor.rgb * uSunColor * uSunI * RECIPROCAL_PI * thr * (kK == ${CLOTH}.0 ? 0.42 : 0.25) * bk.r * bk.g; }`, ...(more && more.fragment),
+      if (kK == ${CLOTH}.0 || kK == ${PLANT}.0${more && more.leaf ? ` || kK == ${more.leaf}.0` : ''}) { vec3 nw = normalize(vec4(normal, 0.0) * viewMatrix).xyz; float thr = max(dot(-nw, uSunDir), 0.0); vec4 bk = texture2D(uShadowBake, gridUV(vAerialWorld.xz)); reflectedLight.directDiffuse += diffuseColor.rgb * uSunColor * uSunI * RECIPROCAL_PI * thr * (kK == ${CLOTH}.0 ? 0.42 : 0.25) * bk.r * bk.g; }`, ...(more && more.fragment),
     },
   });
 }

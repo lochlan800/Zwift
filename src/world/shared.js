@@ -48,8 +48,21 @@ export const U = {
   uAirFlat: { value: new THREE.Vector4(0, 0.08, 0.35, 0) },   // the same air where it is not worked out place by place (simpler devices): share of light lost per metre near the ground, 1 / how high it reaches, how much of it there is far away, how high the camera is in it
   uBeam: { value: new THREE.Vector4(0, 0.6, 0.5, 0) },  // the sun's beams in it: how bright, how much of the light goes straight on; how much of the mist there is far away
   uMistCol: { value: new THREE.Color(0.5, 0.55, 0.6) },
+  uStep: { value: 0 },                                // made-up worlds: how many metres of road go by from one picture to the next (see CALM_GLSL)
   uEdge: { value: 0 },                                // made-up worlds: a thin bright edge of sunlight round the riders when the sun stands behind them (ride/figure.js); the real rides have none
 };
+
+// A pattern that lies across the road (boards, rows of stones, petals) flickers in front of whoever rides over it, and the faster the worse: it hurts the eyes. A film does not show it
+// either, there it runs together. calm(every): how much of a pattern that comes again every so many metres may still be seen at this speed; 1 standing still. Lines along the road stay.
+// flagsAt(p, size): big worn flagstones of all shapes; no joint runs right across the road, so they stay quiet. p: metres along, metres across. Gives: metres to the nearest joint,
+// two numbers 0..1 of the stone's own, and how far that joint lies across the road (those run together at speed, the ones along the road stay)
+export const CALM_GLSL = /* glsl */`uniform float uStep; float calm(float every) { return 1.0 - smoothstep(0.14, 0.42, uStep / every); }
+vec4 flagsAt(vec2 p, float size) {
+  vec2 q = p / size, i = floor(q), a = vec2(9.0), b = vec2(9.0), id = vec2(0.0); q -= i;
+  for (int k = 0; k < 9; k++) { vec2 g = vec2(float(k % 3) - 1.0, float(k / 3) - 1.0), c = i + g, h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453), r = g + 0.13 + 0.74 * h - q;
+    if (dot(r, r) < dot(a, a)) { b = a; a = r; id = h; } else if (dot(r, r) < dot(b, b)) b = r; }
+  vec2 n = normalize(b - a); return vec4(size * dot(0.5 * (a + b), n), id, abs(n.x));
+}`;
 
 // GLSL: air full of golden haze. d: where we look, s: where the sun is. How bright the air is there, and how much of the sky it hides
 export const HAZE_GLSL = /* glsl */`

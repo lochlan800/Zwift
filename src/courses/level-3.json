@@ -1,0 +1,18 @@
+{
+  "id": "level-3",
+  "name": "Turquoise Coast",
+  "region": "",
+  "kind": "road",
+  "topology": "p2p",
+  "laps": 0,
+  "made": true,
+  "level": 3,
+  "surface": { "crr": 0.004 },
+  "world": { "bundle": "made", "line": "coast" },
+  "layout": 1,
+  "dressing": { "riderAvoidsTraffic": false },
+  "hud": { "lapCounter": false },
+  "picker": { "label": "Turquoise Coast", "sub": "Level 3", "badge": "Level 3", "icon": "p2p", "order": 103, "hidden": true, "desc": "A road high above the sea, a white village and a lighthouse.", "blurb": "" },
+  "stats": { "lengthM": 5231, "climbM": 74 },
+  "source": { "built": "2027-01-01" }
+}

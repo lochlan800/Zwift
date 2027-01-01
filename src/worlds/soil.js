@@ -11,18 +11,18 @@
 //   flower  bool soilFlower(vec2 p, vec4 m, vec4 r, out float R, out float H, out float notch, out float cup, out vec3 petal, out vec3 mid)
 //   litter  { tint: GLSL vec3, size: GLSL float, much: GLSL float soilLitter(vec2 p), air: how many of them are still on their way down }
 import * as THREE from 'three';
-import { SOIL } from '../world/shared.js';
+import { SOIL, CALM_GLSL } from '../world/shared.js';
 import { GROUND } from '../world/ground.js';
 import { COLS } from './lay.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
 
 const COMMON = /* glsl */`
-uniform sampler2D uSoil; ${WAKE_GLSL}
+uniform sampler2D uSoil; ${WAKE_GLSL} ${CALM_GLSL}
 vec4 soHash(vec2 p) { vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
 // petals lying about, each one where they are near, their colour further off: rgb, and in a how much of the ground they cover. much 0..1, px metres to a pixel
 vec4 soPetals(vec2 p, float much, float px, vec3 c0, vec3 c1, int layers) {
   if (much < 0.01) return vec4(0.0);
-  vec4 n = texture2D(uNoise, p / 5.3); float drift = clamp(much * (0.20 + 1.55 * smoothstep(0.36, 0.66, n.g * 0.62 + texture2D(uNoise, p / 1.07).r * 0.38)), 0.0, 1.0), near = 1.0 - smoothstep(0.010, 0.040, px), hit = 0.0; vec3 c = mix(c0, c1, n.b), own = c;
+  vec4 n = texture2D(uNoise, p / 5.3); float drift = clamp(much * (0.20 + 1.55 * smoothstep(0.36, 0.66, n.g * 0.62 + texture2D(uNoise, p / 1.07).r * 0.38)), 0.0, 1.0), near = (1.0 - smoothstep(0.010, 0.040, px)) * (1.0 - 0.62 * smoothstep(0.04, 0.15, uStep)), hit = 0.0; vec3 c = mix(c0, c1, n.b), own = c;
   if (near > 0.0) for (int k = 0; k < layers; k++) {
     float s = 0.030 + 0.010 * float(k); vec2 q = (k == 1 ? mat2(0.8, 0.6, -0.6, 0.8) * p : k == 2 ? mat2(0.28, 0.96, -0.96, 0.28) * p : p) / s + float(k) * 17.3, id = floor(q); vec4 h = soHash(mod(id, 4096.0)); if (h.x > drift * 0.92) continue;
     vec2 f = q - id - 0.5 - (h.yz - 0.5) * 0.40; float a = h.w * 6.2832, ca = cos(a), sa = sin(a); f = vec2(ca * f.x - sa * f.y, sa * f.x + ca * f.y);
@@ -30,6 +30,14 @@ vec4 soPetals(vec2 p, float much, float px, vec3 c0, vec3 c1, int layers) {
     own = mix(own, mix(c0, c1, h.y) * (0.78 + 0.42 * h.z), m); hit = max(hit, m);
   }
   return vec4(mix(c, own, near), mix(drift * 0.66, hit, near));
+}
+// the same on the road, u along it and v across: ridden over fast they draw out into lines, each longer than what goes by between two pictures, so that it moves and does not flicker
+vec4 soPetalsRoad(vec2 p, float u, float v, float much, float px, vec3 c0, vec3 c1, int layers) {
+  float k = smoothstep(0.030, 0.095, uStep); if (much < 0.01) return vec4(0.0); if (k <= 0.0) return soPetals(p, much, px, c0, c1, layers);
+  vec4 n = texture2D(uNoise, p / 5.3); float drift = clamp(much * (0.20 + 1.55 * smoothstep(0.36, 0.66, n.g)), 0.0, 1.0), near = 1.0 - smoothstep(0.010, 0.040, px), a = drift * 0.50; vec3 c = mix(c0, c1, n.b);
+  if (near > 0.0) for (int i = 0; i < 2; i++) { float w = 0.030 + 0.017 * float(i), x = v / w + 0.37 * float(i), r = floor(x); vec4 b = soHash(vec2(r + 300.0, 7.0 + float(i))); float y = u / (0.62 + 0.25 * b.y) + b.x * 9.0; vec4 h = soHash(mod(vec2(r + 300.0, floor(y)), 2048.0)); if (h.x > drift) continue;
+    float m = (1.0 - smoothstep(0.16, 0.34, abs(fract(x) - 0.5 - 0.20 * (h.y - 0.5)))) * (1.0 - smoothstep(0.24, 0.48, abs(fract(y) - 0.5))) * near * (0.30 + 0.30 * h.z); c = mix(c, mix(c0, c1, h.w) * 1.04, m); a = max(a, drift * 0.50 + m * 0.62); }
+  vec4 s = vec4(c, min(a, 1.0)); if (k >= 1.0) return s; return mix(soPetals(p, much, px, c0, c1, layers), s, k);
 }
 `;
 
@@ -39,7 +47,7 @@ const put = (t, a, b, name) => { const i = t.indexOf(a); if (i < 0 || t.indexOf(
 /** before any material of the ground is made */
 export function dressSoil({ map, grass, land, road, blade, flower, litter, uniforms }) {
   const tex = new THREE.DataTexture(map, COLS, COLS, THREE.RGBAFormat, THREE.UnsignedByteType); tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
-  GROUND.uSoil = { value: tex }; Object.assign(GROUND, WAKE, uniforms);   /* (uniforms: what else its paints ask for) */ SOIL.still = Object.fromEntries(Object.entries(WAKE).map(([k, u]) => [k, { value: u.value.map((v) => v.clone()) }]));   // (still: the light way paints its land once, as it is when everything is awake)
+  GROUND.uSoil = { value: tex }; Object.assign(GROUND, WAKE, uniforms);   /* (uniforms: what else its paints ask for) */ SOIL.still = { uStep: { value: 0 }, ...Object.fromEntries(Object.entries(WAKE).map(([k, u]) => [k, { value: u.value.map((v) => v.clone()) }])) };   // (still: the light way paints its land once, as it is when everything is awake)
   const common = COMMON.replaceAll('uniform sampler2D uNoise;', ''), done = new Set();
   SOIL.done = done;
   SOIL.text = (t) => {

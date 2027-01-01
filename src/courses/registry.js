@@ -56,6 +56,7 @@ export function buildRegistry(specs) {
   return {
     list,
     get: (id) => (typeof id === 'string' && byId.has(id) ? byId.get(id) : null),   // own-key lookup: '__proto__' etc. are just unknown
+    there: (id, dev = false) => byId.has(id) && (dev || !byId.get(id).picker.hidden),   // whether it is finished: a hidden one is still being built
     layout: (id) => (byId.has(id) ? byId.get(id).layout : null),
     visible: (dev = false) => list.filter((c) => !c.made && (dev || !c.picker.hidden)),
     made: () => list.filter((c) => c.heart && !c.picker.hidden),
