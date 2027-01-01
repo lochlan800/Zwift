@@ -27,7 +27,7 @@
     "badge": "Level 1",
     "icon": "p2p",
     "order": 101,
-    "hidden": true,
+    "hidden": false,
     "desc": "A spring morning by a still lake, under cherry trees in full flower.",
     "blurb": ""
   },

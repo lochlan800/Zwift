@@ -97,12 +97,22 @@ function figureMaterial(uniforms, bumps) {
   if (bumps) m.defines = { ...m.defines, RD_BUMPS: 1 };
   return patchMaterial(m, { key: 'riderFigure' + (bumps ? 'B' : ''), uniforms, ...figureHooks('diffuseColor.rgb = plain ? vTint.rgb * vTint.rgb : texture(uCol, vRUv, uFine.y).rgb;') });
 }
+/** a thin bright edge of sunlight round a rider when the sun stands behind them (uEdge: how strong). only: what of it takes part. Written once for the full way of drawing (after the lights) and once for the light way (before them) */
+const edgeSum = (n, back, d) => `uEdge * ${n} * ${n} * ${n} * smoothstep(-0.15, 0.75, ${back}) * smoothstep(0.02, 0.38, ${d})`;
+export const EDGE = (only = '') => /* glsl */`
+        #if NUM_SUN_LIGHTS > 0
+        if (uEdge > 0.001${only}) { vec3 eV = normalize(vViewPosition), eL = directLight.direction; float eN = 1.0 - clamp(dot(normal, eV), 0.0, 1.0);
+          reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * (0.80 * diffuseColor.rgb + 0.22) * (${edgeSum('eN', '-dot(eV, eL)', 'dot(normal, eL)')}); }
+        #endif`;
+export const EDGE_LITE = (only = '') => /* glsl */`
+        if (uEdge > 0.001${only}) { vec3 eW = normalize((vec4(normal, 0.0) * viewMatrix).xyz), eR = normalize(vAerialWorld - cameraPosition); float eN = 1.0 - clamp(-dot(eR, eW), 0.0, 1.0);
+          totalEmissiveRadiance += uLSun * ltSunAt(vLb.x, vLb.y) * (0.80 * diffuseColor.rgb + 0.22) * (${edgeSum('eN', 'dot(eR, uSunDir)', 'dot(eW, uSunDir)')}); }`;
 /** how skin, cloth, helmet and glasses take the light (hooks for patchMaterial). colour: what gives a dot its colour: the other riders (fieldview.js) wear kits of their own */
 export const figureHooks = (colour) => ({
     vertexPars: 'attribute vec4 aTint; attribute vec4 aMat; varying vec2 vRUv; varying vec4 vTint; flat varying vec3 vKind;',
     vertex: { begin_vertex: '$\n vRUv = uv; vTint = aTint; vKind = aMat.xyz;' },
     fragmentPars: /* glsl */`
-      uniform sampler2D uCol; uniform sampler2D uDet; uniform float uWet;
+      uniform sampler2D uCol; uniform sampler2D uDet; uniform float uWet, uEdge;
       varying vec2 vRUv; varying vec4 vTint; flat varying vec3 vKind;
       int rdK; bool rdIn; float rdAo, rdRough; vec4 rdD;`,
     fragment: {
@@ -153,6 +163,7 @@ export const figureHooks = (colour) => ({
           }
           reflectedLight.indirectDiffuse *= rdAo; reflectedLight.directDiffuse *= mix(1.0, rdAo, 0.25);
           reflectedLight.indirectSpecular *= clamp(pow(nv + rdAo, exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + rdAo, 0.0, 1.0);
-        }`,
+        }` + EDGE(' && rdK < 3 && !rdIn'),
     },
+    lite: { finish: EDGE_LITE(' && rdK < 3 && !rdIn') },
 });

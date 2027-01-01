@@ -22,7 +22,7 @@ const STREAM = [[206, -828], [176, -800], [150, -756], [104, -716], [74, -668], 
 
 /** a spring morning: the sun low in the east-north-east, the air soft, a little pink where the sky meets the land */
 export const mood = {
-  sun: { az: 68, el: 19, color: [1.0, 0.825, 0.635], power: 8.4 }, fog: 0.00010, ground: [0.40, 0.37, 0.27], desat: 0.60, grade: { sat: 1.12 },
+  sun: { az: 68, el: 19, color: [1.0, 0.825, 0.635], power: 8.4 }, fog: 0.00010, ground: [0.40, 0.37, 0.27], desat: 0.60, grade: { sat: 1.12 }, edge: 2.6,
   sky: { top: [0.055, 0.190, 0.640], rise: [0.95, 0.66, 0.50], fall: [0.110, 0.150, 0.260], halo: 0.75, glow: [1, 0.70, 0.40], near: 0.55, wide: 0.14, low: [1.75, 0.98, 0.58], lowK: 0.72, lowH: 0.12, far: [1.02, 0.62, 0.78], farK: 0.55, farH: 0.12 },
   clouds: { shade: [0.78, 0.66, 0.92], lit: [1.08, 0.97, 0.92], gold: [1.18, 0.88, 0.66] },
   weather: { haze: 0.22, fogMul: 1.15, wind: 0.40, shade: 0.40, sunMul: 1.22 },

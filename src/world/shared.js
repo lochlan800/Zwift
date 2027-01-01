@@ -48,6 +48,7 @@ export const U = {
   uAirFlat: { value: new THREE.Vector4(0, 0.08, 0.35, 0) },   // the same air where it is not worked out place by place (simpler devices): share of light lost per metre near the ground, 1 / how high it reaches, how much of it there is far away, how high the camera is in it
   uBeam: { value: new THREE.Vector4(0, 0.6, 0.5, 0) },  // the sun's beams in it: how bright, how much of the light goes straight on; how much of the mist there is far away
   uMistCol: { value: new THREE.Color(0.5, 0.55, 0.6) },
+  uEdge: { value: 0 },                                // made-up worlds: a thin bright edge of sunlight round the riders when the sun stands behind them (ride/figure.js); the real rides have none
 };
 
 // GLSL: air full of golden haze. d: where we look, s: where the sun is. How bright the air is there, and how much of the sky it hides

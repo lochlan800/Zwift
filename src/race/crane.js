@@ -68,7 +68,8 @@ export function createCrane({ scene, at, size = 1.15 }) {
   const mat = paint(), g = new THREE.Group(), [body, l, r] = paperCrane().map((geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; }); l.position.y = r.position.y = 0.10; g.scale.setScalar(size); g.visible = false; g.name = 'crane'; const tail = createTail(mat), silk = createRibbon(mat), halo = createHalo(), uH = halo.material.uniforms; scene.add(g, tail.mesh, silk.mesh, halo);
   const P = new THREE.Vector3(), Q = new THREE.Vector3(), from = new THREE.Vector3(), K = new THREE.Vector3(), was = new THREE.Vector3(), along = new THREE.Vector3(); let t = 0, beat = 0, short = 1, mode = '', gone = 0, gap = 27, yaw = 0, fast = 0.4, side = 0, big = 1, nose = 0.5, show = 0;
   const off = () => { g.visible = halo.visible = silk.mesh.visible = false; mode = ''; show = 0; };
-  return {
+  const api = {
+    room: 1,   // 0.5…1: how wide its circle round you may be (a phone held upright sees less to the sides)
     group: g, get on() { return g.visible || tail.mesh.visible; },
     /** where it is while it can still be caught (for its mark on the screen), or null */
     get place() { return mode === 'fly' && t > 0.5 ? P : null; }, get size() { return size * big; },
@@ -80,7 +81,7 @@ export function createCrane({ scene, at, size = 1.15 }) {
     step(dt, me, left) {
       if (left != null) gap += (left - gap) * Math.min(1, Math.max(dt, 1 / 60) * 4); if (!g.visible) { tail.step(dt, P, 0, 1); return; } if (!(dt > 0)) return; t += dt; show += ((mode === 'fly' || mode === 'caught' || mode === 'off' ? 1 : 0.6) - show) * Math.min(1, dt * 3); fast += ((mode === 'fly' ? 1.15 - Math.min(1, gap / 30) * 0.6 : 1) - fast) * Math.min(1, dt * 2); beat += dt * (6 + 8 * fast);
       if (mode === 'fly') { const far = Math.min(1, gap / 20), q = at(me.s + Math.max(3.2, gap), -0.5 - 2.9 * far * far + Math.sin(t * 0.8) * (0.25 + 0.5 * far)); Q.set(q.x, q.y + 1.95 + 0.5 * far + (0.12 + 0.14 * far) * Math.sin(t * 1.5), q.z);   /* to the right of your line and not much above your head: there the cards at the top do not cover it */ P.lerp(Q, Math.min(1, dt * (t < 1.6 ? 2.2 : 6))); yaw = q.yaw + Math.cos(t * 0.8) * 0.16; }
-      else if (mode === 'caught') { gone += dt; const a = me.yaw + 0.3 + gone * 2.9, R = 1.5 + 0.12 * gone, fx = Math.sin(me.yaw), fz = Math.cos(me.yaw), d = 2.9 + 0.3 * gone; Q.set(me.x + fx * d - fz * 0.9 + Math.sin(a) * R, me.y + 1.85 + gone * 0.34, me.z + fz * d + fx * 0.9 + Math.cos(a) * R);   /* rounds in front of you, where you see them */ P.lerp(Q, Math.min(1, dt * 9)); yaw = a + Math.PI / 2; if (gone > 4.4) { mode = 'off'; gone = 0; from.copy(P); } }
+      else if (mode === 'caught') { gone += dt; const a = me.yaw + 0.3 + gone * 2.9, k = api.room, R = (1.5 + 0.12 * gone) * k, fx = Math.sin(me.yaw), fz = Math.cos(me.yaw), d = 2.9 + 0.3 * gone; Q.set(me.x + fx * d - fz * 0.9 * k + Math.sin(a) * R, me.y + 1.85 + gone * 0.34, me.z + fz * d + fx * 0.9 * k + Math.cos(a) * R);   /* rounds in front of you, where you see them */ P.lerp(Q, Math.min(1, dt * 9)); yaw = a + Math.PI / 2; if (gone > 4.4) { mode = 'off'; gone = 0; from.copy(P); } }
       else { gone += dt; const q = at(me.s + 60 + gone * 26, mode === 'off' ? 14 : -9); Q.set(q.x, q.y + 9 + gone * 9, q.z); P.lerp(Q, Math.min(1, dt * 1.3)); yaw = Math.atan2(Q.x - P.x, Q.z - P.z); if (gone > 3.4) { off(); tail.step(dt, P, 0, 1); return; } }
       // far away it is a good deal bigger than life, so that you see it over the rider's shoulder; and it flies with its breast up, so that you look onto its wings from behind
       big += ((mode === 'fly' ? 0.72 + 0.98 * Math.min(1, gap / 18) : mode === 'caught' ? 0.66 : 1.2) - big) * Math.min(1, dt * 2.5); nose += ((mode === 'fly' ? 0.66 : 0.24) - nose) * Math.min(1, dt * 2); g.scale.setScalar(size * big); tail.step(dt, P, mode === 'caught' ? 24 : 15, size * big);
@@ -88,4 +89,5 @@ export function createCrane({ scene, at, size = 1.15 }) {
       g.updateMatrixWorld(); K.set(0, 0.12, -0.42).applyMatrix4(g.matrixWorld); along.set(me.x, me.y, me.z).sub(was); was.set(me.x, me.y, me.z); const mine = mode === 'caught'; short += ((mine ? 0.72 : 1) - short) * Math.min(1, dt * 3); silk.step(dt, K, size * big * 0.9, show, mine && along.length() < 2 ? along.multiplyScalar(0.93) : null, short); halo.position.copy(P); uH.uWide.value = 1.9 * size * big; uH.uMuch.value = show * (mode === 'caught' ? 0.30 : 0.20) * (0.9 + 0.1 * Math.sin(t * 6)) * Math.min(1, t * 1.5) * (mode === 'away' || mode === 'off' ? Math.max(0, 1 - gone / 2.5) : 1);
     },
   };
+  return api;
 }

@@ -630,7 +630,7 @@ async function build() {
 
   progress(0.14, 'Building sky');
   await nextFrame();
-  setMood(made?.mood); filmSat(made?.mood?.grade?.sat); const sky = createSky(renderer, await skyPhoto);
+  setMood(made?.mood); filmSat(made?.mood?.grade?.sat); U.uEdge.value = made?.mood?.edge ?? 0; const sky = createSky(renderer, await skyPhoto);
   scene.add(sky.dome);
   scene.environment = sky.envMap;
   scene.environmentIntensity = made?.mood?.env ?? 2.5; // sky-lighting hook: open shade reads as shade, never as black
@@ -978,7 +978,8 @@ function setGhostOn(on) {
   gst.chipT = 0;
 }
 $('ghostBtn').addEventListener('click', () => setGhostOn(!ghostOn));
-function setOthersOn(on) { const O = world.others; if (O) O.on = on; const b = $('othersBtn'); b.classList.toggle('hidden', !O); b.setAttribute('aria-pressed', String(on)); b.querySelector('span').textContent = on ? 'Other riders: on' : 'Other riders: off'; if (!on) { board.hide(); tags.clear(); } }
+function setOthersOn(on) { const O = world.others; if (O) O.on = on; const b = $('othersBtn'); b.classList.toggle('hidden', !O || !!world.level);   // (a race is ridden against them: there they cannot be sent home)
+  $('ghostBtn').classList.toggle('hidden', !!C.made); b.setAttribute('aria-pressed', String(on)); b.querySelector('span').textContent = on ? 'Other riders: on' : 'Other riders: off'; if (!on) { board.hide(); tags.clear(); } }
 $('othersBtn').addEventListener('click', () => { if (world.others) setOthersOn(!world.others.on); });
 setGhostOn(ghostOn);
 

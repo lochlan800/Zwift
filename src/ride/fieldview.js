@@ -7,7 +7,7 @@ import { patchMaterial, U, OCC_GLSL } from '../world/shared.js';
 import { b64ToBytes, gunzip } from '../files.js';
 import { MOVERS, movedMaterial } from '../render/temporal.js';
 import { shades } from '../render/shades.js';
-import { figureHooks } from './figure.js';
+import { figureHooks, EDGE, EDGE_LITE } from './figure.js';
 import { bakePose, BONES, BONE } from './rider.js';
 import { fieldBike, sketchBike, veilGeo, bikePicture, bikeHooks, SHINE, AXLES, R_WHEEL } from './bike.js';
 import { Legs, easyCadence } from './pedalling.js';
@@ -201,7 +201,7 @@ export async function createFieldView({ scene, cfg, field, figure, surface, lean
   patchMaterial(body, { key: 'fieldBody' + (bumps ? 'B' : ''), uniforms: own, vertexPars: BODY, vertex: { beginnormal_vertex: 'fRide(); vec3 objectNormal = fN;', begin_vertex: 'vRUv = uv; vTint = aTint; vKind = aMat.xyz; fWear(aMat.w); vec3 transformed = fP; if (aMat.w > 10.5 && vC2.a < 0.5) transformed = vec3(iA.w, iB.w, iC.w);' },
     fragmentPars: OCC_GLSL + PARS + hooks.fragmentPars.replace('flat varying', 'varying') + 'uniform sampler2D uName;\n' + DYE + JERSEY(ARM, true, kits.length) + /* glsl */`
       vec3 fColour(bool plain) { vec3 t = texture(uCol, vRUv, uFine.y).rgb, J = jersey(vRest.xyz, vC1, vC2, vC3.rgb); float z = floor(vRest.w + 0.5); return z > 10.5 ? vC2.rgb * 1.2 : plain ? vTint.rgb * vTint.rgb : z == 2.0 ? J : dye(t, vC1, vC2, vC3, z, vRest.xyz, vRUv); }`,
-    fragment: { ...hooks.fragment, map_fragment: HIDE + hooks.fragment.map_fragment } });
+    fragment: { ...hooks.fragment, map_fragment: HIDE + hooks.fragment.map_fragment }, lite: hooks.lite });
   const PART = /* glsl */`
 attribute float aPart; uniform vec3 uAxle[2]; varying vec3 vTeamA; varying vec3 vTeamB; varying vec3 vTeamC; varying float vSee;
 uniform sampler2D uLook; vec3 fTeam(int i) { vec4 c = texelFetch(uLook, ivec2(${ZONE.paint * 3} + i, int(iD.z + 0.5)), 0); return c.rgb * c.rgb; }
@@ -220,7 +220,7 @@ void fRide(bool veil) {
     vertex: { beginnormal_vertex: 'fRide(false); vec3 objectNormal = fN;', begin_vertex: /* glsl */`fWear(aBi.w); vec3 t2 = aTint.rgb * aTint.rgb; vRough = aTint.a; vec3 transformed = fP; int z = int(aBi.w + 0.5);
       vPaint = z == ${ZONE.jersey} ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(z == ${ZONE.paint} ? vC1.rgb * t2.r + vC2.rgb * t2.g + vC3.rgb * t2.b : z == ${ZONE.tail} ? vC2.rgb : z > 7 ? t2 : dye(textureLod(uCol, uv, ${lod}).rgb, vC1, vC2, vC3, aBi.w, position, uv) * (z < 2 ? vec3(0.76, 0.65, 0.74) : vec3(1.0)), 0.0);
       if (z == ${ZONE.tail} && vC2.a < 0.5) transformed = vec3(iA.w, iB.w, iC.w);` },
-    fragmentPars: OCC_GLSL + PARS + 'varying vec4 vPaint; varying float vRough;\n' + JERSEY(ARM, false, kits.length), fragment: { map_fragment: HIDE + 'vec3 fJ = jersey(vRest.xyz, vC1, vC2, vC3.rgb); diffuseColor.rgb = vPaint.a > 0.5 ? fJ : vPaint.rgb;', roughnessmap_fragment: 'float roughnessFactor = vRough;', metalnessmap_fragment: 'float metalnessFactor = 0.0;', opaque_fragment: '$\n gl_FragColor.a = 0.6;' }, lite: { matt: true } });
+    fragmentPars: OCC_GLSL + PARS + 'varying vec4 vPaint; varying float vRough; uniform float uEdge;\n' + JERSEY(ARM, false, kits.length), fragment: { map_fragment: HIDE + 'vec3 fJ = jersey(vRest.xyz, vC1, vC2, vC3.rgb); diffuseColor.rgb = vPaint.a > 0.5 ? fJ : vPaint.rgb;', roughnessmap_fragment: 'float roughnessFactor = vRough;', metalnessmap_fragment: 'float metalnessFactor = 0.0;', aomap_fragment: EDGE(), opaque_fragment: '$\n gl_FragColor.a = 0.6;' }, lite: { matt: true, finish: EDGE_LITE() } });
 
   // ---- the drawings
   const group = new THREE.Group(); group.name = 'field'; scene.add(group); const MAX = field.riders.length;
