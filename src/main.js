@@ -692,6 +692,7 @@ async function build() {
   // flags and a banner across the street, benches, post boxes and bins, the painted start line (the park rides have their own gates)
   const kerb = kerbside({ route, roadIdx, bIdx, hf, pave: roads.pave, trees: eachTree, edges: street.edges });
   for (const L of LINES.value) L.set(0, 0, 0, 0);
+  if (C.level) for (const [i, at] of [[0, 0], [1, route.length - 0.5]]) { const o = kerb.here(at); LINES.value[i].set(o.x, o.z, o.tx, o.tz); }
   if (C.id === 'horbury') {
     const o = kerb.here(0); LINES.value[0].set(o.x, o.z, o.tx, o.tz); if (C.topology !== 'loop') { const e = kerb.here(route.length - 0.5); LINES.value[1].set(e.x, e.z, e.tx, e.tz); }
     try { world.startBanner = createStartBanner({ o, bIdx, cfg, scene, title: 'HORBURY RIDE', sub: C.topology === 'loop' ? 'START  ·  FINISH' : 'START' }); } catch (e) { console.error('start banner failed', e); }
@@ -723,6 +724,8 @@ async function build() {
   const grass = createGrass({ hf, lc: data.landcover, roadIdx, bIdx, features, trees, cfg, renderer, heightTex, gardens, shore: water, feet: () => world.posts && world.posts.feet, yard, corners: roads.pave.corners, plantPic });
   if (grass) scene.add(grass.mesh);
   world.grass = grass;
+
+  if (made?.build) { progress(0.92, 'Building the village'); try { await made.build({ scene, renderer, hf, cfg, bake, sunDir: sky.sunDir, heightTex, rest: nextFrame }); } catch (e) { console.error('world things failed', e); } }
 
   progress(0.94, 'Fitting the bike');
   world.routeDef = routeDef;
@@ -796,8 +799,8 @@ async function build() {
   world.crowdSpans = [...(world.climb ? world.climb.climbs : []), ...(world.xc ? world.xc.zones.map(([a, b]) => ({ sz: a + 10, s1: b - 40 })) : [])];
   world.chase.climbs = world.crowdSpans;
   // old stone posts along open stretches (a taped course has its own stakes)
-  if (!(C.dressing.xcCourse && C.dressing.tape === 'all')) { try { world.posts = createPosts({ route, hf, lc: data.landcover, roadIdx, bIdx, features, trees: world.trees, street: world.street, shore: world.water, crowd: (s) => world.chase._crowd(s), Near: NearSet, cfg, sunDir: sky.sunDir }); if (world.posts.mesh) scene.add(world.posts.mesh); console.info('stone posts', world.posts.list.length, 'in', world.posts.runs.length, 'runs'); } catch (e) { console.error('posts failed', e); } }
-  try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
+  if (!C.level && !(C.dressing.xcCourse && C.dressing.tape === 'all')) { try { world.posts = createPosts({ route, hf, lc: data.landcover, roadIdx, bIdx, features, trees: world.trees, street: world.street, shore: world.water, crowd: (s) => world.chase._crowd(s), Near: NearSet, cfg, sunDir: sky.sunDir }); if (world.posts.mesh) scene.add(world.posts.mesh); console.info('stone posts', world.posts.list.length, 'in', world.posts.runs.length, 'runs'); } catch (e) { console.error('posts failed', e); } }
+  if (!C.level) try { world.trailside = createTrailside({ route, hf, lc: data.landcover, cfg, each: eachTree, trees: world.trees, roadIdx, bIdx, shore: world.water, bark: await bark, side: ridesLeft, crowd: (s) => world.chase._crowd(s), land: landOf(hf), Near: NearSet }); scene.add(world.trailside.group); } catch (e) { console.error('trailside failed', e); }
   try { world.signs = createSigns({ features, route, roadIdx, bIdx, hf, pave: roads.pave, giveWays: roads.giveWays, cfg, course: C.id, trees: eachTree, edges: street.edges, renderer, off: C.surface.cornerMu ? () => 3.05 : null, boards: !made }); scene.add(world.signs.group); street.edges.dots.push(world.signs.dots); console.info('signs', JSON.stringify(world.signs.count), 'triangles', world.signs.tris, 'picture used', world.signs.used); } catch (e) { console.error('signs failed', e); }
   world.chase.cars = world.traffic ? () => world.traffic.vehicles : null;
   world.chase.track = new SideTrack({ route: ride, hf, bIdx, roadIdx, offset: ridesLeft, crowd: (s) => world.chase._crowd(s), trees: world.trees, features, street: world.street, fleet: world.fleet, posts: world.posts && { list: world.posts.list, side: (s) => (ride.turned ? -world.posts.side(ride.own(s)) : world.posts.side(s)) }, lying: world.trailside?.list, sun: [sky.sunDir.x, sky.sunDir.z], people: () => world.climb && world.climb.spec });
@@ -1263,7 +1266,7 @@ function frame(now, manual) {
   }
   if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' && !state.trial ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1, others() ? others().view.order : null);
   if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
-  if (world.made) world.made.draw(camera, rider.root.position);
+  if (world.made) world.made.draw(camera, rider.root.position, renderer.domElement.height);
   if (manual) return;   // test hook: logic only, no drawing
   if (SLOW) { const t0 = performance.now(); while (performance.now() - t0 < SLOW) { /* debug busy-wait */ } }
   renderer.info.reset();

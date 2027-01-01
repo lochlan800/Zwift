@@ -45,10 +45,10 @@ export class Kit {
   }
 }
 
-/** one material for all of it. picture: what printed pieces show */
-export function kitMaterial(picture = null, key = 'kit') {
+/** one material for all of it. picture: what printed pieces show; more: what a made-up world adds to it (worlds/things.js) */
+export function kitMaterial(picture = null, key = 'kit', more = null) {
   return patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, side: THREE.DoubleSide }), {
-    key, uniforms: { uPrint: { value: picture } }, vertexPars: 'attribute vec3 aC; attribute vec4 aK; varying vec3 kC, kP; varying vec2 kG; flat varying float kK; uniform float uWxTime; uniform vec2 uWind;',
+    key, uniforms: { uPrint: { value: picture }, ...(more && more.uniforms) }, vertexPars: (more && more.vertexPars || '') + 'attribute vec3 aC; attribute vec4 aK; varying vec3 kC, kP; varying vec2 kG; flat varying float kK; uniform float uWxTime; uniform vec2 uWind;',
     vertex: { begin_vertex: `$
       kC = aC; kK = floor(aK.x + 0.5); kG = aK.zw; kP = position;
       #ifdef USE_INSTANCING_COLOR
@@ -58,10 +58,10 @@ export function kitMaterial(picture = null, key = 'kit') {
         #ifdef USE_INSTANCING
           ph += instanceMatrix[3].x + instanceMatrix[3].z;
         #endif
-        transformed += normal * (sin(uWxTime * 4.3 + ph) + 0.6 * sin(uWxTime * 7.1 + ph * 1.7)) * 0.006 * min(3.0, length(uWind) + 0.4); }` },
-    fragmentPars: `${OCC_GLSL} ${GRID_GLSL} uniform sampler2D uNoise, uPrint; uniform float uWet, uRain, uSunI; uniform vec3 uSkyAmb; varying vec3 kC, kP; varying vec2 kG; flat varying float kK; float kR = 0.6, kM = 0.0;`,
+        transformed += normal * (sin(uWxTime * 4.3 + ph) + 0.6 * sin(uWxTime * 7.1 + ph * 1.7)) * 0.006 * min(3.0, length(uWind) + 0.4); }${more && more.move || ''}`, ...(more && more.vertex) },
+    fragmentPars: `${OCC_GLSL} ${GRID_GLSL} uniform sampler2D uNoise, uPrint; uniform float uWet, uRain, uSunI; uniform vec3 uSkyAmb; varying vec3 kC, kP; varying vec2 kG; flat varying float kK; float kR = 0.6, kM = 0.0;${more && more.pars || ''}`,
     fragment: {
-      alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;',
+      alphatest_fragment: '$\n if (ign(gl_FragCoord.xy) > occFade(vAerialWorld)) discard;' + (more && more.cut || ''),
       color_fragment: `$
       { vec3 al = kC; vec3 w = vAerialWorld; vec4 n = texture2D(uNoise, w.xz * 0.23 + w.y * 0.19), f = texture2D(uNoise, vec2(w.x + w.z, w.y) * 1.3); float por = 0.25;
         if (kK == ${PAINT}.0) { al *= 0.88 + 0.20 * n.g + 0.06 * (f.a - 0.5); kR = 0.40 + 0.18 * n.g; por = 0.12; }
@@ -72,14 +72,14 @@ export function kitMaterial(picture = null, key = 'kit') {
         else if (kK == ${PLANT}.0) { kR = 0.75; al *= 0.85 + 0.3 * f.g; }
         else if (kK == ${GLAZE}.0) { kR = 0.16; por = 0.0; }
         else if (kK == ${SLATE}.0) { kR = 0.68; al *= 0.8 + 0.4 * f.g; por = 0.4; }
-        ${picture ? `else if (kK == ${PRINT}.0) { al *= texture2D(uPrint, kG).rgb; kR = 0.5; por = 0.15; }` : ''}
+        ${picture ? `else if (kK == ${PRINT}.0) { al *= texture2D(uPrint, kG).rgb; kR = 0.5; por = 0.15; }` : ''}${more && more.paint || ''}
         if (kK != ${PLANT}.0 && kK != ${LIGHT}.0) al *= mix(0.78, 1.0, smoothstep(0.0, 0.22, kP.y + 0.06 * n.r));   // splashes from the ground
         al *= 1.0 - por * 0.62 * uWet; kR = mix(kR, mix(kR, 0.16, 0.8), uWet * (0.3 + 0.7 * max(0.0, normalize(vNormal * mat3(viewMatrix)).y))); diffuseColor.rgb = al; }`,
       roughnessmap_fragment: 'float roughnessFactor = kR;', metalnessmap_fragment: 'float metalnessFactor = kM;',
-      emissivemap_fragment: `$\n if (kK == ${LIGHT}.0) totalEmissiveRadiance += kC * mix(0.8, 7.0, clamp(uGrey + uHaze * 0.8, 0.0, 1.0));`,
+      emissivemap_fragment: `$\n if (kK == ${LIGHT}.0) totalEmissiveRadiance += kC * mix(0.8, 7.0, clamp(uGrey + uHaze * 0.8, 0.0, 1.0));${more && more.glow || ''}`,
       // sun coming through the cloth, seen from underneath
       lights_fragment_end: `$
-      if (kK == ${CLOTH}.0 || kK == ${PLANT}.0) { vec3 nw = normalize(vec4(normal, 0.0) * viewMatrix).xyz; float thr = max(dot(-nw, uSunDir), 0.0); vec4 bk = texture2D(uShadowBake, gridUV(vAerialWorld.xz)); reflectedLight.directDiffuse += diffuseColor.rgb * uSunColor * uSunI * RECIPROCAL_PI * thr * (kK == ${CLOTH}.0 ? 0.42 : 0.25) * bk.r * bk.g; }`,
+      if (kK == ${CLOTH}.0 || kK == ${PLANT}.0) { vec3 nw = normalize(vec4(normal, 0.0) * viewMatrix).xyz; float thr = max(dot(-nw, uSunDir), 0.0); vec4 bk = texture2D(uShadowBake, gridUV(vAerialWorld.xz)); reflectedLight.directDiffuse += diffuseColor.rgb * uSunColor * uSunI * RECIPROCAL_PI * thr * (kK == ${CLOTH}.0 ? 0.42 : 0.25) * bk.r * bk.g; }`, ...(more && more.fragment),
     },
   });
 }

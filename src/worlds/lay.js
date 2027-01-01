@@ -93,6 +93,11 @@ export function roadbed(h, way, { flat = 6, slope = 0.42, reach = 90, drop = 0.1
   } return near;
 }
 
+/** a level place of radius r for something to stand on, soft metres until the land is as it was; -> its height (y: as high as the land in its middle if not given) */
+export function level(h, x, z, r, soft, y = reader(h)(x, z)) {
+  const q = Math.ceil((r + soft) / RES) + 1, i0 = Math.round((x + HALF) / RES), j0 = Math.round((z + HALF) / RES); for (let j = Math.max(0, j0 - q); j <= Math.min(COLS - 1, j0 + q); j++) for (let i = Math.max(0, i0 - q); i <= Math.min(COLS - 1, i0 + q); i++) { const k = j * COLS + i; h[k] = lerp(h[k], y, ease(r + soft, r, Math.hypot(X(i) - x, X(j) - z))); } return y;
+}
+
 /** keeps things apart: put(x, z, r) is true if nothing else stands within r there */
 export class Room {
   constructor(cell = 8) { this.c = cell; this.m = new Map(); }

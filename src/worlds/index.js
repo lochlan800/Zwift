@@ -19,6 +19,8 @@ export async function createWorld(C, cfg, renderer) {
   console.info('world', C.world.line, Math.round(performance.now() - t0), 'ms, road', Math.round(way.len), 'm, trees', features.trees.length);
   return {
     level: C.level, G, W, ground, mood: W.mood, range: W.range, mirror: W.mirror ? createMirror(W.mirror) : null, land: { meta, height: h, landcover: lc, features, herds: [] },
-    dress() {}, ride() {}, reset() {}, step() {}, draw() {},
+    /** the things people have built, what falls and what flies: when the land, its trees and its water are there */
+    async build(ctx) { if (W.build) { this.works = await W.build(G, ctx); this.noMirror = this.works.hide; } },
+    dress() {}, ride() {}, reset() {}, step(dt) { if (this.works) this.works.step(dt); }, draw(camera, at, tall) { if (this.works) this.works.draw(camera, tall); },
   };
 }
