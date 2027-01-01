@@ -19,27 +19,29 @@ export class Line {
   constructor(kind, { onData, onChange = () => {}, clock = realClock, log = () => {}, seek = null, sensor = null }) {
     this.kind = kind; this.clock = clock; this.log = (...a) => log(kind + ':', ...a); this.changed = () => onChange(this); this.seek = seek;
     this.sensor = sensor || new Sensor(kind, { onData, onChange: this.changed, onLost: () => this._again(), clock, log });
-    this.state = 'idle'; this.error = ''; this.note = ''; this.details = ''; this.name = ''; this.device = null; this.job = 0; this.drops = 0;   // job: every new effort gets a number, and an older one ends as soon as it sees a newer
+    this.state = 'idle'; this.error = ''; this.note = ''; this.small = ''; this.name = ''; this.device = null; this.job = 0; this.drops = 0;   // job: every new effort gets a number, and an older one ends as soon as it sees a newer
   }
   get profile() { return this.sensor.profile; }
   get battery() { return this.sensor.battery; }
   get canControl() { return this.sensor.canControl; }
+  /** the small print: what happened so far, while it does not work */
+  get details() { return this.small || (this.state === 'connected' || this.state === 'reconnecting' ? this.sensor.silent || '' : ''); }
   get active() { return this.state !== 'idle' && this.state !== 'error'; }   // it has a device and holds on to it
 
-  _set(state, error = '') { if (this.state === state && this.error === error) return; this.state = state; this.error = error; this.note = ''; if (state !== 'error') this.details = ''; this.changed(); }
+  _set(state, error = '') { if (this.state === state && this.error === error) return; this.state = state; this.error = error; this.note = ''; if (state !== 'error') this.small = ''; this.changed(); }
 
   /** connect to a device that was just picked; true when it worked */
   async take(device, name = '') {
     this.sensor.close(); const job = ++this.job; this.device = device; this.name = name || nameOf(device) || (this.kind === 'hr' ? 'Heart rate monitor' : 'Trainer');
-    this.state = ''; this._set('connecting'); const t0 = this.clock.now(), tale = { tries: 0, links: 0, secs: 0, last: '', error: '', text: '', times: 0 };   // tale: what happened so far (last: how far the last try got, see sensor.js; times: how often its last order was refused)
+    if (this.sensor.afresh) this.sensor.afresh(device); this.log('picked', this.name); this.state = ''; this._set('connecting'); const t0 = this.clock.now(), tale = { tries: 0, links: 0, secs: 0, last: '', error: '', text: '', times: 0 };   // tale: what happened so far (last: how far the last try got, see sensor.js; times: how often its last order was refused)
     await this.clock.wait(SETTLE);
     while (this.job === job) {
       tale.tries++;
-      try { await this.sensor.open(device); if (this.job !== job) return false; this._set('connected'); return true; }
+      try { await this.sensor.open(device); if (this.job !== job) return false; this.log('connected'); this._set('connected'); return true; }
       catch (e) {
         if (this.job !== job) return false; const gone = this.clock.now() - t0; this.log(`try ${tale.tries}:`, e && e.message);
         tale.last = (e && e.step) || 'link'; if (tale.last !== 'link') tale.links++; tale.secs = Math.round(gone / 1000); tale.error = (e && e.name !== 'Error' && e.name) || ''; tale.text = tale.error ? String((e && e.message) || '') : ''; tale.times = (e && e.times) || 0;
-        this.details = details(tale); if (tale.tries >= TRIES && gone > patience(this.kind, this.name, tale.last)) { this._set('error', advice(this.kind, this.name, tale)); return false; }
+        this.small = details(tale); if (tale.tries >= TRIES && gone > patience(this.kind, this.name, tale.last)) { this._set('error', advice(this.kind, this.name, tale)); return false; }
         this.note = trying(this.kind, this.name, tale); this.changed();
       }
       await this.clock.wait(PAUSES[Math.min(tale.tries, 3)]);
@@ -54,7 +56,7 @@ export class Line {
   fail(text = '') { if (!this.active) this._set(text ? 'error' : 'idle', text); }
 
   /** let go */
-  stop() { this.job++; this.sensor.close(); this._set('idle'); }
+  stop() { this.job++; if (this.active) this.log('let go of'); this.sensor.close(); this._set('idle'); }
 
   /** the computer has slept, or the rider asks: don't sit out a long pause */
   nudge() { if (this.state === 'reconnecting') this._again(); }
@@ -69,7 +71,7 @@ export class Line {
         if (!d) { this._set('idle'); return; }
         this.device = d; this.name = nameOf(d) || this.name; this._set('reconnecting'); first = false;
       }
-      try { await this.sensor.open(this.device, this.seek && n < DIRECT ? QUICK_MS : undefined); if (this.job === job) this._set('connected'); return; }
+      try { await this.sensor.open(this.device, this.seek && n < DIRECT ? QUICK_MS : undefined); if (this.job === job) { this.log('connected again'); this._set('connected'); } return; }
       catch (e) { if (this.job !== job) return; this.log(`again ${n + 1}:`, e && e.message); }   // (whatever it says: it was the right device before, so a try that goes wrong is only that)
     }
   }

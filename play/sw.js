@@ -1,12 +1,12 @@
 // Keeps the game's files on this device, so that it opens at once and without internet. stage.mjs writes the list: every file of this
 // version with the fingerprint of what is in it, and which ones are needed to open the game at all.
-const VERSION = 'f9e4c2fcb79d', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","devices/trouble.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
+const VERSION = 'c0f0c5e8fbed', FIRST = ["devices/browser.js","devices/line.js","devices/profiles.js","devices/sensor.js","devices/trouble.js","game/index.html","icon-192.png","icon-512.png","icon-full-512.png","index.html","manifest.webmanifest","shell.js"];
 const FILES = {
- "devices/browser.js": "b9392167b2523b15",
- "devices/line.js": "6b63172f69f565f1",
+ "devices/browser.js": "73691957b0cb5276",
+ "devices/line.js": "4e43fcfa88dd3868",
  "devices/profiles.js": "2017e8aa4f81f064",
- "devices/sensor.js": "4b26a9cb3e90ba82",
- "devices/trouble.js": "225bd9fb21ed7daf",
+ "devices/sensor.js": "a1f9b420a9fe4fda",
+ "devices/trouble.js": "b15319ced1cd6394",
  "game/data/cars.9462cdd6e1.json": "9462cdd6e1d4a8bc",
  "game/data/dogs.3ffaad47c0.json": "3ffaad47c0c6e680",
  "game/data/map-middleton.e41ff29efc.json": "e41ff29efcae58b2",
@@ -65,13 +65,13 @@ const FILES = {
  "game/hd/wall_sooty_s.webp": "908a7da59a104b39",
  "game/hd/wall_stock.webp": "386b1e133a5c097c",
  "game/hd/wall_stock_s.webp": "51d39b7ac95bd93b",
- "game/index.html": "c16227fd43df8df4",
+ "game/index.html": "7e101850bdce8a7c",
  "icon-192.png": "387200c09431b8e3",
  "icon-512.png": "de2d5687f8e0dda5",
  "icon-full-512.png": "a20580b2dac8dcd9",
  "index.html": "9f2710be2f044b2c",
  "manifest.webmanifest": "83bcdcd607a73e6b",
- "shell.js": "a0ac63b189ff2d7a"
+ "shell.js": "45aaefaa22bf3e66"
 };
 
 const NAME = 'horbury-' + VERSION, LIST = 'files.list', HERE = new URL('./', self.location).pathname;
@@ -99,7 +99,7 @@ async function all() { const box = await caches.open(NAME); for (const path in F
 
 self.addEventListener('install', (e) => e.waitUntil(begin()));
 self.addEventListener('activate', (e) => e.waitUntil(clean()));
-self.addEventListener('message', (e) => { if (e.data === 'go') self.skipWaiting(); if (e.data === 'all') e.waitUntil(all()); });
+self.addEventListener('message', (e) => { if (e.data === 'go') self.skipWaiting(); if (e.data === 'all') e.waitUntil(all()); if (e.data === 'who' && e.ports[0]) e.ports[0].postMessage(VERSION); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== self.location.origin || !u.pathname.startsWith(HERE)) return;
   let path = decodeURIComponent(u.pathname.slice(HERE.length)); if (!path || path.endsWith('/')) path += 'index.html';
