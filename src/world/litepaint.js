@@ -22,9 +22,9 @@ export function landPicture(renderer, mat, uniforms, pars) {
     fragmentShader: `#include <common>
       varying vec2 vUv;
       ${SOIL.text(pars)}
-      uniform sampler2D uHeight;
-      void main() { vec2 xz = (vUv * uGridSize - 0.5) * uGridRes + uGridOrigin; terrainSurface(vec3(xz.x, 0.0, xz.y)); gl_FragColor = vec4(sqrt(clamp(tAlb, 0.0, 1.0)), tVeg); }` });
-  const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), was = renderer.getRenderTarget(); q.frustumCulled = false; sc.add(q); renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(was); q.geometry.dispose(); m.dispose(); return rt.texture;
+      uniform highp sampler2D uHeight;
+      void main() { vec2 xz = (vUv * uGridSize - 0.5) * uGridRes + uGridOrigin; terrainSurface(vec3(xz.x, ${SOIL.still ? 'texelFetch(uHeight, ivec2(clamp(vUv * uGridSize, vec2(0.0), uGridSize - 1.0)), 0).r' : '0.0'}, xz.y)); gl_FragColor = vec4(sqrt(clamp(tAlb, 0.0, 1.0)), tVeg); }` });
+  const sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), was = renderer.getRenderTarget(), eye = new THREE.Camera(); if (SOIL.still) eye.position.y = 1e5; /* (made-up worlds: as seen from far away, and every place at its own height) */ q.frustumCulled = false; sc.add(q); renderer.setRenderTarget(rt); renderer.render(sc, eye); renderer.setRenderTarget(was); q.geometry.dispose(); m.dispose(); return rt.texture;
 }
 export const LAND = { uLand: { value: null } };
 

@@ -26,17 +26,36 @@ sprint and a climb where everybody gets a time; a view; the last kilometre and t
 One slim row at the top: your place, everybody as a dot, and how far it is to the next thing that matters. A sentence appears under it only when something changes, and goes
 away by itself. What there is to do stands at the left edge, under the numbers of the ride: big for a few seconds, then small. The middle of the picture stays free.
 
+## What the road is made of (`src/worlds/ways.js`)
+
+A world lists its surfaces in `ways(G)`: from where to where, and which kind (stone slabs, sand, crushed shells, cobbles, gravel, boards, glass). Every kind looks different,
+has its own soft knocks under the tyres (never a hiss) and, from level 3 on, rolls a little easier or harder for everybody; the trainer feels it as a small slope. In levels 1
+and 2 it only looks and sounds different, because their times are on the leaderboards already. `own: 1`: the world draws that piece itself (a bridge, the glass road).
+
+## The top of a climb
+
+Every hard climb ends with a view. A `view` moment with `out: { turn, up, back, secs, dip }` lets the camera rise and look round for a few seconds (`lookOut` in
+`src/ride/camera.js`), calmly, and come back by itself. `W.crowd(G)` says where people stand besides the climbs, `W.quiet(G)` which climbs have none.
+
 ## Calm patterns
 
 Nothing on the road may flicker. At 35 km/h the wheels pass ten metres a second, so a line across the road every 30 cm is a flash 33 times a second. Patterns across the road
 fade with speed (`calm()` in `src/world/shared.js`: it knows how many metres of road pass per drawn picture), lines along the road may stay; planks lie along the road, stones are of
 all shapes (`flagsAt()`), and posts in a row beside the road throw no shadows across it.
 
+Shade of leaves on the road is drawn out along the way you go, as a film camera would (`GO_GLSL` in `src/world/shared.js`), all but the rider's own shadow. Finely cut leaves beside
+the road (palms) throw the shadow of a simpler shape: `many(kit, places, { shadow: 'only' })` draws nothing but its shadow.
+
+In the light way of drawing, things high above the land (a bridge over a gorge and who rides across it) ask for the sun over the land itself: a world says `export const tall = true`.
+Look at every new world in the light way too (`?q=lite`), not only in the full one.
+
 ## A world (`src/worlds/`)
 
 `lay.js` lays the land, the lake and the road from a plan; `blossom.js` is the plan of Blossom Valley with its light (`mood`), its trees (`dress.js`), its things
 (`blossom-things.js`) and its film and moments (`blossom-story.js`). Lavender Evening has the same files (`lavender*.js`) and four of its own: fields that stand in rows
-(`rows.js`), balloons (`balloons.js`), butterflies (`flutter.js`) and its sounds, built from the kit in `sounds.js` (insects, bells, water, fire, bees). `index.js` says
+(`rows.js`), balloons (`balloons.js`), butterflies (`flutter.js`) and its sounds, built from the kit in `sounds.js` (insects, bells, water, fire, bees). Turquoise Coast (`coast*.js`) has cliffs (`rocks.js`),
+a sea (`sea.js`) and the road of glass under it: `tube.js` (where it runs), `under.js` (the glass and the light), `deep.js`, `reef.js` and `sealife.js` (what lives
+there). While the eye is under water the world says `works.wet`, and the mist of the land is switched off. `index.js` says
 which world belongs to which level. A new world needs: its own plan file, an entry
 in `index.js`, `src/courses/level-<n>.json` and a small picture in `src/race/pictures/`. `"hidden": true` in the course file keeps it off the home page (it can still be
 opened with `?dev=1&drafts=1`).

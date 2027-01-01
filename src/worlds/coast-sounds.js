@@ -12,8 +12,8 @@ const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5];
 /** under: what lives in the deep (under.js). -> sound(kit, ear) => step(dt) */
 export const coastSound = (G, under) => (K, ear) => {
   const { way, S } = G, T = G.things, R = Math.random, pan = (w = 0.8) => (R() * 2 - 1) * w, at = { light: way.at(S.top, 20), via: way.at((S.via0 + S.via1) / 2, 0), chapel: T.chapel, church: T.church };
-  const surf = [[-0.75, 0.118], [0.75, 0.094], [0, 0.070]].map(([p, l]) => K.bed({ type: 'lowpass', f: 400, q: 0.2, vol: 0.060, at: p, lfo: l, deep: 0.94 })), wash = [[-0.5, 0.118], [0.5, 0.094]].map(([p, l]) => K.bed({ f: 820, q: 0.35, vol: 0.0075, at: p, lfo: l, deep: 0.97 }));
-  const hum = K.bed({ type: 'lowpass', f: 135, q: 0.7, vol: 0.15, lfo: 0.06, deep: 0.45 }), lens = K.bed({ type: 'lowpass', f: 210, q: 1.4, vol: 0.05, at: 0.3, lfo: 0.14, deep: 0.8 }), cic = [K.cicadas({ at: -0.55, tempo: 6.3 }), K.cicadas({ at: 0.5, tempo: 5.7, f: 5200 })];
+  const surf = [[-0.75, 0.118], [0.75, 0.094], [0, 0.070]].map(([p, l]) => K.bed({ type: 'lowpass', f: 400, q: 0.2, vol: 0.042, at: p, lfo: l, deep: 0.94 })), wash = [[-0.5, 0.118], [0.5, 0.094]].map(([p, l]) => K.bed({ f: 820, q: 0.35, vol: 0.0055, at: p, lfo: l, deep: 0.97 }));
+  const hum = K.bed({ type: 'lowpass', f: 135, q: 0.7, vol: 0.11, lfo: 0.06, deep: 0.45 }), lens = K.bed({ type: 'lowpass', f: 210, q: 1.4, vol: 0.05, at: 0.3, lfo: 0.14, deep: 0.8 }), cic = [K.cicadas({ at: -0.55, tempo: 6.3 }), K.cicadas({ at: 0.5, tempo: 5.7, f: 5200 })];
   const bells = [{ s: S.start + 14, q: 'church', f: 392, n: 4, gap: 1.9, at: -0.35, near: 0.55 }, { s: S.head - 74, q: 'chapel', f: 587, n: 5, gap: 1.25, at: 0.4, near: 0.8 }, { s: S.via1 + 40, q: 'church', f: 392, n: 3, gap: 1.9, at: 0.5, near: 0.25 }];
   const due = { gull: 2, rope: 1, blip: 1, click: 3, note: 1 }; let t = 0, was = 1e9; const when = (k, dt, a, b) => { due[k] -= dt; if (due[k] > 0) return false; due[k] = a + b * R(); return true; };
   return (dt) => {

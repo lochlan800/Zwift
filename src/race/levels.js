@@ -8,14 +8,14 @@ export const GOES = 10, OF = 20;
 export const WORLDS = [
   { id: 'level-1', name: 'Blossom Valley', when: 'Spring morning', who: 'Village riders', km: 4.3, up: 34, tint: ['#f4a9c0', '#4f79b8'], line: 'Cherry trees in flower, a still lake and a snow mountain.' },
   { id: 'level-2', name: 'Lavender Evening', when: 'Warm evening', who: 'Club riders', km: 4.6, up: 56, tint: ['#9a7bd1', '#f0a45c'], line: 'Purple fields, a village of pale stone and balloons in the sky.' },
-  { id: 'level-3', name: 'Turquoise Coast', when: 'Bright morning', who: 'Strong club riders', km: 5.2, up: 90, tint: ['#2fb6c4', '#f3e3c0'], line: 'A white town, a lighthouse, and a road that runs under the sea.' },
-  { id: 'level-4', name: 'Misty Mountains', when: 'After the rain', who: 'County racers', km: 5.6, up: 125, tint: ['#7f9db0', '#dfe6dc'], line: 'A huge bridge that hangs above the mist, water far below it, waterfalls on every side.' },
-  { id: 'level-5', name: 'Crystal Mountain', when: 'Inside the rock', who: 'National racers', km: 6, up: 155, tint: ['#8a4fd0', '#4fd0e0'], line: 'Through a hole in the mountain, where diamonds, rubies and amethysts light the walls.' },
-  { id: 'level-6', name: 'Volcano', when: 'Dusk', who: 'Semi-professionals', km: 6.5, up: 190, tint: ['#e0522c', '#2a2340'], line: 'Black sand, rivers of lava, and a road that goes right inside the mountain.' },
-  { id: 'level-7', name: 'Giant Forest', when: 'Golden dawn', who: 'Professionals', km: 7, up: 230, tint: ['#3f7d54', '#e2c98a'], line: 'Trees as tall as towers, and a road that climbs up among their branches.' },
-  { id: 'level-8', name: 'Snow Pass', when: 'Northern lights', who: 'Stage winners', km: 7.5, up: 280, tint: ['#a9cfe8', '#3fc79a'], line: 'A frozen lake, a tunnel of blue ice, and green light that dances over the pass.' },
-  { id: 'level-9', name: 'Floating Islands', when: 'Sunrise', who: 'Champions', km: 8, up: 330, tint: ['#f5b46a', '#8fa8d8'], line: 'From island to island, high above the clouds, past rivers that fall into the sky.' },
-  { id: 'level-10', name: 'Asgard', when: 'Golden evening', who: 'The best in the world', km: 9, up: 450, tint: ['#f0c35a', '#7a6fd8'], line: 'Up the rainbow bridge and into the golden city of the old Norse gods.' },
+  { id: 'level-3', name: 'Turquoise Coast', when: 'Bright morning', who: 'Strong club riders', km: 5.2, up: 122, tint: ['#2fb6c4', '#f3e3c0'], line: 'A white town, a lighthouse, and a road that runs under the sea.' },
+  { id: 'level-4', name: 'Misty Mountains', when: 'After the rain', who: 'County racers', km: 5.6, up: 160, tint: ['#7f9db0', '#dfe6dc'], line: 'A huge bridge that hangs above the mist, water far below it, waterfalls on every side.' },
+  { id: 'level-5', name: 'Crystal Mountain', when: 'Inside the rock', who: 'National racers', km: 6, up: 200, tint: ['#8a4fd0', '#4fd0e0'], line: 'Through a hole in the mountain, where diamonds, rubies and amethysts light the walls.' },
+  { id: 'level-6', name: 'Volcano', when: 'Dusk', who: 'Semi-professionals', km: 6.5, up: 250, tint: ['#e0522c', '#2a2340'], line: 'Black sand, rivers of lava, and a road that goes right inside the mountain.' },
+  { id: 'level-7', name: 'Giant Forest', when: 'Golden dawn', who: 'Professionals', km: 7, up: 300, tint: ['#3f7d54', '#e2c98a'], line: 'Trees as tall as towers, and a road that climbs up among their branches.' },
+  { id: 'level-8', name: 'Snow Pass', when: 'Northern lights', who: 'Stage winners', km: 7.5, up: 360, tint: ['#a9cfe8', '#3fc79a'], line: 'A frozen lake, a tunnel of blue ice, and green light that dances over the pass.' },
+  { id: 'level-9', name: 'Floating Islands', when: 'Sunrise', who: 'Champions', km: 8, up: 430, tint: ['#f5b46a', '#8fa8d8'], line: 'From island to island, high above the clouds, past rivers that fall into the sky.' },
+  { id: 'level-10', name: 'Asgard', when: 'Golden evening', who: 'The best in the world', km: 9, up: 500, tint: ['#f0c35a', '#7a6fd8'], line: 'Up the rainbow bridge and into the golden city of the old Norse gods.' },
 ];
 export const world = (id) => WORLDS.find((w) => w.id === id) || null, numberOf = (id) => WORLDS.findIndex((w) => w.id === id) + 1;
 

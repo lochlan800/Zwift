@@ -665,7 +665,7 @@ async function build() {
 
   progress(0.47, 'Painting land cover');
   await nextFrame();
-  const heightTex = makeHeightTexture(hf);
+  const heightTex = makeHeightTexture(hf); if (C.level) made.heights(heightTex);
   const normalTex = makeNormalTexture(hf);
   await slicer.tick();
   const { splatA, splatB } = makeSplatTextures(hf, data.landcover);
@@ -1132,7 +1132,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 // ---------------------------------------------------------------- loop
 const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
-const center = new THREE.Vector3();
+const center = new THREE.Vector3(), goWas = new THREE.Vector3(), goDir = new THREE.Vector3();
 const NO_LENS = { coc: 0, near: 0, shutter: 0 };
 let lastHeld = null, rideClockFrom = 0, shownLap = -1, lastV = 0, filmDark = 0;
 const freewheel = new Freewheel(), deadRhythm = new DeadRhythm();
@@ -1246,7 +1246,10 @@ function frame(now, manual) {
     } else rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
   if (L && state.mode !== 'title') { const f = L.draw(state.mode === 'paused' ? 0 : vdt, camera, rider.root.position), d = f ? f.dark : 0; if (d !== filmDark) { filmDark = d; fadeEl.style.opacity = d.toFixed(3); } }
-  if (L) U.uStep.value += ((state.mode === 'ride' ? Math.min(0.6, state.speed * Math.min(0.1, rawDt)) : 0) - U.uStep.value) * 0.14;   // (how much road goes by from one picture to the next: what lies across it must not flicker)
+  if (L) {
+    U.uStep.value += ((state.mode === 'ride' ? Math.min(0.6, state.speed * Math.min(0.1, rawDt)) : 0) - U.uStep.value) * 0.14;   // (how much road goes by from one picture to the next: what lies across it must not flicker)
+    const p = rider.root.position, d = goDir.copy(p).sub(goWas), l = d.length(), sd = U.uSunDir.value, flat = Math.hypot(sd.x, sd.z), far = Math.min(12, 1.9 * flat / Math.max(0.05, sd.y)) / Math.max(1e-3, flat); goWas.copy(p); if (l > 0.002 && l < 3) U.uGo.value.copy(d).multiplyScalar(Math.min(1.5, U.uStep.value * 6) / l); else if (state.mode !== 'ride') U.uGo.value.set(0, 0, 0); U.uGoAt.value.set(p.x, p.z, -sd.x * far, -sd.z * far);
+  }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
   if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride' && !(L && state.mode === 'finished')); if (state.mode !== 'title' && world.others.on && !(L && L.stage !== 'race' && L.stage !== 'grid')) tags.also = L ? L.keep : null, tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER

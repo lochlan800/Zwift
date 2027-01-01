@@ -48,6 +48,7 @@ export const U = {
   uAirFlat: { value: new THREE.Vector4(0, 0.08, 0.35, 0) },   // the same air where it is not worked out place by place (simpler devices): share of light lost per metre near the ground, 1 / how high it reaches, how much of it there is far away, how high the camera is in it
   uBeam: { value: new THREE.Vector4(0, 0.6, 0.5, 0) },  // the sun's beams in it: how bright, how much of the light goes straight on; how much of the mist there is far away
   uMistCol: { value: new THREE.Color(0.5, 0.55, 0.6) },
+  uGo: { value: new THREE.Vector3() }, uGoAt: { value: new THREE.Vector4() },   // made-up worlds: how far and which way the shade on the road is drawn out while one rides; where the rider's own shadow lies (see GO_GLSL)
   uStep: { value: 0 },                                // made-up worlds: how many metres of road go by from one picture to the next (see CALM_GLSL)
   uEdge: { value: 0 },                                // made-up worlds: a thin bright edge of sunlight round the riders when the sun stands behind them (ride/figure.js); the real rides have none
 };
@@ -56,6 +57,11 @@ export const U = {
 // either, there it runs together. calm(every): how much of a pattern that comes again every so many metres may still be seen at this speed; 1 standing still. Lines along the road stay.
 // flagsAt(p, size): big worn flagstones of all shapes; no joint runs right across the road, so they stay quiet. p: metres along, metres across. Gives: metres to the nearest joint,
 // two numbers 0..1 of the stone's own, and how far that joint lies across the road (those run together at speed, the ones along the road stay)
+// Shade of leaves on the road runs by under the wheels: light, dark, light, dark, faster than the pictures follow each other. A film camera draws it out along the way it goes, and so
+// does this: goBy(w) = by how much (metres, a direction). Not the shadow of the rider, who comes along: uGoAt = where the rider is (x, z), and from there to where the shadow ends.
+export const GO_GLSL = /* glsl */`uniform vec3 uGo; uniform vec4 uGoAt;
+vec3 goBy(vec3 w) { vec2 p = w.xz - uGoAt.xy; float k = clamp(dot(p, uGoAt.zw) / max(dot(uGoAt.zw, uGoAt.zw), 1e-4), 0.0, 1.0); return uGo * smoothstep(0.75, 2.0, distance(p, uGoAt.zw * k)); }
+`;
 export const CALM_GLSL = /* glsl */`uniform float uStep; float calm(float every) { return 1.0 - smoothstep(0.14, 0.42, uStep / every); }
 vec4 flagsAt(vec2 p, float size) {
   vec2 q = p / size, i = floor(q), a = vec2(9.0), b = vec2(9.0), id = vec2(0.0); q -= i;
@@ -224,7 +230,7 @@ const AERIAL_VARYING = 'varying vec3 vAerialWorld;\n';
  * - opts.fragment: same for fragment shader
  */
 /** the words a made-up world puts into the paints of the ground (worlds/soil.js). On the real rides they stay as they are */
-export const SOIL = { text: (t) => t };
+export const SOIL = { text: (t) => t, tall: null };   // (tall: { value: the heights of the land } in a world with bridges high above it: see TALL in render/lite.js)
 
 export function patchMaterial(mat, opts = {}) {
   if (LITE.on) return LITE.patch(mat, opts);

@@ -1,13 +1,13 @@
 // A little picture for every world of the ladder: the ones that are there have a photograph of themselves (taken in the game), the others a drawing of what is to come.
 import one from './pictures/level-1.webp';
 import two from './pictures/level-2.webp';
+import three from './pictures/level-3.webp';
 
-export const PHOTO = { 'level-1': one, 'level-2': two };
+export const PHOTO = { 'level-1': one, 'level-2': two, 'level-3': three };
 const path = (d, c, o = 1) => `<path d="${d}" fill="${c}"${o < 1 ? ` opacity="${o}"` : ''}/>`, disc = (x, y, r, c, o = 1) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"${o < 1 ? ` opacity="${o}"` : ''}/>`, many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
 const pine = (x, y, h, c) => path(`M${x} ${y - h}l${h * 0.26} ${h}h${-h * 0.52}z`, c), rnd = (i, k = 1) => { const v = Math.sin(i * 12.9898 * k + 4.1) * 43758.5453; return v - Math.floor(v); };
 // each: the sky as a CSS background, and what stands in front of it on a field of 320 by 180
 const DRAWN = {
-  'level-3': ['linear-gradient(#3f9fe0, #a9e0f2 60%)', () => path('M0 104h320v76H0z', '#1fa7b8') + path('M0 122q80 8 170 0t150 4v54H0z', '#35c3c6', 0.7) + path('M0 180V92q40-16 74 0t66 30 84 58z', '#e9d8b4') + path('M0 92q40-16 74 0l20 9q-50 0-94 12z', '#7fa15c') + many(7, (i) => path(`M${14 + i * 11} ${94 - rnd(i) * 7 - (i < 4 ? i : 7 - i) * 2}h10v12h-10z`, i % 3 ? '#fbfaf5' : '#e9f0f4')) + path('M262 108l3-44h12l3 44z', '#fff') + path('M263 90h16l-1-12h-14z', '#d9402f') + path('M265 56h12v8h-12z', '#2b3c4c') + path('M240 108h60l12 12h-82z', '#8c7a5d')],
   'level-4': ['linear-gradient(#8fa9b8, #d9e3e2 70%)', () => path('M0 112L52 26l40 62 30-34 34 70H0z', '#7c95a2') + path('M176 118l44-84 36 52 26-30 38 62z', '#8da5b0') + many(3, (i) => path(`M${[46, 232, 284][i]} ${[62, 74, 84][i]}h5l3 58h-10z`, '#f6fbfd', 0.9)) + path('M0 104q80-16 160 0t160-4v30H0z', '#e9efee', 0.85) + path('M0 150q90-10 170 0t150-6v36H0z', '#4f8795') + path('M0 138q100-14 170-2t150-8v18q-80 10-160 2T0 152z', '#e3ebea', 0.8)
     + path('M0 180V96l34-6 14 90zM320 180V92l-36-4-14 92z', '#4b5f58') + path('M78 34h7v92h-7zM92 34h7v92h-7zM77 48h23v5H77zM77 74h23v5H77zM222 34h7v92h-7zM236 34h7v92h-7zM221 48h23v5h-23zM221 74h23v5h-23z', '#b4452f') + '<path d="M22 92Q58 78 88 36Q160 132 232 36Q262 78 298 90" fill="none" stroke="#8f3424" stroke-width="2.600"/>' + many(17, (i) => { const x = 98 + i * 7.8, k = (x - 88) / 144, y = 36 + 192 * k * (1 - k); return `<path d="M${x.toFixed(1)} ${y.toFixed(1)}V94" stroke="#9c3b29" stroke-width="1"/>`; }) + path('M20 92h280v5H20z', '#8f3424')],
   'level-5': ['linear-gradient(#1a0f2e, #2d1650 60%, #120a20)', () => disc(160, 84, 46, '#ffe9c0', 0.16) + disc(160, 84, 31, '#fff3d6', 0.55) + path('M138 92q4-32 22-32t22 32z', '#fffaf0') + path('M146 92h28l52 88H94z', '#4a3566') + path('M157 92h6l9 88h-24z', '#6a5288')

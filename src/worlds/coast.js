@@ -25,6 +25,7 @@ const ROAD = [[1340, 8], [1230, -14], [1110, -34], [990, -62],                  
 const ISLE = [410, 198, 116];
 
 /** a bright morning: the sun in the south-east, over the open sea; nothing but blue and white */
+export const tall = true;   // (the old bridge stands high over its gully)
 export const mood = {
   sun: { az: 139, el: 36, color: [1.0, 0.925, 0.80], power: 9.6 }, fog: 0.00007, ground: [0.50, 0.46, 0.36], desat: 0.55, grade: { sat: 1.14 }, edge: 2.2,
   sky: { top: [0.040, 0.170, 0.640], rise: [0.50, 0.62, 0.70], fall: [0.090, 0.150, 0.300], halo: 0.55, glow: [1, 0.92, 0.76], near: 0.42, wide: 0.10, low: [0.95, 1.02, 1.05], lowK: 0.45, lowH: 0.10, far: [0.52, 0.74, 0.98], farK: 0.35, farH: 0.12 },
@@ -217,7 +218,7 @@ export const STACKS = [[-1092, 560, 7.5, 27, 0.02], [-1124, 612, 5.2, 17, -0.03]
 
 /** what the road is made of (ways.js) */
 export const ways = ({ S }) => [
-  { s: -9, to: S.quay + 5, kind: 'stone', name: 'Harbour stones' }, { s: S.beach - 20, to: S.beach + 318, kind: 'sand' }, { s: S.beach + 318, to: S.prom + 44, kind: 'stone', name: 'The promenade', a: [0.385, 0.330, 0.265], b: [0.520, 0.470, 0.395], size: 0.78 },
+  { s: -9, to: S.quay + 5, kind: 'stone', name: 'Harbour stones' }, { s: S.beach - 20, to: S.beach + 318, kind: 'sand' }, { s: S.beach + 318, to: S.prom + 44, kind: 'stone', name: 'The promenade', a: [0.275, 0.232, 0.184], b: [0.375, 0.334, 0.278], size: 0.78 },
   { s: S.via0, to: S.via1, kind: 'stone', name: 'The old bridge', own: 1 }, { s: S.top - 4, to: S.down - 8, kind: 'stone', name: 'Lighthouse stones', a: [0.400, 0.365, 0.300], b: [0.540, 0.500, 0.430], size: 1.2 }, { s: S.mouth + 8, to: S.slip - 34, kind: 'shells' },
   { s: S.slip - 34, to: S.dive, kind: 'stone', name: 'Stones of the mole', size: 1.5 }, { s: S.dive, to: S.land, kind: 'glass', own: 1, name: 'The glass road' }, { s: S.land, to: S.arc1 + 46, kind: 'stone', name: 'Stones of the mole', size: 1.5 }, { s: S.arc1 + 46, to: S.finish + 60, kind: 'sand' },
 ];

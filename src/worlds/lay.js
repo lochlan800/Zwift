@@ -42,6 +42,27 @@ export function profile(marks, soft = 45) {
   return (s) => { let v = 0, w = 0; for (let k = -6; k <= 6; k++) { const q = 1 - (k / 7) ** 2, g = q * q; v += g * at(s + k / 6 * soft); w += g; } return v / w; };   // (the straight pieces, seen through a soft window)
 }
 
+/** a road of straight pieces with round corners: points [x, z, radius of the corner there], in steps of `step` metres. Where two corners are too near to each other both
+ *  get tighter; soft: how many rounds of easing there are where a bend begins and ends */
+export function bends(P, { step = 2, soft = 8 } = {}) {
+  const n = P.length, U = [], cut = new Array(n).fill(0), tan = new Array(n).fill(0); for (let i = 0; i + 1 < n; i++) { const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz); U.push([dx / l, dz / l, l]); }
+  for (let i = 1; i + 1 < n; i++) { tan[i] = Math.tan(Math.acos(clamp(U[i - 1][0] * U[i][0] + U[i - 1][1] * U[i][1], -0.999, 1)) / 2); cut[i] = (P[i][2] ?? 60) * tan[i]; }
+  for (let r = 0; r < 4; r++) for (let i = 0; i + 1 < n; i++) { const sum = cut[i] + cut[i + 1], most = U[i][2] * 0.98; if (sum > most) { cut[i] *= most / sum; cut[i + 1] *= most / sum; } }
+  const fine = [[P[0][0], P[0][1]]]; for (let i = 1; i + 1 < n; i++) {
+    const a = [P[i][0] - U[i - 1][0] * cut[i], P[i][1] - U[i - 1][1] * cut[i]]; if (cut[i] < 0.01) { fine.push([P[i][0], P[i][1]]); continue; } const r = cut[i] / tan[i], side = Math.sign(U[i - 1][0] * U[i][1] - U[i - 1][1] * U[i][0]) || 1, c = [a[0] - U[i - 1][1] * r * side, a[1] + U[i - 1][0] * r * side], turn = 2 * Math.atan(tan[i]) * side, m = Math.max(2, Math.ceil(Math.abs(turn) * r / 0.7));
+    for (let k = 0; k <= m; k++) { const q = turn * k / m, x = a[0] - c[0], z = a[1] - c[1]; fine.push([c[0] + x * Math.cos(q) - z * Math.sin(q), c[1] + x * Math.sin(q) + z * Math.cos(q)]); }
+  } fine.push([P[n - 1][0], P[n - 1][1]]);
+  let all = 0; for (let i = 1; i < fine.length; i++) all += Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]); const m = Math.round(all / step), d = all / m; let out = [fine[0].slice()], go = d; for (let i = 1; i < fine.length && out.length < m; i++) { const [x0, z0] = fine[i - 1], [x1, z1] = fine[i], l = Math.hypot(x1 - x0, z1 - z0); while (go <= l && out.length < m) { out.push([x0 + (x1 - x0) * go / l, z0 + (z1 - z0) * go / l]); go += d; } go -= l; } out.push(fine[fine.length - 1].slice());
+  for (let r = 0; r < soft; r++) { const o = out.map((q) => q.slice()); for (let i = 1; i + 1 < o.length; i++) for (const e of [0, 1]) out[i][e] = (o[i - 1][e] + 2 * o[i][e] + o[i + 1][e]) / 4; } return out;
+}
+
+/** how high the land lies, when all one knows is a few places [x, z, height, how wide it reaches (1)]: smooth between them, and far from all of them the mean. Worked out every `cell` metres */
+export function lie(places, cell = 32) {
+  const N = Math.ceil(HALF * 2 / cell) + 3, V = new Float32Array(N * N), at = (i) => -HALF + (i - 1) * cell; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = at(i), z = at(j); let s = 0, w = 0; for (const [px, pz, y, k = 1] of places) { const d = ((px - x) ** 2 + (pz - z) ** 2) / (k * k) + 900, g = 1 / (d * d); s += g * y; w += g; } V[j * N + i] = s / w; }
+  const cub = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  return (x, z) => { const fx = clamp((x + HALF) / cell + 1, 1, N - 2.001), fz = clamp((z + HALF) / cell + 1, 1, N - 2.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, row = (q) => { const k = clamp(q, 0, N - 1) * N + i; return cub(V[k - 1], V[k], V[k + 1], V[k + 2] ?? V[k + 1], u); }; return cub(row(j - 1), row(j), row(j + 1), row(j + 2), v); };
+}
+
 /** A road: points [x, y, z] every two metres, and where a place beside it lies */
 export class Way {
   constructor(flat, high) {

@@ -13,8 +13,8 @@ export const WAYS = {
       c = mix(a, b, 0.5 + (F.y - 0.5) * 0.9 * far + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c *= (1.0 - 0.52 * j) * (1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.12, F.x)) * q * far) * (1.0 + 0.07 * exp(-pow((abs(v) - hw * 0.46) / 0.60, 2.0))); rough = 0.74;`,
   },
   sand: {    // the beach has blown over it: tongues from both sides, and two lanes where the wheels keep it clean
-    name: 'Sand on the road', crr: 0.0020, shake: 0.06, a: [0.500, 0.420, 0.300], b: [0.610, 0.530, 0.400], size: 1, knock: { grains: 46, len: 0.010, f: [520, 1300], dull: 1500, vol: 0.030 },
-    look: /* glsl */`float in_ = hw - abs(v), lane = exp(-pow((abs(v) - hw * 0.40) / 0.52, 2.0)), t = texture2D(uNoise, vec2(u / 31.0, v / 11.0)).g, over = smoothstep(0.40, 0.66, 0.52 * t + 0.34 * n3.g + 0.16 * n5.g + 0.34 * smoothstep(1.5, 0.0, in_) - 0.20 * lane + 0.05 * sin(u * 0.071)); vec3 s = mix(a, b, 0.6 * n3.b + 0.4 * n5.a) * (0.93 + 0.14 * n5.g);
+    name: 'Sand on the road', crr: 0.0020, shake: 0.06, a: [0.385, 0.318, 0.222], b: [0.480, 0.408, 0.300], size: 1, knock: { grains: 46, len: 0.010, f: [520, 1300], dull: 1500, vol: 0.030 },
+    look: /* glsl */`float in_ = hw - abs(v), lane = exp(-pow((abs(v) - hw * 0.40) / 0.52, 2.0)), t = texture2D(uNoise, vec2(u / 31.0, v / 11.0)).g, over = smoothstep(0.40, 0.66, 0.52 * t + 0.34 * n3.g + 0.16 * n5.g + 0.36 * smoothstep(1.3, 0.0, in_) - 0.34 * lane - 0.02 + 0.05 * sin(u * 0.071)); vec3 s = mix(a, b, 0.6 * n3.b + 0.4 * n5.a) * (0.93 + 0.14 * n5.g);
       c = mix(c, s, over * 0.94); rough = mix(rough, 0.95, over);`,
   },
   shells: {  // white shells and little stones, crushed by everybody who rode here before you

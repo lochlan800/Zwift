@@ -99,6 +99,15 @@ ${HAZE_CORNER}vec4 ltShadeAt(vec3 w, float depth) {
   #endif
 }
 `;
+// What stands high above the land (a bridge over a gorge, and who rides across it) is not in the shade that lies at the bottom: from there one looks towards the sun over the land itself
+const TALL = /* glsl */`
+uniform highp sampler2D uLHeight;
+float ltLandY(vec2 p) { vec2 g = clamp((p - uGridOrigin) / uGridRes, vec2(0.0), uGridSize - 1.001), i = floor(g), f = g - i; ivec2 c = ivec2(i); return mix(mix(texelFetch(uLHeight, c, 0).r, texelFetch(uLHeight, c + ivec2(1, 0), 0).r, f.x), mix(texelFetch(uLHeight, c + ivec2(0, 1), 0).r, texelFetch(uLHeight, c + ivec2(1, 1), 0).r, f.x), f.y); }
+float ltTallSun(vec3 w, float sun) {
+  if (sun > 0.92 || w.y - ltLandY(w.xz) < 2.5) return sun; float a = 1.0, d = 10.0;
+  for (int i = 0; i < 12; i++) { vec3 q = w + uSunDir * d; a = min(a, clamp(0.5 + (q.y - ltLandY(q.xz)) / (1.5 + 0.035 * d), 0.0, 1.0)); d *= 1.38; } return max(a, sun);
+}
+`;
 const LV_END = (L) => /* glsl */`
 {
   ltHaze(vAerialWorld, vLf, vLk);
@@ -112,7 +121,7 @@ const LV_END = (L) => /* glsl */`
     #endif
     vLs = ltShadeAt(vAerialWorld + ltNw * 0.05, -mvPosition.z);
     #ifndef LT_GROUND
-    { vec4 bk = texture2D(uShadowBake, gridUV(vAerialWorld.xz)); float c = cloudSun(vAerialWorld);
+    { vec4 bk = texture2D(uShadowBake, gridUV(vAerialWorld.xz)); float c = cloudSun(vAerialWorld);${SOIL.tall ? ' bk.r = ltTallSun(vAerialWorld, bk.r);' : ''}
       #ifdef LT_HOUSE   // (a wall takes the shade that lies on the ground in front of it: houseSun in shared.js)
         float g = texture2D(uShadowBake, gridUV(vAerialWorld.xz + ltNw.xz / max(length(ltNw.xz), 0.2) * 5.0)).g, up = ${L.up || '4.0'}; vLb = vec2(bk.r * c, mix(g, 1.0, max(0.8 * smoothstep(2.0, 8.0, up), smoothstep(0.2, 0.45, ltNw.y))));
       #else
@@ -181,7 +190,7 @@ const CUT = /if\s*\(\s*ign\(gl_FragCoord\.xy\)\s*>\s*occFade\(vAerialWorld\)\s*\
 function litePatch(mat, opts = {}) {
   const L = opts.lite || {}, key = opts.key || mat.type, plain = !!mat.isMeshBasicMaterial || !!mat.isLineBasicMaterial; mat.customProgramCacheKey = () => 'lt-' + key;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, U, LU, opts.uniforms || {}, L.uniforms || {});
+    Object.assign(shader.uniforms, U, LU, opts.uniforms || {}, L.uniforms || {}); if (SOIL.tall) shader.uniforms.uLHeight = SOIL.tall;
     const F = opts.fragment || {}, hook = (n) => { const inc = `#include <${n}>`, h = F[n]; return h ? h.replace('$', () => inc) : inc; }, NAMES = ['map_fragment', 'color_fragment', 'alphamap_fragment', 'alphatest_fragment', 'alphahash_fragment', 'roughnessmap_fragment', 'metalnessmap_fragment', 'emissivemap_fragment'];
     let paint = L.paint !== undefined ? `float roughnessFactor = roughness, metalnessFactor = metalness;\n${L.paint}` : NAMES.map(hook).join('\n'), pars = L.pars !== undefined ? L.pars : opts.fragmentPars || '';
     if (L.finish) paint += '\n' + L.finish; const cut = CUT.test(paint); CUT.lastIndex = 0; if (cut) paint = paint.replace(CUT, 'if (vLo < 0.5) discard;');
@@ -190,7 +199,7 @@ function litePatch(mat, opts = {}) {
     let vs = shader.vertexShader, vp = opts.vertexPars || ''; if (L.vpars) vp += '\n' + L.vpars;
     const need = 'varying vec3 vAerialWorld;\n' + (has(vp, 'applyAerial') ? '' : AERIAL_GLSL) + (has(vp, 'gridUV') ? '' : GRID_GLSL) + (cut && !has(vp, 'occFade') ? OCC_GLSL : '');
     for (const [k, v] of Object.entries(opts.vertex || {})) { const inc = `#include <${k}>`; if (!vs.includes(inc)) console.warn('patch: missing vertex chunk', k); vs = vs.replace(inc, () => v.replace('$', () => inc)); }
-    vs = vs.replace('#include <common>', () => defs + '#include <common>\n' + need + LV_PARS + vp).replace('#include <shadowmap_pars_vertex>', '').replace('#include <shadowmap_vertex>', '');
+    vs = vs.replace('#include <common>', () => defs + '#include <common>\n' + need + LV_PARS + (SOIL.tall ? TALL : '') + vp).replace('#include <shadowmap_pars_vertex>', '').replace('#include <shadowmap_vertex>', '');
     vs = vs.replace('#include <project_vertex>', () => `#include <project_vertex>
       { vec4 aw = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING

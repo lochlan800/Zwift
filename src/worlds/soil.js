@@ -13,7 +13,7 @@
 //   shade   how much of the sky's light reaches a place that high ground shuts in all round (0..1; the real rides: 0)
 //   air     { glsl, call, uniforms }   what lies between the eye and a place, where that is not air (under the sea): call(col, haze) -> GLSL for the finished colour, glsl the words it needs
 import * as THREE from 'three';
-import { SOIL, U, CALM_GLSL } from '../world/shared.js';
+import { SOIL, U, CALM_GLSL, GO_GLSL } from '../world/shared.js';
 import { GROUND } from '../world/ground.js';
 import { COLS } from './lay.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
@@ -43,6 +43,19 @@ vec4 soPetalsRoad(vec2 p, float u, float v, float much, float px, vec3 c0, vec3 
 }
 `;
 
+// the sun on a road in the light way, with the shade drawn out along the way one goes (GO_GLSL)
+const LIGHT_GO = /* glsl */`${GO_GLSL}
+#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+uniform mat4 sunShadowMatrix[ NUM_SUN_LIGHT_SHADOWS * 2 ];
+#endif
+float ltSunGo(float land, float things) {
+  #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+    float s = 1.0, f = clamp(vLs.w, 0.0, 1.0); if (receiveShadow && f < 1.0) { vec3 d = mat3(sunShadowMatrix[ 0 ]) * goBy(vAerialWorld) / 6.0; s = 0.0; for (int i = 0; i < 6; i++) s += texture(sunShadowMap[ 0 ], vLs.xyz + d * (float(i) - 2.5)); s /= 6.0; } return land * mix(s, things, f);
+  #else
+    return land * things;
+  #endif
+}`;
+
 // a piece of a paint, exactly once; a paint that has changed must not lose its world's words without anybody noticing
 const put = (t, a, b, name) => { const i = t.indexOf(a); if (i < 0 || t.indexOf(a, i + 1) >= 0) throw new Error('soil: ' + name); return t.slice(0, i) + b + t.slice(i + a.length); };
 
@@ -64,10 +77,10 @@ export function dressSoil({ map, grass, land, road, blade, flower, litter, unifo
     if (shade && t.includes('ltAO = nt.a;')) t = put(t, 'ltAO = nt.a;', `ltAO = mix(${shade.toFixed(3)}, 1.0, nt.a);`, 'light shade');
     if (t.includes('void roadSurface(vec3 w) {') && road) {
       t = put(t, 'void roadSurface(vec3 w) {', common + road + '\nvoid roadSurface(vec3 w) {', 'road');
-      t = put(t, '  // oil drips / tar bleed along the lane centres', '  if (drive) { soilRoad(w, u, v, hw, px, n2, n3, n5, asph, photoRough); tar = 0.0; rSl = vec2(0.0); rDry = 0.3; track = 0.0; }\n', 'road end'); t = put(t, 'float oil = smoothstep(0.72, 0.9, n3.r) * lane;', 'float oil = 0.0;', 'oil'); t = put(t, 'if (vRoad.w < 3.5 && vMark > 0.5 && hw > 2.0) {', 'if (false) {', 'gullies'); t = put(t, 'if (rural && vMark > 0.5 && hw > 1.6) {', 'if (false) {', 'edges'); done.add('road');
+      t = put(t, '  // oil drips / tar bleed along the lane centres', '  if (drive) { soilRoad(w, u, v, hw, px, n2, n3, n5, asph, photoRough); tar = 0.0; rSl = vec2(0.0); rDry = 0.3; track = 0.0; }\n', 'road end'); t = put(t, 'float oil = smoothstep(0.72, 0.9, n3.r) * lane;', 'float oil = 0.0;', 'oil'); t = put(t, 'if (vRoad.w < 3.5 && vMark > 0.5 && hw > 2.0) {', 'if (false) {', 'gullies'); t = put(t, 'if (rural && vMark > 0.5 && hw > 1.6) {', 'if (false) {', 'edges'); t = '#define HB_GO\n' + put(put(t, 'getSunLightInfo( sunLight, directLight );', 'hbGo = goBy(vAerialWorld); getSunLightInfo( sunLight, directLight );', 'road shade'), 'void roadSurface(vec3 w) {', `${GO_GLSL}void roadSurface(vec3 w) {`, 'road shade words'); done.add('road');
     }
     if (t.includes('if (vMark > 0.75) {') && t.includes('float g = vGw.z > 1.5 ? abs(vGw.x) : 99.0, paint = 0.0;') && road) {   // the light way's roads
-      t = put(t, 'void main() {\n  vec4 diffuseColor', common + road + '\nvoid main() {\n  vec4 diffuseColor', 'light road'); t = put(t, 'float g = vGw.z > 1.5 ? abs(vGw.x) : 99.0, paint = 0.0;', '{ float r_ = 0.9; soilRoad(w, u, v, hw, f * 1.4, n2, n, texture2D(uNoise, w.xz / 0.37), c, r_); }\n      float g = vGw.z > 1.5 ? abs(vGw.x) : 99.0, paint = 0.0;', 'light road end'); done.add('light road');
+      t = put(t, 'void main() {\n  vec4 diffuseColor', common + road + '\nvoid main() {\n  vec4 diffuseColor', 'light road'); t = put(t, 'float g = vGw.z > 1.5 ? abs(vGw.x) : 99.0, paint = 0.0;', '{ float r_ = 0.9; soilRoad(w, u, v, hw, f * 1.4, n2, n, texture2D(uNoise, w.xz / 0.37), c, r_); }\n      float g = vGw.z > 1.5 ? abs(vGw.x) : 99.0, paint = 0.0;', 'light road end'); t = put(put(t, 'ltSunAt(ltLand, ltThings)', 'ltSunGo(ltLand, ltThings)', 'light road shade'), 'void main() {\n  vec4 diffuseColor', `${LIGHT_GO}\nvoid main() {\n  vec4 diffuseColor`, 'light road shade words'); done.add('light road');
     }
     if (t.includes('const bool FEW = true;') && blade) {
       t = put(t, 'void main() {', common + blade + '\nvoid main() {', 'blade'); t = put(t, '  hw = max(hw, 0.46 * dist * uPix);', '  vec4 soB = soilBlade(rz); hw *= 1.0 + 1.1 * soB.a;\n  hw = max(hw, 0.46 * dist * uPix);', 'blade wide');

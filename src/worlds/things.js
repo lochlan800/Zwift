@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Kit, PAINT, WOOD, METAL, CLOTH, SLATE, PRINT, kitMaterial } from '../world/kit.js';
 import { U, LITE, CALM_GLSL } from '../world/shared.js';
+import { shades } from '../render/shades.js';
 import { WAKE, WAKE_GLSL } from './wake.js';
 
 export { PAINT, WOOD, METAL, CLOTH, SLATE, PRINT };
@@ -75,12 +76,12 @@ export class Yard {
     const g = kit.isBufferGeometry ? kit : kit.done(), m = new THREE.Mesh(g, material(this.print)); m.name = name; m.castShadow = shadow; m.receiveShadow = true; m.matrixAutoUpdate = false; g.computeBoundingBox(); this.group.add(m); const b = g.boundingSphere, it = { m, t: null, x: b.center.x, z: b.center.z, r: b.radius, near, from };
     if (twin && this.level !== null) { const t = it.t = new THREE.Mesh(g, twinMaterial(this.level, this.print)); t.renderOrder = 3; t.frustumCulled = false; t.matrixAutoUpdate = false; this.twins.add(t); } this.list.push(it); return m;
   }
-  /** many of the same: at [{ x, y, z, yaw, s, c }] */
+  /** many of the same: at [{ x, y, z, yaw, s, c }]; shadow: 'only' = nothing but the shadow is ever seen of it */
   many(kit, at, { twin = false, shadow = true, near = 260, from = -1e9, name = '', part = 24 } = {}) {
     const g = kit.isBufferGeometry ? kit : kit.done(), o = new THREE.Object3D(); g.computeBoundingBox();
     for (let i = 0; i < at.length; i += part) {
       const L = at.slice(i, i + part), make = (mat) => { const m = new THREE.InstancedMesh(g, mat, L.length); L.forEach((q, k) => { o.position.set(q.x, q.y, q.z); o.rotation.set(q.tilt || 0, q.yaw || 0, q.roll || 0, 'YXZ'); o.scale.setScalar(q.s || 1); o.updateMatrix(); m.setMatrixAt(k, o.matrix); if (q.c) m.setColorAt(k, new THREE.Color(...q.c)); }); m.matrixAutoUpdate = false; m.computeBoundingSphere(); m.name = name; return m; };
-      const m = make(material(this.print)); m.castShadow = shadow; m.receiveShadow = true; this.group.add(m); const b = m.boundingSphere, it = { m, t: null, x: b.center.x, z: b.center.z, r: b.radius, near, from };
+      const m = make(material(this.print)); m.castShadow = !!shadow; m.receiveShadow = true; if (shadow === 'only') shades.both.add(m); else this.group.add(m); const b = m.boundingSphere, it = { m, t: null, x: b.center.x, z: b.center.z, r: b.radius, near, from };
       if (twin && this.level !== null) { const t = it.t = make(twinMaterial(this.level, this.print)); t.renderOrder = 3; t.frustumCulled = false; this.twins.add(t); } this.list.push(it);
     }
   }
