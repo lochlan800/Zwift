@@ -6,7 +6,7 @@ import { dressSoil } from './soil.js';
 import { createMirror } from './mirror.js';
 
 const E0 = 400000, N0 = 300000;   // (only numbers: these places are on no map)
-const WORLDS = { blossom: () => import('./blossom.js') };
+const WORLDS = { blossom: () => import('./blossom.js'), lavender: () => import('./lavender.js') };
 
 /** level: the course spec of a level. -> the world, before anything of the ride is made */
 export async function createWorld(C, cfg, renderer) {

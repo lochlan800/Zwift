@@ -1,0 +1,41 @@
+{
+  "id": "level-2",
+  "name": "Lavender Evening",
+  "region": "",
+  "kind": "road",
+  "topology": "p2p",
+  "laps": 0,
+  "made": true,
+  "level": 2,
+  "surface": {
+    "crr": 0.004
+  },
+  "world": {
+    "bundle": "made",
+    "line": "lavender"
+  },
+  "layout": 1,
+  "dressing": {
+    "riderAvoidsTraffic": false
+  },
+  "hud": {
+    "lapCounter": false
+  },
+  "picker": {
+    "label": "Lavender Evening",
+    "sub": "Level 2",
+    "badge": "Level 2",
+    "icon": "p2p",
+    "order": 102,
+    "hidden": true,
+    "desc": "The last hour of a hot summer day: purple fields, a village on its hill, and balloons in the sky.",
+    "blurb": ""
+  },
+  "stats": {
+    "lengthM": 4614,
+    "climbM": 52
+  },
+  "source": {
+    "built": "2027-01-01"
+  }
+}

@@ -13,6 +13,8 @@ float awakeAt(vec2 p, float e) { float a = 1.0; for (int k = 0; k < ${PARTS}; k+
 float awake(vec2 p) { return awakeAt(p, 9.0); }
 float waking(float a) { return 4.0 * a * (1.0 - a); }   // the edge of the wave: 1 where it is passing just now
 `;
+/** the same asked by the game itself: how wide awake the place (x, z) is, 0..1 */
+export function awakeNow(x, z, e = 9) { let a = 1; for (let k = 0; k < PARTS; k++) { const S = WAKE.uSleep.value[k], W = WAKE.uWaker.value[k]; if (S.w <= 0) continue; const d = Math.hypot(x - S.x, z - S.y); if (d > S.z) continue; const f = Math.hypot(x - W.x, z - W.y), t = Math.min(1, Math.max(0, (f - W.z + e) / (2 * e))), i = Math.min(1, Math.max(0, (d - S.z * 0.86) / (S.z * 0.14))); a = Math.min(a, 1 - (1 - i * i * (3 - 2 * i)) * S.w * t * t * (3 - 2 * t)); } return a; }
 /** parts: [{ s, to (metres of road), reach? }]; at(s): a place on the road, { x, z } */
 export function createWake(parts, at) {
   const P = parts.map((q) => { const a = at(q.s - 12), b = at(q.to), m = at((q.s + q.to) / 2), x = (a.x + b.x + 2 * m.x) / 4, z = (a.z + b.z + 2 * m.z) / 4; let r = 0; for (let s = q.s - 12; s <= q.to; s += 20) { const p = at(s); r = Math.max(r, Math.hypot(p.x - x, p.z - z)); } return { ...q, a, x, z, r: r + (q.reach ?? 70), front: 1e5, show: 1e5 }; });

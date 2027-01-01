@@ -37,9 +37,9 @@ vec4 soPetals(vec2 p, float much, float px, vec3 c0, vec3 c1, int layers) {
 const put = (t, a, b, name) => { const i = t.indexOf(a); if (i < 0 || t.indexOf(a, i + 1) >= 0) throw new Error('soil: ' + name); return t.slice(0, i) + b + t.slice(i + a.length); };
 
 /** before any material of the ground is made */
-export function dressSoil({ map, grass, land, road, blade, flower, litter }) {
+export function dressSoil({ map, grass, land, road, blade, flower, litter, uniforms }) {
   const tex = new THREE.DataTexture(map, COLS, COLS, THREE.RGBAFormat, THREE.UnsignedByteType); tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
-  GROUND.uSoil = { value: tex }; Object.assign(GROUND, WAKE); SOIL.still = Object.fromEntries(Object.entries(WAKE).map(([k, u]) => [k, { value: u.value.map((v) => v.clone()) }]));   // (still: the light way paints its land once, as it is when everything is awake)
+  GROUND.uSoil = { value: tex }; Object.assign(GROUND, WAKE, uniforms);   /* (uniforms: what else its paints ask for) */ SOIL.still = Object.fromEntries(Object.entries(WAKE).map(([k, u]) => [k, { value: u.value.map((v) => v.clone()) }]));   // (still: the light way paints its land once, as it is when everything is awake)
   const common = COMMON.replaceAll('uniform sampler2D uNoise;', ''), done = new Set();
   SOIL.done = done;
   SOIL.text = (t) => {
