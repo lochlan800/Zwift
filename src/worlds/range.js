@@ -14,7 +14,7 @@ import { U, AERIAL_GLSL, GRID_GLSL, FINE_GLSL } from '../world/shared.js';
 const NEARLY = 7800, SQUEEZE = 8900, TABLE = 2048, TAU = Math.PI * 2;
 export const SQUEEZE_GLSL = /* glsl */`
 void squeeze(inout vec4 clip) {   // what lies further off than the camera can see: only its depth is changed, not where it is in the picture
-  float d = clip.w; if (d > ${NEARLY}.0) { float e = ${NEARLY}.0 + ${SQUEEZE - NEARLY}.0 * (1.0 - exp(-(d - ${NEARLY}.0) / 12000.0)); clip.z = (projectionMatrix[2][2] * -e + projectionMatrix[3][2]) / e * d; }
+  float d = clip.w; if (d > ${NEARLY}.0) { float e = ${NEARLY}.0 + ${SQUEEZE - NEARLY}.0 * (1.0 - exp(-(d - ${NEARLY}.0) / 12000.0)); clip.z += projectionMatrix[3][2] * (d / e - 1.0); }   // (the same place, drawn in to e metres: right for a slanting near side too, see render/flatmirror.js)
 }
 `;
 const NOISE = /* glsl */`

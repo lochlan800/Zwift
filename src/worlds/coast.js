@@ -135,6 +135,8 @@ export function land(seed = SEED) {
   G.reef = (x, z) => { const q = under(x, z); if (!q || q.e < 6 || h[cell(x, z)] > -1.0) return 0; return clamp(ease(-0.12, 0.10, D.fbm(x / 19 + 11, z / 19, 3)) * (ease(430, 500, q.u) * ease(752, 715, q.u) + 0.55 * ease(36, 60, q.u) * ease(180, 130, q.u) + 0.6 * ease(250, 285, q.u) * ease(360, 320, q.u)) * ease(170, 80, q.e), 0, 1); };
   const paved = G.paved = (x, z, k) => { const d = road.D[k], s = d < 60 ? way.s[road.I[k]] : -1; return d < 15 && s >= 0 && s < S.quay + 12 || d < 9 && s > S.beach - 10 && s < S.prom + 20 || Math.hypot(x - things.light.x, z - things.light.z) < 13 || Math.hypot(x - ISLE[0], z - ISLE[1]) < 21 || things.squares.some((q) => Math.hypot(x - q.x, z - q.z) < q.r); };
   for (let j = 0, k = 0; j < COLS; j++) for (let i = 0; i < COLS; i++, k++) { const x = X(i), z = X(j), g = i > 0 && i < COLS - 1 ? (h[k + 1] - h[k - 1]) / 8 : 0, f = j > 0 && j < COLS - 1 ? (h[k + COLS] - h[k - COLS]) / 8 : 0, steep = Math.hypot(g, f); lc[k] = h[k] < SEA - 0.1 ? 4 : sandAt(k) > 0.4 || paved(x, z, k) || steep > 1.15 ? 5 : wood(x, z) > 0.34 ? 2 : road.D[k] < 7 ? 6 : n(x / 40, z / 40 + 9) > 0.25 || steep > 0.55 ? 7 : 0; }
+  /** where the water lies still: 1 like a mirror .. 0 the open sea */
+  G.calmAt = (x, z, k) => mask[k] ? 1 : 0.95 * ease(430, 250, dm.D[k]) * ease(-700, -560, x) * ease(1700, 1400, x);
   G.names = { start: 'Turquoise Coast' }; return G;
 }
 
