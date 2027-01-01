@@ -7,7 +7,8 @@ import { fmtGap, kitMark, ordinal, standing } from './placing.js';
 const ROWS = 6, EVERY = 0.5;
 export class Board {
   constructor(el) {
-    this.el = el; this.t = 0; this.at = 0; el.innerHTML = '<div class="bd-top"><b></b><span></span></div><ol></ol>'; [this.place, this.of] = [el.querySelector('b'), el.querySelector('span')]; const ol = el.querySelector('ol');
+    this.el = el; this.t = 0; this.at = 0; this.cut = 0;   // (cut: a line under this place: who is above it goes through)
+    el.innerHTML = '<div class="bd-top"><b></b><span></span></div><ol></ol>'; [this.place, this.of] = [el.querySelector('b'), el.querySelector('span')]; const ol = el.querySelector('ol');
     this.rows = Array.from({ length: ROWS }, () => { const li = document.createElement('li'); li.innerHTML = '<i></i><s></s><span></span><em></em>'; ol.append(li); const [n, kit, name, gap] = li.children; return { li, n, kit, name, gap, key: '' }; });
   }
   hide() { this.el.classList.add('hidden'); this.t = 0; }
@@ -21,7 +22,7 @@ export class Board {
     this.el.classList.remove('hidden'); if (this.at !== n) { if (this.at) { this.el.classList.remove('up', 'down'); void this.el.offsetWidth; this.el.classList.add(n < this.at ? 'up' : 'down'); } this.at = n; this.place.textContent = ordinal(n); this.of.textContent = `of ${all.length}`; }
     this.rows.forEach((row, k) => {
       const i = show[k], x = i == null ? null : all[i]; if (!x) { if (row.key !== '-') { row.key = '-'; row.li.className = 'hidden'; } return; }
-      const gap = x.who ? field.gap(x.r) : 0, text = x.who ? fmtGap(gap) : '', cls = `${x.who ? (gap >= 0 ? 'ahead' : 'behind') : 'you'}${Math.abs(i - me) > 1 ? ' far' : ''}${k === 0 && a > 0 ? ' first' : ''}`, key = `${i}|${x.who ? x.who.id : ''}|${text}|${cls}`; if (key === row.key) return; row.key = key;
+      const gap = x.who ? field.gap(x.r) : 0, text = x.who ? fmtGap(gap) : '', cls = `${x.who ? (gap >= 0 ? 'ahead' : 'behind') : 'you'}${Math.abs(i - me) > 1 ? ' far' : ''}${k === 0 && a > 0 ? ' first' : ''}${this.cut === i + 1 && show[k + 1] === i + 1 ? ' cut' : ''}`, key = `${i}|${x.who ? x.who.id : ''}|${text}|${cls}`; if (key === row.key) return; row.key = key;
       row.li.className = cls; row.n.textContent = i + 1; row.kit.style.background = x.who ? kitMark(x.who) : ''; row.name.textContent = x.who ? x.who.name : 'You'; row.gap.textContent = text;
     });
   }

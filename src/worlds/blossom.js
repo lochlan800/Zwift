@@ -6,6 +6,7 @@
 import { crown } from './dress.js';
 import { RES, HALF, COLS, TAU, X, clamp, lerp, ease, dice, curve, profile, Way, nearest, inside, within, reader, roadbed, level, Room } from './lay.js';
 export { build } from './blossom-things.js';
+export { story } from './blossom-story.js';
 
 export const LAKE = 60;                                     // how high the water stands
 const WIDE = 6.4;                                           // the road
@@ -73,7 +74,7 @@ function places({ way, S, D, edgeOf, MOON, me, mp }) {
   const stone = [], light = (s, o) => { const p = way.at(s, o); stone.push({ x: p.x, z: p.z, yaw: p.yaw + rnd() * 0.3 }); keep.push([p.x, p.z, 0.9]); }; for (let s = S.start + 122, i = 0; s < S.pier - 20; s += 27, i++) if (Math.abs(s - S.bridge) > 17) light(s, (i % 2 ? 1 : -1) * 4.9); for (let s = S.isle + 7; s < S.finish - 9; s += 12) for (const o of [4.9, -4.9]) light(s, o); for (const o of [-4, 4]) light(S.pier - 7, o * 1.3);
   const fish = [[S.start + 38, 7.4], [S.start + 86, -7.6], [S.start + 111, 7.2], [S.finish - 42, -8.5], [S.finish - 22, 9], [S.top - 20, 7.6], [S.pier - 26, -8]].map(([s, o], i) => { const p = way.at(s, o); keep.push([p.x, p.z, 2.8]); return { x: p.x, z: p.z, seed: i % 4 }; });
   // the great ring at the end, the air round it free of branches
-  const ring = { ...way.at(S.finish, 0) }; for (const o of [0, 7, -7]) for (const d of [-7, 0, 7]) { const p = way.at(S.finish + d, o); keep.push([p.x, p.z, 3.4]); }
+  const ring = { ...way.at(S.gate, 0) }; for (const o of [0, 7, -7]) for (const d of [-7, 0, 7]) { const p = way.at(S.gate + d, o); keep.push([p.x, p.z, 3.4]); }
   // boats and small lights on the water
   const boats = [], row = (s, o, turn) => { const p = way.at(s, o); boats.push({ x: p.x, z: p.z, yaw: p.yaw + turn }); }; for (const [s, o, t] of [[S.start + 18, 9, 0.5], [S.start + 52, 14, 1.9], [S.shore + 300, 10, 2.6], [MOON - 26, 9, 0.4], [MOON + 66, 15, 2.1], [S.shore + 760, 12, 1.1]]) row(s, -(edgeOf(s) + o), t); for (const [s, o, t] of [[110, 12, 0.3], [205, -17, 2.4], [300, 25, 1.2], [395, -13, 0.2], [470, 15, 2.9], [560, -22, 0.8]]) row(S.pier + s, o, t);
   const lights = []; for (let i = 0; i < 90; i++) { const moonlit = i < 16, s = moonlit ? MOON + pick(-26, 26) : S.isle - 14 - 330 * rnd() ** 1.25, o = moonlit ? -(me + pick(3, 24)) : (rnd() < 0.5 ? -1 : 1) * (5.2 + 34 * rnd() ** 1.8), p = way.at(s, o); if (Math.hypot(p.x - mp.x, p.z - mp.z) > 8.5 && Math.hypot(p.x - a.x, p.z - a.z) > 3) lights.push({ x: p.x, z: p.z, yaw: rnd() * 6 }); }
@@ -159,7 +160,7 @@ export function land(seed = SEED) {
   const D = dice(seed), { n, pick, rnd } = D, flat = curve(ROAD, { soft: 16 }), plan = new Way(flat, () => 0);
   // ---- where things are along the road: s of the point that lies nearest to a mark of the sketch
   const find = (i) => { const [x, z] = ROAD[i]; let b = 0, m = 1e9; for (let k = 0; k < flat.length; k++) { const d = Math.hypot(flat[k][0] - x, flat[k][1] - z); if (d < m) { m = d; b = plan.s[k]; } } return b; };
-  const S = { start: find(1) - 20, shore: find(3), wood: find(10) - 10, bridge: find(14) + 25, climb: find(17), top: find(21) + 10, down: find(23), pier: find(26) - 70, isle: find(31) - 46, finish: find(32) - 30 };
+  const S = { start: find(1) - 20, shore: find(3), wood: find(10) - 10, bridge: find(14) + 25, climb: find(17), top: find(21) + 10, down: find(23), pier: find(26) - 70, isle: find(31) - 46, finish: find(32) - 30 }; S.gate = S.finish + 8;   // (the gate stands a little behind the line: whoever has not passed can still stop in front of it)
   const Y = LAKE, high = profile([[0, Y + 8], [S.start, Y + 7.4], [S.start + 120, Y + 5.4], [S.shore, Y + 2.3], [S.shore + 270, Y + 4.3], [S.shore + 470, Y + 2.2], [S.shore + 680, Y + 3.9], [S.shore + 880, Y + 2.2], [S.wood, Y + 3.0], [S.wood + 250, Y + 6.2], [S.bridge - 130, Y + 3.6], [S.bridge, Y + 5.0], [S.bridge + 110, Y + 3.4],
     [S.climb - 20, Y + 4.4], [S.climb + 150, Y + 11], [S.climb + 235, Y + 12.4], [S.top - 110, Y + 28], [S.top + 40, Y + 29], [S.down + 30, Y + 21], [S.pier - 40, Y + 2.1], [S.pier + 60, Y + 1.9], [S.isle, Y + 1.9], [S.finish, Y + 2.3], [plan.len, Y + 2.3]], 38);
   const way = new Way(flat, high), L = way.len;
@@ -215,7 +216,7 @@ export function plant(G) {
     const shore = side < 0, inWood = s > S.wood + 30, tunnel = (s > S.start + 130 && s < S.start + 430) || (s > S.shore + 620 && s < S.shore + 900), gap = n(s / 74, side * 5 + 2); if (!tunnel && (shore ? gap > -0.02 : gap > 0.32)) continue; if (inWood && rnd() < 0.55) continue; if (Math.abs(s - S.start) < 13) continue;
     const p = way.at(s, side * (WIDE / 2 + pick(2.5, 3.3) + (tunnel ? 0 : 0.8))), weep = shore && !tunnel && rnd() < 0.34; put(p.x, p.z, weep ? 'birch' : 'oak', weep ? pick(7.5, 9) : pick(8.4, 10.6), weep ? 3.2 : pick(4.7, 5.8), 4.2, tone(tunnel ? one([0, 1, 1, 4]) : undefined));
   }
-  for (const side of [1, -1]) for (let s = S.isle + 10; s < S.finish + 62; s += 10.5) if (Math.abs(s - S.finish) > 15) { const p = way.at(s, side * pick(8.2, 9.4)); put(p.x, p.z, 'oak', pick(7.8, 9.8), pick(4.3, 5.4), 4.2, tone(one([0, 1, 1, 2, 4]))); }   // and on the island, up to the ring
+  for (const side of [1, -1]) for (let s = S.isle + 10; s < S.finish + 62; s += 10.5) if (Math.abs(s - S.gate) > 15) { const p = way.at(s, side * pick(8.2, 9.4)); put(p.x, p.z, 'oak', pick(7.8, 9.8), pick(4.3, 5.4), 4.2, tone(one([0, 1, 1, 2, 4]))); }   // and on the island, up to the ring
   // the terraces: rows of cherry trees along the hillside, each row its own colour, azaleas between them
   for (const side of [1, -1]) for (let row = 0; row < 7; row++) { const off = WIDE / 2 + 3.6 + row * 10.5, q = row % PINK.length; for (let s = S.climb - 20; s < S.down + 60; s += pick(8.4, 10.4)) { if (rnd() < 0.10 + row * 0.03) continue; const p = way.at(s + row * 3.3, side * (off + 1.3 * n(s / 30, row))); if (offRoad(p.x, p.z) < WIDE / 2 + 3 || Math.abs(alongRoad(p.x, p.z) - s) > 60) continue; put(p.x, p.z, 'oak', pick(6.2, 8.4), pick(3.6, 4.6), 5.4, tone(q)); } }
   // groves in the meadows round the lake, and on the island

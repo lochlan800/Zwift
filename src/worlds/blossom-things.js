@@ -169,7 +169,7 @@ export async function build(G, { scene, hf, cfg, heightTex, rest = async () => {
   // petals in the air, most of them under the trees
   const drift = createDrift({ scene, cfg, heightTex, level: LAKE, n: 1500, size: 0.040, much: 'float driftMuch(vec2 p) { return 0.07 + 0.93 * smoothstep(0.02, 0.75, textureLod(uSoil, gridUV(p), 0.0).r); }', c0: [0.86, 0.44, 0.57], c1: [0.94, 0.74, 0.79] });
   // the gate to the next world
-  const r = T.ring, ry = way.at(S.finish, 0).y + 4.25, where = { x: r.x, y: ry, z: r.z, yaw: r.yaw }; Y.many(ring({ flower: [5, [0.80, 0.40, 0.52], [0.80, 0.55, 0.16]] }), [where], { twin: true, near: 1500, name: 'ring' }); const gate = createGate({ scene, at: where, cfg }); await rest();
+  const r = T.ring, ry = way.at(S.gate, 0).y + 4.25, where = { x: r.x, y: ry, z: r.z, yaw: r.yaw }; Y.many(ring({ flower: [5, [0.80, 0.40, 0.52], [0.80, 0.55, 0.16]] }), [where], { twin: true, near: 1500, name: 'ring' }); const gate = createGate({ scene, at: where, cfg }); await rest();
   console.info('things', Y.list.length, 'parts,', Math.round(Y.list.reduce((n, q) => n + q.m.geometry.attributes.position.count / 3 * (q.m.count || 1), 0) / 1000), 'thousand triangles');
   const k = lite ? 0.75 : 1; return { yard: Y, gate, fall, drift, hide: [...Y.mirrored, gate.group, drift.mesh], step(dt) { drift.step(dt); fall.step(dt); gate.step(dt); }, draw(camera, tall) { Y.update(camera, k); drift.draw(camera, tall); } };
 }

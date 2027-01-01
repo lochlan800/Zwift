@@ -9,14 +9,14 @@ const KEY = 'hb.others';
 const wanted = () => { try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; } };
 
 /** course: its settings; route, back: the lines of the ride there and back (back: or null); roads: all roads and paths; surface(line) -> (s, off): the height of the ground */
-export async function createOthers({ scene, cfg, course, route, back, roads, figure, surface, leanFor, seed }) {
-  // in the parks the lap is short: two thirds of them are enough there
-  const trail = !!course.surface.cornerMu, who = trail ? CLUB.filter((_, i) => i % 3 !== 1) : CLUB, lane = (line) => new Lane(line, roomBeside(line, roads, trail));
-  const field = new Field({ there: lane(route), back: back ? () => lane(back) : null, who, crr: course.surface.crr }), view = await createFieldView({ scene, cfg, field, figure, surface, leanFor });
-  let on = wanted(), turned = false; const day = () => (seed ? seed : Math.floor(Math.random() * 1e9)), near = [], best = [], O = {
+export async function createOthers({ scene, cfg, course, route, back, roads, figure, surface, leanFor, seed, rivals = null }) {
+  // in the parks the lap is short: two thirds of them are enough there. rivals: { who, kits }, other people than the club, who cannot be sent home (the levels)
+  const trail = !!course.surface.cornerMu, who = rivals ? rivals.who : trail ? CLUB.filter((_, i) => i % 3 !== 1) : CLUB, lane = (line) => new Lane(line, roomBeside(line, roads, trail));
+  const field = new Field({ there: lane(route), back: back ? () => lane(back) : null, who, crr: course.surface.crr }), view = await createFieldView({ scene, cfg, field, figure, surface, leanFor, ...(rivals ? { who, kits: rivals.kits } : {}) });
+  let on = !!rivals || wanted(), turned = false; const day = () => (seed ? seed : Math.floor(Math.random() * 1e9)), near = [], best = [], O = {
     field, view,
     get on() { return on; },
-    set on(v) { on = view.on = !!v; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* storage unavailable */ } },
+    set on(v) { if (rivals) return; on = view.on = !!v; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* storage unavailable */ } },
     /** everybody to the start, another day's order and legs; way: true = the other way round */
     line(way = turned) { turned = way; field.lineUp(day(), way); view.fresh(); return O; },
     /** a moment of the ride. me: see field.js; cars: everything that drives. They ride on even while they are switched off: whoever is switched on again is where they would have been */

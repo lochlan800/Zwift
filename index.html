@@ -271,6 +271,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
         <p class="desc" id="homeDesc">Four real rides rebuilt in 3D from 1&nbsp;m LiDAR: a road loop through Horbury, a cross-country lap round Thornes Park, a cross-country lap round Middleton Park in Leeds and a lap of the park paths at Springhead Park in Rothwell. Choose one to load it, or take the heart rate ride, where the road makes itself.</p>
 
         <div class="newer hidden" id="newer" role="status"><span>A newer version of the game is ready. It takes a few seconds; a watch or trainer has to be connected again after it.</span><button type="button" class="dev-open" id="newerBtn">Get it now</button></div>
+        <button type="button" class="lv-go hidden" id="lvGo"></button>
         <div class="cp-label" id="cpLabel">Choose your ride</div>
         <div class="course-pick" role="radiogroup" aria-labelledby="cpLabel" id="coursePick">
           <button class="cp-opt" role="radio" aria-checked="false" data-course="horbury">
@@ -320,6 +321,7 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
           <svg class="rc-profile" id="rcProfile" aria-label="Elevation profile"></svg>
         </div>
         <div class="route-card hr-card hidden" id="hrCard"></div>
+        <div class="route-card lv-card hidden" id="lvCard"></div>
 
         <div class="light-note hidden" id="lightNote"><span id="lightText">Light graphics are on, because the full ones stopped on this device. </span><button type="button" id="lightOff">Try the full ones</button> <button type="button" class="hidden" id="speedBtn">Speed check</button></div>
         <div class="home-actions">
@@ -529,6 +531,10 @@ Changed for this game: reshaped into other breeds, fewer triangles, new eyes, co
       <button id="finHome" class="ghost-btn">Back to home</button>
     </div>
   </section>
+
+  <section id="ladder" class="screen hidden" aria-label="Levels"></section>
+
+  <section id="lvDone" class="screen hidden" aria-label="Your result"></section>
 
   <section id="glerror" class="screen hidden">
     <div class="title-card small"><h2 id="glErrTitle">Graphics paused</h2><p class="desc" id="glErrText"></p>

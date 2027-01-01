@@ -90,6 +90,11 @@ import { ask, undoBar } from './ui/ask.js';
 import { opened, closed } from './ui/backkey.js';
 import { REG } from './courses/index.js';
 import { createWorld } from './worlds/index.js'; // the made-up worlds of the levels
+import { createLevel } from './race/level.js'; // the race through one of them
+import { createLevels } from './race/card.js';
+import { createResult } from './race/result.js';
+import { record, WORLDS } from './race/levels.js';
+import { soloTime } from './race/race.js';
 import { createMade } from './made/made.js'; // the heart rate ride: its land and its hills are made up
 import { Steer, Pretend } from './made/steer.js';
 import { createCoach, createVoice, HEART, Strip } from './made/coach.js';
@@ -274,14 +279,14 @@ const ICONS = {
   heart: `<path d="${HEART}"/>`,
 };
 const escH = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-$('coursePick').innerHTML = REG.visible(DRAFTS).concat(REG.made(), REG.levels(DRAFTS), C && C.picker.hidden && !DRAFTS ? [C] : []).map((c) => `<button class="cp-opt${c.heart ? ' cp-heart' : ''}" role="radio" aria-checked="false" data-course="${c.id}">`
+$('coursePick').innerHTML = REG.visible(DRAFTS).concat(REG.made(), C && C.picker.hidden && !DRAFTS && !C.level ? [C] : []).map((c) => `<button class="cp-opt${c.heart ? ' cp-heart' : ''}" role="radio" aria-checked="false" data-course="${c.id}">`
   + `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[c.topology === 'p2p' ? 'p2p' : c.picker.icon] || ICONS.road}</svg>`
   + `<span><b>${escH(c.picker.label)}</b><small>${escH(pickerSub(c))}${c.picker.hidden ? ' · draft' : ''}</small></span>`
   + '<svg class="cp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>').join('');
-const courseOpts = [...document.querySelectorAll('#coursePick .cp-opt')]; let setup = null;   // (setup: the card of the heart rate ride, below)
+const courseOpts = [...document.querySelectorAll('#coursePick .cp-opt')]; let setup = null, levels = null;   // (setup: the card of the heart rate ride, levels: those of the levels, below)
 function showCourse() {
   const c = C;
-  ui.title.classList.toggle('nopick', !c); document.documentElement.classList.toggle('made', !!c && c.heart); $('hrCard').classList.toggle('hidden', !c || !c.heart);   // (html.made: what the heart rate ride looks like, at the end of style.css)
+  ui.title.classList.toggle('nopick', !c); document.documentElement.classList.toggle('made', !!c && c.heart); document.documentElement.classList.toggle('level', !!c && !!c.level); $('hrCard').classList.toggle('hidden', !c || !c.heart); if (levels) levels.show(c && c.level ? c : null);   // (html.made: what the heart rate ride looks like, at the end of style.css)
   $('homeDesc').innerHTML = c ? c.picker.desc : HOME_DESC;
   if (c) { $('rcName').textContent = c.name; $('rcBadge').textContent = c.picker.badge; }
   updateRideBtn();
@@ -292,10 +297,10 @@ function showCourse() {
   $('rcBest').nextElementSibling.textContent = `your best ${lapWord()}`;
   $('mElev').classList.toggle('hidden', lc); $('mLap').classList.toggle('hidden', !lc);
 }
-const toCard = () => requestAnimationFrame(() => $('hrCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }));   // (the heart rate ride wants something done in its card: all of it in sight)
+const toCard = () => requestAnimationFrame(() => $(C.level ? 'lvCard' : 'hrCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }));   // (the heart rate ride wants something done in its card: all of it in sight)
 function updateRideBtn() {
-  const no = C && C.heart && setup ? setup.missing : null;
-  ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : no === 'heart' ? 'Connect first' : no === 'number' ? 'Pick a number' : 'Ride';
+  const no = C && C.heart && setup ? setup.missing : C && C.level && levels ? levels.missing : null;
+  ui.ride.querySelector('span').textContent = !COURSE ? 'Choose a ride' : bodyKg == null ? 'Enter your weight' : no === 'heart' ? 'Connect first' : no === 'number' ? 'Pick a number' : no === 'legs' ? 'How strong are you?' : 'Ride';
 }
 function chooseCourse(id) {
   const pick = REG.get(id);
@@ -362,7 +367,7 @@ function toTape(r, W) {
 }
 // (the calories are the measured work, burn.js; a ride only keeps a number of its own where they are not: a trainer that knows only its speed)
 function saveRide() {
-  if (!rec) return; let more = {}; const O = others(), board = O ? { place: O.field.place, of: O.field.riders.length + 1 } : {}; if (rec._tape) rec._tape.info.field = O ? keepStanding(O.field) : undefined;   // (who was where, for the leaderboard on the page after the ride)
+  if (!rec || rec._over) return; let more = {}; const O = others(), board = O ? { place: O.field.place, of: O.field.riders.length + 1 } : {}; if (rec._tape) rec._tape.info.field = O ? keepStanding(O.field) : undefined;   // (who was where, for the leaderboard on the page after the ride)
   const t = rec._tape && rec._tape.n > 5 && rec.dist >= 100 ? rec._tape.pack() : null;
   const T = t && readTape(t); if (T) { try { more = digest(T); } catch (e) { console.error(e); } tapes.keep(t); if (!rec._map && world.places && world.places.map) { rec._map = true; tapes.keepMap(`${rec.course}:${rec.layout}`, world.places.map); } }
   const wx = Object.keys(rec._wx).filter((w) => rec._wx[w] >= 45);   // (three quarters of a minute, so that it was really there)
@@ -493,7 +498,11 @@ function routeEstimates() {
 const devSheet = deviceSheet({ devices, pause: () => { if (state.mode === 'ride') $('pauseBtn').click(); } });
 // ---- the heart rate ride (made/): the heart steers the road
 const voice = createVoice({ silent: () => !!(world.audio && world.audio.isMuted()) }), coach = createCoach({ root: $('hud'), voice }); let heart = null;   // heart: while riding, { steer, pretend }
-setup = createSetup({ root: $('hrCard'), devices, voice, most: () => { const v = parseFloat(kept('hb.maxhr')); return v >= 100 && v <= 230 ? v : null; }, manage: () => devSheet.open(), changed: () => updateRideBtn() }); updateRideBtn(); if (C && C.made) toCard();
+setup = createSetup({ root: $('hrCard'), devices, voice, most: () => { const v = parseFloat(kept('hb.maxhr')); return v >= 100 && v <= 230 ? v : null; }, manage: () => devSheet.open(), changed: () => updateRideBtn() }); updateRideBtn();
+// ---- the levels (race/): the door on the home page, the ladder, the card of a level, and the card after a race
+levels = createLevels({ reg: REG, go: $('lvGo'), card: $('lvCard'), page: $('ladder'), rides: () => statsStore.all(), ftp: () => kept('hb.ftp'), devices, choose: (id) => chooseCourse(id), manage: () => devSheet.open(), changed: () => updateRideBtn() }); $('lvGo').classList.toggle('hidden', !REG.levels(DRAFTS).length); showCourse();
+const result = createResult($('lvDone'), { again: () => { toTitle(); startRide(); }, see: () => toTitle(true), home: () => toTitle(), next: () => { const w = WORLDS[C.level]; toTitle(); if (w) chooseCourse(w.id); } });
+if (C && C.made) toCard();
 function heartFrom() { const t = setup.target; heart = { steer: new Steer(t), pretend: setup.pretend ? new Pretend(t, devices.driving ? pacerW : PACER_W) : null }; world.made.reset(); coach.show(heart.steer, !!heart.pretend); }
 function heartStep(dt) {
   const real = devices.get('hr', 5000), h = heart; if (real != null && h.pretend) { h.pretend = null; h.steer.reset(); coach.show(h.steer); }   // (a real one is there after all)
@@ -755,8 +764,9 @@ async function build() {
   world.rider = rider; { const p = rider.root.position; world.shades.only(rider.root, (half) => world.shades.ball(half, p.x, p.y + 0.9, p.z, 1.3, world.shades.fall(p.x, p.z, p.y + 1.9))); }
   try { world.ghost = createGhost(cfg, figure); scene.add(world.ghost.root, world.ghost.mark); } catch (e) { console.error('ghost failed', e); }
   if (!made) try { world.others = await createOthers({ scene, cfg, course: C, route, back, roads: roadIdx, figure, surface: besideLine, leanFor, seed: DEV && +new URLSearchParams(location.search).get('seed') }); } catch (e) { console.error('other riders failed', e); }
-  setOthersOn(!!world.others && world.others.on);
   world.audio = createAudio(); // [audio hook]
+  if (C.level) { world.level = await createLevel({ C, cfg, scene, hud: $('hud'), route, roads: roadIdx, figure, surface: besideLine, leanFor, made, audio: world.audio, devices, seed: DEV && +new URLSearchParams(location.search).get('seed') }); world.others = world.level.others; world.level.off = () => state.mode !== 'ride'; board.cut = 10; }
+  setOthersOn(!!world.others && world.others.on);
   world.chase = new ChaseCamera(camera, hf, bIdx, ride);
   if (world.rider) world.chase.eyeLocal = world.rider.eyeLocal;
   world.physics = new Physics(); world.physics.Crr = C.surface.crr; if (bodyKg != null) world.physics.m = riderMass();
@@ -768,7 +778,7 @@ async function build() {
     $('rcName').textContent = C.name;
     $('rcDist').textContent = (route.lap / 1000).toFixed(1);
     $('rcClimb').textContent = Math.round(route.climb);
-    showWay();
+    showWay(); if (world.level) levels.road((svg) => drawRoutePreview(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), svg, route), (w) => (bodyKg == null ? null : soloTime(world.others.field.lanes[0], { kg: riderMass(), cda: 0.32, crr: C.surface.crr }, w)));
   } catch (e) { console.error('route preview', e); }
   homeRefresh();
 
@@ -976,20 +986,22 @@ function startRide() {
   if (state.mode !== 'title') return;
   if (bodyKg == null) { askWeight(); return; }
   if (C.heart && setup.missing) { setup.ask(); return; }
+  if (C.level && levels.missing) { levels.ask(); return; }
   world.physics.m = riderMass(); routeEstimates(); if (C.heart) heartFrom();   // (the pacer goes by who rides: with a trainer, at what the rider usually does)
   ui.title.classList.add('hidden');
   ui.hud.classList.remove('hidden');
   world.hud.reset(otherWay ? 1 : 0); world.hud.resize(); turnButton();
   state.mode = 'ride';
   world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0);
-  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay); board.reset();
-  world.physics.v = devices.driving ? 0 : 2.5;
-  state.held = devices.driving;
+  state.s = 0; state.dist = 0; state.time = 0; state.rpm = null; state.from = otherWay ? world.route.there.length : null; state.offX = 0; state.offV = 0; placeRider(0, 0); if (world.others && !world.level) world.others.line(otherWay); board.reset(); world.rider.root.visible = true;
+  world.physics.v = devices.driving || world.level ? 0 : 2.5;
+  state.held = devices.driving && !world.level;
   rideClockFrom = performance.now();
   rec = newRide(); state.elev = world.route.smoothY(0); state.grade = world.route.gradient(0); newTape(rec); opened(resumeRide, pauseRide);   // (back pauses, back again rides on: pressed twice in a hurry it must not leave the game)
   setCamMode(savedCamMode());
   world.chase.initialized = false;
   world.audio?.start(); // [audio hook] first user gesture: create/resume AudioContext
+  if (world.level) world.level.start({ watts: levels.line(), body: { kg: riderMass() }, byHand: !devices.driving, skipFilm: DEV && new URLSearchParams(location.search).get('film') === '0' });
 }
 ui.ride.addEventListener('click', startRide);
 // ---- turning round: the rider slows down, swings round in the road and rides back the other way (ride/turn.js)
@@ -1068,7 +1080,7 @@ function toTitle(see) {
   closed(pauseRide, resumeRide, goHome);
   ui.pause.classList.add('hidden'); ui.finish.classList.add('hidden'); ui.hud.classList.add('hidden'); ui.title.classList.remove('hidden');
   saveRide(); news.clear(); if (heart) { heart = null; coach.show(null); world.made.reset(); } const r = rec; rec = null; world.turn.reset(); world.route.turn(otherWay); statsStore.way(otherWay ? 1 : 0); turnButton();
-  state.mode = 'title'; state.s = 0; state.offX = 0; placeRider(0, 0); if (world.others) world.others.line(otherWay); camMenu.close(); updateCineClass(); homeRefresh();
+  state.mode = 'title'; state.s = 0; state.offX = 0; placeRider(0, 0); if (world.level) { world.level.title(); result.hide(); world.rider.root.visible = true; world.chase.initialized = false; camera.fov = world.chase.baseFov; camera.updateProjectionMatrix(); levels.refresh(); } else if (world.others) world.others.line(otherWay); camMenu.close(); updateCineClass(); homeRefresh();
   state.held = false; lastHeld = null; $('pedalPrompt').classList.add('hidden');
   if (see === true && r && r.dist >= 100) showReport(statsStore.all().find((x) => x.id === r.id) || r, { tape: r._tape, map: world.places && world.places.map, fresh: true });
 }
@@ -1079,8 +1091,12 @@ function finishRide() {
   if (state.mode !== 'ride' || !rec) return;
   state.mode = 'finished'; state.speed = 0; world.physics.v = 0;
   world.hud.update(1, { speed: 0, power: 0, rpm: 0, dist: state.dist, grade: state.grade, elev: state.elev, time: state.time, s: world.route.own(state.s), way: world.route.turned ? 1 : 0, from: state.from, kcal: rec.kcal });
-  camMenu.close(); world.audio?.pause(); closed(pauseRide, resumeRide); opened(goHome);
-  saveRide();
+  camMenu.close(); closed(pauseRide, resumeRide); opened(goHome);
+  if (world.level) {   // (a race: the gate first, then the card: race/level.js, race/result.js)
+    const L = world.level, p = world.rider.root.position, r = L.finish({ s: state.s, v: lastV, w: world.physics.P, off: state.off + state.offX, x: p.x, y: p.y, z: p.z, yaw: state.heading }); saveRide(); rec._over = true; updateCineClass();
+    r.rec = record(levels.progress, C.id, r.hand ? 'hand' : 'legs', { place: r.place, time: r.time, woke: r.woke }); levels.save(); r.mean = rec.time > 0 ? rec.kj * 1000 / rec.time : 0; return;
+  }
+  world.audio?.pause(); saveRide();
   const n = raceLaps(), best = statsStore.ghost();
   $('finKicker').textContent = rec._newBest ? `New best ${lapWord()}` : 'Finished';
   $('finTitle').textContent = C.name;
@@ -1098,6 +1114,7 @@ $('finAgain').addEventListener('click', () => { toTitle(); startRide(); });
 document.addEventListener('keydown', (e) => {
   if (devSheet.isOpen) { if (e.key === 'Escape') devSheet.close(); return; }
   if (report.isOpen()) { if (e.key === 'Escape') report.close(); return; }
+  if (levels.isOpen) { if (e.key === 'Escape') levels.close(); return; }
   if (!ui.stats.classList.contains('hidden')) { if (e.key === 'Escape') closeStats(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && state.mode === 'title' && !ui.ride.disabled && (document.activeElement === document.body || document.activeElement === ui.ride)) { e.preventDefault(); startRide(); }
   if (e.key === 'Escape' && (state.mode === 'title' || state.mode === 'loading') && inFull) { window.horbury.full(); return; }
@@ -1115,14 +1132,14 @@ const fadeEl = $('camFade'); let lastFade = 0;
 let lastT = performance.now(), contextLost = false, titleT = 0, frameNo = 0;
 const center = new THREE.Vector3();
 const NO_LENS = { coc: 0, near: 0, shutter: 0 };
-let lastHeld = null, rideClockFrom = 0, shownLap = -1;
+let lastHeld = null, rideClockFrom = 0, shownLap = -1, lastV = 0, filmDark = 0;
 const freewheel = new Freewheel(), deadRhythm = new DeadRhythm();
 function frame(now, manual) {
   if (!manual) requestAnimationFrame(frame);
   const dtMs = now - lastT; lastT = now;
   keepAwake(state.mode === 'ride');
   if (contextLost || state.mode === 'loading') return;
-  if (state.mode === 'title' && !manual && !state.trial && (report.isOpen() || !ui.stats.classList.contains('hidden'))) return;   // a full page lies over the scene: nothing to draw
+  if (state.mode === 'title' && !manual && !state.trial && (report.isOpen() || levels.isOpen || !ui.stats.classList.contains('hidden'))) return;   // a full page lies over the scene: nothing to draw
   // Two clocks. The ride itself (physics, distance, ride time, laps) runs on real elapsed time, so on a slow device
   // 5 minutes of riding is still 5 minutes and your watts cover the right distance; only a stall of over 3 s
   // (tab in the background, a debugger) is dropped. Animation and the world's own simulations take smaller steps
@@ -1134,29 +1151,33 @@ function frame(now, manual) {
   const vdt = Math.min(0.1, rawDt);
   const dt = Math.min(0.05, rawDt);
   U.uTime.value += dt;
-  const { route, physics, rider, chase, turn } = world;
+  const { route, physics, rider, chase, turn, level: L } = world;
   if (state.mode === 'ride') {
     state.grade = route.gradient(state.s) * (turn.phase === 2 ? -turn.at.ahead : 1);
     let v, slowing = 0;
-    const src = devices.source, v0 = physics.v;
-    if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
+    // a level: everybody waits for the lights, and for a trainer that has gone quiet; without one it is the button that pushes; whoever rides behind somebody has less wind
+    const pedalling = devices.driving && ((devices.get('power') ?? 0) > 15 || (devices.get('cadence') ?? 0) > 15 || (devices.source === 'speed' && (devices.get('speed') ?? 0) > 0.8));
+    if (L && L.stage === 'race' && !L.hand && !devices.driving) L.toHand(); const stand = !!L && L.before(rdt, vdt, pedalling), lost = !!L && !stand && !L.hand && devices.driving && devices.trainer.state !== 'connected'; if (L) { L.freeze(lost); physics.CdA = 0.32 * L.air; }
+    const src = L && L.hand ? null : devices.source, v0 = physics.v;
+    if (stand || lost) { if (stand) physics.v = 0; else rdt = 0; physics.P = stand && src === 'power' ? devices.get('power') ?? 0 : 0; v = 0; }
+    else if (src === 'power') {               // real watts through the road physics; stop pedalling and you coast to a stop
       physics.P = devices.get('power') ?? 0; physics.minV = 0;
       v = physics.step(rdt, state.grade);
     } else if (src === 'speed') {        // speed sensor only: match the wheel speed
       const target = devices.get('speed') ?? 0;
       physics.v += (target - physics.v) * Math.min(1, rdt * 3); physics.P = devices.get('power') ?? 0; v = physics.v;
-    } else { physics.P = heart && heart.pretend ? heart.pretend.w : 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
+    } else { physics.P = L ? L.power(rdt, state.grade) : heart && heart.pretend ? heart.pretend.w : 220; physics.minV = 0.5; v = physics.step(rdt, state.grade); }
     // off-road: no faster round a bend than the grass grip allows (brake into it, then power out again)
     // (and at walking pace round the bend, to ride back the other way)
     { const vm = Math.min(route.vmax(state.s), turn.limit); if (physics.v > vm) { physics.v = vm; v = vm; slowing = rdt > 0 ? (v0 - vm) / rdt : 0; } }
     // with a trainer connected the rider only sets off once you pedal: standing still (start of the ride, or after
     // coasting to a stop) holds the bike in place - no rolling away downhill - and the ride clock waits too
-    if (devices.driving) {
-      const pedalling = (devices.get('power') ?? 0) > 15 || (devices.get('cadence') ?? 0) > 15 || (src === 'speed' && (devices.get('speed') ?? 0) > 0.8);
+    if (stand || lost) state.held = lost;
+    else if (devices.driving && !(L && L.hand)) {
       // stop pedalling and the rider eases to a halt within ~8-10 s (even downhill) instead of free-wheeling for ages:
       // after a 1 s grace the brake builds up over 2 s, and cancels any downhill pull so you always come to a stop
       state.coastT = pedalling ? 0 : (state.coastT || 0) + rdt;
-      if (!pedalling && state.coastT > 1 && physics.v > 0) {
+      if (!pedalling && state.coastT > 1 && physics.v > 0 && !L) {   // (in a race the others roll on down the hill too)
         const brake = Math.min(1, (state.coastT - 1) / 2) * (0.9 + Math.max(0, -state.grade) * 9.81);
         physics.v = Math.max(0, physics.v - brake * rdt); v = physics.v;
       }
@@ -1165,25 +1186,26 @@ function frame(now, manual) {
       if (state.held) { physics.v = 0; v = 0; }
     } else state.held = false;
     devices.updateGrade(state.grade);
-    state.speed = v;
+    state.speed = lastV = v;
     // the finish of a point-to-point or of a race's last lap: stop exactly on the line, with the clock at that instant
     let finished = false;
     if (world.raceLen > 0 && v > 0 && state.dist + v * rdt >= world.raceLen) { rdt = Math.max(0, (world.raceLen - state.dist) / v); finished = true; }
     if (turn.busy) state.s = turn.go(state.s, v * rdt, state.off + (state.offX || 0), roadFree); else state.s = route.advance(state.s, v * rdt);
     state.dist = finished ? world.raceLen : state.dist + v * rdt; if (world.made) { if (C.heart) heartStep(rdt); world.made.step(rdt, state); if (C.heart) coach.update(vdt, heart.steer); }
-    if (!state.held) state.time += rdt;
+    if (L ? !stand && !lost : !state.held) state.time += rdt;
     if (turn.busy || turn.done) turning(v);
     if (state.held !== lastHeld) { lastHeld = state.held; $('pedalPrompt').classList.toggle('hidden', !state.held); }
     state.elev = route.smoothY(state.s);
     const lean = placeRider(vdt, v); if (world.others) world.others.step(rdt, { s: state.s, dist: state.dist, v, off: state.off + state.offX, to: state.offTo, turned: route.turned, busy: turn.busy }, world.traffic && C.dressing.riderAvoidsTraffic ? world.traffic.vehicles : null);
-    trackRide(rdt, v, physics.P, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P);
+    if (L) L.after(rdt, vdt, { s: state.s, v, w: physics.P, off: state.off + state.offX, x: P.x, y: state.groundY, z: P.z, yaw: state.heading });
+    if (!stand && !lost) trackRide(rdt, v, physics.P, src === 'speed' && devices.get('power') == null ? wattsAt(v, physics.m) : physics.P);
     { const lapNo = !rec ? shownLap : !rec._onLap ? (rec._turned || route.turned ? -1 : 0) : rec.laps + 1;   // 0 = still on the start section, -1 = turned round, not at the lap line yet
       if (lapNo !== shownLap) { shownLap = lapNo; const n = raceLaps(); $('hLap').textContent = !lapNo ? 'Start' : lapNo < 0 ? '–' : n > 0 ? `${Math.min(lapNo, n)}/${n}` : String(lapNo); } }
     world.audio?.update(vdt, v, state.grade, rider.root.position.x, rider.root.position.z); // [audio hook]
     // the legs turn as fast as yours do. Without a trainer (or a cadence from it) they do what a rider would: slower up a hill, and no
     // pedalling with the brakes on for a bend or flat out downhill. Only for show: the speed is settled above.
     const sent = devices.driving ? devices.get('cadence') : null, cadIn = deadRhythm.step(vdt, sent, src === 'power' ? physics.P : 0) ? null : sent, glide = freewheel.step(vdt, v, slowing);
-    const rpm = cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.driving && glide) ? 0 : easyCadence(v, state.grade);
+    const rpm = stand ? 0 : cadIn != null ? cadIn : (src === 'power' && physics.P < 5) || (!devices.driving && glide) ? 0 : easyCadence(v, state.grade);
     rider.update(vdt, v, lean, rpm, state.grade, turn.phase === 2 ? -0.9 * Math.sin(Math.PI * Math.min(1, turn.at.u * 1.15)) : turnBy(route.heading(state.s + 4 + v * 1.4) - state.heading));   // (the last: where the rider looks)
     state.rpm = devices.driving ? cadIn : rider.legs.rate * 30 / Math.PI;   // turns a minute, as shown and kept: yours, or without a trainer those of the legs on the screen
     chase.lean = state.lean; chase.rough = world.spray ? world.spray.rough() : 0; chase.climbs = world.crowdSpans;
@@ -1216,10 +1238,14 @@ function frame(now, manual) {
   } else if (state.mode === 'paused' || state.mode === 'finished') {
     devices.updateGrade(0);
     updateGhost(dt, false);
-    rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
+    if (L && state.mode === 'finished') {
+      if (L.roll(dt, rider.root) && !result.open && !report.isOpen()) { const r = L.result; result.show(r, { rec: r.rec, n: C.level, lane: world.others.field.lanes[0], body: { kg: riderMass(), cda: 0.32, crr: C.surface.crr }, watts: r.mean, ready: (id) => !!REG.get(id) }); }
+      rider.update(dt, L.speed, 0, L.speed > 0.5 ? 70 : 0); world.audio?.update(vdt, L.speed, 0, rider.root.position.x, rider.root.position.z);
+    } else rider.update(dt, 0, state.lean, state.mode === 'paused' ? null : 0);
   }
+  if (L && state.mode !== 'title') { const f = L.draw(state.mode === 'paused' ? 0 : vdt, camera, rider.root.position), d = f ? f.dark : 0; if (d !== filmDark) { filmDark = d; fadeEl.style.opacity = d.toFixed(3); } }
   camera.updateMatrixWorld(); world.shades.lay(camera); partsFrom(camera);
-  if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride'); if (state.mode !== 'title' && world.others.on) tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
+  if (world.others) { world.others.draw(vdt, camera, rider.root.position, state.mode !== 'ride' && !(L && state.mode === 'finished')); if (state.mode !== 'title' && world.others.on && !(L && L.stage !== 'race' && L.stage !== 'grid')) tags.update(vdt, world.others.view.order, camera, rider.root.position); else tags.clear(); }
   if (world.weather) world.weather.update(dt, state.mode === 'paused', state.speed, !!(world.chase && world.chase.high)); // WEATHER
   const place = world.route.there.wrapS(world.route.own(state.s));   // where on the way there the rider is, whichever way they ride
   if (world.air) world.air.step(dt, place, 1 - (cfg.air && post && post.air ? (dynres ? dynres.cur.ar : 1) : 0), camera.position.y - rider.root.position.y);   // the same haze on every device: where the mist is not drawn, the air thickens evenly
@@ -1264,7 +1290,7 @@ function frame(now, manual) {
     dynres.update(dt);
     U.uPlaceHaze.value = dynres.haze;
   }
-  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, state.mode === 'title' && !state.trial ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1, others() ? others().view.order : null);
+  if (post && post.trackLens) post.trackLens(Math.max(rdt, 1e-4), rider.root, state.lean, U.uSunDir.value, (state.mode === 'title' && !state.trial) || (L && (L.film || L.stage === 'gate')) ? NO_LENS : chase.lens, dynres ? dynres.cur.ln : 1, dynres ? dynres.cur.wt : 1, dynres ? dynres.cur.ar : 1, others() ? others().view.order : null);
   if (world.ahead) world.ahead.update(state.s, state.mode === 'title' ? 1.5e6 : dtMs > 20 ? 1e5 : 2.5e5);   // the streets that come next
   if (world.made) world.made.draw(camera, rider.root.position, renderer.domElement.height);
   if (manual) return;   // test hook: logic only, no drawing

@@ -1,7 +1,10 @@
 // Who is where among the riders: small helpers for everything that shows it (the board while riding, the page after the ride, the leaderboard of a course).
 import { CLUB, KITS } from '../ride/club.js';
+import { rivals } from '../race/rivals.js';
 
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`, BY = new Map(CLUB.map((w) => [w.id, w]));
+/** the rider with this number: one of the club, or one of those you meet in the levels (race/rivals.js) */
+const byId = (id) => BY.get(id) || (Number.isInteger(id) && id >= 1100 && id < 2019 && id % 100 < 19 ? rivals(Math.floor((id - 1000) / 100)).who[id % 100] : null);
 /** the two main colours of a kit, as the background of a small mark; who: null is you */
 export const kitMark = (who) => { if (!who) return 'linear-gradient(115deg, #f0641e 56%, #16224a 57%)'; const k = who.dress || KITS[who.kit]; return `linear-gradient(115deg, ${hex(k.a)} 56%, ${hex(k.b)} 57%)`; };
 export const townOf = (who) => { const t = (who.dress || KITS[who.kit]).name; return t.charAt(0) + t.slice(1).toLowerCase(); };
@@ -19,6 +22,6 @@ export const keepStanding = (field) => standing(field).filter((x) => x.who).map(
 /** and back again: [{ who, d, gap }], you at `dist` and in the place that was noted (within half a metre the distances alone cannot tell); null when there was nobody else, or the list is not whole */
 export function readStanding(kept, dist, place) {
   if (!Array.isArray(kept) || !kept.length) return null; const seen = new Set(), all = [];
-  for (const q of kept) { const who = Array.isArray(q) ? BY.get(q[0]) : null; if (!who || seen.has(who) || !Number.isFinite(q[1]) || !Number.isFinite(q[2])) return null; seen.add(who); all.push({ who, d: q[1], gap: q[2] }); }
+  for (const q of kept) { const who = Array.isArray(q) ? byId(q[0]) : null; if (!who || seen.has(who.id) || !Number.isFinite(q[1]) || !Number.isFinite(q[2])) return null; seen.add(who.id); all.push({ who, d: q[1], gap: q[2] }); }
   all.sort((a, b) => b.d - a.d); all.splice(place >= 1 && place <= all.length + 1 ? place - 1 : all.filter((x) => x.d > dist).length, 0, { who: null, d: dist, gap: 0 }); return all;
 }
