@@ -21,6 +21,8 @@ function hull(K, { L, B, H, draft, sheer = 0.16, full = 0.62, transom = 0.72, ra
 const PAIRS = [[BLUE, WHITE, CORAL], [WHITE, [0.020, 0.300, 0.330], BLUE], [[0.60, 0.045, 0.030], WHITE, [0.030, 0.10, 0.22]], [LEMON, BLUE, CORAL], [[0.055, 0.330, 0.200], WHITE, [0.55, 0.08, 0.05]]];
 /** a small open boat of wood, 4.8 m */
 export function dinghy(c = 0) { const K = new Kit(), [a, b, w] = PAIRS[c % 5], L = 4.8, B = 1.75; const q = hull(K, { L, B, H: 0.98, draft: 0.34, cols: [[0, b], [0.20, a], [0.62, w]], deep: 0.46 }); for (const t of [0.20, 0.46, 0.72]) K.box(q.half(t) * 1.86, 0.045, 0.26, 0, q.top(t) - 0.20, -L / 2 + L * t, TEAK, WOOD); for (const s of [-1, 1]) K.rod([s * 0.34, 0.58, -1.3], [s * 0.20, 0.66, 1.5], 0.026, OAK, WOOD, 5); K.box(0.26, 0.42, 0.34, 0, 0.72, -L / 2 - 0.14, [0.10, 0.11, 0.12], PAINT); K.box(0.12, 0.8, 0.16, 0, 0.18, -L / 2 - 0.16, [0.16, 0.17, 0.18], PAINT); K.cyl(0.20, 0.20, 0.08, 0.1, 0.34, 1.35, ROPE, CLOTH, 10); K.ball(0.13, -q.half(0.5) - 0.06, 0.26, 0, WHITE, PAINT, 7, 6, { sy: 1.6 }); return K; }
+/** the same boat pulled up on the quay, on two blocks of wood */
+export function ashoreBoat(c = 0) { const K = dinghy(c); for (const z of [-1.25, 1.1]) { K.box(1.30, 0.14, 0.18, 0, -0.38, z, OAK, WOOD); for (const s of [-1, 1]) K.rod([s * 0.62, -0.42, z], [s * 0.66, 0.06, z], 0.035, OAK, WOOD, 4); } return K; }
 /** a fishing boat with its small wheelhouse, 8.6 m */
 export function fisher(c = 0) {
   const K = new Kit(), [a, b, w] = PAIRS[c % 5], L = 8.6, B = 3.0, q = hull(K, { L, B, H: 1.9, draft: 0.72, sheer: 0.24, cols: [[0, b], [0.14, a], [0.30, b], [0.36, a], [0.60, w]], deck: [0.44, 0.33, 0.21] }), y = q.top(0.35) - 0.03;

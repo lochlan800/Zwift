@@ -17,9 +17,14 @@ export const WAYS = {
     look: /* glsl */`vec4 F = slabAt(vec2(u, v), z, max(px, fwidth(u)), fwidth(v)); c = mix(a, b, 0.5 + (F.y - 0.5) * 0.95 + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c *= mix(vec3(1.0), vec3(1.10, 0.96, 0.80), F.z * 0.6); c *= (1.0 - 0.56 * F.x) * (1.0 + 0.08 * exp(-pow((abs(v) - hw * 0.46) / 0.60, 2.0))); rough = 0.66 - 0.10 * F.w;`,
   },
   painted: {   // the lanes of a white village: flat stones of all shapes, and every joint between them painted white each spring
-    name: 'Painted stones', crr: 0, shake: 0.16, a: [0.225, 0.198, 0.160], b: [0.345, 0.308, 0.254], size: 0.86, knock: { every: 1.25, f: [92, 156], len: 0.038, dull: 430, vol: 0.040 },
-    look: /* glsl */`vec4 F = flagsAt(vec2(u, v) + 40.0 + (n3.rg - 0.5) * 0.12, z); float k = max(px * 0.7, 0.008), q = mix(1.0, calm(z * 0.6), F.w), far = (1.0 - smoothstep(0.16, 0.60, px)) * calm(z), j = (1.0 - smoothstep(0.030 - k, 0.030 + k, F.x)) * min(1.0, 0.034 / k) * q;
+    name: 'Painted stones', crr: 0, shake: 0.16, a: [0.196, 0.172, 0.138], b: [0.306, 0.272, 0.222], size: 1.5, knock: { every: 1.25, f: [92, 156], len: 0.038, dull: 430, vol: 0.040 },
+    look: /* glsl */`vec4 F = flagsAt(vec2(u, v) + 40.0 + (n3.rg - 0.5) * 0.12, z); float k = max(px * 0.7, 0.008), q = mix(0.55 + 0.45 * calm(z * 0.9), calm(z * 0.9), F.w), far = (1.0 - smoothstep(0.25, 0.90, px)) * calm(z), j = (1.0 - smoothstep(0.030 - k, 0.030 + k, F.x)) * min(1.0, 0.034 / k) * q;
       c = mix(a, b, 0.5 + (F.y - 0.5) * 0.9 * far + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c = mix(c, vec3(0.520, 0.505, 0.470) * (0.86 + 0.28 * n5.g), j * 0.80 + 0.07 * (1.0 - q)); rough = 0.80;`,
+  },
+  waves: {   // a promenade laid out of thousands of little stones, cream and slate blue, in long waves that run along with you
+    name: 'Waves of little stones', crr: 0.0012, shake: 0.14, a: [0.098, 0.142, 0.190], b: [0.335, 0.305, 0.252], size: 1.56, knock: { every: 1.45, f: [84, 140], len: 0.036, dull: 400, vol: 0.036 },
+    look: /* glsl */`float e = max(px, fwidth(v)) * 1.5 / z + 0.03, s = (v + 0.50 * sin(u * 0.3927) + 0.06 * (n5.g - 0.5)) / z, d = smoothstep(0.52 - e, 0.52 + e, abs(fract(s + 0.25) - 0.5) * 2.0), fine = (1.0 - smoothstep(0.010, 0.040, px)) * (1.0 - 0.8 * smoothstep(0.05, 0.16, uStep)); vec2 p = vec2(u, v) / 0.078, f = abs(fract(p) - 0.5); vec4 g = soHash(mod(floor(p), 4096.0));
+      c = mix(b, a, d * 0.90) * (0.84 + 0.20 * n5.g + 0.16 * n3.g) * (0.92 + 0.16 * n2.g); c *= 1.0 + fine * ((g.x - 0.5) * 0.44 - 0.34 * smoothstep(0.36, 0.48, max(f.x, f.y))); c *= 1.0 + 0.05 * exp(-pow((abs(v) - hw * 0.46) / 0.60, 2.0)); rough = 0.68;`,
   },
   sand: {    // the beach has blown over it: tongues from both sides, and two lanes where the wheels keep it clean
     name: 'Sand on the road', crr: 0.0020, shake: 0.06, a: [0.385, 0.318, 0.222], b: [0.480, 0.408, 0.300], size: 1, knock: { grains: 46, len: 0.010, f: [520, 1300], dull: 1500, vol: 0.030 },

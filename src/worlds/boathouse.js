@@ -11,17 +11,18 @@ const LIME = [0.600, 0.588, 0.560], SHADE = [0.500, 0.494, 0.480], ROOF = [0.480
 const one = (k) => [k, k, k], T = { tint: 1 };
 /** w: how wide; door: the big one (x, half its width, open?); small: a door beside it; top: how high the walls are; rooms: what opens upstairs [kind, x]; balcony: from, to; stair: on which side */
 export const SHEDS = [
-  { w: 5.4, top: 5.55, door: [0, 1.35, 0], rooms: [['d', -0.1], ['w', -1.75], ['w', 1.65]], balcony: [-2.55, 2.55] },
-  { w: 5.0, top: 5.15, door: [0.35, 1.30, 1], rooms: [['w', -1.15], ['w', 1.15]], shelf: 1, wash: 1 },
-  { w: 6.2, top: 5.75, door: [1.25, 1.35, 0], small: -1.75, rooms: [['d', 1.9], ['w', 0.1], ['w', -1.9]], balcony: [0.0, 2.95], vine: [-3.0, -2.3] },
-  { w: 4.8, top: 3.05, door: [0, 1.35, 1], rooms: [], terrace: 1 },
-  { w: 5.6, top: 5.9, door: [-0.95, 1.30, 0], small: 1.75, rooms: [['d', -0.9], ['w', 1.3]], balcony: [-2.6, 0.5], vine: [2.2, 2.75], chimney: 1 },
+  { w: 5.4, d: 6.4, fl: 2, top: 5.55, door: [0, 1.35, 0], rooms: [['d', -0.1], ['w', -1.75], ['w', 1.65]], balcony: [-2.55, 2.55] },
+  { w: 5.0, d: 6.4, fl: 2, top: 5.15, door: [0.35, 1.30, 1], rooms: [['w', -1.15], ['w', 1.15]], shelf: 1, wash: 1 },
+  { w: 6.2, d: 6.4, fl: 2, top: 5.75, door: [1.25, 1.35, 0], small: -1.75, rooms: [['d', 1.9], ['w', 0.1], ['w', -1.9]], balcony: [0.0, 2.95], vine: [-3.0, -2.3] },
+  { w: 4.8, d: 6.4, fl: 2, top: 3.05, door: [0, 1.35, 1], rooms: [], terrace: 1 },
+  { w: 5.6, d: 6.4, fl: 2, top: 5.9, door: [-0.95, 1.30, 0], small: 1.75, rooms: [['d', -0.9], ['w', 1.3]], balcony: [-2.6, 0.5], vine: [2.2, 2.75], chimney: 1 },
 ];
-const DEEP = 6.4, FLOOR = 2.72, PAD = 0.95;
+export const DEEP = 6.4;
+const FLOOR = 2.72, PAD = 0.95;
 
 /** front = +z at z = 0, its floor at y = 0. far: few faces */
 export function boathouse(i, far = false) {
-  const K = new Kit(), q = SHEDS[i % SHEDS.length], W = q.w / 2, r = dice(880 + i).rnd, P = { col: LIME, kind: LIMED, tint: 0 }, side = (a, b, c, d, col = LIME) => K.face(a, b, c, d, col, LIMED), H = q.top, [dx, dw, open] = q.door, up = q.rooms.length > 0;
+  const K = new Kit(), q = SHEDS[i % SHEDS.length], W = q.w / 2, r = dice(880 + i), P = { col: LIME, kind: LIMED, tint: 0 }, side = (a, b, c, d, col = LIME) => K.face(a, b, c, d, col, LIMED), H = q.top, [dx, dw, open] = q.door, up = q.rooms.length > 0;
   // ---- walls. Below: one strip for the big door, one for a small one
   const low = up ? FLOOR : H, parts = q.small === undefined ? [[-W, W, dx, dw, 2.34, 'b']] : [[-W, W, dx, dw, 2.34, 'b'], [-W, W, q.small, 0.46, 2.12, 's']].sort((a, b) => a[2] - b[2]); if (parts.length > 1) { const m = (parts[0][2] + parts[0][3] + parts[1][2] - parts[1][3]) / 2; parts[0][1] = m; parts[1][0] = m; }
   for (const [x0, x1, x, h, e, kind] of parts) {
@@ -65,8 +66,14 @@ export const SHED_COLOURS = [[0.030, 0.150, 0.400], [0.480, 0.040, 0.030], [0.03
 /** the row: houses side by side from a to b on the right of the road, their fronts o metres from its middle; leaves room where skip(s) says so. -> [{ x, z, yaw, kind, c, s }] */
 export function rowOfSheds(way, a, b, o, D, skip) {
   const L = []; let s = a, last = -1, hue = 0; while (s < b) {
-    let kind = Math.floor(D.rnd() * SHEDS.length); if (kind === last) kind = (kind + 1) % SHEDS.length; const w = SHEDS[kind].w, m = s + w / 2; if (skip(m, w / 2)) { s += 1; continue; } hue = (hue + 1 + Math.floor(D.rnd() * 4)) % SHED_COLOURS.length; const p = way.at(m, -o); L.push({ x: p.x, z: p.z, yaw: p.yaw + Math.PI / 2, kind, c: SHED_COLOURS[hue], s: m }); last = kind; s += w + (D.rnd() < 0.14 ? 2.6 + 2 * D.rnd() : 0.06);
+    let kind = Math.floor(D.rnd() * SHEDS.length); if (kind === last) kind = (kind + 1) % SHEDS.length; const w = SHEDS[kind].w, m = s + w / 2; if (skip(m, w / 2)) { s += 1; continue; } hue = (hue + 1 + Math.floor(D.rnd() * 4)) % SHED_COLOURS.length; const p = way.at(m, -o); L.push({ x: p.x, y: p.y - 0.05, z: p.z, yaw: p.yaw + Math.PI / 2, kind, c: hue, s: m }); last = kind; s += w + (D.rnd() < 0.14 ? 2.6 + 2 * D.rnd() : 0.06);
   } return L;
 }
+/** an olive tree in a round white tub */
+export function tub(far = 0) {
+  const K = new Kit(), r = dice(77), L = [0.150, 0.178, 0.092]; if (far) { K.cyl(0.36, 0.42, 0.55, 0, 0, 0, LIME, LIMED, 8); K.cyl(0.07, 0.05, 1.1, 0, 0.5, 0, [0.20, 0.16, 0.12], WOOD, 4); leaves(K, [-0.55, 0.55, 1.35, 2.25, -0.55, 0.55], 20, r, { size: 0.42, col: L }); return K; }
+  K.lathe([[0.30, 0], [0.38, 0.06], [0.41, 0.46], [0.45, 0.50], [0.45, 0.58], [0.38, 0.58], [0.36, 0.52], [0.01, 0.52]], 0, 0, 0, LIME, LIMED, 18); K.pipe([[0, 0.5, 0], [0.05, 0.85, 0.03], [-0.04, 1.15, 0.01], [0.02, 1.5, -0.03]], 0.055, [0.20, 0.16, 0.12], WOOD, 6, 8);
+  for (const [x, y, z, a] of [[0.24, 1.72, 0.10, 0.40], [-0.28, 1.80, -0.06, 0.42], [0.04, 2.10, 0.0, 0.44], [0.06, 1.66, -0.30, 0.34], [-0.06, 1.70, 0.30, 0.34]]) { K.rod([0.01, 1.35, 0], [x * 0.8, y - 0.1, z * 0.8], 0.022, [0.20, 0.16, 0.12], WOOD, 4); for (let i = 0; i < 4; i++) { const b = a * (1 - 0.18 * i); leaves(K, [x - b, x + b, y - a * 0.62 + 0.16 * i, y + a * 0.50, z - b, z + b], 15, r, { size: 0.105, col: L }); } } return K;
+}
 /** strings of lamps from the houses to poles at the edge of the quay */
-export function lampStrings(way, a, b, o0, o1, step = 15) { const K = new Kit(), at = (s, o, y) => { const p = way.at(s, o); return [p.x, way.at(s, 0).y + y, p.z]; }; for (let s = a, i = 0; s < b; s += step, i++) { const top = at(s, o1, 4.7); K.rod(at(s, o1, -0.1), top, 0.06, [0.34, 0.235, 0.14], WOOD, 6); lights(K, top, at(s - step * 0.45, o0, 4.9), 11, 0.7); lights(K, top, at(s + step * 0.45, o0, 4.9), 11, 0.7); } return K; }
+export function lampStrings(way, a, b, o0, o1, step = 15, skip = () => false) { const K = new Kit(), at = (s, o, y) => { const p = way.at(s, o); return [p.x, way.at(s, 0).y + y, p.z]; }; for (let s = a; s < b; s += step) { if (skip(s)) continue; const top = at(s, o1, 4.7); K.rod(at(s, o1, -0.1), top, 0.06, [0.34, 0.235, 0.14], WOOD, 6); lights(K, top, at(s - step * 0.45, o0, 4.9), 11, 0.7); lights(K, top, at(s + step * 0.45, o0, 4.9), 11, 0.7); } return K; }

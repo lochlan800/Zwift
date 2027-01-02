@@ -717,6 +717,7 @@ async function build() {
   progress(0.83, 'Planting trees');
   await nextFrame();
   await leaves;
+  for (const b of (made && made.land.solid) || []) bIdx.add(b.p, b, 9);   // (the houses of a made-up world: trees, people and cameras keep out of them)
   const trees = await createTrees(features, hf, { nearRadius: cfg.treeNear, shadowFar: cfg.shadowFar, tier: cfg.tier, mobile: cfg.mobile, renderer, sunDir: sky.sunDir, dsm: bake.dsm, bIdx, roadIdx, line: whole.pts, bark: await bark });
   scene.add(trees.group);
   world.trees = trees;
