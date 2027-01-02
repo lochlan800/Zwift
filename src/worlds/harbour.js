@@ -33,7 +33,7 @@ export const KINDS = [
   { w: 7.6, d: 8.2, fl: 3, n: 3, g: 'arch', roof: 'gable', b: [[1, 0, 0], [2, 1, 2]], own: ['terrace', 'bands'] },
 ];
 /** how the walls are painted, all of it faded by the sun and the salt: ochre, salmon, red, cream, rose, lemon, apricot, brick, sand, and a little white and green */
-export const WALLS = [[0.470, 0.262, 0.078], [0.450, 0.172, 0.098], [0.300, 0.066, 0.038], [0.520, 0.430, 0.282], [0.480, 0.245, 0.210], [0.530, 0.405, 0.135], [0.520, 0.318, 0.165], [0.375, 0.112, 0.042], [0.470, 0.365, 0.235], [0.560, 0.530, 0.465], [0.330, 0.365, 0.265], [0.490, 0.300, 0.100]];
+export const WALLS = [[0.440, 0.220, 0.050], [0.425, 0.135, 0.066], [0.270, 0.046, 0.024], [0.470, 0.370, 0.215], [0.445, 0.190, 0.150], [0.490, 0.345, 0.085], [0.480, 0.262, 0.110], [0.340, 0.084, 0.026], [0.425, 0.312, 0.180], [0.520, 0.475, 0.385], [0.265, 0.310, 0.205], [0.455, 0.250, 0.068]];
 
 // ---------------------------------------------------------------- the land
 /** the road { way, S } -> what the land has to know about the town. (everything that lies behind the line `back` climbs the hill) */

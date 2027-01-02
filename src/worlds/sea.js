@@ -50,7 +50,7 @@ function chart(G) {
 /** what every drawing of this water needs: the sun and the sky, and what light becomes on its way through it */
 export const WATER_GLSL = /* glsl */`
 uniform sampler2D uChart, uRipple, uLace; uniform float uSunI, uWxTime; uniform vec3 uSkyAmb;
-const vec3 CLEAR = vec3(0.400, 0.062, 0.040), BODY = vec3(0.0035, 0.0560, 0.0880);   // how much of red, green and blue each metre takes away; the colour of the water itself
+const vec3 CLEAR = vec3(0.420, 0.106, 0.076), BODY = vec3(0.0034, 0.0450, 0.0700);   // how much of red, green and blue each metre takes away; the colour of the water itself
 vec4 chartAt(vec2 p) { vec4 c = textureLod(uChart, gridUV(p), 0.0); c.x = c.x * c.x * 30.0; c.y *= 102.0; return c; }
 vec3 through(vec3 bed, vec3 light, float way, float down) { return bed * light * exp(-CLEAR * (way + down)) + BODY * light * (1.0 - exp(-(CLEAR + vec3(0.06, 0.05, 0.05)) * way)); }
 float threads(vec2 p, float t) { float a = texture2D(uLace, p / 5.1 + vec2(0.021, 0.013) * t).g, b = texture2D(uLace, p / 4.3 - vec2(0.016, 0.022) * t).b; return min(a, b) * 2.6 + a * b * 3.0; }   // light gathered by the waves
@@ -89,8 +89,8 @@ void main() {
   // through the surface: the bed, with threads of light on it, and the water between
   vec3 B = refract(V, N, 0.75); float d = max(deep, 0.0), dn = max(-B.y, 0.30), way = d / dn; vec2 bp = w.xz + B.xz / dn * min(d, 9.0) + (s1 + s2) * 0.16 * min(d, 1.5); vec4 m1 = texture2D(uNoise, bp / 7.3), m2 = texture2D(uNoise, bp / 1.9);
   float dark = smoothstep(0.30, 0.62, c.z + 0.34 * (m1.g - 0.5)), rip = sin(dot(bp, vec2(7.1, 3.9)) + 6.0 * m1.g + 2.0 * m2.r) * (1.0 - smoothstep(0.03, 0.16, px)) * exp(-d * 0.35);
-  vec3 sand = mix(vec3(0.560, 0.480, 0.350), vec3(0.700, 0.635, 0.505), m1.r * 0.6 + m2.a * 0.4) * (0.93 + 0.16 * (m2.g - 0.5)) * (1.0 + 0.10 * rip), bed = mix(sand, mix(vec3(0.060, 0.085, 0.040), vec3(0.130, 0.120, 0.070), m2.g), dark * 0.88), bl = light;
-  float cl = (1.0 - smoothstep(40.0, 190.0, dist)) * smoothstep(0.05, 0.5, d) * exp(-d * 0.16); if (cl > 0.01) bl += L * uSunDir.y * (threads(bp + uSunDir.xz * d * 0.5, t) - 0.42) * 0.95 * cl;
+  vec3 sand = mix(vec3(0.420, 0.355, 0.255), vec3(0.560, 0.500, 0.390), m1.r * 0.6 + m2.a * 0.4) * (0.90 + 0.30 * (m2.g - 0.5) + 0.34 * (m1.b - 0.5)) * (1.0 + 0.10 * rip), bed = mix(sand, mix(vec3(0.060, 0.085, 0.040), vec3(0.130, 0.120, 0.070), m2.g), dark * 0.88), bl = light;
+  float cl = (1.0 - smoothstep(40.0, 190.0, dist)) * smoothstep(0.05, 0.5, d) * exp(-d * 0.16); if (cl > 0.01) bl += L * uSunDir.y * (threads(bp + uSunDir.xz * d * 0.5, t) - 0.42) * 0.50 * cl;
   vec3 col = through(bed, bl, way, d * 1.12);
   // a wave with the sun behind it lets the light through its top
   float back = max(dot(V.xz, normalize(uSunDir.xz)), 0.0); col += L * vec3(0.012, 0.150, 0.130) * (0.25 + 0.95 * back * back) * clamp(0.10 + vUp * 1.3 + 3.2 * max(dot(roll, normalize(V.xz)), 0.0), 0.0, 1.2) * smoothstep(0.3, 2.5, d) * e * 0.62;

@@ -192,8 +192,8 @@ void soilLand(vec3 w, vec2 uv, vec3 N, float px, vec4 sa, vec4 sb, vec4 n1, vec4
     float s = smoothstep(0.30, 0.62, so.r + 0.30 * (n3.g - 0.5)), wet = smoothstep(0.62, 0.10, w.y + 0.14 * (n2.g - 0.5)), rip = texture2D(uNoise, vec2(w.x * 0.13 + w.z * 0.05, w.z * 0.13 - w.x * 0.05) * 2.2).g; vec3 sand = mix(vec3(0.520, 0.440, 0.318), vec3(0.640, 0.560, 0.430), n3.g * 0.5 + n4.a * 0.5) * (0.90 + 0.18 * (rip - 0.5) * (1.0 - wet)); sand = mix(sand, sand * vec3(0.52, 0.47, 0.42), wet);
     alb = mix(alb, sand, s * (1.0 - rock)); veg *= 1.0 - s; rgh = mix(rgh, mix(0.95, 0.30, wet), s);
   }
-  if (so.a > 0.02) {   // slabs of pale stone on the quay, by the beach, round the lighthouse
-    vec2 q = mat2(0.94, 0.34, -0.34, 0.94) * w.xz / vec2(0.92, 0.62); float r = floor(q.y); q.x += 0.5 * mod(r, 2.0); vec4 h = soHash(vec2(floor(q.x), r)); float j = (1.0 - smoothstep(0.015, 0.045, min(min(fract(q.x), 1.0 - fract(q.x)), min(fract(q.y), 1.0 - fract(q.y))))) * (1.0 - smoothstep(0.03, 0.12, px)); vec3 st = mix(vec3(0.440, 0.405, 0.345), vec3(0.560, 0.525, 0.460), h.x) * (0.84 + 0.30 * n4.a) * (1.0 - 0.50 * j) * (0.88 + 0.24 * n3.g); float s = smoothstep(0.35, 0.65, so.a); alb = mix(alb, st, s * (1.0 - rock)); veg *= 1.0 - s; rgh = mix(rgh, 0.78, s);
+  if (so.a > 0.02) {   // the same long hewn stones as on the road, on the quays, by the beach, round the lighthouse
+    vec4 F = slabAt(w.xz + 0.08 * (n3.rg - 0.5), 0.62, px, px); vec3 st = mix(vec3(0.208, 0.182, 0.147), vec3(0.345, 0.308, 0.254), 0.5 + (F.y - 0.5) * 0.95 + 0.5 * (n2.g - 0.5)) * mix(vec3(1.0), vec3(1.10, 0.96, 0.80), F.z * 0.6) * (0.80 + 0.22 * n4.a + 0.18 * n3.g) * (1.0 - 0.56 * F.x); float s = smoothstep(0.35, 0.65, so.a); alb = mix(alb, st, s * (1.0 - rock)); veg *= 1.0 - s; rgh = mix(rgh, 0.72, s);
   }
 }`,
     road: `${G.ways.words}\n` + /* glsl */`
