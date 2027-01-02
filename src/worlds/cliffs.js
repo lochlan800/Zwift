@@ -84,7 +84,8 @@ export function walls({ G, Y, line, closed = false, sea = true, far, lite, D, a0
         const low = ease(2.0, 4.2, q.best - Math.max(q.y0, 0)), tall = Math.max(q.best, q.y0 + 2.6); let k = 0; for (let r = 0; r <= rows; r++) {
           const t = r / rows, y = lerp(q.y0, tall, t); while (k < 33 && q.prof[k + 1] < y) k++; const s = q.prof[k + 1] - q.prof[k], back = k + (s > 1e-3 ? clamp((y - q.prof[k]) / s, 0, 1) : 0), L = S.layer(q.a, y), rel = S.out(q.a, y, L), o = Math.max(1.15 + (sea ? 0.9 * ease(4.5, 1.5, y) : 0), 2.1 + rel + 0.6 * ease(0.72, 1.0, t)) * low - 1.6 * (1 - low), w = Math.max(lim, back - o); R[r].push([q.x + q.nx * w, y + (r === rows ? 0.4 * D.n(q.a / 2.3, 4.4) : 0), q.z + q.nz * w, q.a, L, clamp(0.55 + rel / 5.2, 0, 1)]);
         }
-        const e = Math.max(q.k0, 1); for (const [j, d_, up] of [[1, 1.0, (0.34 + 0.30 * D.n(q.a / 2.9, 8.1)) * low - 0.5 * (1 - low)], [2, 3.8, -0.7]]) { const x = q.x + q.nx * (e + d_), z = q.z + q.nz * (e + d_), y = H(x, z) + up; R[rows + j].push([x, y, z, q.a, S.layer(q.a, y), 0.8]); }
+        const e = Math.max(q.k0, 1), free = clamp((G.offRoad(q.x + q.nx * e, q.z + q.nz * e) - (G.WIDE || 6.2) / 2 - 1.1) / 3.8, 0, 1); for (const [j, far_, lip] of [[1, 1.0, (0.34 + 0.30 * D.n(q.a / 2.9, 8.1)) * low - 0.5 * (1 - low)], [2, 3.8, -0.7]]) { const d_ = far_ * free, up = lerp(-0.6, lip, free);   // (where a road runs close to the edge the rock ends before it)
+          const x = q.x + q.nx * (e + d_), z = q.z + q.nz * (e + d_), y = H(x, z) + up; R[rows + j].push([x, y, z, q.a, S.layer(q.a, y), 0.8]); }
       }
       const a = C[1], b = C[2], out = -(a.nx * -(b.z - a.z) + a.nz * (b.x - a.x)), g = skin(R, { flip: out > 0, pad: 1 }); faces += g.index.count / 3; Y.put(g, { near: lite ? 2600 : fine ? close : 2600, from: lite || fine ? -1e9 : close, shadow: fine || lite, name: 'cliffs', twin }); made++;
     }

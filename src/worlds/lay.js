@@ -93,8 +93,8 @@ export function nearest(P, reach, closed = false) {
 }
 /** exactly where a place lies beside a piece of a road: (x, z) -> { s, o } (metres along it, metres to its left). nearest() is quicker for the whole land, but far from a nearly straight road its s jumps a little */
 export function beside(way, a, b, step = 4) {
-  const P = []; for (let s = a; s <= b; s += step) { const p = way.at(s, 0); P.push([p.x, p.z, p.tx, p.tz, s]); } const out = { s: 0, o: 0 };
-  return (x, z) => { let m = 1e12, i = 0; for (let k = 0; k < P.length; k++) { const dx = x - P[k][0], dz = z - P[k][1], d = dx * dx + dz * dz; if (d < m) { m = d; i = k; } } const p = P[i], dx = x - p[0], dz = z - p[1], t = clamp(dx * p[2] + dz * p[3], -step / 2, step / 2), left = dx * p[3] - dz * p[2]; out.s = p[4] + t; out.o = Math.hypot(dx - t * p[2], dz - t * p[3]) * (left < 0 ? -1 : 1); return out; };
+  const P = []; for (let s = a; s <= b; s += step) { const p = way.at(s, 0); P.push([p.x, p.z, p.tx, p.tz, s]); } const n = P.length, PX = Float64Array.from(P, (p) => p[0]), PZ = Float64Array.from(P, (p) => p[1]), out = { s: 0, o: 0 };
+  return (x, z) => { let m = 1e12, i = 0; for (let k = 0; k < n; k += 8) { const dx = x - PX[k], dz = z - PZ[k], d = dx * dx + dz * dz; if (d < m) { m = d; i = k; } } for (let k = Math.max(0, i - 8), e = Math.min(n - 1, i + 8); k <= e; k++) { const dx = x - PX[k], dz = z - PZ[k], d = dx * dx + dz * dz; if (d < m) { m = d; i = k; } } const p = P[i], dx = x - p[0], dz = z - p[1], t = clamp(dx * p[2] + dz * p[3], -step / 2, step / 2), left = dx * p[3] - dz * p[2]; out.s = p[4] + t; out.o = Math.hypot(dx - t * p[2], dz - t * p[3]) * (left < 0 ? -1 : 1); return out; };
 }
 /** the smaller of two numbers, with the corner between them rounded off over k */
 export const least = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return b + (a - b) * h - k * h * (1 - h); };

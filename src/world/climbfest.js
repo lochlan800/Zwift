@@ -314,6 +314,7 @@ export function createClimbFest(ctx) {
       const off = R.hw + R.verge + (R.pave > 0 ? 0.35 : 0.7);
       for (const side of [-1, 1]) {
         if (R.side && side !== R.side) continue;          // footway on one side only: barrier on that side
+        if (ctx.open && ctx.open(s, side)) continue;      // a made-up world keeps this side free, for the view (side 1: on the left)
         const x = R.cx + R.nx * side * off, z = R.cz + R.nz * side * off;
         const sy = R.pave > 0 ? R.cy + R.lift + (R.verge ? 0.1 : 0.12) : Math.max(R.cy, hf.sample(x, z));
         if (bIdx && bIdx.find(x, z)) continue;

@@ -116,7 +116,7 @@ export async function createUnder({ G, scene, cfg, Y, sea, hf, rest = async () =
     /** at: where the rider is */
     draw(camera, at) {
       const p = camera.position, [u, o, y] = inTube(p.x, p.y, p.z), in_ = u > U0 - 0.2 && u < U1 + 0.2 && o * o + y * y < R * R, by = u > -40 && u < LEN + 40 && Math.abs(o) < 260, wet = p.y < 0 && by; EYE.uEye.value.set(in_ ? 1 : 0, by ? gloom(u) : 1, 1, 0); A.set(...spot(u, 0, UP)); EYE.uEyeC.value.copy(A); B.set(...spot(u + 1, 0, UP)).sub(A).normalize(); EYE.uEyeT.value.copy(B);
-      self.inside = in_; self.wet = in_ && p.y < 1.0 || wet; self.u = u; const deep = wet && dip(u) + UP + R < -0.7 && p.y < -1.2; blue.visible = wet && p.y < -0.4; light.visible = air.visible = by && Math.abs(o) < 60; pane.visible = by || p.y > 0; reef.draw(u); { const q = at ? inTube(at.x, at.y, at.z) : [u, 0]; life.draw(Math.abs(q[1]) < 30 ? { u: q[0] } : null); }
+      self.inside = in_; self.wet = in_ && p.y < 1.0 || wet; self.u = u; const deep = wet && dip(u) + UP + R < -0.7 && p.y < -1.2; blue.visible = wet && p.y < -0.4; light.visible = air.visible = by && Math.abs(o) < 60; pane.visible = by || p.y > 0; reef.draw(Math.abs(o) < 110 && p.y < 16 ? u : -999); { const q = at ? inTube(at.x, at.y, at.z) : [u, 0]; life.draw(Math.abs(q[1]) < 30 ? { u: q[0] } : null); }
       if (deep && !self.dry) self.dry = scene.children.filter((o) => DRY.has(o.name)).map((o) => ({ o, was: true }));
       if (deep !== self.deep) { self.deep = deep; for (const q of self.dry) if (deep) { q.was = q.o.visible; q.o.visible = false; } else q.o.visible = q.was; } else if (deep) for (const q of self.dry) if (q.o.visible) { q.was = true; q.o.visible = false; }
     },
