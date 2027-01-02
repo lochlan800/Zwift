@@ -80,7 +80,7 @@ const DRAW = {
   times: [72, 104, (g, w, h) => { g.fillStyle = '#e8e8e4'; g.fillRect(-2, -2, w + 4, h + 4); g.fillStyle = '#c3161c'; g.fillRect(4, 4, w - 8, 14); g.fillStyle = '#3c3f42'; for (let r = 0; r < 11; r++) for (let c = 0; c < 5; c++) g.fillRect(6 + c * 12.4, 25 + r * 7, 8.5, 2.6); }],
 };
 
-export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays, cfg, course, trees, edges, renderer, off, boards = true }) {
+export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays, cfg, course, trees, edges, renderer, off, boards = true, posts = true }) {
   const A = sheet(cfg.mobile || cfg.tier === 'low' ? 0.5 : 1), group = new THREE.Group(); group.name = 'signs'; const cells = new Map(), dots = [], count = {}, tmp = { seg: null, d: 0, t: 0, y: 0 }, Q = new THREE.Vector3();
   const GREY = A.ink('#74787b'), BACK = A.ink('#84888b'), DARK = A.ink('#1d1f21'), WOOD = A.ink('#5d4630'), WHITE = A.ink('#e4e4e0'), CASE = A.ink('#33383c'), REFL = A.ink('#d11a1a'), art = (k, ...a) => { const d = typeof DRAW[k] === 'function' ? DRAW[k](...a) : DRAW[k]; return A.get(k + a.join(), d[0], d[1], d[2]); };
   const len = route.length;
@@ -165,7 +165,7 @@ export function createSigns({ features, route, roadIdx, bIdx, hf, pave, giveWays
 
   if (!off) {
     // ---- posts along the outside of the bends where there is no pavement
-    for (let s = 0; s < len; s += 9) { const a = turnAt(s, 14); if (Math.abs(a) < 0.24) continue; const o = here(s), side = a > 0 ? 1 : -1; if (!o.r || paved(o, side) || o.pv) continue; const k = o.hw + 0.62, x = o.x + o.lx * side * k, z = o.z + o.lz * side * k; if (!clear(x, z, 0.2)) continue; const y = hf.sample(x, z), g = at(x, y, z, Math.atan2(-o.tx, -o.tz)); g.box(0.105, 1.35, 0.055, 0, 0.32, 0, WHITE); g.box(0.112, 0.17, 0.062, 0, 0.86, 0, DARK); g.box(0.055, 0.115, 0.014, 0, 0.86, side > 0 ? 0.034 : -0.034, REFL); note('posts', x, y, z); }
+    if (posts) for (let s = 0; s < len; s += 9) { const a = turnAt(s, 14); if (Math.abs(a) < 0.24) continue; const o = here(s), side = a > 0 ? 1 : -1; if (!o.r || paved(o, side) || o.pv) continue; const k = o.hw + 0.62, x = o.x + o.lx * side * k, z = o.z + o.lz * side * k; if (!clear(x, z, 0.2)) continue; const y = hf.sample(x, z), g = at(x, y, z, Math.atan2(-o.tx, -o.tz)); g.box(0.105, 1.35, 0.055, 0, 0.32, 0, WHITE); g.box(0.112, 0.17, 0.062, 0, 0.86, 0, DARK); g.box(0.055, 0.115, 0.014, 0, 0.86, side > 0 ? 0.034 : -0.034, REFL); note('posts', x, y, z); }
     // ---- fingers where a footpath leaves the road
     const F = [1, -1].map((d) => A.get('f' + d, 210, 34, (g, w, h) => { g.fillStyle = '#1f5a3c'; g.fillRect(-2, -2, w + 4, h + 4); say(g, 'PUBLIC FOOTPATH', w / 2 - d * 9, h / 2, 19.5, '#eef0ea'); })), seen = [];
     if (F[0] && F[1]) for (const r of features.roads) if (r.k === 'footway' || r.k === 'path' || r.k === 'bridleway') for (const e of [0, r.p.length - 1]) {

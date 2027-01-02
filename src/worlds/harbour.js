@@ -56,6 +56,24 @@ export function harbourLand({ way, S }) {
 /** the bed of the harbour: pale sand, nowhere deeper than a boat needs. 1 in it .. 0 */
 export const basin = (x, z) => ease(1.32, 0.72, Math.hypot((x - 1040) / 300, (z - 24) / 190));
 
+// ---------------------------------------------------------------- the white village on the climb
+/** how wide, how deep and how many floors its ten kinds of houses have (whitehouse.js builds them); the last one is the church */
+export const CUBES = [[9.2, 8.0, 2], [8.8, 7.4, 2], [8.4, 9.0, 1], [11.4, 8.2, 2], [9.6, 6.6, 1], [8.0, 9.0, 3], [8.6, 7.8, 2], [7.0, 7.0, 2], [10.0, 7.6, 2], [12.4, 13.0, 3]];
+/** how much higher the land is g metres to the right of the climb than the road there */
+export const whiteHill = (S, s, g) => ease(S.climb - 50, S.climb + 46, s) * ease(S.via0 + 6, S.via0 - 96, s) * 35 * (1 - Math.exp(-Math.max(0, g - 8) / 62)) * ease(290, 150, g);
+/** rows of houses one above the other, all of them looking at the bay. -> { houses, gaps, keep, bell (where the gate with the bells stands over the road) } */
+export function whitePlan({ way, S, D, H }) {
+  const { rnd, pick, int, n } = D, houses = [], gaps = [], keep = [], room = new Room(10), bell = S.climb + 168; let last = -1;
+  const put = (s, o, kind, turn = 0) => { const p = way.at(s, -o), [w, d] = CUBES[kind], yaw = p.yaw + Math.PI / 2 + turn, sn = Math.sin(yaw), cs = Math.cos(yaw), C = []; for (const a of [-0.26, 0.26]) for (const b of [0.30, 0.72]) C.push([p.x + cs * a * w - sn * b * d, p.z - sn * a * w - cs * b * d]); if (C.some(([x, z]) => !room.free(x, z, w * 0.20))) return false; for (const [x, z] of C) { room.add(x, z, w * 0.24); keep.push([x, z, w * 0.30]); } houses.push({ x: p.x, z: p.z, y: H(p.x, p.z) + 0.05, yaw, kind, c: 0, s, o }); return true; };
+  put(S.climb + 262, 74, 9, -0.10); put(bell + 16, 9.2, 6);   // the church high up in the middle of it, a chapel beside the gate with the bells
+  const s0 = S.climb - 6, s1 = S.via0 - 50; for (let r = 0; r < 8; r++) {
+    const g = r ? 9.4 + 11.4 * r : 8.6; let s = s0 + 9 * rnd(), left = int(2, 4); while (s < s1) {
+      let kind = int(0, 8); if (kind === last) kind = (kind + 1 + int(0, 7)) % 9; if (!r && (kind === 2 || kind === 4)) kind = 7; const w = CUBES[kind][0], a = way.at(s, -g), b = way.at(s + 2, -g), k = Math.hypot(b.x - a.x, b.z - a.z) / 2, m = s + w / k / 2, edge = ease(s0 - 2, s0 + 34 + r * 12, m) * ease(s1 + 4, s1 - 30 - r * 12, m), q = g + (r ? pick(-1.2, 1.2) : pick(0, 0.5));
+      if (Math.abs(m - bell) > (r ? 0 : 7) && 0.5 + 0.5 * n(m / 24 + r * 3.1, r * 1.7 + 5) < (r ? 0.30 : 0.45) + 0.66 * edge * ease(9.5, 4, r) && put(m, q, kind, r ? pick(-0.13, 0.13) : pick(-0.03, 0.03))) last = kind; else { const p = way.at(m, -g - 4); gaps.push([p.x, p.z, 3]); }
+      s += (w + pick(0.15, 0.6)) / k; if (--left <= 0) { const e = pick(2.6, 6.0), p = way.at(s + e / k / 2, -g - 3.5); gaps.push([p.x, p.z, e / 2]); s += e / k; left = int(2, 4); } } }
+  return { houses, gaps, keep, bell };
+}
+
 // ---------------------------------------------------------------- where the houses stand
 /** H reads the land; -> { houses: [{ x, z, y, yaw, kind, c, row }], gaps: [[x, z, r]] (room for trees), keep } (x, z: the middle of the front, at the foot of the wall) */
 export function townPlan({ way, S, D, H, land, offRoad, keepOut = [] }) {

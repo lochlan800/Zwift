@@ -16,6 +16,11 @@ export const WAYS = {
     name: 'Harbour stones', crr: 0.0012, shake: 0.22, a: [0.215, 0.188, 0.152], b: [0.335, 0.300, 0.248], size: 0.62, knock: { every: 1.45, f: [84, 140], len: 0.040, dull: 400, vol: 0.046 },
     look: /* glsl */`vec4 F = slabAt(vec2(u, v), z, max(px, fwidth(u)), fwidth(v)); c = mix(a, b, 0.5 + (F.y - 0.5) * 0.95 + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c *= mix(vec3(1.0), vec3(1.10, 0.96, 0.80), F.z * 0.6); c *= (1.0 - 0.56 * F.x) * (1.0 + 0.08 * exp(-pow((abs(v) - hw * 0.46) / 0.60, 2.0))); rough = 0.66 - 0.10 * F.w;`,
   },
+  painted: {   // the lanes of a white village: flat stones of all shapes, and every joint between them painted white each spring
+    name: 'Painted stones', crr: 0, shake: 0.16, a: [0.225, 0.198, 0.160], b: [0.345, 0.308, 0.254], size: 0.86, knock: { every: 1.25, f: [92, 156], len: 0.038, dull: 430, vol: 0.040 },
+    look: /* glsl */`vec4 F = flagsAt(vec2(u, v) + 40.0 + (n3.rg - 0.5) * 0.12, z); float k = max(px * 0.7, 0.008), q = mix(1.0, calm(z * 0.6), F.w), far = (1.0 - smoothstep(0.16, 0.60, px)) * calm(z), j = (1.0 - smoothstep(0.030 - k, 0.030 + k, F.x)) * min(1.0, 0.034 / k) * q;
+      c = mix(a, b, 0.5 + (F.y - 0.5) * 0.9 * far + 0.5 * (n2.g - 0.5)) * (0.84 + 0.20 * n5.g + 0.14 * n3.g); c = mix(c, vec3(0.520, 0.505, 0.470) * (0.86 + 0.28 * n5.g), j * 0.80 + 0.07 * (1.0 - q)); rough = 0.80;`,
+  },
   sand: {    // the beach has blown over it: tongues from both sides, and two lanes where the wheels keep it clean
     name: 'Sand on the road', crr: 0.0020, shake: 0.06, a: [0.385, 0.318, 0.222], b: [0.480, 0.408, 0.300], size: 1, knock: { grains: 46, len: 0.010, f: [520, 1300], dull: 1500, vol: 0.030 },
     look: /* glsl */`float in_ = hw - abs(v), lane = exp(-pow((abs(v) - hw * 0.40) / 0.52, 2.0)), t = texture2D(uNoise, vec2(u / 31.0, v / 11.0)).g, over = smoothstep(0.40, 0.66, 0.52 * t + 0.34 * n3.g + 0.16 * n5.g + 0.36 * smoothstep(1.3, 0.0, in_) - 0.34 * lane - 0.02 + 0.05 * sin(u * 0.071)); vec3 s = mix(a, b, 0.6 * n3.b + 0.4 * n5.a) * (0.93 + 0.14 * n5.g);
@@ -49,7 +54,7 @@ export function createWays(list, real = false) {
     list: L, base: list.base || WAYS.tarmac.name, kinds: [...new Set(L.map((q) => q.kind))],
     /** GLSL: void roadWays(...), which a world calls at the end of its soilRoad; u has to be metres of the whole road (u0 of its pieces) */
     words: `${used.map((k) => `void way_${k}(${HEAD}) { ${WAYS[k].look} }`).join('\n')}
-void roadWays(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) { float r = u + 1.1 * (n5.g - 0.5) + 0.8 * (n3.g - 0.5); ${L.filter((q) => !q.own && q.W.look).map((q) => `if (r > ${num(q.s)} && r < ${num(q.to)}) way_${q.kind}(w, u, v, hw, px, n2, n3, n5, ${v3(q.a || q.W.a)}, ${v3(q.b || q.W.b)}, ${(q.size || q.W.size).toFixed(3)}, c, rough);`).join(' else ')} }`,
+void roadWays(vec3 w, float u, float v, float hw, float px, vec4 n2, vec4 n3, vec4 n5, inout vec3 c, inout float rough) { float r = u + 1.1 * (n5.g - 0.5) + 0.8 * (n3.g - 0.5); ${L.filter((q) => !q.own && q.W.look).map((q) => `if (r > ${num(q.from ?? q.s)} && r < ${num(q.to)}) way_${q.kind}(w, u, v, hw, px, n2, n3, n5, ${v3(q.a || q.W.a)}, ${v3(q.b || q.W.b)}, ${(q.size || q.W.size).toFixed(3)}, c, rough);`).join(' else ')} }`,
     /** which one it is s metres along the road: null where it is the tarmac of the level */
     at(s) { for (const q of L) if (s >= q.s && s < q.to) return q; return null; },
     /** how much harder it rolls here, as a slope (0.002: as if it went up by 2 mm every metre more) */

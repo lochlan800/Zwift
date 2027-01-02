@@ -6,7 +6,8 @@ import { PAINT, WOOD, METAL, CLOTH, GLOW, STONE, PAPER, MARBLE, LIME, SETT, SLAT
 import { dice, plate, hole, lit, pane, shutters, flowers, creeper, tiles, archway, flags, CUT, TERRA, DARK, OAK, WARM, GREEN } from './masonry.js';
 import { CLIFF_PAINT, ROCK, ROUGH } from './cliffs.js';
 import { PLASTER_PAINT, PLASTER_MOVE } from './townhouse.js';
-import { QUAY_PAINT } from './town.js';
+import { QUAY, QUAY_PAINT } from './town.js';
+import { LIMED_PAINT } from './whitehouse.js';
 import { UNDER_PAINT, UNDER_GLOW, UNDER_GLOW_END, UNDER_PARS } from './under.js';
 
 /** materials only this coast has: white wash, rock of the cliffs, leaves of palms, sails that are hoisted and sunshades that open when the coast wakes up */
@@ -19,7 +20,7 @@ export const coastKinds = () => extend({ leaf: FROND, pars: UNDER_PARS + ROCK, f
         else if (kK == ${CHALK}.0) { float st = texture2D(uNoise, vec2(kG.x * 0.90, kG.y * 0.10)).g, br = texture2D(uNoise, kG * vec2(0.70, 1.90)).a; al *= 0.94 + 0.08 * n.g + 0.07 * (br - 0.5); al = mix(al, al * vec3(0.80, 0.75, 0.68), smoothstep(0.56, 0.82, st) * 0.34 + smoothstep(0.9, 0.0, kP.y) * 0.30 * n.b); kR = 0.90; por = 0.35; }
 ${CLIFF_PAINT}        else if (kK == ${FROND}.0) { kR = 0.52; al *= 0.80 + 0.36 * f.g; por = 0.1; }
         else if (kK == ${SAIL}.0) { float s = abs(fract(kG.y / 1.9) - 0.5) * 2.0; al *= (0.95 + 0.07 * f.g) * (1.0 - 0.14 * smoothstep(0.93, 0.99, s)); kR = 0.85; por = 0.3; }
-        else if (kK == ${SHADE}.0) { al *= 0.95 + 0.08 * f.g; kR = 0.90; por = 0.5; }${PLASTER_PAINT}${QUAY_PAINT}${UNDER_PAINT}`,
+        else if (kK == ${SHADE}.0) { al *= 0.95 + 0.08 * f.g; kR = 0.90; por = 0.5; }${PLASTER_PAINT}${QUAY_PAINT}${LIMED_PAINT}${UNDER_PAINT}`,
   // a palm's leaves swing more the longer they are (kG.x: metres from the crown); a sail goes up its mast (kG.y: metres above the boom, kG.x: how far along it, 0..1); a sunshade opens from its pole
   move: PLASTER_MOVE + /* glsl */`
    if (kK == ${FROND}.0 || kK == ${SAIL}.0 || kK == ${SHADE}.0) { vec2 r = transformed.xz;
@@ -131,7 +132,7 @@ export function viaduct(way, a, b, { arches = 5, width = 8.6, foot = () => -6, l
     for (const [p, q] of [[s0, s0 + pier / 2], [s0 + t - pier / 2, s0 + t]]) f(p, q, foot(p) - 1, road(p) + 0.02, foot(q) - 1, road(q) + 0.02);
   }
   for (let i = 0; i < arches; i++) { const s0 = a + i * t, m = s0 + t / 2, crown = road(m) - under, spring = crown - r, rows = [-half, half].map((o) => { const R = [P(m - r, o, foot(m - r) - 1)]; for (let k = 0; k <= N; k++) { const q = Math.PI * k / N; R.push(P(m - Math.cos(q) * r, o, spring + Math.sin(q) * r)); } R.push(P(m + r, o, foot(m + r) - 1)); return R; }); sheet(K, rows, shade(WHITE, 0.9), LIME, (k, j) => [j * width, k * 1.5]); for (const e of [m - r, m + r]) { const c = way.at(e, 0); K.at(c.x, 0, c.z, c.yaw, () => K.box(width + 0.5, 0.5, 0.7, 0, spring - 0.1, 0, CUT, STONE)); } }
-  { const m = Math.round((L + 2 * lap) / 2.5), rows = []; for (let i = 0; i <= m; i++) { const s = a - lap + (L + 2 * lap) * i / m, y = road(s) - 0.02, r = []; for (const o of [half, half / 2, 0, -half / 2, -half]) r.push(P(s, o, y)); rows.push(r); } sheet(K, rows, [0.400, 0.365, 0.300], SETT, (i, j) => [a - lap + (L + 2 * lap) * j / m, i * half / 2]);   // the stones one rides on
+  { const m = Math.round((L + 2 * lap) / 2.5), rows = []; for (let i = 0; i <= m; i++) { const s = a - lap + (L + 2 * lap) * i / m, y = road(s) - 0.02, r = []; for (const o of [half, half / 2, 0, -half / 2, -half]) r.push(P(s, o, y)); rows.push(r); } sheet(K, rows, [0.325, 0.290, 0.238], QUAY, (i, j) => [a - lap + (L + 2 * lap) * j / m, i * half / 2]);   // the stones one rides on
     for (const [p, q] of [[a - lap, a], [b, b + lap]]) for (const s of [1, -1]) { const A = P(p, s * half, road(p) - 2.6), E = P(q, s * half, road(q) - 2.6), C = P(q, s * half, road(q)), D = P(p, s * half, road(p)); s > 0 ? K.face(A, E, C, D, WHITE, LIME) : K.face(E, A, D, C, WHITE, LIME); } }
   // on top: the slab that reaches out, a white wall with openings on both sides, flag poles
   const n = Math.round(L / 2.5); for (const s of [-1, 1]) { for (let i = 0; i < n; i++) { const p = a + L * i / n, q = a + L * (i + 1) / n, m = (p + q) / 2, c = way.at(m, s * (half - 0.05)), g = Math.atan((road(q) - road(p)) / (q - p)), y = road(m); K.at(c.x, y, c.z, c.yaw, () => { K.box(0.62, 0.34, q - p + 0.02, s * 0.06, -0.20, 0, CUT, STONE, { rx: -g }); K.box(0.34, 0.20, q - p + 0.02, 0, 0.08, 0, WHITE, CHALK, { rx: -g }); K.box(0.40, 0.14, q - p + 0.02, 0, 0.98, 0, WHITE, CHALK, { rx: -g }); }); B.at(c.x, y, c.z, c.yaw, () => { B.box(0.34, 0.82, 0.52, 0, 0.52, -(q - p) / 2 + 0.26, WHITE, CHALK); for (let j = 0; j < 4; j++) B.lathe([[0.07, 0], [0.07, 0.06], [0.045, 0.12], [0.095, 0.30], [0.05, 0.56], [0.07, 0.66], [0.07, 0.72]], 0, 0.18 + (-(q - p) / 2 + 0.80 + j * 0.46) * Math.tan(g), -(q - p) / 2 + 0.80 + j * 0.46, WHITE, CHALK, 7); }); } }

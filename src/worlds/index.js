@@ -24,7 +24,7 @@ export async function createWorld(C, cfg, renderer) {
     level: C.level, G, W, ways, ground, mood: W.mood, range: W.range, sponsors: W.sponsors || null, quiet: W.quiet ? W.quiet(G) : null, party: W.crowd ? W.crowd(G) : null, mirror: W.mirror ? createMirror(W.mirror) : null, land: { meta, height: h, landcover: lc, features, herds: [] },
     /** the things people have built, what falls and what flies: when the land, its trees and its water are there */
     async build(ctx) { if (W.build) { this.works = await W.build(G, ctx); this.noMirror = this.works.hide; } },
-    heights(tex) { if (SOIL.tall) SOIL.tall.value = tex; },
+    posts: W.posts !== false, heights(tex) { if (SOIL.tall) SOIL.tall.value = tex; },
     dress() {}, ride(route) { if (ways && ways.drag) route.drag = (s) => ways.drag(G.S.start + s); }, reset() {}, step(dt) { if (this.works) this.works.step(dt); }, draw(camera, at, tall) { if (this.works) this.works.draw(camera, tall, at); },
   };
 }
